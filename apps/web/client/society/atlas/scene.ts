@@ -86,7 +86,7 @@ export function winterScene(
       lot.id.slice(0, lot.id.indexOf(':')),
       lot.id.slice(lot.id.indexOf(':') + 1),
     ];
-    if (kind === 'decor') return { building: lot.building, real: false };
+    if (kind === 'decor') return { building: lot.building };
     const site = plots.find((p) => p.lot === lot)?.site;
     if (site)
       return {
@@ -94,11 +94,11 @@ export function winterScene(
           kind === 'place'
             ? (buildingOfPlace(site.locationId ?? id) ?? buildingOfSite(site))
             : buildingOfSite(site),
-        real: true,
+        name: site.firms.find((f) => f.status === 'active')?.name ?? site.name,
       };
     // Granted land stays visibly empty. A yard beside a home carries scenery until it is built on.
-    if (kind === 'place' || id.includes('-grant-')) return { building: undefined, real: true };
-    return { building: small[seed(lot.id) % small.length]!, real: false };
+    if (kind === 'place' || id.includes('-grant-')) return { building: undefined };
+    return { building: small[seed(lot.id) % small.length]! };
   }
   /** Real windows shine when someone is in; scenery follows the habits of the hour. */
   let lightsKey = '';

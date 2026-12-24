@@ -108,13 +108,14 @@ export function dress<T extends Material>(
         }
         ${color}
         vec2 lightAt = (vSpot.xz + vFace.xz * 1.4 - area.xy) * area.zw;
-        float shade = texture2D(shadeMap, (vSpot.xz + vFace.xz * 0.5 - area.xy) * area.zw).r;
+        vec2 rim = step(abs((vSpot.xz - area.xy) * area.zw - 0.5), vec2(0.497)); float mapped = rim.x * rim.y;
+        float shade = 1.0 - mapped + mapped * texture2D(shadeMap, (vSpot.xz + vFace.xz * 0.5 - area.xy) * area.zw).r;
         diffuseColor.rgb *= mix(1.0, shade, exp(-max(0.0, vSpot.y) * 0.45));`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        vec3 spill = texture2D(spillMap, lightAt).rgb * exp(-max(0.0, vSpot.y - 2.0) * 0.2) * lamps;
+        vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * exp(-max(0.0, vSpot.y - 2.0) * 0.2) * lamps;
         totalEmissiveRadiance += diffuseColor.rgb * spill;
         ${painted ? `totalEmissiveRadiance += vPaint.rgb * mix(vec3(0.62), vPaint.rgb, 0.6) * vPaint.a * vOn * (0.12 + 1.5 * lamps);` : ''}`,
       );

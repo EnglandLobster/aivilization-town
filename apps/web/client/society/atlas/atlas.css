@@ -1,8 +1,12 @@
 .atlas {
-  --text: #f3f7ff;
-  --mint: #86efcc;
-  --deep: #006755;
-  --quiet: #b8cbe0;
+  --text: #f6f3ec;
+  /* Gold is the page's own voice, mint marks what is real in the town. */
+  --gold: #ffd08a;
+  --mint: #8df0cf;
+  --deep: #a5621a;
+  --quiet: #b9c2d6;
+  --glass: rgb(15 20 38 / 0.62);
+  --hair: rgb(255 236 206 / 0.16);
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -26,7 +30,6 @@
 .atlas button,
 .atlas a,
 .at-clock,
-.at-brand,
 .at-stats,
 .at-stats > div,
 .at-links,
@@ -71,26 +74,25 @@
 }
 .at-glass,
 .at-panel {
-  border: 1px solid #ffffff5e;
-  box-shadow:
-    0 10px 32px #163a5733,
-    0 2px 5px #123a5822;
-  backdrop-filter: blur(16px);
-  border-radius: 18px;
+  border: 1px solid var(--hair);
+  box-shadow: 0 12px 34px rgb(4 8 22 / 0.34);
+  backdrop-filter: blur(18px) saturate(1.25);
+  border-radius: 14px;
 }
 .at-glass {
-  color: white;
-  background: #0c1a35db;
+  color: var(--text);
+  background: var(--glass);
 }
 .at-glass button:hover,
 .at-glass a:hover {
-  background: #ffffff20;
+  background: rgb(255 226 180 / 0.13);
 }
+/* One thin line of figures under the bar; the town has the rest of the window. */
 .at-top {
   position: absolute;
-  top: 20px;
-  left: 22px;
-  right: 22px;
+  top: 70px;
+  left: 20px;
+  right: 20px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -100,118 +102,99 @@
 .at-top > * {
   pointer-events: auto;
 }
-.at-brand {
-  padding: 10px 19px 10px 12px;
-  gap: 12px;
-}
-.at-brand span {
-  width: 42px;
-  height: 42px;
-  background: #b6f3ed;
-  color: #134852;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-}
-.at-brand svg {
-  width: 29px;
-  height: 29px;
-}
-.at-brand h1 {
-  font-size: 18px;
-  letter-spacing: 0.12em;
-}
-.at-brand small {
-  display: block;
-  font-size: 9px;
-  letter-spacing: 0.22em;
-  color: #abdbeb;
-  font-weight: 650;
-}
 .at-stats {
   gap: 0;
-  padding: 5px 8px;
+  padding: 3px 6px;
 }
-.at-stats > button,
-.at-stats > div {
-  padding: 5px 19px;
-  gap: 12px;
-  text-align: left;
+.at-stats button {
+  padding: 6px 11px;
+  gap: 8px;
 }
 .at-stats span,
-.at-clock small,
-.at-track > div {
-  font-size: 11px;
-  color: #bcd2e2;
+.at-ticker span,
+.at-track > div,
+.at-clock small {
+  font-size: 12px;
+  color: var(--quiet);
 }
 .at-stats b,
-.at-clock b {
-  display: block;
-  color: white;
-  font-size: 17px;
-  line-height: 1.4;
+.at-ticker b {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 680;
+  margin-left: 6px;
 }
-.at-stats svg,
-.at-tools button[aria-pressed='true'] {
-  color: var(--mint);
-}
-.at-stats > div svg,
-.at-clock svg {
-  color: #ffcd82;
+.at-stats svg {
+  width: 16px;
+  color: var(--gold);
 }
 .at-links {
-  padding: 10px;
-  gap: 3px;
+  padding: 3px;
+  gap: 2px;
 }
-.at-links a,
 .at-links button {
   gap: 6px;
+  padding: 6px 12px;
   font-weight: 600;
+  font-size: 13px;
 }
 .at-links svg {
-  color: #b6f3ed;
+  width: 16px;
+  color: var(--gold);
 }
 .at-tools {
   position: absolute;
-  left: 22px;
+  left: 20px;
   top: 50%;
   transform: translateY(-50%);
-  padding: 5px;
+  padding: 4px;
   display: grid;
-  gap: 3px;
-  border-radius: 14px;
+  gap: 1px;
 }
 .at-tools button {
-  width: 37px;
-  height: 37px;
+  width: 34px;
+  height: 34px;
+}
+.at-tools svg {
+  width: 17px;
+}
+.at-tools button[aria-pressed='true'] {
+  background: var(--gold);
+  color: #35240c;
 }
 .at-timeline {
   position: absolute;
-  bottom: 22px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(760px, 95%);
-  padding: 12px 18px;
-  gap: 12px;
+  width: min(640px, 95%);
+  padding: 8px 12px 8px 16px;
+  gap: 10px;
 }
 .at-clock {
   gap: 12px;
   margin-right: 6px;
 }
 .at-clock svg {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
+  color: var(--gold);
 }
 .at-clock b {
+  display: block;
   font-size: 20px;
   line-height: 1.1;
+  font-weight: 680;
+}
+.at-clock small {
+  font-size: 11px;
 }
 .at-play {
-  background: var(--mint);
-  color: #0b3b40;
+  background: var(--gold);
+  color: #35240c;
   border-radius: 50% !important;
-  width: 39px;
-  height: 39px;
+  width: 36px;
+  height: 36px;
 }
 .at-play svg {
   fill: currentColor;
@@ -230,9 +213,9 @@
 }
 .at-track input {
   display: block;
-  accent-color: var(--mint);
+  accent-color: var(--gold);
   cursor: pointer;
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   width: 100%;
   height: 16px;
 }
@@ -242,37 +225,38 @@
   font-weight: 600;
 }
 .at-live[aria-pressed='true'] {
-  background: #185653;
-  color: var(--mint);
+  background: rgb(255 208 138 / 0.2);
+  color: var(--gold);
 }
 .at-speed {
   min-width: 40px;
 }
 .atlas footer {
   position: absolute;
-  bottom: 25px;
-  left: 22px;
+  bottom: 20px;
+  right: 20px;
+  max-width: 250px;
+  text-align: right;
   font-size: 11px;
-  color: #e0edff;
-  background: #081833bd;
-  padding: 5px 11px;
-  border-radius: 20px;
+  line-height: 1.6;
+  color: #f6f3ecb8;
+  text-shadow: 0 1px 6px #060a1c;
 }
 .at-panel {
   position: absolute;
-  top: 98px;
-  right: 22px;
+  top: 118px;
+  right: 20px;
   width: 338px;
-  max-height: calc(100dvh - 204px);
-  background: #0d1c37ed;
-  padding: 22px;
+  max-height: calc(100dvh - 262px);
+  background: rgb(17 22 42 / 0.86);
+  padding: 20px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   overflow-wrap: anywhere;
 }
 .at-panel button:hover {
-  background: #29425c;
+  background: rgb(255 226 180 / 0.12);
 }
 .at-panel header {
   justify-content: space-between;
@@ -283,7 +267,7 @@
   top: 10px;
 }
 .at-kicker {
-  color: var(--mint);
+  color: var(--gold);
   font-size: 12px;
   margin-bottom: 11px;
   font-weight: 650;
@@ -305,7 +289,7 @@
   gap: 8px;
 }
 .at-values span {
-  background: #223754;
+  background: rgb(255 240 214 / 0.07);
   color: var(--quiet);
   font-size: 12px;
   border-radius: 11px;
@@ -341,7 +325,7 @@
 }
 .at-panel .at-follow:hover,
 .at-panel .at-follow[aria-pressed='true'] {
-  background: #0d8173;
+  background: #bf7a2b;
 }
 .at-entry {
   display: flex;
@@ -364,7 +348,7 @@
 }
 .at-entry blockquote {
   margin: 5px 0;
-  background: #1b414f;
+  background: rgb(141 240 207 / 0.09);
   padding: 10px;
   border-radius: 0 10px 10px 10px;
   color: var(--mint);
@@ -380,7 +364,7 @@
   margin: 8px 0 12px;
 }
 .at-tags span {
-  background: #2a4261;
+  background: rgb(255 240 214 / 0.1);
   padding: 4px 8px;
   border-radius: 8px;
   font-size: 12px;
@@ -391,7 +375,7 @@
   gap: 13px;
 }
 .at-panel nav {
-  background: #223754;
+  background: rgb(255 240 214 / 0.07);
   border-radius: 12px;
   padding: 4px;
 }
@@ -402,14 +386,14 @@
 }
 .at-directory label,
 .at-login input {
-  background: #142642;
+  background: rgb(8 12 28 / 0.7);
   color: white;
-  border: 1px solid #5a7287;
+  border: 1px solid var(--hair);
   border-radius: 10px;
   padding: 9px 12px;
 }
 .at-directory input {
-  background: #142642;
+  background: rgb(8 12 28 / 0.7);
   color: white;
   border: none;
   width: 100%;
@@ -462,13 +446,18 @@
   position: absolute;
   top: 95px;
   left: 10%;
-  background: #142642;
+  background: rgb(8 12 28 / 0.7);
   padding: 10px;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1320px) {
   .atlas footer {
     display: none;
   }
+  .atlas .at-ticker {
+    bottom: 92px;
+  }
+}
+@media (max-width: 1120px) {
   .at-stats > div,
   .at-stats > button {
     padding: 5px 9px;
@@ -478,23 +467,12 @@
   }
 }
 @media (max-width: 840px) {
-  .at-brand small,
   .at-stats > div:last-child,
   .at-stats svg,
   .at-step,
   .at-clock svg,
   .at-track span:last-child {
     display: none !important;
-  }
-  .at-brand {
-    padding: 7px;
-  }
-  .at-brand span {
-    width: 32px;
-    height: 32px;
-  }
-  .at-brand h1 {
-    font-size: 15px;
   }
   .at-stats b {
     font-size: 13px;
@@ -531,7 +509,6 @@
   }
 }
 @media (max-width: 620px) {
-  .at-brand > div,
   .at-stats > div,
   .at-live svg {
     display: none;
@@ -575,16 +552,10 @@
   color: var(--quiet);
 }
 
-.at-overlay[data-light='day'] {
-  background: radial-gradient(ellipse, transparent 55%, #1c396833);
-}
-.at-overlay[data-light='dusk'] {
-  background: radial-gradient(ellipse, transparent 48%, #35184677);
-}
 .at-street {
   position: absolute;
-  left: 22px;
-  top: 102px;
+  left: 20px;
+  top: 120px;
   display: grid;
   gap: 8px;
   max-width: 265px;
@@ -675,35 +646,26 @@
 .at-growth {
   display: flex;
   align-items: center;
-  border-inline: 1px solid #ffffff36;
-  padding: 0 12px;
+  border-inline: 1px solid var(--hair);
+  padding: 0 4px;
+  margin: 0 3px;
 }
 .at-growth small {
-  color: #8eaec6;
+  color: #8f9bb5;
   font-size: 11px;
-  margin-right: 7px;
+  margin: 0 4px 0 8px;
 }
 .at-growth button {
-  padding: 5px 14px;
+  padding: 6px 8px;
 }
-.at-growth b {
-  color: #baf7da;
+.at-growth button[aria-pressed='true'],
+.at-links [aria-pressed='true'] {
+  background: var(--gold);
 }
-.at-growth button:nth-of-type(2) b {
-  color: #e1e5f6;
-}
-.at-growth button[aria-pressed='true'] {
-  background: #23605c;
-}
-.at-links .at-read {
-  background: #ffdc98;
-  color: #432e15;
-}
-.at-links .at-read svg {
-  color: inherit;
-}
-.at-links .at-read:hover {
-  background: #fff1d4;
+.at-growth button[aria-pressed='true'] *,
+.at-links [aria-pressed='true'],
+.at-links [aria-pressed='true'] svg {
+  color: #35240c;
 }
 .atlas .at-paper {
   background: linear-gradient(148deg, #fff9e9f7, #fffdf7f7);
@@ -826,7 +788,6 @@
   }
 }
 @media (max-width: 620px) {
-  .at-brand,
   .at-stats > button:last-child {
     display: none;
   }
@@ -859,37 +820,29 @@
 }
 .atlas .at-ticker {
   position: absolute;
-  left: 22px;
-  top: 98px;
-  border-radius: 15px;
-  padding: 10px 16px;
-  gap: 21px;
+  left: 20px;
+  bottom: 20px;
+  padding: 9px 14px;
+  gap: 5px 14px;
   text-align: left;
-  color: #c9dfeb;
-  font-size: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
 }
 .at-ticker span:first-child {
-  color: var(--mint);
-  display: grid;
-  justify-items: center;
-  gap: 2px;
+  display: none;
 }
-.at-ticker b {
-  display: block;
-  color: white;
-  font-size: 16px;
+.at-ticker span {
+  display: flex;
+  justify-content: space-between;
 }
 .at-ticker i {
   font-style: normal;
-  color: var(--mint);
+  color: var(--gold);
   margin-left: 3px;
 }
 .at-ticker:hover,
 .at-ticker[aria-expanded='true'] {
-  background: #11344b;
-}
-.at-ticker ~ .at-street {
-  top: 174px;
+  background: rgb(60 46 32 / 0.8);
 }
 .at-bulletin details {
   border-top: 1px solid #ffffff26;
@@ -925,12 +878,7 @@
 }
 @media (max-width: 840px) {
   .atlas .at-ticker {
-    top: 68px;
-    left: 9px;
-    font-size: 11px;
-    gap: 10px;
-    padding: 6px 10px;
-    max-width: calc(100vw - 18px);
+    display: none;
   }
   .at-ticker b {
     font-size: 13px;
@@ -970,8 +918,8 @@
 }
 .at-map-key {
   position: absolute;
-  bottom: 112px;
-  left: 22px;
+  bottom: 94px;
+  left: 20px;
   font-size: 12px;
   padding: 8px 14px;
   line-height: 1.8;
@@ -1044,4 +992,12 @@
   border-radius: 6px;
   background: #ffffff26;
   font-size: 12px;
+}
+.at-panel,
+.at-list {
+  scrollbar-color: rgb(255 226 180 / 0.35) transparent;
+}
+.atlas .at-paper {
+  --mint: #0c705d;
+  scrollbar-color: #c9b48f transparent;
 }

@@ -44,7 +44,9 @@ export function relief(plan: TownPlan) {
       );
     const n = wave(x, z);
     const h =
-      plan.character.hills * (smooth(0, 190, away) * 26 * n + smooth(120, 640, away) * 150 * n * n);
+      plan.character.hills *
+      (smooth(0, 170, away) * (30 * n + 7 * Math.sin(x * 0.031) * Math.sin(z * 0.027)) +
+        smooth(110, 620, away) * 190 * n * n);
     cache.set(key, h);
     return h;
   };
@@ -259,13 +261,31 @@ const paving = () =>
     }),
     2,
   );
-const snowfield = () =>
+const snowfield = (plan: TownPlan) =>
   dress(new MeshLambertMaterial(), {
+    uniforms: { town: { value: new Vector2(plan.core.w / 2 + 36, plan.core.d / 2 + 30) } },
+    head: `uniform vec2 town;
+      float woods(vec2 p){ return 0.5 + 0.24 * sin(p.x * 0.0113 + 1.7 * sin(p.y * 0.0071 + 0.6)) + 0.2 * sin(p.y * 0.0137 + 1.3 * sin(p.x * 0.0093 + 2.1)) + 0.06 * sin((p.x + p.y) * 0.041); }`,
     color: `
-      float big = noise2(vSpot.xz * 0.021), mid = noise2(vSpot.xz * 0.12), fine = noise2(vSpot.xz * 1.7);
-      vec3 snowy = mix(vec3(0.66, 0.73, 0.85), vec3(0.86, 0.9, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
+      vec2 at = vSpot.xz;
+      float big = noise2(at * 0.021), mid = noise2(at * 0.12), fine = noise2(at * 1.7);
+      vec3 snowy = mix(vec3(0.7, 0.77, 0.88), vec3(0.89, 0.92, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
+      // Beyond the last gardens the country lies in fields: rows of stubble, ploughland, plain snow.
+      float v0 = (-at.x * 0.34 + at.y * 0.94) / 52.0;
+      vec2 cell = vec2(((at.x - 9.0 * sin(v0 * 1.9)) * 0.94 + at.y * 0.34) / 74.0, v0);
+      vec2 id = floor(cell), in_ = fract(cell);
+      float kind = hash21(id + 3.7), wide = fwidth(cell.y * 26.0);
+      float rows = 0.5 + 0.5 * sin((kind > 0.5 ? cell.x * 37.0 : cell.y * 26.0) * 6.283);
+      rows = mix(rows, 0.5, smoothstep(0.25, 0.9, wide));
+      vec3 crop = kind > 0.72 ? vec3(0.5, 0.41, 0.28) : kind > 0.42 ? vec3(0.4, 0.34, 0.31) : snowy * vec3(0.93, 0.96, 1.0);
+      float bare_ = kind > 0.42 ? 0.2 + 0.5 * rows * smoothstep(0.25, 0.65, noise2(at * 0.06) + 0.25) : 0.6;
+      vec2 rim_ = min(in_, 1.0 - in_) * vec2(74.0, 52.0);
+      float margin_ = smoothstep(1.0, 4.0, min(rim_.x, rim_.y));
+      float open_ = (1.0 - smoothstep(0.46, 0.56, woods(at))) * smoothstep(0.0, 30.0, max(abs(at.x) - town.x, abs(at.y) - town.y)) * (1.0 - smoothstep(14.0, 30.0, vSpot.y));
+      vec3 land = mix(snowy, crop, bare_ * margin_ * open_);
+      land = mix(land, vec3(0.42, 0.48, 0.52), smoothstep(0.5, 0.66, woods(at)) * 0.35 * smoothstep(0.0, 40.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
       float steep = 1.0 - smoothstep(0.72, 0.93, normalize(vFace).y);
-      diffuseColor.rgb = mix(snowy, vec3(0.2, 0.22, 0.27), steep * 0.75);`,
+      diffuseColor.rgb = mix(land, vec3(0.23, 0.25, 0.31), steep * 0.75);`,
   });
 const water = () =>
   dress(new MeshLambertMaterial(), {
@@ -331,7 +351,7 @@ const kinds = ['street', 'lane', 'path', 'alley', 'rural'];
 export function groundwork(plan: TownPlan) {
   const group = new Group();
   const height = relief(plan);
-  const snow = mesh(terrain(plan, height), snowfield(), -10);
+  const snow = mesh(terrain(plan, height), snowfield(plan), -10);
   group.add(snow);
 
   const walks = new Strips(),

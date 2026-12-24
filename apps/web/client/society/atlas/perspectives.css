@@ -1,14 +1,14 @@
 .atlas .at-wire {
   position: absolute;
   left: 50%;
-  top: 98px;
+  top: 70px;
   transform: translateX(-50%);
-  padding: 9px 14px;
-  gap: 12px;
-  border-radius: 14px;
+  padding: 7px 14px;
+  gap: 10px;
   max-width: min(430px, 45vw);
   text-align: left;
-  background: linear-gradient(120deg, #132d46f5, #153643ee);
+  font-size: 13px;
+  line-height: 1.35;
 }
 .at-wire span,
 .at-wire small,
@@ -20,12 +20,13 @@
   white-space: nowrap;
 }
 .at-wire small {
-  color: #c0dbe1;
+  color: var(--quiet);
+  font-size: 11px;
 }
 .at-wire b,
 .ad-mind,
 .at-wire svg {
-  color: var(--mint);
+  color: var(--gold);
   flex: none;
 }
 .at-wire b {
@@ -44,7 +45,7 @@
   border: 1px solid #8eb3c069;
   border-radius: 24px;
   box-shadow: 0 30px 75px #00112866;
-  background: linear-gradient(145deg, #183a4e, #0c1b33 65%);
+  background: linear-gradient(145deg, #2a2c48, #11152a 65%);
   color: var(--text);
   font: inherit;
   overflow: hidden;
@@ -224,7 +225,7 @@
   .at-wire:has(~ .at-day),
   .at-wire:has(~ .at-map-key) {
     bottom: auto;
-    top: 98px;
+    top: 118px;
     left: auto;
     right: 20px;
   }

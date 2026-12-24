@@ -27,8 +27,14 @@ const coats = [
   return [v.r, v.g, v.b] as const;
 });
 
-export function spruce(kind: number): BufferGeometry {
+/** A fir a metre high. `plain` is the one for woods seen from far above. */
+export function spruce(kind: number, plain = false): BufferGeometry {
   const s = new Sculpt();
+  if (plain) {
+    s.lathe('#1f4a38', 0, 0.05, 0, 0.26, 0, 0.62, 5, {}, kind);
+    s.lathe('#46685e', 0, 0.36, 0, 0.17, 0, 0.6, 5, {}, kind + 0.6);
+    return s.build();
+  }
   const tiers = 3 + (kind % 2);
   s.lathe('#4b3629', 0, 0, 0, 0.035, 0.03, 0.2, 5);
   for (let i = 0; i < tiers; i++) {
@@ -148,6 +154,8 @@ export type Dressing = {
   readonly garlands: ReadonlyMap<number, readonly Stand[]>;
   readonly trees: readonly (readonly Stand[])[];
   readonly bare: readonly Stand[];
+  /** Bare trees out in the fields, where nobody hangs lights. */
+  readonly wild: readonly Stand[];
   /** Cars, wagons and vans at the kerb. */
   readonly parked: readonly (readonly Stand[])[];
   readonly spill: readonly Lamp[];
@@ -166,6 +174,19 @@ const furniture = [
   'parking_sign',
 ];
 
+/** How wooded the country is, 0 to 1; the ground is drawn as fields where it is not. */
+const woods = (x: number, z: number) =>
+  0.5 +
+  0.24 * Math.sin(x * 0.0113 + 1.7 * Math.sin(z * 0.0071 + 0.6)) +
+  0.2 * Math.sin(z * 0.0137 + 1.3 * Math.sin(x * 0.0093 + 2.1)) +
+  0.06 * Math.sin((x + z) * 0.041);
+/** Corners of the fields: the inverse of what the snow's shader does. */
+const fieldPoint = (u: number, v: number): P => {
+  const x = u * 74,
+    z = v * 52;
+  return { x: x * 0.94 - z * 0.34 + 9 * Math.sin(v * 1.9), z: x * 0.34 + z * 0.94 };
+};
+
 /** What furnishes the streets. All of it is scenery. */
 export function furnish(
   plan: TownPlan,
@@ -176,6 +197,7 @@ export function furnish(
   const things = new Map<string, Stand[]>();
   const put = (id: string, stand: Stand) => things.set(id, [...(things.get(id) ?? []), stand]);
   const bare: Stand[] = [],
+    wild: Stand[] = [],
     trees: Stand[][] = [[], [], []];
   const garlands = new Map<number, Stand[]>();
   const spill: Lamp[] = [];
@@ -280,6 +302,8 @@ export function furnish(
       put('bench', { ...within(square, x, z), angle: square.angle + (z > 0 ? Math.PI : 0) });
   // At a crossing with signals each arm has its own, on the right of who drives in.
   for (const j of plan.junctions.values()) {
+    if (j.arms.some((a) => profile[a.street.kind].walk))
+      spill.push({ x: j.x, z: j.z, r: 13, color: [0.85, 0.46, 0.2] });
     const signals = j.arms.length >= 4 && j.arms.some((a) => a.street.kind === 'street');
     j.arms.forEach((arm, i) => {
       const { road, walk } = profile[arm.street.kind];
@@ -357,23 +381,39 @@ export function furnish(
     if (rand() < 0.25) bare.push({ ...p, angle: rand() * 6, size: 1.3 + rand() * 0.7 });
     else trees[i % 3]!.push({ ...p, angle: rand() * 6, size: 3.4 + rand() * 4.6 });
   }
-  const wanted = 5200 * plan.character.forest;
-  for (let i = 0; i < 30000 && trees[0]!.length * 3 < wanted; i++) {
-    const r = 1150 * Math.pow(rand(), 0.62),
+  // Woods in groves with open fields between them, thicker towards the hills.
+  const wanted = 11500 * plan.character.forest;
+  for (let i = 0; i < 60000 && trees[0]!.length * 3 < wanted; i++) {
+    const r = 1250 * Math.pow(rand(), 0.6),
       a = rand() * Math.PI * 2;
     const p = { x: Math.sin(a) * r, z: Math.cos(a) * r * 0.92 };
     if (inTown(p) || lands.some((box) => on(box, p))) continue;
-    const grove =
-      Math.sin(p.x * 0.017 + 2) +
-      Math.sin(p.z * 0.021 + p.x * 0.006) +
-      Math.sin((p.x - p.z) * 0.011);
-    if (grove < mix(1.1, -0.9, Math.min(1, r / 800)) * rand() || !clear(p, 2.6)) continue;
+    if (woods(p.x, p.z) < 0.5 + (rand() - 0.5) * 0.16 - 0.24 * Math.min(1, r / 1100)) continue;
+    if (!clear(p, 2.6)) continue;
     trees[i % 3]!.push({
       ...p,
       y: height(p.x, p.z) - 0.3,
       angle: rand() * 6,
       size: 7 + rand() * 9,
     });
+  }
+  // Hedges and lone trees along the edges of the fields, where the ground is drawn as fields.
+  for (let i = 0; i < 5200; i++) {
+    const u = (rand() - 0.5) * 24,
+      v = (rand() - 0.5) * 24;
+    const [fu, fv] = rand() < 0.5 ? [Math.round(u), v] : [u, Math.round(v)];
+    const p = fieldPoint(fu, fv);
+    if (inTown(p) || woods(p.x, p.z) > 0.5 || height(p.x, p.z) > 26 || !clear(p, 2.2)) continue;
+    if (Math.sin(Math.round(fu) * 12.9 + Math.round(fv) * 78.2) > 0.35) continue;
+    if (rand() < 0.3)
+      wild.push({ ...p, y: height(p.x, p.z), angle: rand() * 6, size: 1.7 + rand() });
+    else
+      trees[i % 3]!.push({
+        ...p,
+        y: height(p.x, p.z) - 0.2,
+        angle: rand() * 6,
+        size: 2.2 + rand() * 3,
+      });
   }
   for (const land of plan.lands)
     if (land.kind === 'woodland')
@@ -394,7 +434,7 @@ export function furnish(
       color: shop ? [0.95, 0.5, 0.2] : [0.45, 0.24, 0.1],
     });
   }
-  return { things, garlands, trees, bare, parked, spill };
+  return { things, garlands, trees, bare, wild, parked, spill };
 }
 
 /** Fields under snow, quarries and pits: how the land around the town is used. */

@@ -1,11 +1,11 @@
 .at-day {
   position: absolute;
-  bottom: 106px;
+  bottom: 88px;
   left: 50%;
   transform: translateX(-50%);
   width: min(1070px, 94%);
   padding: 10px 17px 13px;
-  background: linear-gradient(110deg, #102641f7, #11203df5);
+  background: rgb(17 22 42 / 0.88);
   box-shadow: 0 16px 38px #07132b4d;
 }
 .at-day header,

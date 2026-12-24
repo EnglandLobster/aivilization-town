@@ -234,7 +234,7 @@ export class Traffic {
   }
   step(dt: number, hour: number) {
     this.clock += dt;
-    const want = Math.round(400 * bustle(hour));
+    const want = Math.round(350 * bustle(hour));
     if (this.cars.length < want)
       for (let i = 0; i < (this.cars.length < want / 3 ? want : 1); i++) this.spawn(true);
     for (const lane of this.lanes) {

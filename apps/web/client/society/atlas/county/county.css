@@ -1,17 +1,14 @@
 .ct-shell {
-  --bar: 64px;
+  --bar: 56px;
   position: fixed;
   inset: 0;
-  background: #0e1b32;
+  background: #0f1429;
   color: #eff6ff;
   font:
     14px/1.55 system-ui,
     'Noto Sans CJK SC',
     sans-serif;
   font-variant-numeric: tabular-nums;
-}
-.ct-shell .atlas {
-  top: var(--bar);
 }
 .ct-bar,
 .ct-bar strong,
@@ -31,16 +28,20 @@
   height: var(--bar);
   justify-content: space-between;
   padding: 0 24px;
-  background: #122542;
-  border-bottom: 1px solid #ffffff26;
+  background: linear-gradient(#0c1126f2, #0c1126b0 60%, #0c112600);
+  position: relative;
+  z-index: 3;
 }
 .ct-bar strong {
-  font-size: 18px;
-  letter-spacing: 0.1em;
+  font:
+    800 19px 'Noto Serif CJK SC',
+    'Songti SC',
+    serif;
+  letter-spacing: 0.14em;
 }
 .ct-bar strong svg,
 .ct-grid h2 svg {
-  color: #99f2dc;
+  color: #ffd08a;
 }
 .ct-bar nav {
   gap: 4px;
@@ -60,11 +61,11 @@
 }
 .ct-bar button:hover,
 .ct-paper button:hover {
-  background: #294761;
+  background: #ffe2b41f;
 }
 .ct-bar button[aria-pressed='true'] {
-  background: #9fe9d7;
-  color: #122842;
+  background: #ffd08a;
+  color: #35240c;
 }
 .ct-bar button svg,
 .ct-grid svg:not([viewBox='0 0 1000 700']) {
@@ -78,7 +79,7 @@
   overflow: auto;
 }
 .ct-grid > aside {
-  background: #132640;
+  background: #141a33;
   overflow: auto;
   scrollbar-width: thin;
 }

@@ -1,4 +1,7 @@
 import {
+  CanvasTexture,
+  MeshLambertMaterial,
+  SRGBColorSpace,
   Color,
   DirectionalLight,
   Fog,
@@ -32,7 +35,7 @@ import {
 import { Garage, Marks, Troupe, vehicleShape } from './figures';
 import { house, thing, type House } from './assets';
 import { groundwork, riverworks } from './ground';
-import { GroundLight, shared, winterLight } from './light';
+import { dress, GroundLight, shared, winterLight } from './light';
 import type { Lot, TownPlan } from './plan';
 import { Lens } from './post';
 import type { Traveller } from './residents';
@@ -45,11 +48,21 @@ import { Traffic } from './traffic';
 const pitch = 0.69;
 const lens = 24;
 /** All buildings of one kind, and what is known of their delivered model. */
-type Row = { scatter: Scatter; lots: Lot[]; model: House | undefined; asked: boolean };
+type Row = {
+  scatter: Scatter;
+  lots: Lot[];
+  model: House | undefined;
+  asked: boolean;
+  signs: Mesh[];
+};
 /** Metres from the middle of the view within which buildings are drawn in detail. */
 const detailed = 75;
 /** What is on a lot now: a building, or nothing yet. */
-export type Standing = { readonly building: Building | undefined; readonly real: boolean };
+export type Standing = {
+  readonly building: Building | undefined;
+  /** The recorded name that goes on its sign. Scenery has none. */
+  readonly name?: string;
+};
 
 /** Everything that is drawn of one town. It knows lots and lights, nothing of the record. */
 export class Stage {
@@ -72,6 +85,7 @@ export class Stage {
   private readonly fog = new Fog('#000', 1, 2);
   private readonly ground: GroundLight;
   private houses: Row[] = [];
+  private readonly names = new Map<string, string>();
   private readonly still: Scatter[] = [];
   private readonly troupe: Troupe;
   private readonly garage: Garage;
@@ -125,9 +139,12 @@ export class Stage {
       if (geometry) this.stand(new Scatter(whole, [plain(geometry)], cast), true);
     const dressing = furnish(plan, height, stops);
     this.stand(new Scatter(dressing.bare, [plain(bareTree())]));
+    this.stand(new Scatter(dressing.wild, [plain(bareTree())], true, 0));
     for (const [w, list] of dressing.garlands)
       this.stand(new Scatter(list, [plain(garland(w))], false));
-    dressing.trees.forEach((list, i) => this.stand(new Scatter(list, [plain(spruce(i))])));
+    dressing.trees.forEach((list, i) =>
+      this.stand(new Scatter(list, [{ ...plain(spruce(i)), from: 1.9 }, plain(spruce(i, true))])),
+    );
     for (const [id, list] of dressing.things) {
       const simple = simpler[id]?.();
       const layer = this.stand(new Scatter(list, simple ? [plain(simple)] : [], !small.has(id)));
@@ -204,11 +221,16 @@ export class Stage {
   }
   /** Puts up what stands on every lot; `fresh` ones grow out of the ground. */
   build(standing: (lot: Lot) => Standing, fresh: ReadonlySet<string>) {
-    for (const { scatter } of this.houses) scatter.dispose();
+    for (const row of this.houses) {
+      row.scatter.dispose();
+      row.signs.forEach(unhang);
+    }
+    this.names.clear();
     this.heights.clear();
     const groups = new Map<string, { one: Building | undefined; variant: number; lots: Lot[] }>();
     for (const lot of this.plan.lots) {
-      const { building: one } = standing(lot);
+      const { building: one, name } = standing(lot);
+      if (name) this.names.set(lot.id, name);
       const variant = one ? lot.variant % Math.max(one.variants, one.role ? 3 : 1) : 0;
       const key = one ? one.id + '/' + variant : 'empty/' + lot.w;
       const group = groups.get(key) ?? { one, variant, lots: [] };
@@ -235,7 +257,7 @@ export class Stage {
             size: one.w > 24 ? 1.5 : 0.8,
           });
       }
-      const row: Row = { scatter, lots, model: undefined, asked: false };
+      const row: Row = { scatter, lots, model: undefined, asked: false, signs: [] };
       if (one)
         void house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : '')).then(
           (model) => {
@@ -265,9 +287,17 @@ export class Stage {
     if (!row.lots.some((lot) => Math.hypot(lot.x - view.x, lot.z - view.z) < detailed * 1.4))
       return;
     row.asked = true;
-    void row.model.near().then(({ parts }) => {
+    void row.model.near().then(({ parts, sign }) => {
       if (!this.houses.includes(row)) return;
       row.scatter.dress([{ parts, from: 6, within: detailed }, { parts: row.model!.far() }]);
+      if (sign)
+        row.signs = row.lots.map((lot, i) => {
+          const board = new Mesh(sign, signboard(this.names.get(lot.id)));
+          pose(board.matrix, row.scatter.stands[i]!);
+          board.matrixAutoUpdate = false;
+          this.scene.add(board);
+          return board;
+        });
       this.shadowAt.x = 1e9;
     });
   }
@@ -388,17 +418,17 @@ export class Stage {
         .set(night)
         .lerp(tone.set(noon), day)
         .lerp(tone.set(sunset), dusk * 0.85);
-    blend('#a9bbe6', '#ffe9cd', '#ffa06a', this.sun.color);
-    this.sun.intensity = 0.7 + day * 2.35 + dusk * 0.5;
-    blend('#5b6da0', '#bdd2f3', '#8a92bd', this.sky.color);
+    blend('#a9bbe6', '#ffe3b8', '#ffa06a', this.sun.color);
+    this.sun.intensity = 0.7 + day * 4.5 + dusk * 0.5;
+    blend('#5b6da0', '#a9c6f5', '#8a92bd', this.sky.color);
     blend('#2c3148', '#98a3b8', '#665f70', this.sky.groundColor);
-    this.sky.intensity = 0.95 + day * 0.95;
+    this.sky.intensity = 0.95 + day * 0.5 + dusk * 0.12;
     blend('#151d33', '#b9c9e0', '#6c6d8d', this.fog.color);
     this.fog.near = this.distance * 1.12 + 60;
     this.fog.far = this.distance * 2.1 + 750;
     this.renderer.setClearColor(this.fog.color);
     const { look } = this.lens;
-    look.exposure.value = 1.18 - day * 0.32;
+    look.exposure.value = 1.18 - day * 0.26;
     look.strength.value = 0.1 + lamps * 0.3;
     look.cool.value.set(1 - lamps * 0.08, 1 - lamps * 0.01, 1 + lamps * 0.06);
     look.focus.value = 1 - this.aim.y;
@@ -466,6 +496,10 @@ export class Stage {
     for (const row of this.houses) {
       this.refine(row);
       row.scatter.show(view);
+      row.signs.forEach((board, i) => {
+        const lot = row.lots[i]!;
+        board.visible = view.scale >= 6 && Math.hypot(lot.x - view.x, lot.z - view.z) < detailed;
+      });
     }
     for (const pools of [troupe, garage, marks]) pools.begin();
     const buses = new Set<string>();
@@ -597,3 +631,35 @@ const coats = ['#d63029', '#255294', '#2e856c', '#dc7515', '#993674', '#50328a']
   const v = new Color(c);
   return [v.r, v.g, v.b] as const;
 });
+
+/** The board over a door: the recorded name in gold, or bare wood where there is none. */
+function signboard(name: string | undefined) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#2a1712';
+  ctx.fillRect(0, 0, 512, 96);
+  if (name) {
+    ctx.strokeStyle = '#b98a45';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(7, 7, 498, 82);
+    ctx.fillStyle = '#ffd98f';
+    ctx.font = "700 60px 'Noto Serif CJK SC', 'Songti SC', serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, 256, 51, 470);
+  }
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 4;
+  return dress(
+    new MeshLambertMaterial({ map, emissiveMap: map, emissive: name ? '#8a7a66' : '#000' }),
+  );
+}
+function unhang(board: Mesh) {
+  const material = board.material as MeshLambertMaterial;
+  material.map?.dispose();
+  material.dispose();
+  board.removeFromParent();
+}

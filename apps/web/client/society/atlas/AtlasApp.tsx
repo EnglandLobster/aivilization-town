@@ -434,15 +434,6 @@ export default function AtlasApp({ member }: { member: Member }) {
         </p>
       )}
       <header className="at-top">
-        <div className="at-brand at-glass">
-          <span>
-            <Snowflake />
-          </span>
-          <div>
-            <h1>{nameOf(member.town.id)}</h1>
-            <small>AIVILIZATION</small>
-          </div>
-        </div>
         <div className="at-stats at-glass">
           <button onClick={() => show('居民')}>
             <Users />
@@ -451,11 +442,7 @@ export default function AtlasApp({ member }: { member: Member }) {
             </span>
           </button>
           <section className="at-growth" aria-label="建镇以来">
-            <small>
-              建镇
-              <br />
-              以来
-            </small>
+            <small>建镇以来</small>
             {growth.map((topic) => (
               <button key={topic} aria-pressed={edition === topic} onClick={() => paper(topic)}>
                 <span>

@@ -183,8 +183,8 @@ export class Stage {
     this.crowd = new Crowd(plan);
     scene.add(this.troupe.group, this.garage.group, this.snow.points);
     const mark = new Sculpt();
-    mark.lathe('#fff', 0, 2.75, 0, 0, 0.34, 0.5, 6, { tint: true, glow: 0.75 });
-    mark.lathe('#fff', 0, 3.25, 0, 0.34, 0, 0.36, 6, { tint: true, glow: 0.75 });
+    mark.lathe('#fff', 0, 2.75, 0, 0, 0.34, 0.5, 6, { tint: true, glow: 1 });
+    mark.lathe('#fff', 0, 3.25, 0, 0.34, 0, 0.36, 6, { tint: true, glow: 1 });
     for (let i = 0; i < 20; i++) {
       const [a, b] = [(i / 20) * Math.PI * 2, ((i + 1) / 20) * Math.PI * 2];
       const at = (t: number, r: number): [number, number, number] => [
@@ -418,9 +418,9 @@ export class Stage {
         .set(night)
         .lerp(tone.set(noon), day)
         .lerp(tone.set(sunset), dusk * 0.85);
-    blend('#a9bbe6', '#ffe3b8', '#ffa06a', this.sun.color);
+    blend('#a9bbe6', '#ffe3b8', '#ffb48a', this.sun.color);
     this.sun.intensity = 0.7 + day * 4.5 + dusk * 0.5;
-    blend('#5b6da0', '#a9c6f5', '#8a92bd', this.sky.color);
+    blend('#5b6da0', '#a9c6f5', '#8794c4', this.sky.color);
     blend('#2c3148', '#98a3b8', '#665f70', this.sky.groundColor);
     this.sky.intensity = 0.95 + day * 0.5 + dusk * 0.12;
     blend('#151d33', '#b9c9e0', '#6c6d8d', this.fog.color);
@@ -489,7 +489,10 @@ export class Stage {
     this.illuminate(time);
     this.grow();
     const step = Math.min(dt, 0.1);
-    this.traffic.step(step, this.hour);
+    this.traffic.step(step, this.hour, [
+      ...this.crowd.crossing(),
+      ...[...people.values()].filter((p) => !p.bus && p.walked > 0),
+    ]);
     this.crowd.step(step, this.hour);
     const { view, troupe, garage, marks } = this;
     for (const layer of this.still) layer.show(view);

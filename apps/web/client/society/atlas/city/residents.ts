@@ -136,12 +136,22 @@ export function journeysOf(plan: TownPlan, map: AtlasMap) {
       }
     }
     if (centre.length < 2) return undefined;
+    // The two sides of a bend meet on the corner of the pavement, not somewhere on the crossing.
     const points: P[] = centre.map((p, i) => {
       const a = centre[Math.max(0, i - 1)]!,
-        b = centre[Math.min(centre.length - 1, i + 1)]!,
-        l = Math.hypot(b.x - a.x, b.z - a.z) || 1,
-        off = aside(p.kind, ride);
-      return { x: p.x - ((b.z - a.z) / l) * off, z: p.z + ((b.x - a.x) / l) * off };
+        b = centre[Math.min(centre.length - 1, i + 1)]!;
+      const way = (from: P, to: P) => {
+        const l = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+        return { x: (to.x - from.x) / l, z: (to.z - from.z) / l };
+      };
+      const before = a === p ? way(p, b) : way(a, p),
+        after = b === p ? before : way(p, b);
+      const across = 1 + before.x * after.x + before.z * after.z,
+        off = aside(p.kind, ride) / Math.max(0.5, across);
+      return {
+        x: p.x - (before.z + after.z) * off,
+        z: p.z + (before.x + after.x) * off,
+      };
     });
     if (!ride) {
       const start = lotOf(ids[0]!),
@@ -197,12 +207,16 @@ export function whereabouts(plan: TownPlan, journeys: Journeys, people: TownAtla
     }
     const n = seats.get(lot.id) ?? 0;
     seats.set(lot.id, n + 1);
-    const across = (((n * 1.7) % (lot.w - 2)) - lot.w / 2 + 1) * (n % 2 ? -1 : 1),
-      out = 0.4 + Math.floor((n * 1.7) / (lot.w - 2)) * 0.9;
+    // They stand about in loose rows on the pavement before the place, nobody quite in line.
+    const jitter = (k: number) => ((seed(id + k) % 100) / 100 - 0.5) * 0.9;
+    const wide = Math.max(3, Math.floor((lot.w - 3) / 1.9)),
+      row = Math.floor(n / wide);
+    const across = ((((n * 7) % wide) + 0.5) / wide - 0.5) * (lot.w - 3) + jitter(1),
+      out = 0.2 + row * 1.25 + jitter(2) * 0.8;
     outside.set(id, {
       x: lot.door.x + Math.cos(lot.angle) * across + Math.sin(lot.angle) * out,
       z: lot.door.z - Math.sin(lot.angle) * across + Math.cos(lot.angle) * out,
-      angle: lot.angle + ((seed(id) % 9) - 4) / 5,
+      angle: lot.angle + (seed(id) % 63) / 10,
       walked: 0,
     });
   }

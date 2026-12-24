@@ -232,10 +232,12 @@
 }
 @media (max-width: 840px) {
   .atlas .at-wire {
-    bottom: 88px;
-    left: 56px;
-    max-width: calc(100vw - 78px);
-    font-size: 12px;
+    top: auto;
+    bottom: 92px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    transform: none;
   }
   .at-wire:has(~ .at-day),
   .at-wire:has(~ .at-map-key),
@@ -244,10 +246,6 @@
     top: 68px;
     left: auto;
     right: 10px;
-  }
-  .at-wire:has(~ .at-ticker) {
-    top: auto;
-    bottom: calc(42dvh + 96px);
   }
   .pv header > strong,
   .pv header > svg {

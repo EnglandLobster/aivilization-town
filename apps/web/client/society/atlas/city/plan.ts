@@ -523,11 +523,15 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     };
   };
   const taken = new Set<string>();
+  /** Along one side of the square, as near to `shift` as there is room. */
   const onto = (id: string, one: Building, side: 'back' | 'west' | 'east', shift: number) => {
-    const box = facing(one, side, shift);
-    if (!ground.free(box)) return;
-    settle(id, one, box);
-    taken.add(id);
+    for (const step of [0, -2, 2, -4, 4, -6, 6, -9, 9]) {
+      const box = facing(one, side, shift + step);
+      if (!ground.free(box)) continue;
+      settle(id, one, box);
+      taken.add(id);
+      return;
+    }
   };
   const named = (kind: string) =>
     map.places.find(

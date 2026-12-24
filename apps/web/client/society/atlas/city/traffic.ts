@@ -39,6 +39,8 @@ type Car = {
   /** On the junction itself: metres along the turn. */
   crossing: boolean;
   waited: number;
+  /** Steps it will still stand for somebody in front of it. */
+  patience: number;
   x: number;
   z: number;
   angle: number;
@@ -199,6 +201,7 @@ export class Traffic {
         turn: undefined,
         crossing: false,
         waited: 0,
+        patience: 260,
         x: 0,
         z: 0,
         angle: 0,
@@ -232,7 +235,21 @@ export class Traffic {
     hold.cars.add(car);
     return true;
   }
-  step(dt: number, hour: number) {
+  /** Somebody on foot right in front of a car. After a while it edges past whoever stays there. */
+  private someoneAhead(car: Car, feet: readonly P[]): boolean {
+    const sin = Math.sin(car.angle),
+      cos = Math.cos(car.angle);
+    const blocked = feet.some((p) => {
+      const dx = p.x - car.x,
+        dz = p.z - car.z,
+        ahead = dx * sin + dz * cos - car.length / 2;
+      return ahead > -0.5 && ahead < 2.4 + car.v * 0.9 && Math.abs(dx * cos - dz * sin) < 1.6;
+    });
+    car.patience = blocked ? Math.max(0, car.patience - 1) : Math.min(260, car.patience + 1);
+    return blocked && car.patience > 0;
+  }
+  /** `feet` are those who are on the carriageway just now. */
+  step(dt: number, hour: number, feet: readonly P[]) {
     this.clock += dt;
     const want = Math.round(350 * bustle(hour));
     if (this.cars.length < want)
@@ -257,6 +274,7 @@ export class Traffic {
           }
         }
         if (!turn) hold = left;
+        if (this.someoneAhead(car, feet)) hold = Math.min(hold, 0);
         gap = Math.min(gap, hold + 1.6);
         // Intelligent-driver model: ease off for the gap in front, pull away when it opens.
         const safe = 1.7 + Math.max(0, car.v * 1.1);
@@ -282,8 +300,11 @@ export class Traffic {
       if (!car.crossing) continue;
       const turn = car.turn!;
       const limit = turn.bend > 0.6 ? 4.6 : car.lane.speed * car.pace;
-      car.v += Math.max(-3, Math.min(2, limit - car.v)) * dt;
-      car.s += Math.max(1.2, car.v) * dt;
+      const stop = this.someoneAhead(car, feet);
+      car.v = stop
+        ? Math.max(0, car.v - 9 * dt)
+        : car.v + Math.max(-3, Math.min(2, limit - car.v)) * dt;
+      car.s += (stop ? car.v : Math.max(1.2, car.v)) * dt;
       if (car.s >= turn.path.length) {
         const from = car.lane;
         from.cars.splice(from.cars.indexOf(car), 1);

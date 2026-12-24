@@ -295,6 +295,10 @@ export class Crowd {
       if (seen(l)) troupe.add(l.kind, close, { ...l, walked: l.phase, walks: l.wait <= 0 });
     }
   }
+  /** Whoever is off the pavement, crossing. */
+  crossing(): P[] {
+    return this.walkers.slice(0, this.count).filter((w) => w.way.length > 0 && !w.inside);
+  }
   /** Whether a passer-by stands at a point of the ground. */
   near(p: P): boolean {
     const close = (q: P) => Math.hypot(q.x - p.x, q.z - p.z) < 1.1;

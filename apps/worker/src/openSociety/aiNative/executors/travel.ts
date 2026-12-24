@@ -179,7 +179,9 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
       '没有说要去哪个镇。',
       '补上 to_town_id；有车去的镇见 query_table(topic="places")。',
     );
-  if (kind === 'settle' && cash !== undefined)
+  // Where nobody can move away, that is the answer, not how to ask for it.
+  const canMove = input.manifest.townDefinition?.civ?.migration?.migration !== undefined;
+  if (canMove && kind === 'settle' && cash !== undefined)
     return aiErr(
       'settling-takes-everything',
       '迁走是把手里的钱和东西全部带走，不用填 amount_yuan。',

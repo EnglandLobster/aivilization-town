@@ -207,7 +207,7 @@ export function decideLienRegistration(input: {
   if (!(PROPERTY_LIEN_KINDS as readonly string[]).includes(input.lien.kind))
     return refuse('property:lien-kind');
   if (record.liens.some((lien) => lien.lienId === input.lien.lienId))
-    return refuse('property:duplicate-lien');
+    return refuse(refusal('property:pledged-already'));
   // It answers for one debt at a time: whoever holds a second pledge could never take it.
   if (
     record.liens.some((lien) => lien.shareOf === undefined || lien.shareOf === input.lien.shareOf)

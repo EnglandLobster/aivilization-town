@@ -74,14 +74,17 @@ function holdingOf(
     ...(definition.society.housing.assignment.permit?.homes ?? []),
     ...builtPlaces(world),
   ];
-  const place = places.find((one) => asset.id === one.locationId || asset.id === one.parcelId);
+  // One house may be held by several families, each with a title to their part.
+  const parcels = new Set([
+    asset.id,
+    ...places.filter((one) => one.locationId === asset.id).map(({ parcelId }) => parcelId),
+  ]);
   const records = propertyRegistryOf(world).records;
   const titles = Object.values(records)
     .filter(
       (record) =>
         record.propertyId === asset.id ||
-        (record.parcelId === (place?.parcelId ?? asset.id) &&
-          record.rightKind === 'building-title'),
+        (record.rightKind === 'building-title' && parcels.has(record.parcelId)),
     )
     .flatMap((record) => {
       const holderId = accountOf(record.holderId);

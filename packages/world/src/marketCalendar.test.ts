@@ -86,7 +86,7 @@ describe('market-calendar-v1 lunar calendar', () => {
     });
   });
 
-  test('market days follow the lunar 1/4/7 cycle', () => {
+  test('逢一四七 comes three times in each ten days of the lunar month', () => {
     expect(isMarketDayIndex(SCHEDULE, dayOf('2025-01-01'))).toBe(false); // 腊月初二
     expect(isMarketDayIndex(SCHEDULE, dayOf('2025-01-03'))).toBe(true); // 腊月初四
     expect(isMarketDayIndex(SCHEDULE, dayOf('2025-01-06'))).toBe(true); // 腊月初七
@@ -94,7 +94,12 @@ describe('market-calendar-v1 lunar calendar', () => {
     expect(isMarketDayIndex(SCHEDULE, dayOf('2025-07-25'))).toBe(true); // 闰六月初一，仍按农历日号逢一
     const facts = marketDayFactsAt(SCHEDULE, dayOf('2025-01-02') * DAY, DAY);
     expect(facts?.isMarketDay).toBe(false);
-    expect(facts?.nextMarketDay).toMatchObject({ lunarText: '腊月初四', daysUntil: 1 });
+    const month = Array.from({ length: 30 }, (_, i) => dayOf('2025-01-29') + i); // 正月, 30 days
+    expect(month.flatMap((day, i) => (isMarketDayIndex(SCHEDULE, day) ? [i + 1] : []))).toEqual([
+      1, 4, 7, 11, 14, 17, 21, 24, 27,
+    ]);
+    // In the days of the town, the soonest first.
+    expect(facts?.nextMarketDays.map(({ dayNumber }) => dayNumber)).toEqual([3, 6, 10, 13]);
   });
 
   test('festival windows change demand before, on and after the day', () => {

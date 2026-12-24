@@ -25,10 +25,11 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
     {
       key: 'market.days',
       label: '集日（农历逢几）',
-      description: '农历每月哪几天赶集；例：[1,4,7] 表示逢一、四、七。',
+      description:
+        '农历日子的末位是几就赶集，每旬都算；例：[1,4,7] 是逢一四七：初一、初四、初七、十一、十四、十七、廿一、廿四、廿七。10 表示逢十。',
       kind: 'integer-list',
       defaultValue: [1, 4, 7],
-      bounds: { min: 1, max: 30, minItems: 1, maxItems: 7 },
+      bounds: { min: 1, max: 10, minItems: 1, maxItems: 7 },
       changeBy: 'mayor',
     },
     {

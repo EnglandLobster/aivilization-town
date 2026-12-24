@@ -104,6 +104,6 @@ export const ROSTER: Readonly<
       ? []
       : [
           entry('今天是农历几号（集日按农历排）', /today=[^|]*农历/u),
-          entry('下一个集日', 'market_day'),
+          entry('下几次集日是第几天', /next_market_days=第 \d+ 天/u),
         ],
 };

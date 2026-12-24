@@ -99,7 +99,7 @@ export const MARKET_RULE_KEYS = {
 export type MarketCalendarSchedule = {
   readonly terms: MarketCalendarTerms;
   readonly rules: {
-    /** Lunar day-of-month numbers that are market days (e.g. [1, 4, 7] = 逢一、四、七). */
+    /** What a market day's lunar date ends in: [1, 4, 7] is 逢一四七, nine days a month; 10 is 逢十. */
     readonly marketLunarDays: readonly number[];
     /** Map places where temporary stalls open on market days. */
     readonly marketPlaces: readonly string[];
@@ -735,7 +735,10 @@ export function isMarketDayIndex(
   dayIndex: number,
 ): boolean {
   const lunar = lunarDateOnDayIndex(schedule.terms, dayIndex);
-  return lunar !== undefined && schedule.rules.marketLunarDays.includes(lunar.day);
+  return (
+    lunar !== undefined &&
+    schedule.rules.marketLunarDays.some((day) => (lunar.day - day) % 10 === 0)
+  );
 }
 
 /** Occurrence ordinal of one festival in a lunar/solar year. */
@@ -877,6 +880,28 @@ export function festivalFactsOnDayIndex(
   return { active, next };
 }
 
+const MARKET_DAYS_AHEAD = 4;
+
+/** The next few market days after a town day index, the soonest first. */
+function marketDaysAfter(
+  schedule: MarketCalendarSchedule,
+  dayIndex: number,
+): MarketDayFacts['nextMarketDays'] {
+  const next: MarketDayFacts['nextMarketDays'][number][] = [];
+  // Any day of the ten comes round within a lunar month and ten days.
+  for (let offset = 1; offset <= 40 && next.length < MARKET_DAYS_AHEAD; offset += 1) {
+    const lunar = lunarDateOnDayIndex(schedule.terms, dayIndex + offset);
+    if (lunar === undefined || !isMarketDayIndex(schedule, dayIndex + offset)) continue;
+    next.push({
+      dayIndex: dayIndex + offset,
+      dayNumber: dayIndex + offset + 1,
+      lunarText: lunar.text,
+      daysUntil: offset,
+    });
+  }
+  return next;
+}
+
 export type MarketDayFacts = {
   readonly dayIndex: number;
   readonly dayNumber: number;
@@ -884,14 +909,13 @@ export type MarketDayFacts = {
   readonly lunar: LunarDate;
   readonly lunarText: string;
   readonly isMarketDay: boolean;
-  readonly nextMarketDay:
-    | {
-        readonly dayIndex: number;
-        readonly dayNumber: number;
-        readonly lunarText: string;
-        readonly daysUntil: number;
-      }
-    | undefined;
+  /** The next few after today, the soonest first. */
+  readonly nextMarketDays: readonly {
+    readonly dayIndex: number;
+    readonly dayNumber: number;
+    readonly lunarText: string;
+    readonly daysUntil: number;
+  }[];
   readonly marketPlaces: readonly string[];
   readonly stallFeeCents: number;
   readonly usualDayCrowd: number;
@@ -912,19 +936,6 @@ export function marketDayFactsAt(
   const lunar = lunarDateOnDayIndex(terms, dayIndex);
   if (solarDate === undefined || lunar === undefined) return undefined;
   const isMarketDay = isMarketDayIndex(schedule, dayIndex);
-  let nextMarketDay: MarketDayFacts['nextMarketDay'];
-  for (let offset = 1; offset <= 40; offset += 1) {
-    if (!isMarketDayIndex(schedule, dayIndex + offset)) continue;
-    const nextLunar = lunarDateOnDayIndex(terms, dayIndex + offset);
-    if (nextLunar === undefined) break;
-    nextMarketDay = {
-      dayIndex: dayIndex + offset,
-      dayNumber: dayIndex + offset + 1,
-      lunarText: nextLunar.text,
-      daysUntil: offset,
-    };
-    break;
-  }
   return {
     dayIndex,
     dayNumber: dayIndex + 1,
@@ -932,7 +943,7 @@ export function marketDayFactsAt(
     lunar,
     lunarText: lunar.text,
     isMarketDay,
-    nextMarketDay,
+    nextMarketDays: marketDaysAfter(schedule, dayIndex),
     marketPlaces: schedule.rules.marketPlaces,
     stallFeeCents: schedule.rules.stallFeeCents,
     usualDayCrowd: schedule.rules.usualDayCrowd,
@@ -1242,7 +1253,12 @@ export function planMarketStallOpen(input: {
   const rules = schedule.rules;
   // The day first: nobody is sent to the market on a day it is not held.
   if (!isMarketDayIndex(schedule, input.dayIndex))
-    return { accepted: false, reason: refusal('market:not-a-market-day') };
+    return {
+      accepted: false,
+      reason: refusal('market:not-a-market-day', {
+        next: marketDaysAfter(schedule, input.dayIndex).map(({ dayNumber }) => dayNumber),
+      }),
+    };
   if (!rules.marketPlaces.includes(input.placeId))
     return {
       accepted: false,

@@ -769,10 +769,10 @@ const WORDS: Dictionary = {
     message: '摆摊要人在集市。',
     next: goThere(placeId),
   }),
-  'market:not-a-market-day': {
+  'market:not-a-market-day': ({ next }) => ({
     message: '今天不是集日，不能摆摊。',
-    next: '集日见 query_table(topic="calendar")。',
-  },
+    next: `下几次集日：${next.map((day) => `第 ${day} 天`).join('、')}。`,
+  }),
   'market:stall-already-open': { message: '你的摊子已经支起来了。' },
   'market:stall-window': { message: '现在不是摆摊的时段。' },
   ...same(

@@ -214,13 +214,11 @@ export function queryCalendar(input: AiQueryInput) {
       ? {}
       : {
           today: `第 ${facts.dayNumber} 天，${facts.solarDate}，农历${facts.lunarText}`,
-          marketDays: `农历逢 ${schedule.rules.marketLunarDays.join('、')} 是集日`,
+          marketDays: `农历日子的末位是 ${schedule.rules.marketLunarDays.map((day) => day % 10).join('、')} 的都是集日，每旬都有`,
           isMarketDay: facts.isMarketDay,
-          ...(facts.nextMarketDay === undefined
-            ? {}
-            : {
-                nextMarketDay: `第 ${facts.nextMarketDay.dayNumber} 天（农历${facts.nextMarketDay.lunarText}）`,
-              }),
+          nextMarketDays: facts.nextMarketDays
+            .map((day) => `第 ${day.dayNumber} 天（农历${day.lunarText}）`)
+            .join('、'),
           stallPlaces: facts.marketPlaces.map((id) => ({ id, name: placeNameOf(state, id) })),
           stallFeeYuan: centsToYuan(facts.stallFeeCents),
           openStalls: Object.values(readMarketDayState(w)?.stalls ?? {}).filter(
@@ -229,7 +227,7 @@ export function queryCalendar(input: AiQueryInput) {
           ...(facts.festival.next === undefined
             ? {}
             : {
-                nextFestival: `${facts.festival.next.name}，还有 ${facts.festival.next.daysUntil} 天`,
+                nextFestival: `${facts.festival.next.name}，第 ${facts.dayNumber + facts.festival.next.daysUntil} 天，还有 ${facts.festival.next.daysUntil} 天`,
               }),
         }),
   };

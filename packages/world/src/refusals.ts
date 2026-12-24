@@ -49,7 +49,8 @@ declare module '@aivilization/sim-core' {
     'land-grant:homestead-local-household-only': null;
     'leave your local job before departing for out-of-town work': null;
     'market:insufficient-funds': null;
-    'market:not-a-market-day': null;
+    /** The town days of the next few. */
+    'market:not-a-market-day': { readonly next: readonly number[] };
     'market:not-a-market-place': { readonly placeIds: readonly string[] };
     'market:not-at-place': { readonly placeId: string };
     'market:stall-already-open': null;

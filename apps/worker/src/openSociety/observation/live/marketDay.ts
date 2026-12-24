@@ -54,7 +54,7 @@ export function observationMarketDay(
     marketDayCrowd: facts.marketDayCrowd,
     openStalls: active.length,
     stallPlaces: active.map((s) => s.placeId),
-    ...(facts.nextMarketDay === undefined ? {} : { nextMarketDay: facts.nextMarketDay }),
+    ...(facts.nextMarketDays[0] === undefined ? {} : { nextMarketDay: facts.nextMarketDays[0] }),
     crowd,
     ...(facts.festival.active[0] === undefined
       ? {}

@@ -1415,16 +1415,6 @@ function applyWorldEventUnobserved(
       });
       const beforePool = projection.marketPools[tradePoolKey];
       const afterPool = event.payload.poolAfter;
-      const quantities = [
-        event.payload.commodityQuantity,
-        event.payload.currencyQuantity,
-        event.payload.moneySupplyDelta,
-        afterPool?.commodityReserve,
-        afterPool?.currencyReserve,
-      ];
-      const strictPoolProof = false;
-      if (strictPoolProof && (!beforePool || quantities.some((n) => !Number.isFinite(n))))
-        throw Error('invalid-trade-event');
       const near = (a: number, b: number) =>
         Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
       const buy = event.payload.side === 'buy';

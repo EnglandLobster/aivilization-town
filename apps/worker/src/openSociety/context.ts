@@ -440,7 +440,6 @@ export function buildOpenResidentContext(
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
   const pendingRequests = pendingFound;
-  const featureOperations = undefined;
   const context = {
     memoryVersion: 'resident-memory-v2' as const,
     ...(without.length === 0 ? {} : { without }),
@@ -459,7 +458,6 @@ export function buildOpenResidentContext(
       ? {}
       : { intentionsVersion: 'resident-intentions-v1' as const }),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
-    ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),

@@ -40,20 +40,6 @@ export type SectorTaxChargedPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/**
- * One tracked batch a port export moved: a consumed tracked batch or a batch that spoiled at the
- * touch. The quantity a trade moves beyond these is untracked inventory. Absent on an old trade
- * fact, which moved only the commodity total.
- */
-export type PortBatchMovement = {
-  readonly type: 'PerishableBatchConsumed' | 'BatchSpoiled';
-  readonly batchId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly at: number;
-  readonly ownerId: string;
-};
-
 /** A port v3 trade settled (outside-port-v3). */
 export type PortTradeSettledPayload = {
   /** The resident or enterprise whose balance and inventory moved. */
@@ -68,11 +54,6 @@ export type PortTradeSettledPayload = {
   readonly total: number;
   readonly at: number;
   readonly counterparty: 'outside';
-  /**
-   * The tracked batches an export moved in the same atomic commit. Absent for imports and for an
-   * export committed before batch-aware delivery; replay then moves only the commodity total.
-   */
-  readonly batchMovements?: readonly PortBatchMovement[];
   /** The balanced transfer of cash across the boundary; the BoP classifier reads it. */
   readonly transaction?: AccountingTransaction;
 };

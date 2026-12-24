@@ -25,7 +25,7 @@ import {
   type RefusalReason,
   reasonOfError,
 } from '@aivilization/sim-core';
-import type { W1EventOf, PortBatchMovement } from '../w1Events';
+import type { W1EventOf } from '../w1Events';
 import { type LienPort } from '../ports';
 import { ownsAlone } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
@@ -175,8 +175,6 @@ export function handleAgentTradePortCommand(input: {
 
   const quote = decision.quote;
   const ownerId = payload.asEnterpriseId ?? input.command.actorId;
-  let batchMovements: readonly PortBatchMovement[] = [];
-  let spoiled = 0;
   if (payload.direction === 'import') {
     if (actor.balance < quote.total)
       return {
@@ -189,13 +187,13 @@ export function handleAgentTradePortCommand(input: {
       };
   } else {
     const available = getInventoryQuantity(actor.inventory, payload.commodity);
-    if (available - spoiled < payload.quantity - 1e-9)
+    if (available < payload.quantity - 1e-9)
       return {
         status: 'rejected',
         reason: refusal('goods-short', {
           commodity: payload.commodity,
           required: payload.quantity,
-          available: available - spoiled,
+          available,
         }),
         remaining: quote.remaining,
       };
@@ -235,7 +233,6 @@ export function handleAgentTradePortCommand(input: {
       total: quote.total,
       at,
       counterparty: 'outside',
-      ...(batchMovements.length === 0 ? {} : { batchMovements }),
       transaction,
     },
   });
@@ -244,19 +241,6 @@ export function handleAgentTradePortCommand(input: {
     event,
     port: { ...input.port, book: withPortTrade(input.port.book, trade) },
   };
-}
-
-/**
- * Apply the tracked batches an export moved. A consumed batch is already counted in the commodity
- * total the trade removes, so it carries `inventoryDelta: false`; a batch that spoiled at the touch
- * is an extra physical loss and is removed from the resident's inventory here as well.
- */
-function applyPortBatchMovements(
-  projection: WorldProjection,
-  ownerId: string,
-  movements: readonly PortBatchMovement[],
-): WorldProjection {
-  throw new Error('port-trade-batches-without-process-state');
 }
 
 /**
@@ -276,8 +260,6 @@ export function applyPortTradeSettled(
   const sign = payload.direction === 'import' ? -1 : 1;
   const delta = sign * payload.total;
   assertMoneySupplyDelta({ transaction, moneySupplyDelta: delta });
-  if (payload.direction === 'import' && payload.batchMovements !== undefined)
-    throw new Error('port-trade-import-with-batch-movements');
 
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
@@ -288,7 +270,7 @@ export function applyPortTradeSettled(
       payload.direction === 'import'
         ? addInventory(enterprise.inventory, payload.commodity, payload.quantity)
         : removeInventory(enterprise.inventory, payload.commodity, payload.quantity);
-    const moved = {
+    return {
       ...projection,
       moneySupply: projection.moneySupply + delta,
       enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
@@ -297,9 +279,6 @@ export function applyPortTradeSettled(
         inventory,
       }),
     };
-    return payload.batchMovements === undefined || payload.batchMovements.length === 0
-      ? moved
-      : applyPortBatchMovements(moved, payload.asEnterpriseId, payload.batchMovements);
   }
 
   const agent = projection.agents[actorId];
@@ -310,12 +289,9 @@ export function applyPortTradeSettled(
     payload.direction === 'import'
       ? addInventory(agent.inventory, payload.commodity, payload.quantity)
       : removeInventory(agent.inventory, payload.commodity, payload.quantity);
-  const moved = {
+  return {
     ...projection,
     moneySupply: projection.moneySupply + delta,
     agents: cowSet('agents', projection.agents, actorId, { ...agent, balance, inventory }),
   };
-  return payload.batchMovements === undefined || payload.batchMovements.length === 0
-    ? moved
-    : applyPortBatchMovements(moved, actorId, payload.batchMovements);
 }

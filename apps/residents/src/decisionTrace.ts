@@ -135,7 +135,6 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
 
   const turnTimes = new Map<string, { start: number; end?: number }>();
   const spaces = new Map<string, SpacePermission>();
-  const groups = new Map<string, GroupPermission>();
 
   forEachCommittedRecord(root, (commit) => {
     for (const turn of commit.turns ?? []) {

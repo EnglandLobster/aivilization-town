@@ -165,10 +165,6 @@ function factsOfCommit(
   commit: Pick<OpenSocietyCommit, 'sequence' | 'at'> & OpenSocietyEffects,
 ): Map<string, ReviewFactRecord> {
   const records = new Map<string, ReviewFactRecord>();
-  const careCharges: WorldEvent[] = [];
-  for (const event of commit.worldEvents ?? []) {
-  }
-
   for (const event of commit.worldEvents ?? []) {
     switch (event.type) {
       case 'ResidentCommerceCommitted':
@@ -213,20 +209,18 @@ function factsOfCommit(
       }
       case 'MedicalTreatmentCharged':
         // A household care advance is a third-party payment, not a consultation by the payer; it
-        // never becomes the payer's reviewable medical fact. A facility care charge already
-        // describes the same visit; only fall back when there is none.
+        // never becomes the payer's reviewable medical fact.
         if (event.payload.reason === 'household-care-payment') break;
-        if (careCharges.length === 0)
-          add(
-            records,
-            medicalFact(
-              event.id,
-              event.payload.agentId,
-              'public-service:healthcare',
-              'public',
-              event.occurredAt,
-            ),
-          );
+        add(
+          records,
+          medicalFact(
+            event.id,
+            event.payload.agentId,
+            'public-service:healthcare',
+            'public',
+            event.occurredAt,
+          ),
+        );
         break;
       case 'ResidentPublicGovernanceCommitted': {
         for (const governanceEvent of event.payload.events) {

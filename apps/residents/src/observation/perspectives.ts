@@ -91,7 +91,6 @@ function wake(directory: string | undefined, id: string, turn: string, end: Clos
 function correspondence(commits: Records, id: string, at: number) {
   const evidence: WitnessLine[] = [];
   const closed = new Map<string, Close>();
-  const group = new Map<string, { authorId: string; content: string }>();
   for (const c of commits) {
     if (c.at > at) continue;
     const add = (source: string, text: string, self = false, recordId?: string) => {

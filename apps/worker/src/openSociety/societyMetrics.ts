@@ -1,3 +1,4 @@
+import type { ResidentLaborPayload } from '@aivilization/world';
 import { accountingTransactions, createMoneyTracer, RETURNED } from './moneyTrace';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from './state';
 import { createSocietyDrivers } from './societyDrivers';
@@ -137,10 +138,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const commitDelta = new Map<string, number>();
   const unattributed: Bag = {};
   const produced: Record<string, Bag> = {};
-  const completedBatches = new Set<string>();
   const ordersSeen = new Set<string>();
   const ordersCompleted = new Set<string>();
-  let jointBatches = 0;
   const structures: Record<string, Bag> = Object.fromEntries(
     Object.keys(STRUCTURE_CAPABILITIES).map((group) => [group, {}]),
   );
@@ -219,6 +218,12 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     const type = str(event.type) ?? 'unknown';
     const p = record(event.payload) ?? {};
     const at = num(event.occurredAt) || commitAt;
+    if (type === 'ResidentLaborCommitted') {
+      const { labor, made } = p as Partial<ResidentLaborPayload>;
+      for (const [product, units] of Object.entries(made?.produced ?? {}))
+        if (labor !== undefined && units > 0)
+          add((produced[labor.session.actorId] ??= {}), product, units);
+    }
     // A newcomer is a resident from the event that brings them, so their starting cash (an
     // accounting inflow from the external sector, traced below) is their first inflow.
     if (type === 'ResidentMovedIn' && str(p.residentId) !== undefined) {
@@ -598,8 +603,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
             }
           : {}),
         production: {
-          completedBatches: completedBatches.size,
-          jointBatches,
           distinctProducts: new Set(Object.values(produced).flatMap((bag) => Object.keys(bag)))
             .size,
           meanTopShare: specialization.length

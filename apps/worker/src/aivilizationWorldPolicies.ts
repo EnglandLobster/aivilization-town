@@ -51,7 +51,6 @@ export function createAivilizationWorldCommandPolicies(
         1 + effectiveKnowledgeThreshold * wage.knowledgePremiumPerEducationPoint,
       shortTermAdjustment: wage.shortTermAdjustment,
       maxShortTermAdjustment: wage.maxShortTermAdjustment,
-      missingMarketPriceIndexStrategy: wage.missingMarketPriceIndexStrategy,
     });
   };
 }

@@ -7,7 +7,6 @@ import {
   type SortedEducationScores,
 } from '@aivilization/society';
 import {
-  latestMarketPriceIndex,
   populationEducationScores as projectionEducationScores,
   sortedPopulationEducationScores,
   type WorldCommandPolicies,
@@ -21,7 +20,6 @@ export type ProjectionBackedWagePolicyInput = {
   readonly knowledgePremium: KnowledgePremiumFunction;
   readonly shortTermAdjustment?: number;
   readonly maxShortTermAdjustment?: number;
-  readonly missingMarketPriceIndexStrategy?: 'error' | 'neutral';
 };
 
 /** The occupation catalog is the base policies' own. */
@@ -35,10 +33,6 @@ export type ProjectionBackedWorldCommandPoliciesInput = Omit<
 export function createProjectionBackedWageCalculator(
   input: ProjectionBackedWagePolicyInput,
 ): (occupationName: string) => number {
-  const overallPriceChangeRatio = resolveLatestOverallPriceChangeRatio(
-    input.projection,
-    input.missingMarketPriceIndexStrategy ?? 'error',
-  );
   // Read when a dynamic wage is asked for, so a town nobody lives in (yet) still has policies.
   // Sorted once per world revision and shared by every wage read against it.
   let populationEducationScores: SortedEducationScores | undefined;
@@ -53,7 +47,6 @@ export function createProjectionBackedWageCalculator(
     if (occupation.wageRegime === 'static') {
       return calculateStaticWage({
         occupationName,
-        overallPriceChangeRatio,
         catalog,
       });
     }
@@ -64,7 +57,6 @@ export function createProjectionBackedWageCalculator(
     return calculateDynamicWage({
       occupationName,
       populationEducationScores,
-      overallPriceChangeRatio,
       shortTermAdjustment,
       maxShortTermAdjustment,
       knowledgePremium: input.knowledgePremium,
@@ -107,9 +99,6 @@ export function createProjectionBackedWorldCommandPolicies(
       ...(input.maxShortTermAdjustment === undefined
         ? {}
         : { maxShortTermAdjustment: input.maxShortTermAdjustment }),
-      ...(input.missingMarketPriceIndexStrategy === undefined
-        ? {}
-        : { missingMarketPriceIndexStrategy: input.missingMarketPriceIndexStrategy }),
     }),
     ...(input.basePolicies.jobApplication === undefined
       ? {}
@@ -130,25 +119,4 @@ function extractPopulationEducationScores(projection: WorldProjection): readonly
   }
 
   return scores;
-}
-
-function resolveLatestOverallPriceChangeRatio(
-  projection: WorldProjection,
-  missingMarketPriceIndexStrategy: 'error' | 'neutral',
-): number {
-  const firstIndex = projection.marketPriceIndices[0];
-  if (firstIndex === undefined) {
-    if (missingMarketPriceIndexStrategy === 'neutral') {
-      return 1;
-    }
-    throw new Error('projection-backed wage policy requires at least one market price index');
-  }
-
-  // The first index with the greatest recordedAt, read once per recorded list.
-  const latestIndex = latestMarketPriceIndex(projection.marketPriceIndices) ?? firstIndex;
-  if (!Number.isFinite(latestIndex.overall) || latestIndex.overall <= 0) {
-    throw new Error('latest market price index overall must be positive');
-  }
-
-  return latestIndex.overall;
 }

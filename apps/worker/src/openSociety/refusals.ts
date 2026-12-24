@@ -129,7 +129,6 @@ declare module '@aivilization/sim-core' {
     /** One the town wrote down for them, which they have not taken on yet. */
     'routine-not-confirmed': { readonly habitId: string };
     'routine-not-draft': null;
-    'invalid-clock-time': null;
     'land-grant:no-competent-office': null;
     'not-at-a-place': null;
     'empty-statement': null;

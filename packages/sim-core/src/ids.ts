@@ -3,7 +3,6 @@ export type Brand<TValue, TBrand extends string> = TValue & { readonly __brand: 
 export type SimulationId = Brand<string, 'SimulationId'>;
 export type AgentId = Brand<string, 'AgentId'>;
 export type LocationId = Brand<string, 'LocationId'>;
-export type ConversationId = Brand<string, 'ConversationId'>;
 export type CommandId = Brand<string, 'CommandId'>;
 export type CommandIdempotencyKey = Brand<string, 'CommandIdempotencyKey'>;
 export type EventId = Brand<string, 'EventId'>;

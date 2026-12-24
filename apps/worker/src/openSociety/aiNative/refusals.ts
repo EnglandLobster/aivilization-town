@@ -1566,7 +1566,6 @@ const WORDS: Dictionary = {
   }),
   'routine-not-paused': { message: '这个习惯没有暂停着，不用恢复。' },
   'routine-not-draft': { message: '这个习惯不用确认。' },
-  'invalid-clock-time': { message: '时间没看懂。', next: '写成 HH:MM，例如 07:30。' },
   'land-grant:no-competent-office': {
     message: '这块地要镇上管地的人批，眼下没有人在任。',
     next: '有人上任后再申请。',

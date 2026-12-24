@@ -7,29 +7,24 @@ export type KnowledgePremiumFunction = (effectiveKnowledgeThreshold: number) => 
 
 export function calculateStaticWage(input: {
   readonly occupationName: string;
-  readonly overallPriceChangeRatio: number;
   readonly catalog: OccupationCatalog;
 }): number {
-  assertPositiveFinite(input.overallPriceChangeRatio, 'overallPriceChangeRatio');
-
   const occupation = resolveOccupation(input);
   if (occupation.wageRegime !== 'static') {
     throw new Error(`${occupation.name} uses dynamic wage regime`);
   }
 
-  return occupation.baseWage * input.overallPriceChangeRatio;
+  return occupation.baseWage;
 }
 
 export function calculateDynamicWage(input: {
   readonly occupationName: string;
   readonly populationEducationScores: EducationScores;
-  readonly overallPriceChangeRatio: number;
   readonly shortTermAdjustment: number;
   readonly maxShortTermAdjustment: number;
   readonly knowledgePremium: KnowledgePremiumFunction;
   readonly catalog: OccupationCatalog;
 }): number {
-  assertPositiveFinite(input.overallPriceChangeRatio, 'overallPriceChangeRatio');
   assertNonNegativeFinite(input.maxShortTermAdjustment, 'maxShortTermAdjustment');
   assertFinite(input.shortTermAdjustment, 'shortTermAdjustment');
 
@@ -55,15 +50,7 @@ export function calculateDynamicWage(input: {
   const premium = input.knowledgePremium(effectiveKnowledgeThreshold);
   assertNonNegativeFinite(premium, 'knowledgePremium result');
 
-  return (
-    occupation.baseWage * premium * input.overallPriceChangeRatio * (1 + input.shortTermAdjustment)
-  );
-}
-
-function assertPositiveFinite(value: number, name: string): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`${name} must be positive`);
-  }
+  return occupation.baseWage * premium * (1 + input.shortTermAdjustment);
 }
 
 function assertNonNegativeFinite(value: number, name: string): void {

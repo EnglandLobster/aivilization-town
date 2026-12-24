@@ -60,7 +60,7 @@ import {
   type Inventory,
 } from '@aivilization/economy';
 import type { ShortTermMemoryRecord } from '@aivilization/memory';
-import type { AgentId, ConversationId, LocationId, SimulationClock } from '@aivilization/sim-core';
+import type { AgentId, LocationId, SimulationClock } from '@aivilization/sim-core';
 import type { HumanCommandAttribution } from '@aivilization/sim-core';
 import {
   createDirectedSocialRelationKey,
@@ -70,7 +70,6 @@ import {
   type EducationExamTargetLevel,
   type EducationTrack,
   type PhysiologicalState,
-  type PhysiologicalDistressState,
   type RecruitmentApplicationResolutionStatus,
   type SocialRelationState,
   type GovernanceChangeAuthority,
@@ -307,56 +306,6 @@ export type WorldEducationExamCycleState = {
   readonly cutoffScoresByLevel: Readonly<Record<string, number>>;
 };
 
-export type WorldMarketPriceIndexState = {
-  readonly baselineAt: number;
-  readonly recordedAt: number;
-  readonly food: number;
-  readonly nonFood: number;
-  readonly overall: number;
-  readonly foodCount: number;
-  readonly nonFoodCount: number;
-  readonly ratios: Readonly<Record<string, number>>;
-};
-
-export type WorldLocationObservationState = {
-  readonly agentId: AgentId;
-  readonly locationId: LocationId;
-  readonly locationName: string;
-  readonly observedAgentIds: readonly AgentId[];
-  readonly activityAffinities: readonly string[];
-  readonly observedAt: number;
-  readonly focus?: string;
-};
-
-export type WorldConversationTurnState = {
-  readonly turnIndex: number;
-  readonly speakerAgentId: AgentId;
-  readonly utterance: string;
-  readonly intent?: string;
-};
-
-export type WorldConversationRecordState = {
-  readonly conversationId: ConversationId;
-  readonly initiatorAgentId: AgentId;
-  readonly participantAgentIds: readonly AgentId[];
-  readonly locationId: LocationId;
-  readonly topic: string;
-  readonly turns: readonly WorldConversationTurnState[];
-  readonly recordedAt: number;
-};
-
-export type WorldSocialCommitmentState = {
-  readonly commitmentId: string;
-  readonly promisorAgentId: AgentId;
-  readonly beneficiaryAgentId: AgentId;
-  readonly topic: string;
-  readonly statement: string;
-  readonly status: 'open' | 'fulfilled' | 'breached';
-  readonly createdAt: number;
-  readonly resolvedAt?: number;
-  readonly resolutionConversationId?: ConversationId;
-};
-
 export type WorldAgentActivityTimeState = {
   readonly agentId: AgentId;
   readonly activity: AgentActivityKind;
@@ -407,11 +356,6 @@ export type WorldCalendarState = {
 export type WorldSurvivalOutcomesState = {
   readonly deathsByCause: Readonly<Record<string, number>>;
   readonly emigrated: number;
-};
-
-export type WorldResourceFlowMetricsState = {
-  readonly cumulativeExtractedByCommodity: Readonly<Record<string, number>>;
-  readonly scarcityRejectionsByCommodity: Readonly<Record<string, number>>;
 };
 
 export type WorldProjection = {
@@ -480,9 +424,7 @@ export type WorldProjection = {
   readonly marketPools: Readonly<Record<string, AmmPool>>;
   /** Cumulative carrying-capacity experiment outcomes reconstructed from events. */
   readonly survivalOutcomes?: WorldSurvivalOutcomesState;
-  readonly resourceFlowMetrics?: WorldResourceFlowMetricsState;
   readonly moneySupply: number;
-  readonly marketPriceIndices: readonly WorldMarketPriceIndexState[];
   readonly externalMarket?: {
     readonly commodityReserveNetImports: Readonly<Record<string, number>>;
     readonly currencyReserveNetImports: number;
@@ -491,10 +433,6 @@ export type WorldProjection = {
   readonly recruitmentCycles: readonly WorldRecruitmentCycleState[];
   readonly educationExamApplications: readonly WorldEducationExamApplicationState[];
   readonly educationExamCycles: readonly WorldEducationExamCycleState[];
-  readonly physiologicalDistressByAgent: Readonly<Record<string, PhysiologicalDistressState>>;
-  readonly locationObservations: readonly WorldLocationObservationState[];
-  readonly conversationRecords: readonly WorldConversationRecordState[];
-  readonly socialCommitments: Readonly<Record<string, WorldSocialCommitmentState>>;
   readonly activityTimeByAgent: Readonly<Record<string, WorldAgentActivityTimeState>>;
   readonly transitByAgent?: Readonly<Record<string, WorldAgentTransitState>>;
   /**
@@ -587,17 +525,12 @@ export function createWorldProjection(input: {
   readonly areas?: readonly WorldAreaState[];
   readonly marketPools?: readonly AmmPool[];
   readonly moneySupply?: number;
-  readonly marketPriceIndices?: readonly WorldMarketPriceIndexState[];
   readonly jobApplications?: readonly WorldJobApplicationState[];
   readonly recruitmentCycles?: readonly WorldRecruitmentCycleState[];
   readonly educationExamApplications?: readonly WorldEducationExamApplicationState[];
   readonly educationExamCycles?: readonly WorldEducationExamCycleState[];
-  readonly physiologicalDistressByAgent?: Readonly<Record<string, PhysiologicalDistressState>>;
   /** resident-mood-v1 snapshot hydration; omitted keeps the mood slice absent. */
   readonly moodByAgent?: WorldMoodProjection;
-  readonly locationObservations?: readonly WorldLocationObservationState[];
-  readonly conversationRecords?: readonly WorldConversationRecordState[];
-  readonly socialCommitments?: readonly WorldSocialCommitmentState[];
   readonly socialRelations?: readonly SocialRelationState[];
   readonly calendar?: WorldCalendarState;
   /**
@@ -714,15 +647,11 @@ export function createWorldProjection(input: {
     ...(areas === undefined ? {} : { areas }),
     marketPools,
     moneySupply: input.moneySupply ?? 0,
-    marketPriceIndices: (input.marketPriceIndices ?? []).map(cloneMarketPriceIndex),
     jobApplications: input.jobApplications?.map((application) => ({ ...application })) ?? [],
     recruitmentCycles: input.recruitmentCycles?.map((cycle) => ({ ...cycle })) ?? [],
     educationExamApplications:
       input.educationExamApplications?.map((application) => ({ ...application })) ?? [],
     educationExamCycles: input.educationExamCycles?.map((cycle) => ({ ...cycle })) ?? [],
-    physiologicalDistressByAgent: clonePhysiologicalDistressByAgent(
-      input.physiologicalDistressByAgent ?? {},
-    ),
     ...(input.moodByAgent === undefined
       ? {}
       : {
@@ -741,18 +670,7 @@ export function createWorldProjection(input: {
             }),
           ),
         }),
-    locationObservations: (input.locationObservations ?? []).map((observation) => ({
-      ...observation,
-      observedAgentIds: [...observation.observedAgentIds],
-      activityAffinities: [...observation.activityAffinities],
-    })),
-    conversationRecords: (input.conversationRecords ?? []).map(cloneConversationRecord),
-    socialCommitments: Object.fromEntries(
-      (input.socialCommitments ?? []).map((commitment) => [
-        commitment.commitmentId,
-        { ...commitment },
-      ]),
-    ),
+
     activityTimeByAgent: {},
     transitByAgent: {},
     ...(input.transitByAgent === undefined
@@ -1497,20 +1415,6 @@ function applyWorldEventUnobserved(
       return {
         ...projection,
         rejectedActions: appendRejectedAction(projection, event.payload),
-        ...(resolveScarcityRejectionCommodity(event.payload.reason) === undefined
-          ? {}
-          : {
-              resourceFlowMetrics: {
-                cumulativeExtractedByCommodity: {
-                  ...projection.resourceFlowMetrics?.cumulativeExtractedByCommodity,
-                },
-                scarcityRejectionsByCommodity: incrementMetric(
-                  projection.resourceFlowMetrics?.scarcityRejectionsByCommodity,
-                  resolveScarcityRejectionCommodity(event.payload.reason)!,
-                  1,
-                ),
-              },
-            }),
       };
     case 'TownDayPhaseChanged':
       return {
@@ -1714,33 +1618,6 @@ function applyInventoryChanges(
   );
 }
 
-function cloneConversationRecord(
-  record: WorldConversationRecordState,
-): WorldConversationRecordState {
-  return {
-    ...record,
-    participantAgentIds: [...record.participantAgentIds],
-    turns: record.turns.map((turn) => ({ ...turn })),
-  };
-}
-
-function clonePhysiologicalDistressByAgent(
-  states: Readonly<Record<string, PhysiologicalDistressState>>,
-): Readonly<Record<string, PhysiologicalDistressState>> {
-  return Object.fromEntries(
-    Object.entries(states).map(([agentId, state]) => [
-      agentId,
-      clonePhysiologicalDistressState(state),
-    ]),
-  );
-}
-
-function clonePhysiologicalDistressState(
-  state: PhysiologicalDistressState,
-): PhysiologicalDistressState {
-  return { ...state, lowAxes: [...state.lowAxes] };
-}
-
 function assertMatchingPendingJobApplication(
   projection: WorldProjection,
   payload: Extract<WorldEvent, { readonly type: 'JobApplicationResolved' }>['payload'],
@@ -1834,24 +1711,12 @@ function markAssignedJobApplication(
   );
 }
 
-function cloneMarketPriceIndex(index: WorldMarketPriceIndexState): WorldMarketPriceIndexState {
-  return {
-    ...index,
-    ratios: { ...index.ratios },
-  };
-}
-
 function incrementMetric(
   current: Readonly<Record<string, number>> | undefined,
   key: string,
   delta: number,
 ): Readonly<Record<string, number>> {
   return { ...current, [key]: (current?.[key] ?? 0) + delta };
-}
-
-function resolveScarcityRejectionCommodity(reason: string): string | undefined {
-  const match = /^insufficient-renewable-resource: (.+?) requires /u.exec(reason);
-  return match?.[1];
 }
 
 function updateAgent(
@@ -1947,11 +1812,6 @@ function applyAgentDeparture(
   delete transitByAgent[agentId];
   const activityTimeByAgent = cowRecord('activityTimeByAgent', projection.activityTimeByAgent);
   delete activityTimeByAgent[agentId];
-  const physiologicalDistressByAgent = cowRecord(
-    'physiologicalDistressByAgent',
-    projection.physiologicalDistressByAgent,
-  );
-  delete physiologicalDistressByAgent[agentId];
   const moodByAgent = cowRecord('moodByAgent', projection.moodByAgent ?? {});
   delete moodByAgent[agentId];
   const departed: WorldProjection = {
@@ -1959,7 +1819,6 @@ function applyAgentDeparture(
     agents,
     transitByAgent,
     activityTimeByAgent,
-    physiologicalDistressByAgent,
     ...(projection.moodByAgent === undefined ? {} : { moodByAgent }),
     jobApplications: withoutPendingApplicationsOf(projection.jobApplications, agentId),
     educationExamApplications: withoutPendingApplicationsOf(

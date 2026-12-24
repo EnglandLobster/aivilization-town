@@ -1,7 +1,7 @@
 import { sortEducationScores, type SortedEducationScores } from '@aivilization/society';
 import { registerTableIndex } from '@aivilization/sim-core';
 
-import type { WorldAgentState, WorldMarketPriceIndexState } from './projection';
+import type { WorldAgentState } from './projection';
 
 /**
  * Population-wide read views that policy resolution and wages ask for on every command, derived
@@ -43,27 +43,4 @@ export function sortedPopulationEducationScores(scores: readonly number[]): Sort
     sortedByScores.set(scores, sorted);
   }
   return sorted;
-}
-
-const latestByIndices = new WeakMap<
-  readonly WorldMarketPriceIndexState[],
-  WorldMarketPriceIndexState | undefined
->();
-
-/**
- * The market price index with the greatest `recordedAt` (the first such one on a tie), or
- * `undefined` when none has been recorded. Memoized on the list, which a new record replaces
- * rather than extends in place; the persisted list is unchanged.
- */
-export function latestMarketPriceIndex(
-  indices: readonly WorldMarketPriceIndexState[],
-): WorldMarketPriceIndexState | undefined {
-  if (latestByIndices.has(indices)) return latestByIndices.get(indices);
-  const latest = indices.reduce<WorldMarketPriceIndexState | undefined>(
-    (current, candidate) =>
-      current === undefined || candidate.recordedAt > current.recordedAt ? candidate : current,
-    undefined,
-  );
-  latestByIndices.set(indices, latest);
-  return latest;
 }

@@ -19,10 +19,3 @@ export type PhysiologicalSafetyNetPolicy = {
   readonly grantCooldownMs: number;
   readonly essentialInventoryTargets: PhysiologicalSafetyNetInventory;
 };
-
-export type PhysiologicalDistressState = {
-  readonly policyVersion: string;
-  readonly distressStartedAt: number;
-  readonly lowAxes: readonly PhysiologicalAxis[];
-  readonly lastGrantedAt: number | null;
-};

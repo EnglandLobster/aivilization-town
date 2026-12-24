@@ -346,6 +346,11 @@ function whichRecipe(input: ToolContext, result: TownResult, firm: Firm): AiTool
           .join('、')}`,
       })),
     });
+  const at = firm.placeId ?? unplacedStartupFallbackPlace(input.state.world, firm.enterpriseId);
+  const there =
+    at === undefined || input.state.world.agents[input.actorId]?.locationId === at
+      ? ''
+      : `先 go_to(destination="${at}")，到了再 `;
   return enrichRefusal(
     result,
     ownsFirmWithoutPayroll(firm, input.actorId)
@@ -353,7 +358,7 @@ function whichRecipe(input: ToolContext, result: TownResult, firm: Firm): AiTool
           message: `「${firm.name}」不生产东西，老板不用上工。`,
           nextHint: '货架、定价和到店服务用 set_shop_policy 管。',
         }
-      : { nextHint: '这里不用填 recipe_id：人到店里直接 work_shift(action="start")。' },
+      : { nextHint: `这里不用填 recipe_id：${there}work_shift(action="start")。` },
   );
 }
 

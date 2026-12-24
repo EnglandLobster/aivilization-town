@@ -1036,7 +1036,7 @@ describe('simulation-wide authority', () => {
         agentId: agentA,
         targetLocationId: 'tiny-room',
       }),
-    ).toThrow(/at capacity/);
+    ).toThrow(/place-full/);
     const journalAfter = verifySimulationWideAuthorityJournal({ rootDir, simulationId });
     expect(journalAfter.recordCount).toBe(journalBefore.recordCount);
     expect(journalAfter.valid).toBe(true);

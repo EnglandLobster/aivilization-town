@@ -103,17 +103,19 @@ export function receiveTownMail(
     case 'people.letter': {
       const { sender, messageId, content } = envelope.payload as TownMailPayload['people.letter'];
       add(peopleKnownEffects(context(), [sender], federation.townId));
-      add(
-        deliveredMessages(running, manifest, [
-          {
-            id: messageId,
-            senderId: sender.id,
-            recipientId: personId,
-            content,
-            sentAt: running.world.clock.now,
-          },
-        ]),
-      );
+      const letter = deliveredMessages(running, manifest, [
+        {
+          id: messageId,
+          senderId: sender.id,
+          recipientId: personId,
+          content,
+          sentAt: running.world.clock.now,
+        },
+      ]);
+      // Written here to somebody who was out, and sent after them back home: it is in the books
+      // since it was sent, and only now theirs to read.
+      const written = running.information.messages[messageId] !== undefined;
+      add(written ? { residents: letter.residents ?? [] } : letter);
       break;
     }
     case 'people.affairs': {

@@ -204,7 +204,8 @@ export class OpenSocietyJournal {
    */
   private readonly lineage = new CommitLineage();
   /** E1 in force: a failed apply may have written the previous state, which is then unusable. */
-  private poisoned = false;
+  /** Why the commit that left this lineage unusable was refused. */
+  private poisoned?: string;
   private readonly segmentBytes: number;
   private readonly snapshotBytes: number;
   private bytesSinceSnapshot = 0;
@@ -395,7 +396,8 @@ export class OpenSocietyJournal {
    * `memories` tables with the newer one (`CommitLineage`).
    */
   get state(): OpenSocietyState {
-    if (this.poisoned) throw new Error('journal-lineage-poisoned-reopen');
+    if (this.poisoned !== undefined)
+      throw new Error(`journal-lineage-poisoned-reopen: ${this.poisoned}`);
     return this.current;
   }
   /** The engine that computes this town (`scale-engine-v3`). */
@@ -825,7 +827,7 @@ export class OpenSocietyJournal {
       // dropped and the town must be reopened from its journal, which holds every accepted byte.
       this.lineage.discard();
       if (this.lineage.writesInPlace) {
-        this.poisoned = true;
+        this.poisoned = `${record.capability}: ${error instanceof Error ? error.message : String(error)}`;
         this.closed = true;
       }
       throw error;

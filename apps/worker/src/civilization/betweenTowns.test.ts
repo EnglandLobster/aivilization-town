@@ -364,9 +364,23 @@ describe('a visit to another town', () => {
     const gone = county.call(BUYER, visitor, 'go_to', { destination: '岭口镇' });
     expect(gone, JSON.stringify(gone)).toMatchObject({ ok: true });
     let back: unknown;
+    let letter: string | undefined;
+    const lettersHome = () =>
+      Object.values(county.town(BUYER).state.information.messages).filter(
+        (one) => one.recipientId === visitor && one.content === '路上小心。',
+      );
     for (let cuts = 0; cuts < 25; cuts += 1) {
       await county.stopsBeforeCheckpoint();
       await county.until(county.state.epoch + 1);
+      // Written while they are on the bus home already: it goes there, and after them back.
+      if (back !== undefined && letter === undefined && !isThere(county, SELLER, visitor)) {
+        adultsAlone(county.town(BUYER)).find(
+          (id) =>
+            id !== visitor &&
+            county.call(BUYER, id, 'talk', { to_person: visitor, text: '路上小心。' }).ok,
+        );
+        letter = lettersHome()[0]?.id;
+      }
       if (back === undefined && isThere(county, SELLER, visitor)) {
         expect(placeOf(county, BUYER, visitor)).toBe('away');
         // They read of what they have at home as theirs still, not as lost.
@@ -391,6 +405,9 @@ describe('a visit to another town', () => {
     expect(back).toBeDefined();
     await county.until(county.state.epoch + 6);
     expect(placeOf(county, BUYER, visitor)).toBe('present');
+    expect(letter).toBeDefined();
+    expect(lettersHome().map((one) => one.id)).toEqual([letter]);
+    expect(county.town(BUYER).state.residents[visitor]!.unreadMessageIds).toContain(letter);
     const { fares, returned } = Object.values(
       readCivMigration(county.town(BUYER).state.world)!.journeys,
     ).reduce(

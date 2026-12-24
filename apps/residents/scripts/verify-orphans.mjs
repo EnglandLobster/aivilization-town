@@ -8,7 +8,7 @@
 // never-offline.mjs with its reason. What is said there never to happen and does is a fault as
 // well: the list tells the truth or it is of no use. A refusal with words that no code gives is a
 // fault too.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -17,6 +17,11 @@ import { SEEN_DIR } from './seen.mjs';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const HELD = ['OpenSocietyState', 'WorldProjection', 'WorldAgentState', 'WorldEnterpriseState'];
+
+// A package that is gone may have left its built output behind.
+const PACKAGES = readdirSync(join(ROOT, 'packages'))
+  .map((name) => join('packages', name, 'src'))
+  .filter((dir) => existsSync(join(ROOT, dir)));
 
 const sources = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -34,8 +39,7 @@ function declared() {
       : ts.isLiteralTypeNode(type) && ts.isStringLiteral(type.literal)
         ? [type.literal.text]
         : [];
-  const packages = readdirSync(join(ROOT, 'packages')).map((name) => join('packages', name, 'src'));
-  for (const dir of [...packages, 'apps/worker/src/openSociety'])
+  for (const dir of [...PACKAGES, 'apps/worker/src/openSociety'])
     for (const path of sources(join(ROOT, dir))) {
       const text = readFileSync(path, 'utf8');
       const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest);
@@ -64,10 +68,7 @@ function declared() {
 
 /** The refusals declared in a `RefusalCatalog` whose code stands in no source but their words. */
 function unsaid() {
-  const paths = [
-    ...readdirSync(join(ROOT, 'packages')).map((name) => join('packages', name, 'src')),
-    'apps/worker/src',
-  ].flatMap((dir) => sources(join(ROOT, dir)));
+  const paths = [...PACKAGES, 'apps/worker/src'].flatMap((dir) => sources(join(ROOT, dir)));
   const wordsOnly = (path) => path.endsWith('refusals.ts');
   const said = paths
     .filter((path) => !wordsOnly(path))

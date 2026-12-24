@@ -387,6 +387,7 @@ export function toolCapacityRefusal(
   const inTown =
     IN_TOWN_TOOLS.has(tool) ||
     args.swap_contacts === true ||
+    (tool === 'job_employment' && args.action === 'post_job') ||
     (tool === 'transfer_pay' && args.commodity !== undefined);
   if (inTown && isAgentOnOutwork(state.world, actorId)) return outworkAway(state.world, actorId);
   const adults = ADULT_TOOLS.has(tool) || args.as_enterprise_id !== undefined;

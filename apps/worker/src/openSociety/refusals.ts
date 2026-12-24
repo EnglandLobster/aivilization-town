@@ -126,6 +126,8 @@ declare module '@aivilization/sim-core' {
     'pledged-property-not-the-grantors': null;
     'routine-not-active': null;
     'routine-not-paused': null;
+    /** One the town wrote down for them, which they have not taken on yet. */
+    'routine-not-confirmed': { readonly habitId: string };
     'routine-not-draft': null;
     'invalid-clock-time': null;
     'land-grant:no-competent-office': null;

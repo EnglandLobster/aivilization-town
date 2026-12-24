@@ -1,3 +1,4 @@
+import type { PregnancyRecord } from '../lifeCourse/birth';
 import type { AffairElsewhere, KnownPerson } from './people';
 
 /** `settle` moves their home; `sojourn` is a visit, however long: the home stays where it was. */
@@ -100,11 +101,16 @@ export type MigrantPerson = {
   readonly contactIds?: readonly string[];
   /** Unsettled in other towns than the one they go to, by town. */
   readonly affairs?: Readonly<Record<string, readonly AffairElsewhere[]>>;
+  /** The child she carries, who is born where she lives by then. */
+  readonly expecting?: Expecting;
   /** A child: who takes care of them and travels with them. */
   readonly guardianId?: string;
   /** A visitor: what goes on being theirs at home. */
   readonly atHome?: AtHome;
 };
+
+/** A pregnancy as the town she goes to writes it down. */
+export type Expecting = Omit<PregnancyRecord, 'version' | 'status' | 'startedAt'>;
 
 /** What a visitor has at home, in the words of their town: it is all there while they are out. */
 export type AtHome = {

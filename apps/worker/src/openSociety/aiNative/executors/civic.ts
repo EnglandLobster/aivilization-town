@@ -1,6 +1,7 @@
 /**
  * Executors of public life: `vote` and `civic_governance`.
  */
+import { officeRefusal } from '../../gen2/townVoice';
 import {
   officeNoticeMs,
   officeNoticeOf,
@@ -279,7 +280,9 @@ function voteForPerson(
           ? `「${wanted}」没有参选。`
           : `${chosen.name} 不止参选一个职位，或有人同名。`,
       all.length === 0
-        ? '想参选就调用 civic_governance(action="stand", office="mayor")。'
+        ? officeRefusal(input.state, input.actorId) === undefined
+          ? '想参选就调用 civic_governance(action="stand", office="mayor")。'
+          : '要等有人报名才能投。'
         : '从下方候选人里选一个 ID 作为 candidate_id；同一人参选两个职位的，再填 office。',
       {
         candidates: all.map(({ id, name, office, statement }) => ({

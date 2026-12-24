@@ -541,7 +541,7 @@ const WORDS: Dictionary = {
   },
   'obligation:money-and-goods-are-settled-not-confirmed': {
     message: '钱和货要真的交过去才算履行，不能只确认。',
-    next: '欠钱用 respond_agreement(answer="pay") 或 transfer_pay；欠货用 transfer_pay 交货。',
+    next: '欠的人这样还：respond_agreement(ref_id="<编号>", answer="pay")，或用 transfer_pay 照数给。',
   },
   'obligation:extension-must-be-later': { message: '新期限要比原来的晚。' },
   'case:against-yourself': { message: '不能起诉自己。' },
@@ -584,7 +584,7 @@ const WORDS: Dictionary = {
   'insufficient-uses': { message: '卡上剩的次数不够。' },
   'insufficient-stock': { message: '卖家的货不够。', next: MARKET },
   'cannot-buy-own-offer': {
-    message: '这是你自己（或你代表的这家企业）挂出来卖的货，不用买。',
+    message: '这是你自己（或你管的店）挂出来卖的货，不用买。',
     next: '不想卖了就用 market_sell(action="withdraw", offer_id="<挂单ID>") 撤回来。',
   },
   ...same(['invalid-stay', 'stay-too-long'], { message: '停留时间太长了，少待一会儿。' }),
@@ -1166,16 +1166,19 @@ const WORDS: Dictionary = {
   'dividend-above-cash': ({ cashCents }, { yuan }) => ({
     message: `店里只有 ${yuan(cashCents)}，分不出这么多。`,
   }),
-  'enterprise-has-open-commerce': ({ offers, orders, goTo }) => ({
+  'enterprise-has-open-commerce': ({ offers, orders, goTo, runBy }) => ({
     message: `店里还有${[
       ...(offers.length === 0 ? [] : [`在卖的货 ${offers.join('、')}`]),
       ...(orders.length === 0 ? [] : [`没办完的单 ${orders.join('、')}`]),
     ].join('，')}，不能关门。`,
-    next: [
-      ...(goTo === undefined ? [] : [`先到店里：go_to(destination="${goTo}")`]),
-      ...offers.map((id) => `market_sell(action="withdraw", offer_id="${id}")`),
-      ...(orders.length === 0 ? [] : ['把单办完：query_table(topic="market", scope="mine")']),
-    ].join('；'),
+    next:
+      runBy !== undefined
+        ? `撤货、办单要管事的 ${runBy} 来：先跟他说好，talk(to_person="${runBy}", text="<要说的话>")。`
+        : [
+            ...(goTo === undefined ? [] : [`先到店里：go_to(destination="${goTo}")`]),
+            ...offers.map((id) => `market_sell(action="withdraw", offer_id="${id}")`),
+            ...(orders.length === 0 ? [] : ['把单办完：query_table(topic="market", scope="mine")']),
+          ].join('；'),
   }),
   'residence-beds-let': {
     message: '这里空着的床已经租给别人了，只是人还没搬进来。',
@@ -1318,7 +1321,10 @@ const WORDS: Dictionary = {
   'land-grant:unknown-grantee': { message: '镇上没有这个人或企业。', next: PEOPLE },
   'public-office-hard-condition': ({ why }) => ({ message: `你${why}，按规定不能参选。` }),
   'with-yourself': { message: '对方就是你自己，这件事要和别人办。' },
-  'counter-shelf-empty': { message: '柜台上的货不够这么多。', next: MARKET },
+  'counter-shelf-empty': ({ left }) => ({
+    message: left < 1 ? '柜台上没有货了。' : `柜台上只剩 ${left} 份。`,
+    next: left < 1 ? MARKET : `改传 quantity=${left}。`,
+  }),
   'no-stock-here-holds-these': { message: '你在这里没有存着这些货的库存。' },
   'price-limit-missed': ({ side, limitCents, quotedCents }, { yuan }) => ({
     message:
@@ -1555,6 +1561,10 @@ const WORDS: Dictionary = {
     next: '房产归谁见 query_table(topic="property")。',
   },
   'routine-not-active': { message: '这个习惯现在不在用，不用停。' },
+  'routine-not-confirmed': ({ habitId }) => ({
+    message: '这个习惯还没有确认，没有开始。',
+    next: `照它开始：manage_habit(action="confirm", habit_id="${habitId}")。`,
+  }),
   'routine-not-paused': { message: '这个习惯没有暂停着，不用恢复。' },
   'routine-not-draft': { message: '这个习惯不用确认。' },
   'invalid-clock-time': { message: '时间没看懂。', next: '写成 HH:MM，例如 07:30。' },

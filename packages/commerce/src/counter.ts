@@ -215,12 +215,12 @@ export function decideCounterBuyNow(
   if (offer.sellerId === actorId) return no(refusal('cannot-buy-own-offer'));
   if (Object.hasOwn(s.orders, c.id)) return no('invalid-order-quantity-or-id');
   const shelf = offer.shelf ?? 0;
-  if (shelf < 1) return no(refusal('counter-shelf-empty'));
+  if (shelf < 1) return no(refusal('counter-shelf-empty', { left: shelf }));
   if (!Number.isSafeInteger(c.quantity) || c.quantity < 1)
     return no('invalid-order-quantity-or-id');
   // Counter stock is the live shelf: old restock facts may still carry a smaller opening-stock
   // maxQuantity, but the buyer may take any whole quantity the shelf actually holds.
-  if (c.quantity > shelf) return no(refusal('counter-shelf-empty'));
+  if (c.quantity > shelf) return no(refusal('counter-shelf-empty', { left: shelf }));
   if (offer.placeId === undefined || ports.isAt?.(actorId, offer.placeId) !== true)
     return no(refusal('counter-buyer-must-be-at', { placeId: offer.placeId ?? '' }));
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);

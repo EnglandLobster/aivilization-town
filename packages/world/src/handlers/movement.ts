@@ -1,4 +1,10 @@
-import { refusal, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  asLocationId,
+  refusal,
+  type CommandEnvelope,
+  type LocationId,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import { assertAgentMoveToPayload } from '../commands';
 import type { WorldEvent } from '../events';
 import { standingRoomOf, type WorldProjection } from '../projection';
@@ -49,6 +55,19 @@ export function hasOwnedEbike(
   return (agent.inventory?.[commodity] ?? 0) >= 1;
 }
 
+/** How many are in a place or on the way there. */
+const comingTo = ({ agents, transitByAgent }: WorldProjection, placeId: LocationId): number =>
+  countAgentsAtLocation(agents, placeId) + countTransitReservations(transitByAgent, placeId);
+
+/** Why nobody more can set off for a place: as many are there, or on the way, as it has room for. */
+export function placeFull(projection: WorldProjection, placeId: string): RefusalReason | undefined {
+  const location = projection.locations[placeId];
+  const room = location === undefined ? null : standingRoomOf(location);
+  return room !== null && comingTo(projection, asLocationId(placeId)) >= room
+    ? refusal('place-full', { placeId, room })
+    : undefined;
+}
+
 export function handleAgentMoveToCommand(input: {
   readonly command: CommandEnvelope<'AgentMoveTo', unknown>;
   readonly projection: WorldProjection;
@@ -75,28 +94,13 @@ export function handleAgentMoveToCommand(input: {
     return rejectCommand(input, 'AgentMoveTo', `agent already at ${payload.targetLocationId}`);
   }
 
-  const destinationOccupancy = countAgentsAtLocation(
-    input.projection.agents,
-    payload.targetLocationId,
-  );
-  const destinationReservations = countTransitReservations(
-    input.projection.transitByAgent,
-    payload.targetLocationId,
-  );
-  const destinationCapacityUsage = destinationOccupancy + destinationReservations;
-  const room = standingRoomOf(targetLocation);
-  if (room !== null && destinationCapacityUsage >= room) {
-    return rejectCommand(
-      input,
-      'AgentMoveTo',
-      refusal('place-full', { placeId: payload.targetLocationId, room }),
-    );
-  }
+  const full = placeFull(input.projection, payload.targetLocationId);
+  if (full !== undefined) return rejectCommand(input, 'AgentMoveTo', full);
   const route = resolveSpatialRoute({
     locations: input.projection.locations,
     fromLocationId: agent.locationId,
     toLocationId: payload.targetLocationId,
-    destinationOccupancy: destinationCapacityUsage,
+    destinationOccupancy: comingTo(input.projection, payload.targetLocationId),
     activeFlowByEdge: activeTransitFlows(input.projection.transitByAgent),
   });
   if (route === null) {

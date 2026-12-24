@@ -127,7 +127,7 @@ type PartnersDecision =
 const rejected = (reason: RefusalReason): PartnersDecision => ({ status: 'rejected', reason });
 
 /** Cash nobody has a claim on yet: what is owed for work, done or under way, is not the holders'. */
-const freeCash = (e: EnterpriseState): number =>
+export const freeCash = (e: EnterpriseState): number =>
   Math.max(0, Math.floor(e.balance - (e.wageArrears ?? 0) - activePayrollReserveCents(e)));
 
 const profitIn = (e: EnterpriseState, takenOut: number): number =>

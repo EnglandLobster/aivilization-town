@@ -87,6 +87,7 @@ import {
 } from './agreementViews';
 import { forecloseMortgage } from '../mortgage/arrears';
 import { nextAgreementId, nextCaseId } from './agreementIds';
+import { bondsBetween } from './bonds';
 import {
   enforcementEffects,
   mergeStepEffects,
@@ -661,7 +662,9 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           ...(judgeNow === undefined ? {} : { courtJudgeId: judgeNow }),
           court: townHasCourt(state.world),
           feeCents: state.world.treasury === undefined ? 0 : terms.filingFee,
+          // Whoever has not got the fee is heard all the same: the loser pays it at the ruling.
           feeLater:
+            (state.world.agents[filerId]?.balance ?? Infinity) < terms.filingFee ||
             filerId === PUBLIC_CREDITOR ||
             forStateOwned ||
             citesUnpaidWages(state, subject, filerId),
@@ -721,6 +724,9 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
     }
     case 'cases.rule': {
       const ref = str(args, 'ref');
+      const heard = agreements.cases[ref];
+      const bonds =
+        heard === undefined ? [] : bondsBetween(state, heard.filerId, heard.respondentId);
       const d = decided(
         ruleCase({
           state: agreements,
@@ -739,7 +745,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
                 state.world.enterprises[parseEnterprisePartyId(id) ?? id]?.balance ??
                 0),
           ...(state.world.treasury === undefined ? {} : { treasuryId: PUBLIC_CREDITOR }),
-          ...courtJudgeFor(state.world, agreements.cases[ref]),
+          ...courtJudgeFor(state.world, heard),
+          bonds: bonds.map(({ id }) => id),
         }),
       );
       let effects: OpenSocietyEffects = { agreementEvents: d.events };
@@ -764,6 +771,21 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             leaseId,
           ),
         });
+      // The ruling stands for the signatures of those who gave none.
+      for (const { id, operation, payload, counterpartyIds } of bonds)
+        if (d.parted.includes(id))
+          effects = mergeStepEffects(
+            effects,
+            ports.performAct({
+              state: applyOpenSocietyEffects(state, effects),
+              proposerId: heard!.filerId,
+              counterpartyIds,
+              agreementId: ref,
+              operation,
+              payload,
+              requestId: `${requestId}:${id}`,
+            }).effects,
+          );
       const taken = d.foreclosed.map((loanId) => {
         const foreclosed = forecloseMortgage({
           state,

@@ -4,6 +4,7 @@ import { aiErr, aiOk, type AiToolErr, type AiToolResult, resolveEnterprise } fro
 import {
   type AiNativeCallFn,
   featureCall,
+  shiftAt,
   type ToolContext,
   type ToolInput,
   wrapResult,
@@ -96,12 +97,23 @@ export function stopMaking(call: AiNativeCallFn): AiToolResult {
 
 function makeAgain(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
   const line = input.policies.firmRecipes?.find((one) => one.id === input.args.recipe_id);
-  if (line !== undefined)
+  if (line !== undefined) {
+    const { state, actorId } = input;
+    const firm = Object.values(state.world.enterprises).find(
+      (one) =>
+        one.status === 'active' &&
+        one.industryTag === line.industryTag &&
+        (String(one.ownerAgentId) === actorId ||
+          one.employeeAgentIds.some((id) => String(id) === actorId)),
+    );
     return aiErr(
       'recipe-of-the-trade',
-      `${line.id} 是行当的产线，不是自己的配方。`,
-      `到做这一行的店里上工就是在做它：work_shift(action="start", recipe_id="${line.id}")。`,
+      `${line.id} 是行当的产线，不是自己的配方，在做这一行的店里上工就是在做它。`,
+      firm === undefined
+        ? '这样的店招不招人，见 query_table(topic="jobs")。'
+        : `${shiftAt(input, firm, `, recipe_id="${line.id}", hours=8`)}。`,
     );
+  }
   const recipe = recipeMeant(input, input.args.recipe_id!);
   if (!recipe.ok) return recipe.err;
   const times = input.args.times ?? 1;

@@ -260,6 +260,9 @@ export function closeEnterpriseRefusal(input: {
     return refusal('enterprise-has-open-commerce', {
       offers: openOffers,
       orders: openOrders,
+      ...(String(enterprise.ownerAgentId) === input.actorId
+        ? {}
+        : { runBy: String(enterprise.ownerAgentId) }),
       ...(openOffers.length > 0 &&
       enterprise.placeId !== undefined &&
       input.projection.agents[input.actorId]?.locationId !== enterprise.placeId

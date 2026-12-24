@@ -21,7 +21,7 @@ import {
   type BirthConsent,
   type LifeCourseState,
 } from '@aivilization/society';
-import type { WorldEvent, WorldProjection } from '@aivilization/world';
+import { isAtHomeHere, type WorldEvent, type WorldProjection } from '@aivilization/world';
 import { activePartnersOf } from '../household/householdRegistry';
 import type { HouseholdRegistryState } from '../household/householdTypes';
 import { applyLifeCourseWorldEvent } from './ledger';
@@ -124,6 +124,7 @@ type LifeCourseCheckpointOutcome = {
     readonly residentId: string;
     readonly householdId: string;
     readonly partnerIds: readonly [string, string];
+    readonly guardianId: string;
     readonly at: number;
   }[];
 };
@@ -132,7 +133,7 @@ type LifeCourseCheckpointOutcome = {
  * Settles age laws at one instant. A resident is only processed while alive in the world; the
  * brain threshold and stage are emitted in law order, and retirement emits once. Pregnancies that
  * reached their due instant are reported so the birth procedure can complete them with the
- * guardian the family register names.
+ * guardian the family register names; a child is born where its mother lives, and not without her.
  */
 export function checkpointLifeCourse(
   input: LifeCourseCheckpointInput,
@@ -145,6 +146,8 @@ export function checkpointLifeCourse(
     state = applyLifeCourseWorldEvent(state, event);
   };
   const living = (residentId: string) => input.world.agents[residentId] !== undefined;
+  const atHome = (residentId: string) =>
+    living(residentId) && isAtHomeHere(input.world, residentId);
   for (const residentId of Object.keys(state.residents).sort()) {
     if (!living(residentId)) continue;
     const ageDays =
@@ -248,13 +251,18 @@ export function checkpointLifeCourse(
     }
   }
   const birthsDue = Object.values(state.pregnancies)
-    .filter((pregnancy) => pregnancy.status === 'expecting' && input.now >= pregnancy.dueAt)
+    .filter(
+      ({ status, dueAt, carryingPartnerId }) =>
+        status === 'expecting' && input.now >= dueAt && atHome(carryingPartnerId),
+    )
     .sort((a, b) => (a.pregnancyId < b.pregnancyId ? -1 : a.pregnancyId > b.pregnancyId ? 1 : 0))
     .map((pregnancy) => ({
       pregnancyId: pregnancy.pregnancyId,
       residentId: birthResidentId(pregnancy.pregnancyId),
       householdId: pregnancy.householdId,
       partnerIds: pregnancy.partnerIds,
+      // The first of the two who lives here: its mother does.
+      guardianId: pregnancy.partnerIds.find(atHome)!,
       at: pregnancy.dueAt,
     }));
   return { state, events, pensionDue, birthsDue };

@@ -40,7 +40,7 @@ import { leftAtHome } from '../standing/residentStanding';
 import { applyOpenSocietyEffects } from '../state';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
-import { migrantPersonOf } from './people';
+import { expectingOf, migrantPersonOf } from './people';
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 
@@ -196,6 +196,7 @@ function depart(
       person: {
         ...migrantPersonOf({ state, manifest, credit, toTown }, id),
         ...(mine ? {} : { guardianId: actorId }),
+        ...(settles ? expectingOf(state, id) : {}),
         ...(settles || returning ? {} : { atHome: leftAtHome(state, manifest, actorId, policies) }),
       },
       notebook: notebookOf(state, id),

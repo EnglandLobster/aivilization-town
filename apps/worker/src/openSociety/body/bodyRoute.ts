@@ -41,6 +41,7 @@ type RouteFailure = {
     | 'departure-cancelled'
     | 'state-drifted'
     | 'ebike-unavailable'
+    | 'insufficient-funds'
   >;
   readonly facts: Readonly<Record<string, unknown>>;
 };
@@ -164,21 +165,23 @@ export function travelModeAt(
       return { ok: false, reason: refusal('route-unavailable'), facts: { to } };
     return 'ebike';
   }
-  if (travel.mode === 'transit') return 'transit';
   const world = state.world;
   const here = fromLocationId ?? world.agents[actorId]?.locationId;
-  const walkMs = walkMsBetween(world, here, to);
-  if (walkMs === undefined)
-    return { ok: false, reason: refusal('route-unavailable'), facts: { to } };
-  // ebike-mobility-v1: auto rides an owned bike before choosing between walking and transit.
-  if (hasActiveEbike(state, actorId)) return 'ebike';
-  if (walkMs <= travel.walkUpToMinutes * 60_000) return 'walk';
-  // Auto only rides when a bus route actually exists; with the resident's own walk fallback a
-  // place outside the bus network (for example a farm in the same district) is walked instead of
-  // failing the whole plan for want of a bus stop.
+  if (travel.mode === 'auto') {
+    const walkMs = walkMsBetween(world, here, to);
+    if (walkMs === undefined)
+      return { ok: false, reason: refusal('route-unavailable'), facts: { to } };
+    // ebike-mobility-v1: auto rides an owned bike before choosing between walking and transit.
+    if (hasActiveEbike(state, actorId)) return 'ebike';
+    if (walkMs <= travel.walkUpToMinutes * 60_000) return 'walk';
+  }
+  // They ride only when there is a bus and they can pay for it; with the resident's own walk
+  // fallback a place no bus goes to (for example a farm in the same district), or a fare they have
+  // not got, is walked, and the journey is told as long as the walk takes.
   if (travel.ifUnavailable === 'walk') {
     const pair = chooseTransitPair(state, actorId, to, world.clock.now, here ?? undefined);
-    if ('ok' in pair) return 'walk';
+    if ('ok' in pair || cannotRide(state, actorId, pair.fromStopId, pair.toStopId, travel))
+      return 'walk';
   }
   return 'transit';
 }
@@ -339,7 +342,8 @@ export function compileGo(
       },
     };
   }
-  const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg, toStopId) : undefined;
+  const unavailable =
+    step === 1 ? cannotRide(state, actorId, fromStopId, toStopId, leg.travel) : undefined;
   if (unavailable) {
     const ifUnavailable =
       leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
@@ -427,26 +431,21 @@ export function compileGo(
   return { ok: true, done: true };
 }
 
-/** Why the bound transit leg cannot board now, or undefined when it can. */
-function transitUnavailable(
+/** Why somebody cannot ride between two stops now, or undefined when they can; seats are checked at booking. */
+function cannotRide(
   state: OpenSocietyState,
+  actorId: string,
   fromStopId: string,
-  leg: Extract<BodyLeg, { kind: 'go' }>,
-  toStopId?: string,
+  toStopId: string,
+  travel: TravelRule,
 ): RouteFailure | undefined {
-  // The town's bus lines: the fare within the resident's bound; seats are checked at booking.
-  const line =
-    toStopId === undefined ? undefined : cityLineBetween(state.world, fromStopId, toStopId);
+  const line = cityLineBetween(state.world, fromStopId, toStopId);
   if (line === undefined)
     return { ok: false, reason: refusal('route-unavailable'), facts: { fromStopId, toStopId } };
-  if (
-    (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') &&
-    line.farePerSegment > leg.travel.maxFare
-  )
-    return {
-      ok: false,
-      reason: 'price-out-of-bounds',
-      facts: { fare: line.farePerSegment, maxFare: leg.travel.maxFare },
-    };
+  const fare = line.farePerSegment;
+  if ((travel.mode === 'transit' || travel.mode === 'auto') && fare > travel.maxFare)
+    return { ok: false, reason: 'price-out-of-bounds', facts: { fare, maxFare: travel.maxFare } };
+  const cash = state.world.agents[actorId]?.balance ?? 0;
+  if (fare > cash) return { ok: false, reason: 'insufficient-funds', facts: { fare, cash } };
   return undefined;
 }

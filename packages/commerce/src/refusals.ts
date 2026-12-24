@@ -45,7 +45,8 @@ declare module '@aivilization/sim-core' {
     'offer-not-yours': null;
     'payee-not-found': null;
     'payment-to-self': null;
-    'counter-shelf-empty': null;
+    /** So many are left on it. */
+    'counter-shelf-empty': { readonly left: number };
     'enterprise-closed': null;
     'unknown-commodity': null;
     'order-total-limit': null;

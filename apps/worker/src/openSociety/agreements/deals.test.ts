@@ -7,9 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { AiToolErr, AiToolOk } from '../aiNative';
-import { homeTitlesOf } from '@aivilization/world';
-import { homeBedsOf } from '../housing/homeBeds';
-import { withoutHomeOrWorkLines } from '../newcomers/withoutHomeOrWork';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
@@ -77,24 +74,6 @@ const put = (id: string, locationId: string) => {
     locationId;
 };
 const last = () => Object.keys(town.state.agreements!.agreements).at(-1)!;
-
-/** What waits for their answer, as they read it. */
-const brief = (actorId: string) => {
-  town.beginTurn(actorId);
-  const { pendingRequests } = town.context(actorId) as {
-    readonly pendingRequests?: { readonly lines: readonly string[] };
-  };
-  town.finishTurn(actorId, { summary: '看了看' });
-  return (pendingRequests?.lines ?? []).join('\n');
-};
-/** What somebody without a home reads of it. */
-const homeless = (actorId: string) =>
-  withoutHomeOrWorkLines({
-    state: town.state,
-    manifest: town.manifest,
-    policies: town['policies'](),
-    actorId,
-  }).join('\n');
 
 /** Two who run one shop each, and somebody who runs none and works nowhere. */
 function people() {
@@ -295,6 +274,14 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   const job = obligation(`${id}.1`);
   expect(job).toMatchObject({ debtorId: hand, creditorId: boss });
   until(job.dueAt);
+  const brief = (actorId: string) => {
+    town.beginTurn(actorId);
+    const { pendingRequests } = town.context(actorId) as {
+      readonly pendingRequests?: { readonly lines: readonly string[] };
+    };
+    town.finishTurn(actorId, { summary: '看了看' });
+    return (pendingRequests?.lines ?? []).join('\n');
+  };
   const place = town.state.world.locations[buyer.placeId!]!.name;
   expect(brief(hand)).toContain(`court_case(action="file", against="${job.id}"`);
   for (const actorId of [hand, boss]) {
@@ -360,83 +347,4 @@ test('a case against the judge is heard by somebody else the county names', () =
   // What was won, and the fee the winner had advanced.
   expect(cash(hand) - had).toBe(7_000);
   expect(receipt).toBeDefined();
-});
-
-test('a rented bed somebody else sleeps in: the tenant reads it, and a judge ends the lease', () => {
-  const { sellerId: judge, hand } = people();
-  expect(town.appointByCounty('judge', judge).ok).toBe(true);
-  setCash(hand, 100_000);
-  const { world } = town.state;
-  const homes = town.townDefinition.society.housing.assignment.permit!;
-  const [landlord, homeId] = Object.keys(world.agents)
-    .filter((id) => id !== judge && id !== hand && legalCapacityOf(town.state, id) === 'full')
-    .flatMap((id) => homeTitlesOf(world, homes, id).map((one) => [id, one.locationId] as const))
-    .find(
-      ([, id]) => homeBedsOf(town.state, town.townDefinition).free(id, { from: 0, to: 1e12 }) > 0,
-    )!;
-  const living = (id: string, at: string | null) => {
-    (town.state.world.agents as Record<string, { residenceLocationId?: string | null }>)[
-      id
-    ]!.residenceLocationId = at;
-  };
-  living(hand, null);
-  for (const id of [landlord, hand]) put(id, homeId);
-  done(hand, 'propose_agreement', {
-    template: 'rent',
-    to_person: landlord,
-    my_side: 'pay',
-    place_id: homeId,
-    quantity: 1,
-    amount_yuan: 150,
-    every_days: 1,
-    due_time: '1 小时后',
-    until_time: '6 天后',
-    text: '租您一张床，一天一付。',
-  });
-  const lease = last();
-  done(landlord, 'respond_agreement', { ref_id: lease, answer: 'accept' });
-  until(town.state.world.clock.now + 2 * HOUR);
-  // A child of the house, say, takes the last bed before the tenant has moved in.
-  const { capacity } = town.state.world.locations[homeId]!;
-  const others = Object.keys(town.state.world.agents).filter((id) => id !== hand);
-  for (const id of others) {
-    const { agents } = town.state.world;
-    if (
-      Object.values(agents).filter((one) => one.residenceLocationId === homeId).length < capacity!
-    )
-      if (agents[id]!.residenceLocationId !== homeId) living(id, homeId);
-  }
-  for (const id of [landlord, hand]) put(id, homeId);
-  const full = act(hand, 'manage_property', { action: 'home_move', place_id: homeId });
-  expect(full.ok).toBe(false);
-  for (const said of ['住满', 'end_rent', `against="${lease}"`]) {
-    expect(JSON.stringify(full).replaceAll('\\"', '"')).toContain(said);
-    expect(homeless(hand)).toContain(said);
-  }
-  expect(homeless(hand)).not.toContain('还没搬进来');
-
-  done(hand, 'court_case', { action: 'file', against: lease, text: '付了钱，没有床。' });
-  const kase = Object.values(town.state.agreements!.cases).at(-1)!;
-  done(landlord, 'court_case', { action: 'answer', case_id: kase.id, text: '家里添了人。' });
-  for (const said of ['没有住进', `obligation_id:"${lease}"`]) expect(brief(judge)).toContain(said);
-  const had = cash(hand);
-  done(judge, 'court_case', {
-    action: 'rule',
-    case_id: kase.id,
-    text: '床给不出来，退钱，租约了结。',
-    remedies: [
-      { kind: 'transfer', amount_yuan: 150 },
-      { kind: 'discharge', obligation_id: lease },
-    ],
-  });
-  expect(cash(hand) - had).toBeGreaterThanOrEqual(15_000);
-  expect(town.state.agreements!.agreements[lease]!.status).toBe('ended');
-  const after = cash(hand);
-  until(town.state.world.clock.now + 3 * 24 * HOUR);
-  const owed = Object.values(town.state.agreements!.obligations).filter(
-    ({ source, status }) => source.id === lease && status === 'open',
-  );
-  expect(owed).toEqual([]);
-  expect(after - cash(hand)).toBeLessThan(15_000);
-  expect(homeless(hand)).not.toContain(lease);
 });

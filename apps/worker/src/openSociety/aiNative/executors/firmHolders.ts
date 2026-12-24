@@ -27,7 +27,7 @@ import {
   yuanToCents,
 } from '../selfHeal';
 import type { ToolArgs } from '../toolContract';
-import { offerAndTell } from './agreements';
+import { offerAndTell, sueFor } from './agreements';
 import type { Firm } from './enterprise';
 import { type AiNativeCallFn, featureCall, type ToolContext, wrapResult } from './shared';
 
@@ -184,7 +184,7 @@ export function decideOrOffer(
           }
         : result,
       already === undefined
-        ? `这件事要全员签：已向 ${people.map(({ name }) => name).join('、')} 提出约定 ${agreement}，最后一个人签了当场就办，在那以前钱和份额都不动。${terms}`
+        ? `这件事要全员签：已向 ${people.map(({ name }) => name).join('、')} 提出约定 ${agreement}，最后一个人签了当场就办，在那以前钱和份额都不动。${terms}${decision.act === 'partners' || decision.act === 'close' ? `。有人一直不签，你要退出就请法官判：${sueFor(others[0]!)}` : ''}`
         : `同样的约定 ${agreement} 已经提过，还在等人签，没有再提一遍。`,
     );
   });

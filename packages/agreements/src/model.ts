@@ -246,7 +246,8 @@ export type CaseRemedy =
   | { readonly kind: 'foreclose' }
   /**
    * Releases an open or defaulted obligation of the case's subject; named by its agreement, ends
-   * that as a whole.
+   * that as a whole; named by what else binds the two (their marriage, a firm both hold), lets the
+   * filer out of it.
    */
   | { readonly kind: 'discharge'; readonly obligationId: string }
   | { readonly kind: 'dismiss' };

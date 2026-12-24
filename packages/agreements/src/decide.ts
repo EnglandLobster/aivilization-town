@@ -1226,7 +1226,12 @@ function endable(state: AgreementsState, subject: CaseSubject): Agreement | unde
 }
 
 /** The side a ruling goes against: the one ordered to pay, else the one whose claim fell. */
-function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsState): string {
+function losesCase(
+  c: Case,
+  remedies: readonly CaseRemedy[],
+  state: AgreementsState,
+  parted: readonly string[],
+): string {
   const pays = remedies.flatMap((r) =>
     r.kind === 'transfer' || r.kind === 'fine'
       ? [r.from]
@@ -1236,14 +1241,16 @@ function losesCase(c: Case, remedies: readonly CaseRemedy[], state: AgreementsSt
   );
   if (pays.length > 0) return pays.includes(c.respondentId) ? c.respondentId : c.filerId;
   // Nobody pays: the filer got the pledged house, was let off what they owed, or was let out of the
-  // agreement; else nothing.
-  const won = remedies.some(
-    (r) =>
-      r.kind === 'foreclose' ||
-      (r.kind === 'discharge' &&
-        (state.agreements[r.obligationId] !== undefined ||
-          state.obligations[r.obligationId]?.debtorId === c.filerId)),
-  );
+  // agreement or of what else bound them; else nothing.
+  const won =
+    parted.length > 0 ||
+    remedies.some(
+      (r) =>
+        r.kind === 'foreclose' ||
+        (r.kind === 'discharge' &&
+          (state.agreements[r.obligationId] !== undefined ||
+            state.obligations[r.obligationId]?.debtorId === c.filerId)),
+    );
   return won ? c.respondentId : c.filerId;
 }
 
@@ -1267,6 +1274,8 @@ export function ruleCase(input: {
   readonly treasuryId?: string;
   /** The town's judge sitting now (a court case is ruled by whoever holds the seat). */
   readonly courtJudgeId?: string;
+  /** What binds the two sides besides agreements, by its ID: they are a couple, or hold a firm. */
+  readonly bonds?: readonly string[];
 }): Decision<{
   readonly transfers: readonly {
     readonly from: string;
@@ -1278,6 +1287,8 @@ export function ruleCase(input: {
   readonly foreclosed: readonly string[];
   /** The agreements that are over by this ruling: what they gave the use of goes back. */
   readonly ended: readonly string[];
+  /** Those of `bonds` the filer is out of by this ruling, for the caller to carry out. */
+  readonly parted: readonly string[];
   /** Who bears the filing fee, when it is still to be paid (to the filer, or to the treasury). */
   readonly fee?: { readonly from: string; readonly to: string; readonly amountCents: number };
 }> {
@@ -1297,6 +1308,7 @@ export function ruleCase(input: {
   const foreclosed: string[] = [];
   const over = endable(input.state, c.subject);
   const ended: string[] = [];
+  const parted: string[] = [];
   const loans = bankLoansOf(c, input.treasuryId);
   const held = new Map<string, number>();
   const take = (party: string, amount: number) => {
@@ -1376,6 +1388,8 @@ export function ruleCase(input: {
           graceMs: input.rules.graceMs,
         }).filter((e) => e.type !== 'ObligationChanged' || !named.has(e.obligation.id)),
       );
+    } else if (remedy.kind === 'discharge' && input.bonds?.includes(remedy.obligationId) === true) {
+      if (!parted.includes(remedy.obligationId)) parted.push(remedy.obligationId);
     } else if (remedy.kind === 'discharge') {
       const o = input.state.obligations[remedy.obligationId];
       if (o === undefined || !canDischarge.has(o.id))
@@ -1391,7 +1405,7 @@ export function ruleCase(input: {
     }
   }
   // The loser bears the filing fee: to the filer who advanced it, else to the treasury.
-  const loser = losesCase(c, input.remedies, input.state);
+  const loser = losesCase(c, input.remedies, input.state, parted);
   const feeTo = c.fee?.paidByFiler === true ? c.filerId : input.treasuryId;
   const fee =
     c.fee === undefined || feeTo === undefined || feeTo === loser
@@ -1443,6 +1457,7 @@ export function ruleCase(input: {
     transfers,
     foreclosed,
     ended,
+    parted,
     ...(fee === undefined ? {} : { fee }),
   };
 }

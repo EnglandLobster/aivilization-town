@@ -315,7 +315,7 @@ function setLine(
       'no-recipe-for-industry',
       `「${firm.name}」不生产东西，没有产线可设。`,
       sitesOfFirm(input.state.world, firm.enterpriseId).length > 0
-        ? `它在盖楼：人到工地上工就是在盖，work_shift(action="start", firm_id="${firm.enterpriseId}")。`
+        ? `它在盖楼：人到工地上工就是在盖：go_to(destination="${sitesOfFirm(input.state.world, firm.enterpriseId)[0]!.place.locationId}")，到了再 work_shift(action="start", firm_id="${firm.enterpriseId}")。`
         : firm.industryTag === 'retail'
           ? `零售店靠进货卖货：set_shop_policy(firm_id="${firm.enterpriseId}", auto_restock=true, skus=[{commodity:"<商品>", retail_price_yuan:<元>, target_shelf:20}])。`
           : `服务类企业靠接待客人：set_shop_policy(firm_id="${firm.enterpriseId}", service_name="<服务>", service_price_yuan=<元>)。`,

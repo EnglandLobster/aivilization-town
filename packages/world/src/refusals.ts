@@ -137,6 +137,8 @@ declare module '@aivilization/sim-core' {
       readonly orders: readonly string[];
       /** Where to be to take goods off the counter, for somebody who is elsewhere. */
       readonly goTo?: string;
+      /** Who sees to it, for a partner who does not run the firm. */
+      readonly runBy?: string;
     };
     'not-a-home': null;
     /** Nobody sleeps in the beds that are left, but others have rented them. */

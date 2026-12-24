@@ -15,11 +15,7 @@ import {
   type OrderSettlementPolicy,
   type StockTransfer,
 } from '@aivilization/commerce';
-import {
-  enterpriseInsider,
-  enterpriseMayOperate,
-  isEnterpriseOperational,
-} from '@aivilization/enterprise';
+import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import {
   refusal,
@@ -80,10 +76,7 @@ export type ResidentCommercePayload = {
  * commerce-enterprise-sellers-v1: the enterprise facts the commerce rules read. Authorization is
  * the same exact-action port the enterprise handlers use; the package boundary stays one-way.
  */
-function enterpriseSellerPort(
-  w: WorldProjection,
-  memberCollectives?: (agentId: string) => readonly string[],
-): NonNullable<CommercePorts['enterprise']> {
+function enterpriseSellerPort(w: WorldProjection): NonNullable<CommercePorts['enterprise']> {
   return {
     exists: (id) => Object.hasOwn(w.enterprises, id),
     operational: (id) => {
@@ -97,15 +90,9 @@ function enterpriseSellerPort(
     insider: (actorId, id) => {
       const e = w.enterprises[id];
       if (e === undefined) return false;
-      // Ordinary non-owner, non-shareholder, non-controller employees buying from their employer's
-      // independent corporate ledger with their own cash are legitimate real consumption (not
-      // wash-trading self-dealing). Only owners, positive shareholders, and controllers (or
-      // members of a controlling collective) are barred as insiders.
-      const collectives = memberCollectives?.(actorId) ?? [];
-      if (!enterpriseInsider(e, actorId, collectives)) return false;
-      if (String(e.ownerAgentId) === actorId) return true;
-      if ((e.ownershipShares?.[actorId] ?? 0) > 0) return true;
-      return false;
+      // Whoever works there, or holds a share and does not run it, pays the counter's price like
+      // anybody else. Whoever runs it is no customer of it: they take from it (`offers.take-own`).
+      return String(e.ownerAgentId) === actorId;
     },
     balance: (id) => w.enterprises[id]?.balance ?? 0,
     stock: (id, item) => w.enterprises[id]?.inventory[item] ?? 0,
@@ -144,8 +131,6 @@ export function residentCommerceEvent(input: {
   satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
   /** use-space-v1: the seed profiles that decide food/use when present. */
   useSpace?: UseSpaceConfig;
-  /** commerce-enterprise-sellers-v1: the collectives a resident belongs to (insider checks). */
-  memberCollectives?: (agentId: string) => readonly string[];
   /**
    * Body-layer routine errand (daily meal / ward care): allows buying from a stocked local town
    * counter in the same town while idle and not on outwork. Direct resident tool calls leave this
@@ -237,7 +222,7 @@ export function residentCommerceEvent(input: {
         : {}),
       ...(s.enterpriseSellers
         ? {
-            enterprise: enterpriseSellerPort(w, input.memberCollectives),
+            enterprise: enterpriseSellerPort(w),
           }
         : {}),
       // Generic payment parties: residents, enterprises (`enterprise:<id>`) and the town public

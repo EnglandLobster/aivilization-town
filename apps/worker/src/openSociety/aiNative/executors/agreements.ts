@@ -167,6 +167,10 @@ function offerToSeveral(
   );
 }
 
+/** The way out of what takes everybody's signature, for whoever gets no answer. */
+export const sueFor = (personId: string): string =>
+  `court_case(action="file", against="${personId}", text="<怎么回事、想怎么了结>")`;
+
 /** What two people decide about themselves: no money, no term, only the other's yes. */
 const COUPLE_OFFERS = {
   marriage: { operation: 'couple.marry', words: '结为夫妻' },
@@ -186,7 +190,7 @@ function offerTo(
     const { operation, words } = COUPLE_OFFERS[args.template];
     return wrapResult(
       featureCall(call, operation, { partnerId: to.id, note: args.text }),
-      `向 ${to.name} 提出${words}`,
+      `向 ${to.name} 提出${words}${args.template === 'divorce' ? `；一直不答复的话，可以请法官判离：${sueFor(to.id)}` : ''}`,
     );
   }
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);

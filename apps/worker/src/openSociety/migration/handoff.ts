@@ -200,6 +200,14 @@ export function arrivalEffects(input: {
             addedAt: at,
           }),
         );
+  // Back where the same pregnancy is on the books already, it goes on there.
+  const { expecting } = person;
+  if (
+    expecting !== undefined &&
+    state.lifeCourse !== undefined &&
+    state.lifeCourse.pregnancies[expecting.pregnancyId] === undefined
+  )
+    worldEvents.push(fact('PregnancyStarted', { ...expecting, at }));
   if (person.guardianId !== undefined && state.lifeCourse !== undefined)
     worldEvents.push(
       fact('GuardianshipEstablished', {

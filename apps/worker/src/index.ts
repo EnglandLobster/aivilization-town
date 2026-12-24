@@ -55,7 +55,7 @@ export {
 } from './openSociety/standing/residentStanding';
 export * from './openSociety/roundSchedule';
 export { createEconomicCompositionPayload } from './marketMetrics';
-export { auditTown } from './openSociety/townAudit';
+export { auditTown, domesticMoney } from './openSociety/townAudit';
 export {
   withStandingBuildings,
   type StandingBuilding,

@@ -5,7 +5,13 @@
  */
 import type { Obligation } from '@aivilization/agreements';
 import { dueInstallment } from '@aivilization/credit';
-import type { AffairElsewhere, KnownPerson, MigrantPerson, PaidBy } from '@aivilization/society';
+import type {
+  AffairElsewhere,
+  Expecting,
+  KnownPerson,
+  MigrantPerson,
+  PaidBy,
+} from '@aivilization/society';
 import {
   isInTown,
   parseEnterprisePartyId,
@@ -119,6 +125,20 @@ export function migrantPersonOf(
           affairs: Object.fromEntries(Object.entries(affairs).filter(([town]) => town !== toTown)),
         }),
   };
+}
+
+/** The child somebody carries: it moves with her, and is born in the town she lives in by then. */
+export function expectingOf(
+  { lifeCourse }: OpenSocietyState,
+  actorId: string,
+): { readonly expecting?: Expecting } {
+  const pregnancy = Object.values(lifeCourse?.pregnancies ?? {}).find(
+    (one) => one.carryingPartnerId === actorId && one.status === 'expecting',
+  );
+  if (pregnancy === undefined) return {};
+  const { version: _version, status: _status, startedAt: _startedAt, ...expecting } = pregnancy;
+  void [_version, _status, _startedAt];
+  return { expecting };
 }
 
 /** What somebody has not settled here: debts and claims in money, bank loans, open cases. */

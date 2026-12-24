@@ -93,6 +93,7 @@ import {
   officialFacts,
   proposalProgress,
   voiceTerms,
+  officeRefusal,
 } from '../gen2/townVoice';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
@@ -589,13 +590,14 @@ export function residentStakes(
     const holds = Object.values(governance?.offices?.seats ?? {}).some(
       (seat) => seat.holder?.residentId === actorId,
     );
+    const barred = holds ? officeRefusal(state, actorId) : undefined;
     if (holds)
       for (const seat of Object.values(governance?.offices?.seats ?? {}))
         if (seat.holder?.residentId === actorId)
           duty.push({
             relation: 'town-duty',
             at: seat.holder.until,
-            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；${seat.candidates[actorId] === undefined ? `想连任就在最后一天内用 civic_governance(action="stand", office="${seat.officeId}") 报名` : '你已经报名连任'}，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
+            text: `你的任期 ${clockAt(seat.holder.until)} 满，到时全镇各户投票；${seat.candidates[actorId] !== undefined ? '你已经报名连任' : barred !== undefined ? `你${barred}，按规定不能连任` : `想连任就在最后一天内用 civic_governance(action="stand", office="${seat.officeId}") 报名`}，票多的上任。镇上的人能看到你任内办了什么：${factsLine(seat.officeId, officialFacts(state, seat.holder, homeOf), numberYuan)}`,
           });
     if (holds) {
       const n = townNumbers(state, homeOf);

@@ -10,6 +10,7 @@ import {
   isInTown,
   outworkAccruedProgress,
   outworkPhaseEtaAt,
+  placeFull,
   readCivMigration,
   readOutworkByAgent,
 } from '@aivilization/world';
@@ -100,6 +101,13 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     ]);
   }
 
+  // Whoever still has something to finish sets off later, and it may have emptied by then.
+  const setsOffNow =
+    (input.state.world.activityTimeByAgent[input.actorId]?.availableAt ?? 0) <=
+    input.state.world.clock.now;
+  const full = setsOffNow ? placeFull(input.state.world, targetPlaceId) : undefined;
+  if (full !== undefined) return explained(full, dayLengthOf(input));
+
   const how = input.args.mode ?? 'auto';
   const maxFareYuan = input.args.max_fare_yuan;
   // Put a freshly purchased electric bike from inventory into durable use on first ride so its
@@ -143,7 +151,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
           res,
           `手头的事 ${endTimeText(busyUntil, dayMs)} 结束后就出发去 ${place}，到了会叫醒你。现在用 wait_until 收尾`,
         );
-      const minutes = journeyMinutes(input, targetPlaceId, how);
+      const minutes = journeyMinutes(input, targetPlaceId, how, maxFareYuan);
       return wrapResult(
         res,
         // The body sets off when this wake ends; until then they are still standing here.

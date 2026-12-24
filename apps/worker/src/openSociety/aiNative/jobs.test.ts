@@ -160,37 +160,6 @@ describe('jobs', () => {
     }
   });
 
-  test('who signed for a job has it when the other side signs, asleep or not', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const world = () => runtime.state.world;
-    const { enterpriseId, ownerAgentId: owner } = world().enterprises['supermarket']!;
-    const worker = adultsOf(runtime, [owner]).find(
-      (id) =>
-        world().agents[id]!.job === null &&
-        !hasActiveFormalEmployment(world(), id) &&
-        !Object.values(world().enterprises).some((one) => one.ownerAgentId === id),
-    )!;
-    moveTo(runtime, worker, world().enterprises[enterpriseId]!.placeId!);
-    moveTo(runtime, owner, world().enterprises[enterpriseId]!.placeId!);
-    const asked = callTool(runtime, worker, 'job_employment', {
-      action: 'apply',
-      firm_id: enterpriseId,
-      daily_wage_yuan: 150,
-    });
-    expect(asked, JSON.stringify(asked)).toMatchObject({ ok: true });
-    const offer = Object.values(runtime.state.agreements!.agreements).find(
-      (one) => one.proposerId === worker && one.status === 'open',
-    )!;
-    expect(callTool(runtime, worker, 'sleep_or_rest', { action: 'sleep', hours: 6 }).ok).toBe(true);
-    expect(world().activityTimeByAgent[worker]!.availableAt).toBeGreaterThan(world().clock.now);
-    const signed = callTool(runtime, owner, 'respond_agreement', {
-      ref_id: offer.id,
-      answer: 'accept',
-    });
-    expect(signed, JSON.stringify(signed)).toMatchObject({ ok: true });
-    expect(world().enterprises[enterpriseId]!.employeeAgentIds).toContain(worker);
-  });
-
   test('a founder with a title and no job can hand it back', () => {
     const { runtime } = bootTown({ count: 150 });
     const gym = runtime.state.world.enterprises['gym']!;

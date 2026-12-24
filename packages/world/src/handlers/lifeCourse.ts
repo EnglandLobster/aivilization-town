@@ -48,7 +48,8 @@ function applyBirth(projection: WorldProjection, event: WorldEvent): WorldProjec
     throw Error('life-course-birth-registration');
   if (payload.partnerIds?.length !== 2 || payload.partnerIds[0] === payload.partnerIds[1])
     throw Error('life-course-birth-partners');
-  for (const partnerId of payload.partnerIds) requireAgent(projection, partnerId);
+  // A father may have died or moved away by then; whoever takes care of the child is here.
+  requireAgent(projection, payload.guardianId ?? payload.partnerIds[0]!);
   if (projection.agents[payload.residentId] !== undefined)
     throw Error(`life-course-birth-resident-exists:${payload.residentId}`);
   for (const [field, value] of [
@@ -202,7 +203,7 @@ export function applyLifeCourseProjectionEvent(
         throw Error('life-course-pregnancy-window');
       if (!Number.isFinite(payload.dailyCost) || payload.dailyCost < 0)
         throw Error('life-course-pregnancy-cost');
-      for (const partnerId of payload.partnerIds) requireAgent(projection, partnerId);
+      requireAgent(projection, payload.carryingPartnerId);
       return projection;
     }
     default:

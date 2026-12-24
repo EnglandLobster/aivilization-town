@@ -622,7 +622,7 @@ export function enterpriseBuyerRefusal(
   const id = rec.sellerAccount.id;
   if (!ports.enterprise.exists(id) || !ports.enterprise.operational(id))
     return refusal('enterprise-closed');
-  if (ports.enterprise.insider(buyerId, id)) return `enterprise-insider-cannot-buy:${id}`;
+  if (ports.enterprise.insider(buyerId, id)) return refusal('cannot-buy-own-offer');
   return undefined;
 }
 /** commerce-enterprise-sellers-v1: goods leaving the seller side into commerce escrow. */

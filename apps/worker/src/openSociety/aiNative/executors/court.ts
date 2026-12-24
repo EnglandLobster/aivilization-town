@@ -1,10 +1,11 @@
 /**
  * Executor of `court_case`.
  */
+import { refusal } from '@aivilization/sim-core';
 import { executePlainCaseFile } from '../../justiceCredit';
 import type { forecloseMortgage } from '../../mortgage/arrears';
 import { readTime } from '../../units/humanUnits';
-import { aiErr, type AiToolResult, centsToYuan, dayLengthOfState } from '../selfHeal';
+import { aiErr, type AiToolResult, centsToYuan, dayLengthOfState, explained } from '../selfHeal';
 import { type AiNativeCallFn, type ToolInput, wrapResult } from './shared';
 
 export function execCourtCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolResult {
@@ -40,7 +41,7 @@ type Remedy = NonNullable<ToolInput<'court_case'>['args']['remedies']>[number];
 /** A remedy in the court's own terms, or the fields it still needs. */
 function courtRemedy(
   remedy: Remedy,
-  parties: { readonly from?: string | undefined; readonly to?: string | undefined },
+  parties: { readonly from: string; readonly to: string },
   now: number,
   dayMs: number,
 ): { readonly remedy: Readonly<Record<string, unknown>> } | { readonly missing: string } {
@@ -75,7 +76,8 @@ function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
   const now = input.state.world.clock.now;
   const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
   const kase = input.state.agreements?.cases[caseId];
-  const parties = { from: kase?.respondentId, to: kase?.filerId };
+  if (kase === undefined) return explained(refusal('case:unknown'), dayMs);
+  const parties = { from: kase.respondentId, to: kase.filerId };
   const remedies: Readonly<Record<string, unknown>>[] = [];
   for (const [index, remedy] of input.args.remedies!.entries()) {
     const read = courtRemedy(remedy, parties, now, dayMs);

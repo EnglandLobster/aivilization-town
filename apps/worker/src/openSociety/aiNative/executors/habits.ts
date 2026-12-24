@@ -3,7 +3,9 @@
  */
 import { endTimeText } from '../../units/humanUnits';
 import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
-import { hasActiveEbike } from '../../body/bodyRoute';
+import { travelModeAt } from '../../body/bodyRoute';
+import type { TravelRule } from '../../body/bodyTypes';
+import { residentMoneyArguments } from '../../units/residentMoney';
 import {
   aiErr,
   aiOk,
@@ -16,6 +18,7 @@ import {
 import { travelMinutesFrom } from '../travelFacts';
 import {
   type AiNativeCallFn,
+  buildBodyTravelRule,
   dayLengthOf,
   firstEdibleInInventory,
   normalizeClockText,
@@ -226,12 +229,15 @@ export function journeyMinutes(
   input: ToolContext,
   placeId: string,
   how: string,
+  maxFareYuan?: number,
 ): number | undefined {
+  const { state, actorId } = input;
+  const { travel } = residentMoneyArguments('body.plan', {
+    travel: buildBodyTravelRule(state, actorId, how, maxFareYuan),
+  });
   const { walkMinutes, ebikeMinutes, transitMinutes } = travelMinutesFrom(input, placeId);
-  if (how === 'walk') return walkMinutes;
-  if (how !== 'transit' && hasActiveEbike(input.state, input.actorId)) return ebikeMinutes;
-  if (how !== 'transit' && walkMinutes !== undefined && walkMinutes <= 30) return walkMinutes;
-  return transitMinutes ?? walkMinutes;
+  const mode = travelModeAt(state, actorId, placeId, travel as TravelRule);
+  return mode === 'transit' ? transitMinutes : mode === 'ebike' ? ebikeMinutes : walkMinutes;
 }
 
 /** Ends the wake. The handoff in `summary` is what the resident reads first next time. */

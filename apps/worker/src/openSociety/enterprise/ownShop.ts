@@ -4,7 +4,6 @@
  * an owner: their own call, and the body that buys a meal for them.
  */
 import { ownGoodsTerms } from '@aivilization/commerce';
-import { enterpriseInsider, enterpriseMayOperate } from '@aivilization/enterprise';
 import { resolveEnterpriseTradingPlaceId } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 
@@ -17,13 +16,10 @@ export type OwnShopGoods = {
   readonly unitPrice: number | undefined;
 };
 
-/** The shops the resident owns and may trade for; staff without a share are ordinary customers. */
+/** The shops the resident runs as their own; staff and partners who do not run it are customers. */
 export const ownShopsOf = (state: OpenSocietyState, residentId: string) =>
   Object.values(state.world.enterprises).filter(
-    (firm) =>
-      firm.status === 'active' &&
-      enterpriseInsider({ ...firm, employeeAgentIds: [] }, residentId, []) &&
-      enterpriseMayOperate(firm, residentId, 'trade'),
+    (firm) => firm.status === 'active' && String(firm.ownerAgentId) === residentId,
   );
 
 /** Every shop of the resident's own that has this good, most of it first. */

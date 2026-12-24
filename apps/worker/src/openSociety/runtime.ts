@@ -1387,6 +1387,8 @@ export class OpenSocietyRuntime {
   close() {
     this.journal.close();
   }
+  /** The tool call being carried out: what it commits is known again by what was asked. */
+  private asked: { readonly requestId: string; readonly digest: string } | undefined;
   /** Whose own call is being carried out: what it takes out of a firm held with others is checked. */
   private spender: string | undefined;
   private spendingAs(actorId: string, run: () => AiToolResult): AiToolResult {
@@ -1884,6 +1886,7 @@ export class OpenSocietyRuntime {
       if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
         return this.failure('no-active-turn');
       const { name, arguments: args } = request;
+      this.asked = { requestId: request.requestId, digest: digest({ name, args }) };
       const answer = this.spendingAs(actorId, () =>
         runTownTool(
           this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
@@ -3205,7 +3208,7 @@ export class OpenSocietyRuntime {
         pregnancy,
         nowMs: at,
         newbornId,
-        guardianId: due.partnerIds[0],
+        guardianId: due.guardianId,
         birthId: `birth:${due.pregnancyId}`,
       });
       if (!birth.accepted) continue;
@@ -4617,8 +4620,16 @@ export class OpenSocietyRuntime {
     capability: string,
     effects: OpenSocietyEffects,
     data: unknown,
-    /** The request fingerprint an idempotent entry looks up; absent, the effects' own digest. */
-    fingerprint: string = digest({ capability, effects }),
+    /**
+     * The request fingerprint an idempotent entry looks up; absent, what the resident asked for,
+     * whose answer may differ by the time the same request comes again, else the effects' digest.
+     */
+    fingerprint: string = digest({
+      capability,
+      ...(this.asked !== undefined && requestId.startsWith(this.asked.requestId)
+        ? { asked: this.asked.digest }
+        : { effects }),
+    }),
   ) {
     const committed = this.commitToJournal({
       actorId,

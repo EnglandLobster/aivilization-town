@@ -134,7 +134,7 @@ export {
   handleAgentUpgradeResidentialTierCommand,
 } from './handlers/economic';
 export { handleAgentApplyEducationExamCommand } from './handlers/educationExam';
-export { handleAgentMoveToCommand, hasOwnedEbike } from './handlers/movement';
+export { handleAgentMoveToCommand, hasOwnedEbike, placeFull } from './handlers/movement';
 export {
   handleAgentEatCommand,
   handleAgentSeeDoctorCommand,

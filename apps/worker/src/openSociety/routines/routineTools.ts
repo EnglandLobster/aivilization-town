@@ -389,7 +389,8 @@ export function executeRoutineTool(
       if (!validInformationId(id)) throw new ToolRefusal(refusal('invalid-routine-id'));
       const existing = requireRoutine(resident, actorId, id);
       if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
-      if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
+      if (existing.status === 'draft')
+        throw new ToolRefusal(refusal('routine-not-confirmed', { habitId: existing.id }));
       const expected = expectedRevision(args, true)!;
       assertRevision(existing, expected);
       const kind = kindArg ?? existing.spec.kind;
@@ -592,7 +593,8 @@ export function executeRoutineTool(
   }
   if (name === 'routines.resume') {
     if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
-    if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
+    if (existing.status === 'draft')
+      throw new ToolRefusal(refusal('routine-not-confirmed', { habitId: existing.id }));
     if (existing.status !== 'paused') throw new ToolRefusal(refusal('routine-not-paused'));
     const next: ResidentRoutine = {
       ...existing,

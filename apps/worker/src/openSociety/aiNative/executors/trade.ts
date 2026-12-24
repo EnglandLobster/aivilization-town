@@ -502,15 +502,16 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   const best = candidates[0]!;
   const capCents = maxPriceYuan === undefined ? undefined : yuanToCents(maxPriceYuan);
   if (capCents !== undefined && best.unitPrice > capCents) {
+    const left = Math.min(quantity, Math.floor(availableOf(best)));
     return aiErr(
       'price-above-cap',
-      `${placeNameOf(input.state, best.placeId)} ${best.commodity}现价 ${centsToYuan(best.unitPrice)} 元/份，高于你的上限 ${maxPriceYuan} 元，没有买。`,
+      `${placeNameOf(input.state, best.placeId)} ${best.commodity}现价 ${centsToYuan(best.unitPrice)} 元/份，高于你的上限 ${maxPriceYuan} 元，没有买。${left < quantity ? `那里只剩 ${left} 份。` : ''}`,
       `若接受现价，${
         (best.counter === true || best.deliveryMode === 'in-person') &&
         input.state.world.agents[input.actorId]?.locationId !== best.placeId
           ? `先 go_to(destination="${best.placeId}")，到了再`
           : '可重调 '
-      }market_buy(item_or_offer_id="${best.id}", quantity=${quantity}, max_price_yuan=${centsToYuan(best.unitPrice)})，或改选下方候选渠道。`,
+      }market_buy(item_or_offer_id="${best.id}", quantity=${left}, max_price_yuan=${centsToYuan(best.unitPrice)})，或改选下方候选渠道。`,
       {
         candidates: candidates.slice(0, 8).map((o) => ({
           id: o.id,
@@ -836,7 +837,11 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
 
 function listBundle(input: ToolInput<'market_sell'>): AiToolResult {
   const { args } = input;
-  const items = args.bundle_items!;
+  // The same good written twice is so many more of it.
+  const units = new Map<string, number>();
+  for (const { commodity, quantity } of args.bundle_items!)
+    units.set(commodity, (units.get(commodity) ?? 0) + quantity);
+  const items = [...units].map(([commodity, quantity]) => ({ commodity, quantity }));
   if (args.commodity !== undefined || args.quantity !== undefined)
     return aiErr(
       'argument-not-used-here',

@@ -10,6 +10,7 @@ import {
 import {
   enterpriseWorkRoom,
   hasActiveFormalEmployment,
+  resolveFactoryLine,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
@@ -30,6 +31,7 @@ import {
   isPrivateEnterprise,
   openEnterpriseJobCandidates,
   ownEnterprisesOf,
+  shiftAt,
   type ToolContext,
   type ToolInput,
   wrapResult,
@@ -244,9 +246,9 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
     return aiErr(
       'own-firm-needs-no-application',
       `「${firm.name}」是你自己的，不用应聘。`,
-      firm.productionRecipeId !== undefined ||
+      resolveFactoryLine({ projection: input.state.world, enterprise: firm }) !== undefined ||
         availableRecipesForFirm(input.policies, firm.industryTag).length > 0
-        ? `直接上工：work_shift(action="start", firm_id="${firm.enterpriseId}")。`
+        ? `直接上工：${shiftAt(input, firm)}。`
         : '它不生产东西，你不用上工；货架、定价和到店服务用 set_shop_policy 管。',
     );
   // Terms of one's own, or a firm that advertises nothing: its owner is asked.

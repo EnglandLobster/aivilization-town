@@ -205,7 +205,7 @@ test('C-T3: an insider may not buy the enterprise’s offer; an outsider may', (
         offerRevision: 1,
         quantity: 1,
       }),
-    ).toMatchObject({ accepted: false, reason: 'enterprise-insider-cannot-buy:ent' });
+    ).toMatchObject({ accepted: false, reason: 'cannot-buy-own-offer' });
   }
   h.enterprise.insiders = new Set();
   expect(

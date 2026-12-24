@@ -5,7 +5,11 @@ import { endTimeText } from '../../units/humanUnits';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { type BuyFrom, isDelegatedManager, netOpenJobSlots } from '@aivilization/enterprise';
 import type { RefusalReason } from '@aivilization/sim-core';
-import { commoditySatietyRecovery, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  commoditySatietyRecovery,
+  unplacedStartupFallbackPlace,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { hasCityLines } from '../../body/cityLines';
 import { ownShopGoods, type OwnShopGoods } from '../../enterprise/ownShop';
@@ -266,6 +270,18 @@ export function availableRecipesForFirm(
   return (policies.firmRecipes ?? [])
     .filter((r) => r.industryTag === industryTag)
     .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+}
+
+/** How somebody starts a shift at a firm from where they stand. */
+export function shiftAt(
+  { state, actorId }: ToolContext,
+  firm: OpenSocietyState['world']['enterprises'][string],
+  more = '',
+): string {
+  const { world } = state;
+  const placeId = firm.placeId ?? unplacedStartupFallbackPlace(world, firm.enterpriseId);
+  const there = placeId === undefined || world.agents[actorId]?.locationId === placeId;
+  return `${there ? '' : `先 go_to(destination="${placeId}")，到了再 `}work_shift(action="start", firm_id="${firm.enterpriseId}"${more})`;
 }
 
 /** Resolve a board/space ID, mapping legacy `'plaza'` or omitted target to a real town space. */

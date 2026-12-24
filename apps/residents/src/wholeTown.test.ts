@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { OpenSocietyRuntime } from '@aivilization/worker';
-import { foundingManifest } from './operator/founding';
+import { townManifest } from './operator/init';
 import { executeResidentAgentTool } from './residentAgentTools';
 
 const MINUTE = 60_000;
@@ -16,10 +16,7 @@ let runtime: OpenSocietyRuntime;
 let calls = 0;
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'whole-town-'));
-  runtime = new OpenSocietyRuntime(
-    join(root, 'town'),
-    foundingManifest({ count: '40', seed: 's' }),
-  );
+  runtime = new OpenSocietyRuntime(join(root, 'town'), townManifest(40, 's'));
 });
 afterAll(() => {
   runtime.close();

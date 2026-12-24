@@ -379,12 +379,7 @@ async function days() {
     });
   while (!stopping && clock() < until) {
     const end = Math.min(until, (Math.floor(clock() / DAY_MS) + 1) * DAY_MS);
-    await run(
-      ...(several() ? ['civ', 'run'] : ['run']),
-      '--mode=free',
-      '--timeout=300000',
-      `--until-ms=${end}`,
-    );
+    await run(...(several() ? ['civ', 'run'] : ['run']), '--timeout=300000', `--until-ms=${end}`);
     const at = clock();
     const look = (...args) => {
       const { status, stdout, stderr } = spawnSync(

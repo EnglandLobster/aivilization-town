@@ -1,15 +1,12 @@
 export * from './credentials';
 export * from './server';
-export * from './observer/index';
+export { startObserverServer } from './observer/server';
 export * from './townConnection';
-export * from './report';
 export * from './civilization/migrationHandoff';
 
 export * from './opportunityRunner';
 export { askOutsiders, modelAsks, populationLimitOf } from './outsiders';
 export * from './wakeLocality';
-export * from './replica';
-export * from './residentListener';
 
 export * from './residentAgent';
 export * from './residentAgentPrompt';

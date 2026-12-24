@@ -6,23 +6,20 @@ export async function readAtlas(
   commit: number | null,
   resident: string | undefined,
   signal: AbortSignal,
-  town?: string,
+  town: string,
   layer?: AtlasStreet['layer'],
 ): Promise<TownAtlas> {
   const params = new URLSearchParams();
   if (commit !== null) params.set('commit', String(commit));
   if (resident) params.set('resident', resident);
-  if (town) params.set('town', town);
+  params.set('town', town);
   if (layer) params.set('layer', layer);
-  const response = await fetch(
-    (town ? '/api/civ/atlas?' : '/observer/v1/atlas?') + params.toString(),
-    {
-      method: 'GET',
-      headers: { authorization: 'Bearer ' + token },
-      cache: 'no-store',
-      signal,
-    },
-  );
+  const response = await fetch('/api/civ/atlas?' + params.toString(), {
+    method: 'GET',
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
   if (!response.ok)
     throw new Error(
       [401, 403].includes(response.status)
@@ -124,7 +121,7 @@ export async function readSteps(
   day: number,
   commit: number,
   signal: AbortSignal,
-  town?: string,
+  town: string,
 ) {
   const params = new URLSearchParams({
     resident,
@@ -132,8 +129,8 @@ export async function readSteps(
     commit: String(commit),
     view: 'steps',
   });
-  if (town) params.set('town', town);
-  const response = await fetch((town ? '/api/civ/day?' : '/observer/v1/day?') + params.toString(), {
+  params.set('town', town);
+  const response = await fetch('/api/civ/day?' + params.toString(), {
     headers: { authorization: 'Bearer ' + token },
     cache: 'no-store',
     signal,
@@ -158,7 +155,7 @@ export async function readLot(
   day: number,
   commit: number,
   signal: AbortSignal,
-  town?: string,
+  town: string,
 ): Promise<AtlasDay> {
   const params = new URLSearchParams({
     ...subject,
@@ -166,8 +163,8 @@ export async function readLot(
     commit: String(commit),
     view: 'history',
   });
-  if (town) params.set('town', town);
-  const response = await fetch((town ? '/api/civ/day?' : '/observer/v1/day?') + params.toString(), {
+  params.set('town', town);
+  const response = await fetch('/api/civ/day?' + params.toString(), {
     headers: { authorization: 'Bearer ' + token },
     cache: 'no-store',
     signal,
@@ -195,20 +192,17 @@ export async function readPerspectives(
   commit: number,
   ids: string[],
   signal: AbortSignal,
-  town?: string,
+  town: string,
 ) {
   const params = new URLSearchParams({ commit: String(commit) });
-  if (town) params.set('town', town);
+  params.set('town', town);
   for (const id of ids) params.append('resident', id);
-  const res = await fetch(
-    (town ? '/api/civ/' : '/observer/v1/') + 'perspectives?' + params.toString(),
-    {
-      method: 'GET',
-      headers: { authorization: 'Bearer ' + token },
-      cache: 'no-store',
-      signal,
-    },
-  );
+  const res = await fetch('/api/civ/perspectives?' + params.toString(), {
+    method: 'GET',
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
   if (!res.ok) throw Error('暂时读不到这个时刻的手记 · HTTP ' + res.status);
   return parsePerspectives(await res.json(), commit, ids);
 }

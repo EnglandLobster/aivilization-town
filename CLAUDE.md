@@ -58,8 +58,8 @@ The resident society (`apps/residents`). A model run needs `AIVILIZATION_LLM_END
 ```sh
 pnpm --filter @aivilization/residents... build
 pnpm residents init --root .local/open-residents/my-town --count 40    # 40 to 300
-pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
-pnpm residents serve --root .local/open-residents/my-town --port 4320
+pnpm residents run --root .local/open-residents/my-town --turns 6
+pnpm residents audit --root .local/open-residents/my-town    # the books, and the replay
 pnpm residents --help
 ```
 
@@ -74,10 +74,10 @@ large a share, and where there is none the run ends. That lasts until `release`.
 model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 
-One writer per town directory: stop `serve` before another command writes. The directory holds
+One writer per town directory. It holds
 credentials and private records and is git-ignored.
 
-Watch a town in the browser, read-only, while it runs or after: `apps/server/README.md`. What a run reads from its environment: `deploy/runtime.env.example`.
+Watch three towns together in the browser, read-only, while they run or after: `apps/server/README.md`. What a run reads from its environment: `deploy/runtime.env.example`.
 
 ## Where things are
 
@@ -92,8 +92,8 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
 - `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.
-- `apps/residents`: resident agent, CLI, HTTP, the loop check and the rehearsal.
-- `apps/web`: the viewer (`docs/FRONTEND_SYSTEM.md`). `apps/server`: serves it with the observer API.
+- `apps/residents`: resident agent, CLI, the loop check and the rehearsal.
+- `apps/web`: the page of three towns. `apps/server`: serves it with what it reads.
 
 Easy to get wrong:
 

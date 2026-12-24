@@ -1,0 +1,173 @@
+/* What the elements look like wherever they stand; each view's own sheet comes after. */
+:root {
+  color-scheme: light;
+  --paper: #f8f7f1;
+  --surface: #fffef9;
+  --ink: #293e32;
+  --muted: #7b8579;
+  --line: #e1e5d9;
+  --accent: #526c46;
+  --accent-pale: #e9eedf;
+  --map: #e7ece3;
+  --orange: #be7756;
+  --shadow: 0 16px 50px #34473512;
+  font-family:
+    Inter,
+    'Avenir Next',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  font-size: 13px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    transform 0.16s;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: wait;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+button svg {
+  flex-shrink: 0;
+}
+a {
+  color: inherit;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  letter-spacing: -0.045em;
+}
+h3,
+h4 {
+  font-size: 13px;
+}
+p {
+  line-height: 1.65;
+}
+small {
+  font-size: 11px;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+input,
+select,
+textarea {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 10px 12px;
+  color: var(--ink);
+  width: 100%;
+  min-height: 39px;
+}
+textarea {
+  resize: vertical;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  font-size: 11px;
+}
+select {
+  width: auto;
+  max-width: 100%;
+}
+label {
+  display: grid;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--muted);
+  margin: 14px 0;
+}
+label select {
+  width: 100%;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11px;
+  text-align: left;
+}
+th {
+  font-size: 9px;
+  font-weight: 550;
+  color: var(--muted);
+  background: var(--paper);
+  padding: 13px 16px;
+  white-space: nowrap;
+}
+td {
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+}
+pre {
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  padding: 15px;
+  border-radius: 5px;
+  font:
+    10px/1.7 ui-monospace,
+    monospace;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

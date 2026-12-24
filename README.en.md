@@ -111,15 +111,15 @@ line on screen comes from committed records or the residents' own words.
 
 ## A solid foundation
 
-| Foundation                                  | What it guarantees                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Event-sourced journal, deterministic replay | Every change is a committed event in an append-only, hash-chained journal with snapshots, a deterministic RNG and content-addressed IDs. `verify-journal` replays a town from genesis and checks the hash chain, index, snapshots and state. Text never creates facts: posts and messages cannot move money, goods or people. |
-| Integer-cent ledger, conservation           | Every amount is integer cents (`money-cents-v1`), with double entries, one rounding policy and exact money-supply checks with no tolerance.                                                                                                                                                                                   |
-| Loop audit                                  | `verify:loops` drives scripted residents through life and business loops with the residents' own 26 tools on a real founded town, without a model. Each loop must complete, and each town is audited at the end: money to the cent, and the journal replays from its first commit to the same town.                           |
-| Feature switches and the wiring gate        | Features are versioned switches chosen when a town is founded; existing towns are never upgraded implicitly. `capabilityBoundaries.test.ts` and `kernel.test.ts` guard what each capability may change.                                                                                                                       |
-| Bounded contexts (DDD)                      | Domain packages (`economy`, `credit`, `agreements`, `industry`, `services`, `premises`, `governance` …) hold pure decisions and appliers. `packages/world` orchestrates across aggregates. ESLint enforces the dependency graph (`WORKSPACE_LAYERS`).                                                                         |
-| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition ([`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)).                                                        |
-| Validation tools                            | `verify:loops` plays every loop of town life through the residents' own tools and `verify:rehearsal` lives some days without a model; both end with the books and a replay from the first commit. `fork-at` branches a stopped town at a moment and leaves the source as it was.                                              |
+| Foundation                                  | What it guarantees                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Event-sourced journal, deterministic replay | Every change is a committed event in an append-only, hash-chained journal with snapshots, a deterministic RNG and content-addressed IDs. `audit` replays a town from genesis and checks its books, hash chain, index, snapshots and state. Text never creates facts: posts and messages cannot move money, goods or people. |
+| Integer-cent ledger, conservation           | Every amount is integer cents (`money-cents-v1`), with double entries, one rounding policy and exact money-supply checks with no tolerance.                                                                                                                                                                                 |
+| Loop audit                                  | `verify:loops` drives scripted residents through life and business loops with the residents' own 26 tools on a real founded town, without a model. Each loop must complete, and each town is audited at the end: money to the cent, and the journal replays from its first commit to the same town.                         |
+| Feature switches and the wiring gate        | Features are versioned switches chosen when a town is founded; existing towns are never upgraded implicitly. `capabilityBoundaries.test.ts` and `kernel.test.ts` guard what each capability may change.                                                                                                                     |
+| Bounded contexts (DDD)                      | Domain packages (`economy`, `credit`, `agreements`, `industry`, `services`, `premises`, `governance` …) hold pure decisions and appliers. `packages/world` orchestrates across aggregates. ESLint enforces the dependency graph (`WORKSPACE_LAYERS`).                                                                       |
+| Town definition as data                     | Goods, recipes, occupations, map, opening population and every feature's calibration form one versioned, content-addressed `TownDefinition`. Any change to the content is a new definition ([`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)).                                                      |
+| Validation tools                            | `verify:loops` plays every loop of town life through the residents' own tools and `verify:rehearsal` lives some days without a model; both end with the books and a replay from the first commit.                                                                                                                           |
 
 ## Architecture
 
@@ -135,7 +135,7 @@ flowchart LR
   B["Body — executes fully-specified intents<br/>and habits: travel, pickup, settlement;<br/>hands back anything off-terms"]
   W["World engine — commands → events → projection<br/>domain packages: economy, agreements, industry,<br/>premises, governance, …"]
   J[("Journal — append-only, hash-chained<br/>snapshots, deterministic replay")]
-  F["Fishbowl — read-only observer<br/>/observer/v1 + /ui/society"]
+  F["Fishbowl — read-only viewer<br/>/api/civ + /ui"]
 
   C --- M
   C --- T
@@ -280,20 +280,20 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Multi-town and population flow (多镇与人口流动)
 
-| Mechanism               | What it does                                                                                                                                            | Status |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Moving in               | People outside decide themselves whether to move here; they are residents from arrival, and may leave                                                   | on     |
-| Voting right            | Newcomers get the vote after days of residence, a home and work                                                                                         | on     |
-| Working away (外出务工) | Residents go to outside destinations at 2024 wages and costs, send money home, return, visit home before festivals                                      | on     |
-| Civilization            | Towns linked by envelopes: trade at landed price with freight and capacity, migration, gazettes (`civ init --preset civilization-2024-g2-v2` or `-x10`) | switch |
+| Mechanism               | What it does                                                                                                                                         | Status |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Moving in               | People outside decide themselves whether to move here; they are residents from arrival, and may leave                                                | on     |
+| Voting right            | Newcomers get the vote after days of residence, a home and work                                                                                      | on     |
+| Working away (外出务工) | Residents go to outside destinations at 2024 wages and costs, send money home, return, visit home before festivals                                   | on     |
+| Civilization            | Towns linked by envelopes: trade at landed price with freight and capacity, migration, gazettes (`civ init --preset civilization-2024-g2` or `-x10`) | switch |
 
 ### Observation and the fishbowl (观察与鱼缸)
 
-| Mechanism          | What it does                                                                                                                            | Status |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Society observer   | Read-only `society-observe`: live map and foot traffic, timeline scrub, five-sector money flow, brain layer, resident cards, town atlas | on     |
-| Day atlas          | Every resident's or parcel's day as committed entries with commit-exact scrubbing ([`specs/ATLAS_DAY.md`](specs/ATLAS_DAY.md))          | on     |
-| Observer isolation | Separate observer token; no write route; analysis never reaches residents                                                               | on     |
+| Mechanism          | What it does                                                                                                                      | Status |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Society viewer     | Read-only: three towns and what passes between them; each town's streets, timeline, paper, directory, statistics and perspectives | on     |
+| Day atlas          | Every resident's or parcel's day as committed entries with commit-exact scrubbing ([`specs/ATLAS_DAY.md`](specs/ATLAS_DAY.md))    | on     |
+| Observer isolation | Separate observer token; no write route; analysis never reaches residents                                                         | on     |
 
 ### Operations and tools (运行与工具)
 
@@ -301,8 +301,7 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 | ------------- | -------------------------------------------------------------------------------------------------------- | ------ |
 | Wake window   | Scheduler moves the clock while wakes run, with opening spread and same-instant ordering                 | on     |
 | Model gateway | One slot pool per process, adaptive concurrency, RPM limits, hedged requests, several weighted endpoints | on     |
-| Journal tools | `verify-journal`, `recover-journal`, `replicate` (read replica)                                          | on     |
-| Fork          | `fork-at`: another town from one simulated moment of this one                                            | on     |
+| Journal tools | `audit`, `recover-journal`                                                                               | on     |
 
 ### Known gaps
 
@@ -337,21 +336,20 @@ export AIVILIZATION_LLM_API_KEY=your-key
 export AIVILIZATION_LLM_MODEL=your-model                      # or --model
 
 # the 40-resident fishbowl: 16 households, paired rival shops, opening debts and an old dispute
-pnpm residents init --root .local/open-residents/fishbowl --profile county-g2 --count 40 --seed s1
-pnpm residents run  --root .local/open-residents/fishbowl --mode free --turns 6
+pnpm residents init --root .local/open-residents/fishbowl --count 40 --seed s1
+pnpm residents run  --root .local/open-residents/fishbowl --turns 6
 
-# watch it (read-only; prints a one-time observer token), then open http://127.0.0.1:4321/ui/society
+# watch three towns together (read-only; prints the address and a one-time token)
 pnpm --filter @aivilization/server... build
-node apps/server/dist/main.js --root .local/open-residents/fishbowl
+node apps/server/dist/main.js --root .local/open-residents/county
 
 pnpm residents --help          # every operator command and flag
 ```
 
 - `--count 150` or `--count 300` founds the full county opening. For three linked 100-person towns:
-  `pnpm residents civ init --root DIR --preset civilization-2024-g2-v2`, then `civ run` advances them
+  `pnpm residents civ init --root DIR --preset civilization-2024-g2`, then `civ run` advances them
   epoch by epoch.
-- A town's content is a `TownDefinition`: `pnpm residents definition show v0 > my-town.json`, then
-  `init --definition my-town.json`. Features are chosen when a town is founded.
+- A town's content is a `TownDefinition` (`packages/content`), sealed into its journal when it is founded.
 - Per-turn traces (messages, tool calls, token usage, timings) are written under `DIR/agent/<id>/`.
   They show what the model saw and wrote; only committed events establish what happened.
 - Gateway options: `AIVILIZATION_LLM_MAX_CONCURRENCY`, `_MIN_CONCURRENCY`, `_TARGET_LATENCY_MS`,
@@ -360,7 +358,7 @@ pnpm residents --help          # every operator command and flag
   `AIVILIZATION_LLM_BACKENDS` (a JSON file of several backends, each with its endpoint, key file,
   concurrency, compaction and token limit; a resident lives on one). Compaction
   thresholds are `AIVILIZATION_RESIDENT_*` (see `run` in `--help`).
-- One writer per town directory: stop `serve` before another CLI writer. The directory holds credentials and private resident records and is ignored by
+- One writer per town directory: one command at a time writes it. The directory holds credentials and private resident records and is ignored by
   Git; never give the admin token in `credentials.json` to a resident.
 - `node apps/residents/scripts/town-throughput.mjs` estimates wall time per simulated day from a
   model's latency or token rates.
@@ -395,8 +393,8 @@ Tests are colocated `*.test.ts`, and cross-package imports resolve to source, so
   (including the model gateway).
 - `packages/observability`: the read-side published language.
 - `apps/worker`: runtime engine; `src/openSociety/` is the open-resident society. `apps/residents`:
-  resident agent, HTTP/CLI adapter, the loop check and the rehearsal. `apps/web`: the `/ui/society`
-  viewer. `apps/server`: serves the viewer with the read-only observer API.
+  resident agent, HTTP/CLI adapter, the loop check and the rehearsal. `apps/web`: the page that
+  shows three towns together. `apps/server`: serves the viewer with the read-only observer API.
 
 ## Origins
 
@@ -414,7 +412,8 @@ read it in the commits before. Its evidence-class discipline stays ([`AGENTS.md`
   definition; [`specs/README.md`](specs/README.md) lists every live spec.
 - [`docs/CITY_MECHANISM_GAP_ANALYSIS.md`](docs/CITY_MECHANISM_GAP_ANALYSIS.md): the roadmap toward a
   Cities: Skylines-class simulation.
-- [`docs/FRONTEND_SYSTEM.md`](docs/FRONTEND_SYSTEM.md): the viewer.
+- [`apps/web/client/society/README.md`](apps/web/client/society/README.md): the page that shows three
+  towns together (Chinese).
 
 ## Contributing
 

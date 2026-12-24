@@ -1,14 +1,6 @@
 import type { OperatorValues } from './options';
 
-/**
- * One operator subcommand: a name, its help lines, and its run function.
- *
- * This is the seam that keeps `cli.ts` from becoming a conflict hotspot: adding a subcommand means
- * one new file exporting one `OperatorCommand` and one line in `registry.ts`. Options that are
- * shared by every command (root, mode, driver) stay parsed once in `cli.ts`; an option that only
- * this command owns is validated inside its `run`, so a change to one command cannot change the
- * meaning of another's flags.
- */
+/** One command: its name, its help lines, and what it does. */
 export type OperatorCommand = {
   readonly name: string;
   /** Its block in `--help`, including the leading two spaces, without a trailing newline. */

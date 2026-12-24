@@ -3,8 +3,7 @@
  * their bounds, how a run is stopped, and each town with its people's drivers. `run` lives one town
  * by it, `civ run` several at once; all their residents share the backends.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import type { OpenAiCompatibleFetch } from '@aivilization/llm';
 import { backendEnvironment, openBackends, parseBackends, type BackendPlan } from '../backends';
 import {
@@ -25,7 +24,6 @@ import {
   MAX_RESIDENT_CONCURRENCY,
 } from '../opportunityRunner';
 import { askOutsiders, modelAsks, populationLimitOf } from '../outsiders';
-import { residentReport, writeResidentReportJson } from '../report';
 import {
   describeResidentDriver,
   residentDriverDirectory,
@@ -48,7 +46,6 @@ function printOpportunityEvent(
   run: {
     readonly model: string;
     readonly concurrency: number;
-    readonly mode: string;
     /** Of several towns, which. */
     readonly town?: string;
   },
@@ -62,7 +59,6 @@ function printOpportunityEvent(
         actorId: event.actorId,
         turnId: event.turnId,
         model: run.model,
-        mode: run.mode,
         concurrency: run.concurrency,
         due: event.due,
         simulationTime: event.simulationTime,
@@ -112,17 +108,16 @@ function printOpportunityEvent(
 
 /**
  * Continuous mode's end instant, from `--until-ms` (absolute) or `--hours` (from the town's clock),
- * or undefined. Free mode only; an end at or before now is refused rather than run as nothing.
+ * or undefined; an end at or before now is refused rather than run as nothing.
  */
 export function continuousUntil(
-  values: Pick<OperatorValues, 'until-ms' | 'hours' | 'mode'>,
+  values: Pick<OperatorValues, 'until-ms' | 'hours'>,
   now: number,
 ): number | undefined {
   const given = values['until-ms'] ?? values.hours;
   if (given === undefined) return undefined;
   if (values['until-ms'] !== undefined && values.hours !== undefined)
     throw new Error('until-ms-and-hours-conflict');
-  if (values.mode !== 'free') throw new Error('until-is-only-for-free-mode');
   const until =
     values['until-ms'] !== undefined
       ? integer(values['until-ms'], 1, Number.MAX_SAFE_INTEGER)
@@ -166,12 +161,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
         resolveResidentDriver(
           {
             ...one,
-            driver: values.driver,
-            softCompactTokens: values['soft-compact-tokens'],
-            softCompactLowTokens: values['soft-compact-low-tokens'],
             brain: values.brain,
-            brainSeed: values['brain-seed'],
-            brainSteps: values['brain-steps'],
             fetch,
           },
           { ...process.env, ...env },
@@ -217,26 +207,20 @@ export function beginResidentRun(root: string, values: OperatorValues) {
   const concurrency = plans.reduce((sum, one) => sum + one.concurrency, 0);
   const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
   const wakeLocality = resolveWakeLocalityConfig({
-    flag: values['wake-locality'],
     env: process.env.AIVILIZATION_WAKE_LOCALITY,
-    hotCohortSizeFlag: values['wake-locality-hot-cohort-size'],
     hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
     hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
     maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
     fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
     maxConsecutiveHotStepsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_CONSECUTIVE_HOT,
-    runMode: values.mode,
+    runMode: 'free',
     concurrency,
   });
   const calmHabitAutopilot = resolveCalmHabitAutopilotConfig({
-    flag: values['calm-autopilot'],
     env: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT,
-    reviewHoursFlag: values['calm-autopilot-review-hours'],
     reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
-    runMode: values.mode,
+    runMode: 'free',
   });
-  const wakeStepGuardrail =
-    values['wake-steps'] === undefined ? undefined : integer(values['wake-steps'], 1, 10_000);
   const stop = () => (draining.signal.aborted ? abort('run-stopped') : drain('stop-signal'));
   const removeStop = () => {
     process.off('SIGINT', stop);
@@ -255,13 +239,9 @@ export function beginResidentRun(root: string, values: OperatorValues) {
             ...describeResidentDriver(one.config),
           })),
         }),
-    ...(values.mode === 'free'
-      ? {
-          wakeLocality: wakeLocalitySummary(wakeLocality),
-          calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
-          ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
-        }
-      : {}),
+    wakeLocality: wakeLocalitySummary(wakeLocality),
+    calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
+    ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
   };
   return {
     values,
@@ -270,7 +250,6 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     concurrency,
     wakeLocality,
     calmHabitAutopilot,
-    wakeStepGuardrail,
     signal: controller.signal,
     drain: draining.signal,
     stopReason: () => stopReason,
@@ -280,14 +259,10 @@ export function beginResidentRun(root: string, values: OperatorValues) {
   };
 }
 
-/** One town of a run: its runtime, its people's wakes, and the report it closes with. */
+/** One town of a run: its runtime, its people's wakes, and what it says as it closes. */
 export async function openRunTown(run: ResidentRun, root: string, town?: string) {
   const { values, pool, config, concurrency, signal } = run;
-  const { runtime, credentials } = openOperatorRuntime(
-    root,
-    undefined,
-    run.wakeStepGuardrail === undefined ? undefined : { wakeStepGuardrail: run.wakeStepGuardrail },
-  );
+  const { runtime, credentials } = openOperatorRuntime(root);
   const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
     runtime.close();
     throw error;
@@ -327,18 +302,7 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
         placeOf: pool.of,
         concurrency,
         timeoutMs: integer(values.timeout, 1000, 600_000),
-        // Verification modes stop at the first provider failure, for inspection.
-        failure:
-          values.mode === 'free'
-            ? {
-                kind: 'hand-back',
-                outage: {
-                  ...DEFAULT_PROVIDER_OUTAGE_POLICY,
-                  backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900_000),
-                  maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
-                },
-              }
-            : { kind: 'stop' },
+        failure: { kind: 'hand-back', outage: DEFAULT_PROVIDER_OUTAGE_POLICY },
         ...(locality === undefined ? {} : { wakeLocalityScheduler: locality }),
         ...(autopilot === undefined ? {} : { calmHabitAutopilotTracker: autopilot }),
         signal,
@@ -348,7 +312,6 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
           printOpportunityEvent(event, {
             model: config.model,
             concurrency,
-            mode: values.mode,
             ...(town === undefined ? {} : { town }),
           }),
         ...options,
@@ -357,33 +320,11 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
       try {
         await server.close();
         // A stopped run aborts background consolidations through the same signal; wait for them
-        // to settle before the report and runtime close.
+        // to settle before the runtime closes.
         await waitForPendingConsolidations();
-        mkdirSync(root, { recursive: true, mode: 0o700 });
-        const report = residentReport(runtime);
-        const calmAutopilot = autopilot?.metrics();
-        writeResidentReportJson(
-          join(root, 'report.json'),
-          calmAutopilot === undefined ? report : { ...report, calmAutopilot },
-          { mode: 0o600 },
-        );
-        writeFileSync(
-          join(root, 'report.md'),
-          `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${config.model} (driver ${config.kind})\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +
-            report.turns
-              .map(
-                (turn) =>
-                  `## ${turn.actorId} / ${turn.id}\n\n${turn.status}; ${turn.calls} capability calls.\n\n${turn.summary}\n`,
-              )
-              .join('\n') +
-            `\nDetailed authority evidence: report.json and journal.jsonl. Provider evidence: ${config.kind}/<resident>/<turn>.json. Verification mode is prompted integration testing, not evidence of spontaneous emergence.\n`,
-          { mode: 0o600 },
-        );
         print({
-          report: join(root, 'report.json'),
-          observerCommand: `pnpm residents serve --root ${root}`,
           ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
-          ...(calmAutopilot === undefined ? {} : { calmAutopilot }),
+          ...(autopilot === undefined ? {} : { calmAutopilot: autopilot.metrics() }),
           modelUse: pool.usage(),
         });
       } finally {

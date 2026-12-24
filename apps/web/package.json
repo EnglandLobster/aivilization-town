@@ -21,7 +21,6 @@
   "dependencies": {
     "@aivilization/observability": "workspace:*",
     "lucide-react": "^1.91.0",
-    "pixi.js": "^8.21.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "three": "^0.180.0"

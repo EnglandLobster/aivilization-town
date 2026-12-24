@@ -1,4 +1,3 @@
-import type { AgentCycleTrace } from '@aivilization/observability';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,10 +6,6 @@ export type TownWebAsset = {
   readonly contentType: string;
   readonly body: string | Uint8Array;
   readonly cacheControl: string;
-};
-export type WebInspectionPanelContract = {
-  readonly selectedTrace?: AgentCycleTrace;
-  readonly showsPlannerInternals: true;
 };
 /** Production and tests serve the same Vite output through the same-origin gateway. */
 export function createTownWebAssets(): readonly TownWebAsset[] {
@@ -23,7 +18,7 @@ export function createTownWebAssets(): readonly TownWebAsset[] {
   const root = fileURLToPath(directory),
     html = readFileSync(new URL('index.html', directory), 'utf8');
   return [
-    ...['/', '/ui', '/ui/', '/ui/society', '/ui/society/'].map((path) => ({
+    ...['/ui', '/ui/'].map((path) => ({
       path,
       contentType: 'text/html; charset=utf-8',
       body: html,

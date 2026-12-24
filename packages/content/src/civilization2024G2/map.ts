@@ -1,7 +1,7 @@
 /**
- * Where the towns are and which roads join them. Ten named county towns, each living on what
- * `endowments.ts` says under its own id, `chengguan` in the middle and `nandu` at the border port;
- * and rings of numbered towns round a county seat for any other count. Data and geometry only.
+ * Where the towns are and which roads join them: the three of the county, each living on what
+ * `endowments.ts` says under its own id, and rings of numbered towns round a county seat for any other
+ * count. Data and geometry only.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { InterTownRouteTerms } from '@aivilization/world';
@@ -31,6 +31,7 @@ export type CivilizationMap = {
 export type NamedTownId = Exclude<TownEndowmentId, 'county'>;
 type NamedTown = TownNode & { readonly townId: NamedTownId };
 
+/** What a town of the ring may be like, by whose name and endowment. */
 export const NAMED_TOWNS: readonly NamedTown[] = (
   [
     ['chengguan', 'cg-', '城关镇', 0, 0, 65],
@@ -54,35 +55,12 @@ export const NAMED_TOWNS: readonly NamedTown[] = (
 }));
 const namedTown = (id: NamedTownId): NamedTown => NAMED_TOWNS.find(({ townId }) => townId === id)!;
 
-/**
- * The county's roads. A mountain road winds more than one across the plain.
- */
+/** The roads of the three towns. A mountain road winds more than one across the plain. */
 const CORRIDORS: readonly (readonly [from: NamedTownId, to: NamedTownId, windingFactor: number])[] =
   [
-    // Central hub spokes from chengguan
-    ['chengguan', 'qingxi', 1.18],
-    ['chengguan', 'pingchuan', 1.12],
-    ['chengguan', 'liuhe', 1.12],
-    ['chengguan', 'tieshan', 1.18],
-    ['chengguan', 'xinqiao', 1.1],
-    ['chengguan', 'jinxi', 1.14],
-    ['chengguan', 'nandu', 1.08], // Direct expressway between county seat & border port
-    // West resource / industry corridor
-    ['lingkou', 'tieshan', 1.25],
     ['lingkou', 'hewan', 1.38], // Mountain road
-    ['hewan', 'qingxi', 1.32],
     ['hewan', 'chengguan', 1.22],
     ['lingkou', 'chengguan', 1.3], // The old road past the hills
-    ['tieshan', 'qingxi', 1.2],
-    // North textile / grain corridor
-    ['qingxi', 'jinxi', 1.16],
-    ['jinxi', 'pingchuan', 1.14],
-    ['pingchuan', 'liuhe', 1.12],
-    // South industrial / border port corridor
-    ['xinqiao', 'tieshan', 1.15],
-    ['xinqiao', 'liuhe', 1.12],
-    ['xinqiao', 'nandu', 1.1],
-    ['liuhe', 'nandu', 1.14],
   ];
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -129,16 +107,13 @@ function addUniqueRoute(
   routes.push(makeRoute(a, b, windingFactor));
 }
 
-/** The named towns asked for (absent: all ten) and the roads between them. */
-export function namedTownsMap(
-  ids: readonly NamedTownId[] = NAMED_TOWNS.map(({ townId }) => townId),
-): CivilizationMap {
+/** 城关, 河湾 and 岭口, and the roads between them. */
+export function threeTownsMap(): CivilizationMap {
   const routes: InterTownRouteTerms[] = [];
   const seen = new Set<string>();
   for (const [from, to, winding] of CORRIDORS)
-    if (ids.includes(from) && ids.includes(to))
-      addUniqueRoute(routes, seen, namedTown(from), namedTown(to), winding);
-  return { nodes: ids.map(namedTown), routes };
+    addUniqueRoute(routes, seen, namedTown(from), namedTown(to), winding);
+  return { nodes: [namedTown('chengguan'), namedTown('hewan'), namedTown('lingkou')], routes };
 }
 
 /** `townCount` towns in rings round a county seat; the seed moves them a little. */

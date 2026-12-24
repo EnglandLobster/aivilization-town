@@ -131,17 +131,3 @@ const FACT_LABELS: Record<string, string> = {
 export function factLabel(label: string): string {
   return FACT_LABELS[label] ?? label;
 }
-
-type FactTone = 'speech' | 'move' | 'trade' | 'money' | 'civic' | 'fact';
-
-/** Purely presentational grouping; the raw label is always shown next to it. */
-export function factTone(label: string): FactTone {
-  if (label.startsWith('messages.') || label === 'nearby.speak') return 'speech';
-  if (label.startsWith('world.move') || label === 'body.plan') return 'move';
-  if (label.startsWith('orders.')) return 'money';
-  if (label.startsWith('offers.') || label === 'world.import' || label === 'reviews.attach') {
-    return 'trade';
-  }
-  if (label.startsWith('governance.')) return 'civic';
-  return 'fact';
-}

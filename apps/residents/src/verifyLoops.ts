@@ -34,7 +34,7 @@ import {
   vacantShopfronts,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
-import { foundingManifest } from './operator/founding';
+import { townManifest } from './operator/init';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
 import { noteTown, nothingSeen, type Seen } from './offlineSeen';
@@ -3046,10 +3046,10 @@ export async function runVerifyLoops(
     const started = Date.now();
     const root = mkdtempSync(join(tmpdir(), `verify-loop-${loop.id}-`));
     // The town `residents init` founds, with nothing left out.
-    const founded = foundingManifest({
-      count: '40',
-      ...(options.seed === undefined ? {} : { seed: `${options.seed}:${loop.id}` }),
-    });
+    const founded = townManifest(
+      40,
+      options.seed === undefined ? undefined : `${options.seed}:${loop.id}`,
+    );
     const manifest = loop.town?.(founded) ?? founded;
     const runtime = new OpenSocietyRuntime(root, manifest);
     let moneyDeltaCents = 0;

@@ -36,28 +36,10 @@ export function formatAmount(cents: number, currency = ''): string {
   return currency ? `${amount} ${currency}` : amount;
 }
 
-/** `25159867` cents → `251.6k` yuan; used where a chart label needs a short money magnitude. */
-export function compactAmount(cents: number): string {
-  if (!Number.isFinite(cents)) return '—';
-  const value = cents / 100;
-  const sign = value < 0 ? '-' : '';
-  const magnitude = Math.abs(value);
-  if (magnitude >= 1_000_000_000) return `${sign}${formatNumber(magnitude / 1_000_000_000, 1)}B`;
-  if (magnitude >= 1_000_000) return `${sign}${formatNumber(magnitude / 1_000_000, 1)}M`;
-  if (magnitude >= 1_000) return `${sign}${formatNumber(magnitude / 1_000, 1)}k`;
-  return `${sign}${formatNumber(magnitude, magnitude < 10 && !Number.isInteger(magnitude) ? 1 : 0)}`;
-}
-
 /** A recorded fraction (0-1) as a percentage; `null` stays "no data", never 0. */
 export function formatPercent(value: number | null, digits = 0): string {
   if (value === null || !Number.isFinite(value)) return '—';
   return `${formatNumber(value * 100, digits)}%`;
-}
-
-/** A per-resident-day rate: `null` means the window had no resident-days. */
-export function formatRate(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return '—';
-  return formatNumber(value, value < 10 && !Number.isInteger(value) ? 2 : 1);
 }
 
 type SimClock = {

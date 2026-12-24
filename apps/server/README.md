@@ -1,12 +1,12 @@
 # `@aivilization/server`
 
-Serves one town to the browser, read-only: the built viewer (`apps/web`) and the observer API of
-`apps/residents`, from one loopback listener. It opens the town only for reading, so it may run beside
-the town's writer.
+Serves the viewer (`apps/web`) of three towns and what it reads, from one listener on this machine. It
+opens their directory only for reading, so it may run beside the run that writes it.
 
 ```sh
 pnpm --filter @aivilization/server... build
-node apps/server/dist/main.js --root .local/open-residents/my-town --port 4321
+node apps/server/dist/main.js --root DIR/town --port 4321     # DIR of live-town.mjs --towns 3
 ```
 
-Open `http://127.0.0.1:4321/ui/society` and paste the token it printed.
+Open the address it prints and paste the token. `--keyframe-interval N` (50) keeps a state every N
+commits: a smaller one lets the replay stop more finely and takes more memory.

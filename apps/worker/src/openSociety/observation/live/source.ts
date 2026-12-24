@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OpenSocietyManifest } from '../../types';
@@ -33,43 +32,4 @@ export function observerDayLengthMs(manifest: OpenSocietyManifest): number {
     if (Number.isSafeInteger(value) && value > 0) return value;
   }
   return DAY_MS;
-}
-
-/**
- * The policy versions the town actually recorded. Only values that already carry a `version`
- * string are listed; an absent field means "not recorded" and is never filled with a current
- * default (a replay must not claim a policy the town never ran).
- */
-export function observerPolicyVersions(
-  manifest: OpenSocietyManifest,
-): Readonly<Record<string, string>> {
-  const versions = new Map<string, string>();
-  const read = (key: string, value: unknown) => {
-    if (record(value) && typeof value.version === 'string' && value.version !== '')
-      versions.set(key, value.version);
-  };
-  for (const [key, value] of Object.entries(manifest)) {
-    if (key === 'worldPolicies' || key === 'initialWorld' || key === 'residents') continue;
-    read(key, value);
-  }
-  if (record(manifest.worldPolicies))
-    for (const [key, value] of Object.entries(manifest.worldPolicies)) read(`world.${key}`, value);
-  return Object.fromEntries([...versions.entries()].sort(([a], [b]) => a.localeCompare(b)));
-}
-
-/** The reference the town recorded for its definition, `"<id>@<digest>"`, split when present. */
-export function observerDefinition(manifest: OpenSocietyManifest): {
-  readonly definitionId?: string;
-  readonly definitionDigest?: string;
-} {
-  const reference = manifest.provenance?.townDefinition;
-  if (typeof reference !== 'string') return {};
-  const at = reference.lastIndexOf('@');
-  if (at <= 0 || at === reference.length - 1) return {};
-  return { definitionId: reference.slice(0, at), definitionDigest: reference.slice(at + 1) };
-}
-
-/** A stable digest of the manifest exactly as the journal was founded against. */
-export function observerManifestDigest(manifest: OpenSocietyManifest): string {
-  return createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
 }

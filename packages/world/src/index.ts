@@ -92,7 +92,6 @@ export * from './publicInfra';
 export * from './residencePermit';
 export * from './residentEstateTitles';
 export * from './townDefinition';
-export * from './definitionAudit';
 export * from './handlers/hazard';
 export * from './handlers/statistics';
 export * from './handlers/outsidePort';

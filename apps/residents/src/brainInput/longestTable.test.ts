@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { OpenSocietyRuntime } from '@aivilization/worker';
-import { foundingManifest } from '../operator/founding';
+import { townManifest } from '../operator/init';
 import { layoutResidentBrief } from './residentBrief';
 
 test('eight people and twenty-four rows fit in what each of them reads', () => {
   const root = mkdtempSync(join(tmpdir(), 'longest-table-'));
-  const town = new OpenSocietyRuntime(root, foundingManifest({ count: '40' }));
+  const town = new OpenSocietyRuntime(root, townManifest(40));
   try {
     const { lifeCourse, world } = town.state;
     const people = Object.keys(world.agents)

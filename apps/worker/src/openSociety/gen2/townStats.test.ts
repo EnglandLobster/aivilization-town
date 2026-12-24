@@ -185,15 +185,13 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
 
           expect(auditTown(runtime, dir)).toEqual([]);
 
-          // 4. Observer API exposes townStats on atlas, observation document, and townStats().
+          // 4. The atlas shows the town's statistics.
           const observer = createTownObserver({ root: dir });
           observer.refresh();
           const atlas = observer.atlas();
           expect(atlas.townStats?.latest?.period).toBe(1);
           expect(atlas.townStats?.bulletins).toHaveLength(1);
-          const doc = observer.document();
-          expect(doc.townStats?.latest?.monetary.depositAnnualRateBps).toBe(150);
-          expect(observer.townStats()?.latest?.period).toBe(1);
+          expect(atlas.townStats?.latest?.monetary.depositAnnualRateBps).toBe(150);
 
           // 5. Replay from journal reproduces identical townStats state.
           const liveStats = structuredClone(runtime.state.townStats);

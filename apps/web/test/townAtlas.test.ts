@@ -3,7 +3,7 @@ import { Box3, Raycaster, Vector3, InstancedMesh, ShaderMaterial } from 'three';
 import type { AtlasFirm, AtlasSite, TownAtlas } from '@aivilization/observability';
 import { trafficPlan, streetPath, journeyFraction } from '../client/society/atlas/travel';
 import { winterLight } from '../client/society/atlas/daylight';
-import { catchUp, playbackTime, skippedMoments } from '../client/society/atlas/playback';
+import { playbackTime, skippedMoments } from '../client/society/atlas/playback';
 import { villagers } from '../client/society/atlas/scenery';
 import { layout, riverX } from '../client/society/atlas/layout';
 import { buildingModel, buildSite } from '../client/society/atlas/models';
@@ -142,67 +142,6 @@ describe('winter town map', () => {
     expect(winterLight(17.25 * hour).lamps).toBeLessThan(1);
     expect(winterLight(17.25 * hour)).toEqual(winterLight(41.25 * hour));
     expect(winterLight(7 * hour).day).toBeGreaterThan(winterLight(6 * hour).day);
-  });
-  test('live catch-up preserves same-time movement and growth in commit order', async () => {
-    const frame: TownAtlas = {
-      schema: 'town-atlas-v1',
-      commit: 12,
-      at: 300,
-      foundingLocations: [],
-      sites: [],
-      people: [],
-      overview: {
-        population: { residents: 0, visitors: 0 },
-        enterprises: { open: 0, founded: 0, closed: 0, bankrupt: 0 },
-        currency: '元',
-        moneySupply: 0,
-        trades: { total: 0, insideTown: 0 },
-        speech: { inPerson: 0, directMessages: 0 },
-      },
-      keyframes: [
-        { commit: 0, at: 0 },
-        { commit: 4, at: 100, departures: ['p'] },
-        { commit: 5, at: 100, changes: [{ kind: 'resident', id: 'p2', name: 'x' }] },
-        { commit: 7, at: 100, arrivals: ['p'] },
-        { commit: 10, at: 200 },
-        { commit: 12, at: 300 },
-      ],
-    };
-    const through = (commit: number) => {
-      const keyframes = frame.keyframes.filter((k) => k.commit <= commit);
-      return { ...frame, keyframes, commit, at: keyframes.at(-1)!.at };
-    };
-    const abort = new AbortController();
-    const presented: number[] = [];
-    vi.useFakeTimers();
-    try {
-      const run = catchUp(
-        through(0),
-        frame,
-        abort.signal,
-        (c) => Promise.resolve(through(c)),
-        (f) => presented.push(f.commit),
-      );
-      await vi.runAllTimersAsync();
-      await run;
-      expect(presented).toEqual([4, 5, 7, 12]);
-      const cancelled = catchUp(
-        through(0),
-        frame,
-        abort.signal,
-        (c) => Promise.resolve(through(c)),
-        (f) => presented.push(f.commit),
-      );
-      abort.abort();
-      await cancelled;
-      expect(presented).toEqual([4, 5, 7, 12]);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(skippedMoments(frame, 3).map((k) => k.commit)).toEqual([4, 5, 7]);
-    expect(skippedMoments(frame, 5).map((k) => k.commit)).toEqual([7]);
-    expect(playbackTime(frame, { commit: 13, at: 900 }, 0.25)).toBe(450);
-    expect(playbackTime(frame, { commit: 13, at: 300 }, 0.75)).toBe(300);
   });
   test('opening animation restores exact bind poses and leaves other addresses untouched', () => {
     const m = new Miniatures();

@@ -11,7 +11,7 @@ import { afterEach, expect, test } from 'vitest';
 import { createChatCompletionClient, type ChatMessage } from '@aivilization/llm';
 import { OpenSocietyRuntime } from '@aivilization/worker';
 import { BACKENDS_FILE, openBackends } from './backends';
-import { foundingManifest } from './operator/founding';
+import { townManifest } from './operator/init';
 import { createResidentAgentDriver, loadResidentConversation } from './residentAgent';
 import { estimateRequestTokens } from './softCompaction';
 
@@ -23,7 +23,7 @@ type Wire = { messages: { role: string; content: string | null }[]; tools: objec
 
 test('a long conversation is folded to the size of the backend it goes to, and comes back', async () => {
   const root = mkdtempSync(join(tmpdir(), 'backend-switch-'));
-  const town = new OpenSocietyRuntime(join(root, 'town'), foundingManifest({ count: '40' }));
+  const town = new OpenSocietyRuntime(join(root, 'town'), townManifest(40));
   cleanup.push(
     () => rmSync(root, { recursive: true, force: true }),
     () => town.close(),

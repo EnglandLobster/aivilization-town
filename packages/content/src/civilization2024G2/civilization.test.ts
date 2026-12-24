@@ -4,11 +4,10 @@ import { civilizationFoundingFailures } from '@aivilization/world';
 import { applyCountyFounding } from '../countyTown2024G2/base';
 import { countyOpeningOfDefinition } from '../countyTown2024G2/definition';
 import {
-  CIVILIZATION_10TOWN_G2_ID,
   CIVILIZATION_2024_G2_ID,
   CIVILIZATION_NTOWN_G2_ID,
   civilizationOf,
-  namedTownsMap,
+  threeTownsMap,
   ringMap,
   type CivilizationMap,
 } from './index';
@@ -61,40 +60,9 @@ describe('towns that open together', () => {
       }
     });
 
-  test('ten named towns differ in what they have; the border port is nearest to nandu', () => {
-    const { definition, towns } = civilizationOf(CIVILIZATION_10TOWN_G2_ID, {
-      seed: 'ten',
-      residentsPerTown: 40,
-    });
-    expect(civilizationFoundingFailures(definition, Object.values(towns))).toEqual([]);
-    for (const [townId, town] of Object.entries(towns)) {
-      const port = town.w1!.port;
-      if (townId !== 'nandu')
-        expect(port.portDistanceKm).toBeGreaterThan(towns.nandu!.w1!.port.portDistanceKm);
-      for (const good of port.goods) {
-        const reference = portReferencePriceAt(good, town.id, 0);
-        expect(portUnitPrice(port, good, 'export', reference)).toBeLessThanOrEqual(
-          portUnitPrice(port, good, 'import', reference),
-        );
-      }
-    }
-    const price = (townId: string, commodity: string, direction: 'import' | 'export') => {
-      const { port } = towns[townId]!.w1!;
-      const good = port.goods.find((entry) => entry.commodity === commodity)!;
-      return portUnitPrice(port, good, direction, portReferencePriceAt(good, towns[townId]!.id, 0));
-    };
-    for (const [good, from, to] of [
-      ['稻谷', 'pingchuan', 'qingxi'],
-      ['原木', 'hewan', 'jinxi'],
-      ['砖', 'lingkou', 'chengguan'],
-      ['成衣', 'jinxi', 'lingkou'],
-    ] as const)
-      expect(price(from, good, 'export'), good).toBeLessThan(price(to, good, 'import'));
-  });
-
   test('every map joins all its towns, none closer than an epoch of driving', () => {
     const maps: readonly CivilizationMap[] = [
-      namedTownsMap(),
+      threeTownsMap(),
       ...[3, 20, 100].map((towns) => ringMap(towns, 'scale-check')),
     ];
     for (const { nodes, routes } of maps) {

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createTownObserver } from '@aivilization/worker/observation';
-import { serveObserverRequest } from '../observer/routes';
 import { perspectives } from './perspectives';
 import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
 
@@ -123,17 +122,6 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
     expect(JSON.stringify(last[2])).toContain('私下约定');
     expect(last[1]!.evidence[0]!.recordId).toBe('mail:s');
     expect(last[2]!.evidence[0]!.recordId).toBe('mail:s');
-    const get = (query: string, method = 'GET') =>
-      serveObserverRequest({
-        method,
-        observer,
-        url: new URL('http://localhost/observer/v1/perspectives?' + query),
-        respond: (status) => expect(status).toBe(method === 'GET' ? 200 : 405),
-      });
-    get('resident=' + id + '&commit=' + done);
-    get('resident=' + id, 'POST');
-    expect(() => get('resident=../a')).toThrow();
-    expect(() => get('resident=' + id + '&resident=' + id)).toThrow();
     expect(townFileDigests(root)).toEqual(before);
   } finally {
     rmSync(root, { recursive: true, force: true });

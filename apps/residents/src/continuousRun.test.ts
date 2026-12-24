@@ -110,16 +110,11 @@ test('a continuous run consumes the reply wake that speech scheduled and stops a
 });
 
 test('--hours and --until-ms are free-mode only, exclusive, and after now', () => {
-  expect(continuousUntil({ mode: 'free', hours: '2' }, 1_000)).toBe(1_000 + 7_200_000);
-  expect(continuousUntil({ mode: 'free', 'until-ms': '5000' }, 1_000)).toBe(5_000);
-  expect(continuousUntil({ mode: 'free' }, 1_000)).toBeUndefined();
-  expect(() => continuousUntil({ mode: 'verification', hours: '1' }, 0)).toThrow(
-    'until-is-only-for-free-mode',
-  );
-  expect(() => continuousUntil({ mode: 'free', hours: '1', 'until-ms': '9' }, 0)).toThrow(
+  expect(continuousUntil({ hours: '2' }, 1_000)).toBe(1_000 + 7_200_000);
+  expect(continuousUntil({ 'until-ms': '5000' }, 1_000)).toBe(5_000);
+  expect(continuousUntil({}, 1_000)).toBeUndefined();
+  expect(() => continuousUntil({ hours: '1', 'until-ms': '9' }, 0)).toThrow(
     'until-ms-and-hours-conflict',
   );
-  expect(() => continuousUntil({ mode: 'free', 'until-ms': '500' }, 1_000)).toThrow(
-    'until-is-not-after-now',
-  );
+  expect(() => continuousUntil({ 'until-ms': '500' }, 1_000)).toThrow('until-is-not-after-now');
 });

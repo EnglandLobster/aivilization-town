@@ -5,19 +5,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { episodeOf, recentTranscript } from './memory/memoryLog';
-import { OPERATOR_HELP } from './operator/help';
-import { operatorCommand } from './operator/registry';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG } from './residentAgentPrompt';
 import { RESIDENT_TOOLS_WITH_FEEDBACK, executeResidentAgentTool } from './residentAgentTools';
 import { runResidentAgentWake } from './residentAgentWake';
 import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 import {
-  buildFeedbackReport,
   createResidentFeedbackSession,
   extractFeedbackMetaFromContext,
   MAX_FEEDBACK_PER_WAKE,
-  normalizeFeedbackTarget,
-  renderFeedbackReportMarkdown,
   RESIDENT_FEEDBACK_ENV,
   RESIDENT_FEEDBACK_FILE,
   resolveDebugFeedbackEnabled,
@@ -360,153 +355,5 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     );
     expect(resolveTownRootFromDriverDirectory('/data/t1/opencode/r2')).toBeUndefined();
     expect(resolveTownRootFromDriverDirectory('/tmp/custom-dir/r1')).toBeUndefined();
-  });
-});
-
-describe('multi-town consensus aggregation and CLI command', () => {
-  test('aggregates single-town and multi-town civ directories ranked by uniqueActors descending', () => {
-    const civDir = makeTempDir('feedback-civ-');
-    const townADir = join(civDir, 'towns', 'town-a');
-    const townBDir = join(civDir, 'towns', 'town-b');
-    mkdirSync(townADir, { recursive: true });
-    mkdirSync(townBDir, { recursive: true });
-
-    const rec = (
-      id: string,
-      townId: string,
-      actorId: string,
-      actorName: string,
-      kind: FeedbackRecord['kind'],
-      target: string,
-      what: string,
-      extra: Partial<FeedbackRecord> = {},
-    ) =>
-      JSON.stringify({
-        id,
-        recordedAt: '2026-12-19T10:00:00.000Z',
-        simulationTime: 1000,
-        townId,
-        actorId,
-        actorName,
-        kind,
-        target,
-        what,
-        recentToolCalls: [],
-        ...extra,
-      });
-
-    // 3 distinct residents across 2 towns complain about normalized "trade.buy" (with casing/punct variants).
-    // 1 single resident in town-a spams 4 entries on "ux_friction / map-ui".
-    writeFileSync(
-      join(townADir, RESIDENT_FEEDBACK_FILE),
-      [
-        rec('1', 'town-a', 'r1', '甲', 'unreasonable_rule', 'Trade.Buy', '买菜价格贵得离谱', {
-          suggestion: '下调批发加价',
-          recentToolCalls: [{ tool: 'query', actOrTopic: 'market', ok: true }],
-        }),
-        rec('2', 'town-a', 'r2', '乙', 'unreasonable_rule', '`trade/buy`', '同样觉得进价太贵', {
-          recentToolCalls: [
-            { tool: 'trade', actOrTopic: 'buy', ok: false, error: 'price-too-high' },
-          ],
-        }),
-        rec('3', 'town-a', 'r9', '丙', 'ux_friction', 'map-ui', '按钮太小 1'),
-        rec('4', 'town-a', 'r9', '丙', 'ux_friction', 'map-ui', '按钮太小 2'),
-        rec('5', 'town-a', 'r9', '丙', 'ux_friction', 'map-ui', '按钮太小 3'),
-        rec('6', 'town-a', 'r9', '丙', 'ux_friction', 'map-ui', '按钮太小 4'),
-        'NOT VALID JSON LINE',
-      ].join('\n') + '\n',
-    );
-    writeFileSync(
-      join(townBDir, RESIDENT_FEEDBACK_FILE),
-      [
-        rec('7', 'town-b', 'r1', '丁', 'unreasonable_rule', 'trade.buy', '跨镇也有同样倒挂问题', {
-          recentToolCalls: [
-            { tool: 'trade', actOrTopic: 'buy', ok: false, error: 'price-too-high' },
-          ],
-        }),
-        rec(
-          '8',
-          'town-b',
-          'r3',
-          '戊',
-          'missing_capability',
-          '合租合同',
-          '想和邻居签合租但没有入口',
-        ),
-      ].join('\n') + '\n',
-    );
-
-    expect(normalizeFeedbackTarget(' `Trade / Buy` ')).toBe('trade.buy');
-    const report = buildFeedbackReport(civDir);
-    expect(report.totalEntries).toBe(8);
-    expect(report.malformedLines).toBe(1);
-    // town-a:r1 and town-b:r1 are distinct residents.
-    expect(report.uniqueActors).toBe(5);
-    expect(report.towns).toEqual(['town-a', 'town-b']);
-    expect(report.byKind).toEqual({
-      unreasonable_rule: 3,
-      missing_capability: 1,
-      ux_friction: 4,
-      state_bug: 0,
-    });
-
-    // Ranked by uniqueActors desc: trade.buy (3 residents, 3 hits) MUST outrank map-ui (1 resident, 4 hits).
-    expect(report.clusters[0]).toMatchObject({
-      kind: 'unreasonable_rule',
-      normalizedTarget: 'trade.buy',
-      uniqueActors: 3,
-      totalCount: 3,
-      towns: ['town-a', 'town-b'],
-      topErrors: [{ error: 'price-too-high', count: 2 }],
-    });
-    expect(report.clusters[0]?.samples).toHaveLength(3);
-    expect(report.clusters[1]).toMatchObject({
-      kind: 'ux_friction',
-      normalizedTarget: 'map-ui',
-      uniqueActors: 1,
-      totalCount: 4,
-    });
-    expect(report.clusters[2]).toMatchObject({
-      kind: 'missing_capability',
-      target: '合租合同',
-      uniqueActors: 1,
-      totalCount: 1,
-    });
-
-    const md = renderFeedbackReportMarkdown(report);
-    expect(md).toContain('# 居民调试反馈共识报告');
-    expect(md).toContain('共识排行榜（按独立居民数降序）');
-    expect(md).toContain('3 位居民 / 3 次');
-    expect(md).toContain('price-too-high');
-    expect(md).toContain('未能解析行数：1');
-
-    // Single-town discovery works too.
-    const singleReport = buildFeedbackReport(townBDir);
-    expect(singleReport.totalEntries).toBe(2);
-    expect(singleReport.towns).toEqual(['town-b']);
-
-    // Registry & help wiring + --out write.
-    expect(OPERATOR_HELP).toContain('feedback-report --root DIR');
-    const cmd = operatorCommand('feedback-report');
-    expect(cmd).toBeDefined();
-    if (cmd === undefined) return;
-    const outPath = join(civDir, 'feedback-report.md');
-    const chunks: string[] = [];
-    const origWrite = process.stdout.write.bind(process.stdout);
-    process.stdout.write = (chunk: string | Uint8Array) => {
-      chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-      return true;
-    };
-    try {
-      void cmd.run({
-        root: civDir,
-        positionals: [],
-        values: { root: civDir, out: outPath } as Parameters<typeof cmd.run>[0]['values'],
-      });
-    } finally {
-      process.stdout.write = origWrite;
-    }
-    expect(readFileSync(outPath, 'utf8')).toBe(md);
-    expect(chunks.join('')).toBe(md);
   });
 });

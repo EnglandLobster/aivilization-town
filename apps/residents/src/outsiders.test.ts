@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OpenSocietyRuntime } from '@aivilization/worker';
 import { expect, test } from 'vitest';
-import { foundingManifest } from './operator/founding';
+import { townManifest } from './operator/init';
 import { askOutsiders, comes, populationLimitOf } from './outsiders';
 
 const HOUR = 3_600_000;
@@ -15,7 +15,7 @@ const HOUR = 3_600_000;
 test('at the limit of the run nobody is asked; whoever came and whoever left is still so when the town is opened again', async () => {
   const root = mkdtempSync(join(tmpdir(), 'outsiders-'));
   try {
-    const manifest = foundingManifest({ count: '40' });
+    const manifest = townManifest(40);
     let town = new OpenSocietyRuntime(root, manifest);
     expect(populationLimitOf(town)).toBe(60);
     const asked: string[] = [];

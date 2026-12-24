@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Snowflake, RefreshCw, MoveRight, Newspaper, ChartColumn, MapPinned } from 'lucide-react';
 import type { CountyAtlas, TownAtlas } from '@aivilization/observability';
-import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../../source';
+import { keepToken, storedToken } from '../token';
 import { formatNumber, formatPercent, simClock } from '../../logic/format';
 import AtlasApp from '../AtlasApp';
 import { comparison, nameOf, parseCounty, story, towns, type Member, type Arrival } from './model';
@@ -143,9 +143,7 @@ function Paper({ events, open }: { events: readonly Arrival[]; open: (e: Arrival
 }
 
 export default function CountyApp() {
-  const [token, connect] = useState(
-    () => readSourceConfig(new URL(location.href), sessionStorage).config.token,
-  );
+  const [token, connect] = useState(storedToken);
   const [error, fail] = useState('');
   const [data, load] = useState<CountyAtlas>();
   const [cache] = useState(() => new Map<string, TownAtlas>());
@@ -173,7 +171,7 @@ export default function CountyApp() {
           );
         const doc = parseCounty(await r.json());
         if (!signal.aborted) {
-          sessionStorage.setItem(OBSERVER_TOKEN_KEY, token);
+          keepToken(token);
           load(doc);
         }
       })
@@ -263,7 +261,7 @@ export default function CountyApp() {
       </header>
       {member ? (
         <TownContext.Provider value={member}>
-          <AtlasApp key={member.town.id} />
+          <AtlasApp key={member.town.id} member={member} />
         </TownContext.Provider>
       ) : (
         <main className="ct-grid">

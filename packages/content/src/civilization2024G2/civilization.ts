@@ -20,19 +20,13 @@ import { deepFreeze } from '../deepFreeze';
 import { g2TownDefinition } from '../countyTown2024G2/definition';
 import type { TownPerson } from '../countyTown2024G2/households';
 import { endowedTownPeople } from '../countyTown2024G2/townOpening';
-import { namedTownsMap, ringMap, type CivilizationMap, type TownNode } from './map';
+import { threeTownsMap, ringMap, type CivilizationMap, type TownNode } from './map';
 
 /** 岭口, 河湾 and 城关: building materials, timber and furniture, trade and food. */
 export const CIVILIZATION_2024_G2_ID = 'civilization-2024-g2';
-/** The ten named towns. */
-export const CIVILIZATION_10TOWN_G2_ID = 'civilization-10town-g2';
 /** Any number of towns round a county seat; the id ends in the number. */
 export const CIVILIZATION_NTOWN_G2_ID = 'civilization-ntown-g2';
-export const CIVILIZATION_PRESETS = [
-  CIVILIZATION_2024_G2_ID,
-  CIVILIZATION_10TOWN_G2_ID,
-  CIVILIZATION_NTOWN_G2_ID,
-] as const;
+export const CIVILIZATION_PRESETS = [CIVILIZATION_2024_G2_ID, CIVILIZATION_NTOWN_G2_ID] as const;
 export type CivilizationPresetId = (typeof CIVILIZATION_PRESETS)[number];
 export const CIVILIZATION_DEFAULT_RESIDENTS = 100;
 const DEFAULT_SEED = 'civ-g2-default';
@@ -250,11 +244,7 @@ export function civilizationOf(
   const ring = preset === CIVILIZATION_NTOWN_G2_ID;
   if (!ring && options.townCount !== undefined)
     throw new Error(`civ-preset-has-its-towns:${preset}`);
-  const map = ring
-    ? ringMap(options.townCount ?? 3, seed)
-    : preset === CIVILIZATION_2024_G2_ID
-      ? namedTownsMap(['chengguan', 'hewan', 'lingkou'])
-      : namedTownsMap();
+  const map = ring ? ringMap(options.townCount ?? 3, seed) : threeTownsMap();
   const id = ring ? `${preset}-n${map.nodes.length}` : preset;
   const families = familiesOf(map, { size, seed });
   const towns = Object.fromEntries(

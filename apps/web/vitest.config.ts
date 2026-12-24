@@ -1,8 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { workspaceAliases } from '../../vitest.workspace-aliases.ts';
 
-// Test read models, synchronization and framework-independent map logic in Node.
-// GPU rendering is verified separately in the browser.
+// Read models and geometry, in Node; what the GPU draws is looked at in the browser.
 export default defineConfig({
   resolve: {
     // Resolve workspace packages the same way the TypeScript project does, so a test can import
@@ -12,6 +11,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     isolate: false,
-    include: ['test/**/*.test.mjs', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
   },
 });

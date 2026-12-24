@@ -7,15 +7,10 @@ import { loadResidentCredentials } from '../credentials';
  * loading fails (the same lifetime the CLI had before the command registry).
  *
  * A command that founds a town passes the manifest; every other command opens the town from its
- * files, and the runtime verifies it on open. Commands that only read committed records
- * (`metrics`, `verify-journal`) do not use this: they take no writer lock.
+ * files, and the runtime verifies it on open.
  */
-export function openOperatorRuntime(
-  root: string,
-  manifest?: OpenSocietyManifest,
-  options?: { readonly wakeStepGuardrail?: number },
-) {
-  const runtime = new OpenSocietyRuntime(root, manifest, undefined, options);
+export function openOperatorRuntime(root: string, manifest?: OpenSocietyManifest) {
+  const runtime = new OpenSocietyRuntime(root, manifest);
   try {
     const credentials = loadResidentCredentials(root, residentIds(runtime.state));
     return { runtime, credentials };

@@ -1,7 +1,6 @@
-import { TownContext } from './county/context';
-import { nameOf } from './county/model';
+import { nameOf, type Member } from './county/model';
 import type { Layer } from './cartography';
-import { useContext, useCallback, useMemo, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { TownAtlas } from '@aivilization/observability';
 import {
   Snowflake,
@@ -11,7 +10,6 @@ import {
   Newspaper,
   Users,
   Store,
-  ChartNoAxesCombined,
   Search,
   Plus,
   Minus,
@@ -28,7 +26,7 @@ import {
   House,
   Coins,
 } from 'lucide-react';
-import { OBSERVER_TOKEN_KEY, readSourceConfig } from '../source';
+import { keepToken, storedToken } from './token';
 import { simClock } from '../logic/format';
 import { Details, DirectoryList, type Directory } from './Details';
 import { Bulletin } from './Bulletin';
@@ -37,7 +35,7 @@ import { chronicle, growth } from './chronicle';
 import { winterScene } from './scene';
 import { winterLight } from './daylight';
 import { StreetNotes } from './StreetNotes';
-import { catchUp, playbackDuration, playbackTime } from './playback';
+import { playbackDuration, playbackTime } from './playback';
 import { readAtlas, readLot, readSteps } from './source';
 import { StreetPanel } from './StreetPanel';
 import { isStreet, layerTitle } from './street';
@@ -49,11 +47,10 @@ import './atlas.css';
 import { Perspectives, TownWire, type Mode } from './Perspectives';
 import './street.css';
 
-export default function AtlasApp() {
-  const member = useContext(TownContext);
-  const focus = member?.focus;
-  const [config] = useState(() => readSourceConfig(new URL(location.href), sessionStorage).config);
-  const [token, connect] = useState(config.token);
+/** One town of the county: its last frame, and every frame before it to go back to. */
+export default function AtlasApp({ member }: { member: Member }) {
+  const { focus } = member;
+  const [token, connect] = useState(storedToken);
   const [error, fail] = useState('');
   const [data, setData] = useState<TownAtlas>();
   const news = useMemo(() => (data ? chronicle(data) : undefined), [data]);
@@ -139,10 +136,9 @@ export default function AtlasApp() {
   const light = winterLight(at);
   const day = simClock(data?.at ?? 0).day + 1;
   const days = useMemo(() => dates(frames, day), [frames, day]);
-  const startPaused = useRef(!member && config.mode === 'replay');
   const openingStory = useRef(focus);
   useEffect(() => {
-    document.title = (member ? nameOf(member.town.id) : '冬日小镇') + ' · AIvilization';
+    document.title = nameOf(member.town.id) + ' · AIvilization';
     document.documentElement.lang = 'zh-CN';
     const url = new URL(location.href);
     url.searchParams.delete('token');
@@ -156,30 +152,28 @@ export default function AtlasApp() {
 
   useEffect(() => {
     if (!token) return;
-    sessionStorage.setItem(OBSERVER_TOKEN_KEY, token);
+    keepToken(token);
     const abort = new AbortController();
-    let timer: number;
-    let last: TownAtlas | undefined;
     async function load() {
       try {
         // Keep only the three public map frames for this snapshot. Resident cards and
         // historical frames still go through the authenticated observer.
         const cache =
-          member && commit === null && !street && (!resident || openingStory.current)
+          commit === null && !street && (!resident || openingStory.current)
             ? member.cache
             : undefined;
         const next =
-          cache?.get(member!.town.id) ??
+          cache?.get(member.town.id) ??
           (await readAtlas(
             token,
-            commit ?? member?.town.commit ?? null,
+            commit ?? member.town.commit,
             openingStory.current ? undefined : resident,
             abort.signal,
-            member?.town.id,
+            member.town.id,
             street,
           ));
         if (abort.signal.aborted) return;
-        if (cache && member) cache.set(member.town.id, next);
+        if (cache) cache.set(member.town.id, next);
         if (openingStory.current) {
           const requested = openingStory.current.commit;
           const index = next.keyframes.findIndex((f) => f.commit === requested);
@@ -189,22 +183,7 @@ export default function AtlasApp() {
           seek(index);
           return;
         }
-        if (!member && commit === null && last && last.commit < next.commit) {
-          await catchUp(
-            last,
-            next,
-            abort.signal,
-            (c) => readAtlas(token, c, resident, abort.signal, undefined, street),
-            (frame, time) => {
-              setFrames(frame.keyframes);
-              setData(frame);
-              setLiveAt(time);
-            },
-          );
-          if (abort.signal.aborted) return;
-        }
         if (commit === null) setLiveAt(next.at);
-        last = next;
         setData((previous) =>
           previous?.commit === next.commit &&
           previous.street?.layer === next.street?.layer &&
@@ -215,15 +194,7 @@ export default function AtlasApp() {
             : next,
         );
         fail('');
-        if (commit === null) {
-          setFrames(next.keyframes);
-          if (startPaused.current) {
-            startPaused.current = false;
-            seek(next.keyframes.length - 1);
-          }
-        }
-        if (commit === null && !member)
-          timer = window.setTimeout(() => void load(), config.pollIntervalMs);
+        if (commit === null) setFrames(next.keyframes);
       } catch (e) {
         if (!abort.signal.aborted) {
           fail(e instanceof Error ? e.message : String(e));
@@ -237,12 +208,12 @@ export default function AtlasApp() {
         }
       }
     }
-    timer = window.setTimeout(() => void load(), commit === null ? 0 : 45);
+    const timer = window.setTimeout(() => void load(), commit === null ? 0 : 45);
     return () => {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [token, commit, resident, config, select, member, street]);
+  }, [token, commit, resident, select, member, street]);
 
   useEffect(() => {
     if (!playing || !data || data.commit !== commit) return;
@@ -335,7 +306,7 @@ export default function AtlasApp() {
           simClock(latest.current?.at ?? 0).day + 1,
           until,
           signal,
-          member?.town.id,
+          member.town.id,
         ),
       jump: (c) => {
         pending.current?.abort();
@@ -365,7 +336,7 @@ export default function AtlasApp() {
           }}
         >
           <Snowflake />
-          <h1>{member ? nameOf(member.town.id) : '冬日小镇'}</h1>
+          <h1>{nameOf(member.town.id)}</h1>
           {error ? <p role="alert">{error}</p> : null}
           {token && !error ? (
             <p>正在读取小镇记录，首次回放可能需要几十秒…</p>
@@ -414,7 +385,7 @@ export default function AtlasApp() {
       play(true);
       setSteps([]);
       const last = frames[days.end]!.commit;
-      void readSteps(token, resident, day, last, abort.signal, member?.town.id)
+      void readSteps(token, resident, day, last, abort.signal, member.town.id)
         .then((commits) => {
           if (abort.signal.aborted) return;
           const ids = new Set(commits);
@@ -458,7 +429,7 @@ export default function AtlasApp() {
             <Snowflake />
           </span>
           <div>
-            <h1>{member ? nameOf(member.town.id) : '冬日小镇'}</h1>
+            <h1>{nameOf(member.town.id)}</h1>
             <small>AIVILIZATION</small>
           </div>
         </div>
@@ -506,12 +477,6 @@ export default function AtlasApp() {
             <Search />
             <span>名录</span>
           </button>
-          {!member && (
-            <a href="/ui/society" title="社会显微镜">
-              <ChartNoAxesCombined />
-              <span>分析</span>
-            </a>
-          )}
         </div>
       </header>
       {fallback ? (
@@ -530,7 +495,7 @@ export default function AtlasApp() {
           mode={lens.mode}
           pair={lens.pair}
           token={token}
-          town={member?.town.id}
+          town={member.town.id}
           person={resident}
           close={() => setLens(undefined)}
           locate={(id, c) => {
@@ -817,7 +782,7 @@ export default function AtlasApp() {
         </button>
         <button className="at-live" aria-pressed={cursor === null} onClick={() => jump(null)}>
           <Radio />
-          {member ? '末帧' : '实时'}
+          末帧
         </button>
       </section>
       <footer>{data.map ? '镇内路网 · 行程插值' : '街景与路线插值为示意'} · 只读</footer>

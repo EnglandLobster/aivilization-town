@@ -51,8 +51,7 @@ async function shadowTown() {
   const ids = manifest.residents.map((resident) => resident.id);
   const [a, b, c] = ids as [string, string, string];
   const credentials = loadResidentCredentials(root, ids);
-  const observer = credentials.ensureObserver();
-  const server = await startResidentServer(runtime, credentials, 0);
+  const server = await startResidentServer(runtime, credentials);
   clean.push(() => server.close());
   const get = (path: string, token?: string) =>
     fetch(server.url + path, {
@@ -87,7 +86,6 @@ async function shadowTown() {
     b,
     c,
     credentials,
-    observer,
     server,
     get,
     post,
@@ -228,7 +226,7 @@ describe('resident server memory shadow routes', () => {
     expect((await t.get('/memory/shadow-detail', tokenA)).status).toBe(404);
   });
 
-  test('shadow routes reject observer, admin, unauthenticated and wrong tokens without leaking facts', async () => {
+  test('shadow routes reject unauthenticated and wrong tokens without leaking facts', async () => {
     const t = await shadowTown();
     const tokenA = t.credentials.residents[t.a]!;
     const detailBody = JSON.stringify({ originalRef: `message-inbox:${t.messageId}` });
@@ -240,11 +238,6 @@ describe('resident server memory shadow routes', () => {
         if (method === 'GET') return t.get(path, token);
         return t.post(path, body ?? '{}', token);
       };
-      const observer = await call(t.observer);
-      expect(observer.status, `observer ${path}`).toBe(403);
-      expect(await observer.json()).toEqual({ error: 'observer-scope' });
-      const admin = await call(t.credentials.admin);
-      expect(admin.status, `admin ${path}`).toBe(404);
       const missing = await call(undefined);
       expect(missing.status, `unauth ${path}`).toBe(401);
       expect(await missing.json()).toEqual({ error: 'unauthorized' });
@@ -355,9 +348,6 @@ describe('resident server memory shadow routes', () => {
     );
     const missing = await fetchMemoryShadowDetail(connection, 'agreement:none');
     expect(missing).toBeNull();
-    await expect(
-      fetchMemoryShadowProjection({ endpoint: t.server.url, token: t.observer }),
-    ).rejects.toThrow('town-http-403');
     await expect(
       fetchMemoryShadowDetail({ endpoint: t.server.url, token: tokenA }, ''),
     ).rejects.toThrow('town-http-400');

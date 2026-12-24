@@ -27,7 +27,6 @@ export * from './twap';
 export * from './definitionTransfers';
 
 export * from './cumulativeAllocation';
-export * from './definitionAudit';
 
 export * from './estateCashModel';
 export * from './estateCash';

@@ -3,17 +3,9 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "scripts": {
-    "build": "tsup src/index.ts src/main.ts --format esm --clean",
-    "build:dts": "tsup src/index.ts src/main.ts --format esm --dts --clean",
+    "build": "tsup src/main.ts --format esm --clean",
+    "build:dts": "tsup src/main.ts --format esm --dts --clean",
     "start": "node --enable-source-maps dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

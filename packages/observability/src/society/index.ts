@@ -16,11 +16,9 @@
  */
 export * from './sectors';
 export * from './observationFacts';
-export * from './reports';
 export * from './societyObservation';
 export * from './townAtlas';
 export * from './townStats';
-export * from './societyW2a';
 
 export * from './countyAtlas';
 export * from './residentName';

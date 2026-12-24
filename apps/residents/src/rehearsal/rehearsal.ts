@@ -17,7 +17,7 @@ import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
 import { resolveCalmHabitAutopilotConfig } from '../habitAutopilot';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import { RESIDENT_MEMORY_V2_VERSION } from '../memory/workingMemory';
-import { foundingManifest } from '../operator/founding';
+import { townManifest } from '../operator/init';
 import { askOutsiders, populationLimitOf } from '../outsiders';
 import { runResidentOpportunities, type ResidentDriverFactory } from '../opportunityRunner';
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
@@ -148,10 +148,7 @@ const instant = (text: string): number | undefined => {
 export async function rehearse(options: RehearsalOptions): Promise<RehearsalReport> {
   const started = Date.now();
   const root = mkdtempSync(join(tmpdir(), 'rehearsal-'));
-  const founded = foundingManifest({
-    count: String(options.residents ?? 40),
-    seed: options.seed,
-  });
+  const founded = townManifest(options.residents ?? 40, options.seed);
   const manifest = options.living === true ? founded : withBuildings(founded);
   const runtime = new OpenSocietyRuntime(join(root, 'town'), manifest);
   try {

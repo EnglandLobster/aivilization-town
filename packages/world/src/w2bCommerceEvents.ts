@@ -81,17 +81,6 @@ export type PrepaidCardExpiredPayload = {
   readonly recognisedRevenue: number;
 };
 
-export const W2B_COMMERCE_EVENT_TYPES = [
-  'CustomVenueOpened',
-  'CustomVenueSessionBooked',
-  'BundlePublished',
-  'BundleSold',
-  'PrepaidCardIssued',
-  'PrepaidCardRedeemed',
-  'PrepaidCardRefunded',
-  'PrepaidCardExpired',
-] as const;
-
 export type W2BCommerceEventPayloadByType = {
   readonly CustomVenueOpened: CustomVenueOpenedPayload;
   readonly CustomVenueSessionBooked: CustomVenueSessionBookedPayload;

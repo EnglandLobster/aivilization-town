@@ -291,7 +291,7 @@ export function Perspectives({
   pair: { commit: number; other: string } | undefined;
   person: string | undefined;
   token: string;
-  town: string | undefined;
+  town: string;
   close: () => void;
   locate: (id: string, commit: number) => void;
 }) {

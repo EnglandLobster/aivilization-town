@@ -59,13 +59,13 @@
 
 | 底座                     | 保证什么                                                                                                                                                                                                                                                                                     |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 事件溯源账本，确定性重放 | 每一次变化都是只追加、哈希链式账本里的一条已提交事件，配有快照、确定性随机数和内容寻址 ID。`verify-journal` 从创世开始重放一个镇，核对哈希链、索引、快照和状态。文字不会创造事实：帖子和消息挪不动钱、货和人。                                                                               |
+| 事件溯源账本，确定性重放 | 每一次变化都是只追加、哈希链式账本里的一条已提交事件，配有快照、确定性随机数和内容寻址 ID。`audit` 从创世开始重放一个镇，核对账目、哈希链、索引、快照和状态。文字不会创造事实：帖子和消息挪不动钱、货和人。                                                                                  |
 | 整数分账本，守恒         | 所有金额都是整数分（`money-cents-v1`），复式记账，只有一种舍入规则，货币总量精确核对，不留容差。                                                                                                                                                                                             |
 | 闭环审计                 | `verify:loops`（`apps/residents/src/verifyLoops.ts`）让脚本居民用唯一的 **30 个 `snake_case` 单职责 Coding-Agent-Native 工具**（调试态另带 `submit_feedback`）在一个真实开镇的镇子里走完生活和经营闭环，不用模型。它检查每条闭环都能走完，最后查账：钱一分不差，从第一条提交重放出同一个镇。 |
 | 功能开关和接线门禁       | 功能是开镇时选定的带版本开关，已有的镇不会被悄悄升级。`capabilityBoundaries.test.ts`、`kernel.test.ts` 与 `aiNative/aiNativeWorldConsistency.test.ts` 守住工具契约、世界一致性与能力边界；按 ROI 推迟的功能保持关闭。                                                                        |
 | 限界上下文（DDD）        | 领域包（`economy`、`credit`、`agreements`、`industry`、`services`、`premises`、`governance` …）只放纯决策和应用函数。`packages/world` 负责跨聚合编排。依赖图由 ESLint 强制（`WORKSPACE_LAYERS`）。                                                                                           |
 | 镇子定义即数据           | 商品、配方、职业、地图、开局人口和每个功能的校准，合成一份带版本、内容寻址的 `TownDefinition`。内容有任何改动都是一份新定义（[`specs/TOWN_DEFINITION_REFACTOR.md`](specs/TOWN_DEFINITION_REFACTOR.md)）。                                                                                    |
-| 验证工具                 | `verify:loops` 让居民用自己的工具走一遍每条生活闭环，`verify:rehearsal` 不用模型住几天，两者最后都对账并从头重放。`fork-at` 在某一刻把停下的镇分叉出去，不改源镇。                                                                                                                           |
+| 验证工具                 | `verify:loops` 让居民用自己的工具走一遍每条生活闭环，`verify:rehearsal` 不用模型住几天，两者最后都对账并从头重放。                                                                                                                                                                           |
 
 ## 架构
 
@@ -81,7 +81,7 @@ flowchart LR
   B["身体：执行条件齐全的意图<br/>和习惯：出行、取货、结算；<br/>超出条件的交回大脑"]
   W["世界引擎：命令 → 事件 → 投影<br/>领域包：economy、agreements、industry、<br/>premises、governance……"]
   J[("账本：只追加、哈希链式<br/>快照、确定性重放")]
-  F["鱼缸：只读观察端<br/>/observer/v1 + /ui/society"]
+  F["鱼缸：只读观察页<br/>/api/civ + /ui"]
 
   C --- M
   C --- T
@@ -230,7 +230,7 @@ flowchart LR
 
 | 机制       | 做什么                                                                                                         | 状态 |
 | ---------- | -------------------------------------------------------------------------------------------------------------- | ---- |
-| 社会观察端 | 只读的 `society-observe`：实时地图和人流、拖动时间轴、五部门资金流、大脑层、居民卡片、小镇图集                 | 开   |
+| 社会观察页 | 只读：三个镇的总图和跨镇往来，每个镇的街景、时间轴、日报、名录、统计和多方视角                                 | 开   |
 | 一日图集   | 每个居民或地块的一天，都是已提交的条目，可以精确到每次提交来回拖（[`specs/ATLAS_DAY.md`](specs/ATLAS_DAY.md)） | 开   |
 | 观察隔离   | 单独的观察者令牌；没有写入路由；分析结果从不传给居民                                                           | 开   |
 
@@ -240,8 +240,7 @@ flowchart LR
 | -------- | -------------------------------------------------------------------- | ---- |
 | 醒来窗口 | 调度器在居民醒来时推进时钟，开局错开，同一时刻的先后有序             | 开   |
 | 模型网关 | 每个进程一个槽位池、自适应并发、RPM 限制、对冲请求、多个带权重的端点 | 开   |
-| 账本工具 | `verify-journal`、`recover-journal`、`replicate`（只读副本）         | 开   |
-| 分叉     | `fork-at`：从某个模拟时刻另开一座镇                                  | 开   |
+| 账本工具 | `audit`、`recover-journal`                                           | 开   |
 
 ### 已知缺口
 
@@ -274,21 +273,21 @@ export AIVILIZATION_LLM_API_KEY=your-key
 export AIVILIZATION_LLM_MODEL=your-model                      # 或用 --model
 
 # 40 人的鱼缸：16 户、成对竞争的店铺、开局欠债和一桩旧纠纷
-pnpm residents init --root .local/open-residents/fishbowl --profile county-g2 --count 40 --seed s1
-pnpm residents run  --root .local/open-residents/fishbowl --mode free --turns 6
+pnpm residents init --root .local/open-residents/fishbowl --count 40 --seed s1
+pnpm residents run  --root .local/open-residents/fishbowl --turns 6
 
-# 观看（只读；会打印一个一次性的观察者令牌），然后打开 http://127.0.0.1:4321/ui/society
+# 三个镇一起看（只读；打印地址和一次性的令牌）；怎么开三个镇见下
 pnpm --filter @aivilization/server... build
-node apps/server/dist/main.js --root .local/open-residents/fishbowl
+node apps/server/dist/main.js --root .local/open-residents/county
 
 pnpm residents --help          # 所有运维命令和参数
 ```
 
-- `--count` 可以是 40 到 300：40 人是写好了处境的一条街，再多就按人数铺开成县城。要三个相连的镇：`pnpm residents civ init --root DIR --preset civilization-2024-g2 --residents-per-town 40`，然后用 `civ run` 一个周期一个周期地推进。
-- 镇子的内容是一份 `TownDefinition`：`pnpm residents definition show v0 > my-town.json`，然后 `init --definition my-town.json`。功能在开镇时选定。
+- `--count` 可以是 40 到 300：40 人是写好了处境的一条街，再多就按人数铺开成县城。要三个相连的镇：`pnpm residents civ init --root DIR --preset civilization-2024-g2 --count 40`，然后用 `civ run` 一个周期一个周期地推进。
+- 镇子的内容是一份 `TownDefinition`（`packages/content`），开镇时封进账本。
 - 每一轮的轨迹（消息、工具调用、token 用量、耗时）写在 `DIR/agent/<id>/` 下面。它们说明模型看到了什么、写了什么；只有已提交的事件才能说明发生了什么。
 - 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_BACKENDS`（一个 JSON 文件，列出几台后端，各有地址、密钥文件、并发、压缩线和用量上限；一位居民固定在一台）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
-- 一个镇子目录同一时间只能有一个写入者：先停掉 `serve` ，再用别的 CLI 写。这个目录里有凭据和居民的私密记录，Git 会忽略它；`credentials.json` 里的管理员令牌绝不能给居民。
+- 一个镇子目录同一时间只能有一个写入者：一个命令写完，再用另一个。这个目录里有凭据和居民的私密记录，Git 会忽略它。
 - `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间。
 - `pnpm --filter @aivilization/residents verify:loops --show` 打印每一次调用和居民读到的回执；`run --brain heuristic-v2`（或 `zi-c`、`zi-u`）不用模型就能跑一个镇，作对照。
 
@@ -315,7 +314,7 @@ pnpm --filter @aivilization/residents verify:<feature>                      # �
 - `packages/world`：命令 → 事件 → 投影；跨聚合编排。
 - `packages/agent-runtime`、`memory`、`llm`：居民工具的契约、记忆和模型客户端（包括模型网关）。
 - `packages/observability`：读侧的公开语言。
-- `apps/worker`：运行时引擎；`src/openSociety/` 是开放居民社会。`apps/residents`：居民智能体、HTTP/CLI 适配层、闭环检查和彩排。`apps/web`：`/ui/society` 查看器。`apps/server`：把查看器和只读观察接口一起端出来。
+- `apps/worker`：运行时引擎；`src/openSociety/` 是开放居民社会。`apps/residents`：居民智能体、HTTP/CLI 适配层、闭环检查和彩排。`apps/web`：三个镇一起看的页面。`apps/server`：把查看器和只读观察接口一起端出来。
 
 ## 由来
 
@@ -327,7 +326,7 @@ pnpm --filter @aivilization/residents verify:<feature>                      # �
 - [`specs/SOCIETY_STATUS.md`](specs/SOCIETY_STATUS.md)：各方面的状态、开关和证据等级。
 - [`specs/SOCIETY_GEN2.md`](specs/SOCIETY_GEN2.md)：代际边界和定义里的 `gen2` 部分；[`specs/README.md`](specs/README.md) 列出所有在用的规格。
 - [`docs/CITY_MECHANISM_GAP_ANALYSIS.md`](docs/CITY_MECHANISM_GAP_ANALYSIS.md)：通往 Cities: Skylines 级仿真的路线图。
-- [`docs/FRONTEND_SYSTEM.md`](docs/FRONTEND_SYSTEM.md)：查看器。
+- [`apps/web/client/society/README.md`](apps/web/client/society/README.md)：三个镇一起看的页面。
 
 ## 参与贡献
 

@@ -47,7 +47,6 @@ export const workspaceAliases = {
   '@aivilization/observability': fileURLToPath(
     new URL('packages/observability/src/index.ts', workspaceRoot),
   ),
-  '@aivilization/server': fileURLToPath(new URL('apps/server/src/index.ts', workspaceRoot)),
   '@aivilization/sim-core': fileURLToPath(new URL('packages/sim-core/src/index.ts', workspaceRoot)),
   '@aivilization/society': fileURLToPath(new URL('packages/society/src/index.ts', workspaceRoot)),
   '@aivilization/worker/observation': fileURLToPath(

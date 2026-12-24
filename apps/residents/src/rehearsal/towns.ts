@@ -34,7 +34,6 @@ import {
 } from '@aivilization/world';
 import { civMemberManifest } from '../civilization/civInit';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
-import type { OperatorValues } from '../operator/options';
 import { isAt, type Deal, type Step } from './dealers';
 import {
   playerOf,
@@ -83,7 +82,7 @@ export async function rehearseTowns(
     for (const [townId, town] of Object.entries(preset.towns)) {
       const runtime = new OpenSocietyRuntime(
         paths.town(townId),
-        civMemberManifest(definition.id, townId, town, { seed: options.seed } as OperatorValues),
+        civMemberManifest(definition.id, townId, town, options.seed),
       );
       runtimes[townId] = runtime;
       players[townId] = playerOf(runtime, paths.town(townId), options, [moversOf(runtime)]);

@@ -14,13 +14,7 @@
  */
 import { roundCents } from '@aivilization/economy';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
-import type { CivConservationFailure } from '@aivilization/economy';
-import type {
-  MigrationJourney,
-  MigrationMode,
-  MigrationRefusalReason,
-  PortableQualifications,
-} from './contracts';
+import type { MigrationMode, MigrationRefusalReason, PortableQualifications } from './contracts';
 
 export type DepartureFacts = {
   /** Present in this town now (not travelling, not departed). */
@@ -104,39 +98,4 @@ export const boardingFrom = (departsAt: number): number => departsAt - 600_000;
 /** The portable bundle's digest: the same bundle gives the same digest in every town. */
 export function portableDigest(portable: PortableQualifications): string {
   return canonicalJsonDigest(portable);
-}
-
-/**
- * CV4, money and bundle: each journey's departure cash is credited exactly once on arrival, and the bundle digest is the same at both ends.
- */
-export function journeyCashFailures(input: {
-  readonly departures: readonly {
-    readonly journeyId: string;
-    readonly cashCents: number;
-    readonly portableDigest: string;
-  }[];
-  readonly credits: readonly {
-    readonly journeyId: string;
-    readonly cashCents: number;
-    readonly portableDigest: string;
-  }[];
-}): CivConservationFailure[] {
-  const failures: CivConservationFailure[] = [];
-  const open = new Map(input.departures.map((entry) => [entry.journeyId, entry]));
-  for (const credit of input.credits) {
-    const departure = open.get(credit.journeyId);
-    if (departure === undefined) {
-      failures.push({ invariant: 'CV4', detail: `credit-without-departure:${credit.journeyId}` });
-      continue;
-    }
-    open.delete(credit.journeyId);
-    if (departure.cashCents !== credit.cashCents)
-      failures.push({
-        invariant: 'CV4',
-        detail: `cash:${credit.journeyId}:${departure.cashCents}!=${credit.cashCents}`,
-      });
-    if (departure.portableDigest !== credit.portableDigest)
-      failures.push({ invariant: 'CV4', detail: `bundle:${credit.journeyId}` });
-  }
-  return failures;
 }

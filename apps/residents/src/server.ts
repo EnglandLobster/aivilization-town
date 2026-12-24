@@ -1,47 +1,9 @@
-import { readAdminResources, AdminResourceQueryError } from './adminResources';
-import {
-  AdminQueryError,
-  activeTurns,
-  adminCommits,
-  adminDocuments,
-  adminHealth,
-  adminResident,
-  adminSummary,
-} from './adminObservation';
-import { HttpRequestError, httpErrorBody, httpStatusOf } from './httpErrors';
-import { createServer as createHttpsServer } from 'node:https';
-import { resolveResidentListener, type ResidentListenerOptions } from './residentListener';
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-  type RequestListener,
-} from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
-import { readSocietyCommitPage, type OpenSocietyRuntime } from '@aivilization/worker';
+import { createServer, type IncomingMessage, type RequestListener } from 'node:http';
+import type { OpenSocietyRuntime } from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
+import { HttpRequestError, httpErrorBody, httpStatusOf } from './httpErrors';
 import { answerResident } from './residentRoutes';
-import { OBSERVER_HTML, OBSERVER_JS } from './observer';
-import { OBSERVER_HTML_CSP, type ObserverAsset } from './observer/server';
-import { observerProviders } from './observer/providers';
-import { isObserverPath, ObserverRequestError, serveObserverRequest } from './observer/routes';
-import {
-  createLiveObserver,
-  type BrainLayerProvider,
-  type MoneyFlowProvider,
-  type TownObserver,
-} from './observer/live';
-import { residentReport } from './report';
 
-export function record(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('expected-object');
-  return value as Record<string, unknown>;
-}
-export function string(value: unknown): string {
-  if (typeof value !== 'string') throw new Error('expected-string');
-  return value;
-}
 async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -57,267 +19,36 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   } catch {
     throw new HttpRequestError(400, 'invalid-json-body');
   }
-  return record(value);
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('expected-object');
+  return value as Record<string, unknown>;
 }
-function equal(left: string, right: string): boolean {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-function respond(response: ServerResponse, status: number, data: unknown) {
-  response.writeHead(status, {
-    'content-type': 'application/json',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  });
-  response.end(JSON.stringify(data));
-}
+
+/** The town to its residents, each by their own token, on this machine only. */
 export async function startResidentServer(
   runtime: OpenSocietyRuntime,
   credentials: ResidentCredentials,
-  port = 0,
-  options: ResidentListenerOptions & {
-    readonly ownsScheduling?: boolean;
-    /**
-     * Track C integration: its money-flow and brain-layer read modules. Absent, the observer
-     * document carries the honest fallback; wiring them is one assignment at this composition
-     * point.
-     */
-    readonly observerProviders?: {
-      readonly moneyFlowProvider?: MoneyFlowProvider;
-      readonly brainLayerProvider?: BrainLayerProvider;
-    };
-    /** The built `apps/web` assets, when a composition root has them. */
-    readonly webAssets?: readonly ObserverAsset[];
-  } = {},
 ) {
-  const listener = resolveResidentListener(options);
-  let observation: TownObserver | undefined;
-  const observerProvidersUsed =
-    options.observerProviders?.moneyFlowProvider === undefined ||
-    options.observerProviders.brainLayerProvider === undefined
-      ? await observerProviders(runtime.journal.rootDir)
-      : undefined;
-  const moneyFlowProvider =
-    options.observerProviders?.moneyFlowProvider ?? observerProvidersUsed?.moneyFlowProvider;
-  const brainLayerProvider =
-    options.observerProviders?.brainLayerProvider ?? observerProvidersUsed?.brainLayerProvider;
-  const observerOf = () =>
-    (observation ??= createLiveObserver({
-      root: runtime.journal.rootDir,
-      ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
-      ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
-    }));
-  let report: { readonly revision: number; readonly value: unknown } | undefined;
-  const webAssets = new Map<string, ObserverAsset>();
-  for (const asset of options.webAssets ?? []) webAssets.set(asset.path, asset);
-  const indexAsset =
-    webAssets.get('/ui/society') ??
-    webAssets.get('/ui/society/') ??
-    webAssets.get('/ui/') ??
-    webAssets.get('/ui');
-  if (indexAsset !== undefined) {
-    webAssets.set('/ui/society', indexAsset);
-    webAssets.set('/ui/society/', indexAsset);
-  }
   const handler: RequestListener = (request, response) => {
+    const answer = (status: number, data: unknown) => {
+      response.writeHead(status, {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      response.end(JSON.stringify(data));
+    };
+    const { pathname } = new URL(request.url ?? '/', 'http://127.0.0.1');
     void (async () => {
-      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-      if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/observer.js')) {
-        response.writeHead(200, {
-          'content-type':
-            url.pathname === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
-          'content-security-policy':
-            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-        });
-        response.end(url.pathname === '/' ? OBSERVER_HTML : OBSERVER_JS);
+      const actor = credentials.actor(request.headers.authorization?.replace(/^Bearer /, '') ?? '');
+      if (actor === undefined) {
+        answer(401, { error: 'unauthorized' });
         return;
       }
-      // The built microscope is public static content, served before the credential scope check.
-      // It is not a write route and carries the offline observer's strict CSP.
-      if (url.pathname === '/ui' || url.pathname.startsWith('/ui/')) {
-        if (request.method !== 'GET') {
-          respond(response, 405, { error: 'observer-read-only', allowed: ['GET'] });
-          return;
-        }
-        const asset = webAssets.get(url.pathname);
-        if (asset === undefined) {
-          respond(response, 404, { error: 'not-found' });
-          return;
-        }
-        response.writeHead(200, {
-          'content-type': asset.contentType,
-          'cache-control': asset.cacheControl ?? 'no-store',
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': OBSERVER_HTML_CSP,
-        });
-        response.end(asset.body);
-        return;
-      }
-      const bearer = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
-      const admin = equal(bearer, credentials.admin);
-      const actor = credentials.actor(bearer);
-      const observer = credentials.observer !== undefined && equal(bearer, credentials.observer);
-      if (isObserverPath(url.pathname)) {
-        if (!observer) {
-          respond(response, admin || actor !== undefined ? 403 : 401, {
-            error: admin || actor !== undefined ? 'observer-required' : 'unauthorized',
-          });
-          return;
-        }
-        try {
-          serveObserverRequest({
-            observer: observerOf(),
-            method: request.method ?? 'GET',
-            url,
-            respond: (status, value) => respond(response, status, value),
-          });
-        } catch (error) {
-          if (error instanceof ObserverRequestError) {
-            respond(response, error.status, { error: error.message });
-            return;
-          }
-          throw error;
-        }
-        return;
-      }
-      if (observer) {
-        respond(response, 403, { error: 'observer-scope' });
-        return;
-      }
-      if (!admin && actor === undefined) {
-        respond(response, 401, { error: 'unauthorized' });
-        return;
-      }
-      if (url.pathname.startsWith('/admin/')) {
-        if (!admin) {
-          respond(response, 403, { error: 'admin-required' });
-          return;
-        }
-        // Complete private facts are infrastructure data, never a resident capability.
-        if (request.method === 'GET' && url.pathname === '/admin/replication/manifest') {
-          respond(response, 200, runtime.manifest);
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/admin/replication/commits') {
-          const sequence = url.searchParams.get('sequence');
-          const hash = url.searchParams.get('hash');
-          const limit = url.searchParams.get('limit') ?? '32';
-          if (sequence === null || !/^\d+$/.test(sequence) || hash === null || !/^\d+$/.test(limit))
-            throw Error('invalid-delivery-query');
-          respond(
-            response,
-            200,
-            readSocietyCommitPage(
-              runtime.journal,
-              { sequence: Number(sequence), hash },
-              Number(limit),
-            ),
-          );
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/admin/resources') {
-          try {
-            respond(response, 200, readAdminResources(runtime, url.searchParams));
-          } catch (error) {
-            if (!(error instanceof AdminResourceQueryError)) throw error;
-            respond(response, error.status, { error: error.message });
-          }
-          return;
-        }
-        // Reads for a running town: never a scan of the journal from genesis.
-        const observation = (read: () => unknown) => {
-          try {
-            respond(response, 200, read());
-          } catch (error) {
-            if (!(error instanceof AdminQueryError)) throw error;
-            respond(response, error.status, { error: error.message });
-          }
-        };
-        if (request.method === 'GET' && url.pathname === '/admin/health') {
-          observation(() => adminHealth(runtime));
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/admin/summary') {
-          observation(() => adminSummary(runtime));
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/admin/commits') {
-          observation(() => adminCommits(runtime, url.searchParams));
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/admin/documents') {
-          observation(() => adminDocuments(runtime, url.searchParams));
-          return;
-        }
-        if (request.method === 'GET' && url.pathname.startsWith('/admin/residents/')) {
-          observation(() => {
-            let id: string;
-            try {
-              id = decodeURIComponent(url.pathname.slice('/admin/residents/'.length));
-            } catch {
-              throw new AdminQueryError(400, 'invalid-admin-query');
-            }
-            if (id === '' || id.includes('/')) throw new AdminQueryError(404, 'unknown-resident');
-            return adminResident(runtime, id);
-          });
-          return;
-        }
-        // The full report reads every commit and every resident's history on the server's only
-        // thread: for a stopped or quiet town. While this server's runner has residents awake
-        // it is refused, so a refresh cannot stall their calls; the result is reused until the
-        // town changes.
-        if (request.method === 'GET' && url.pathname === '/admin/report') {
-          if (options.ownsScheduling && activeTurns(runtime) > 0) {
-            respond(response, 409, {
-              error: 'full-report-while-residents-run',
-              use: ['/admin/summary', '/admin/commits', '/admin/residents/<id>'],
-            });
-            return;
-          }
-          if (report?.revision !== runtime.state.revision)
-            report = { revision: runtime.state.revision, value: residentReport(runtime) };
-          respond(response, 200, report.value);
-          return;
-        }
-        if (request.method === 'POST') {
-          if (
-            options.ownsScheduling &&
-            ['/admin/start', '/admin/finish', '/admin/advance'].includes(url.pathname)
-          ) {
-            respond(response, 409, { error: 'daemon-owns-scheduling' });
-            return;
-          }
-          const value = await body(request);
-          if (url.pathname === '/admin/start') {
-            respond(response, 200, runtime.beginTurn(string(value.actorId)));
-            return;
-          }
-          if (url.pathname === '/admin/finish') {
-            respond(
-              response,
-              200,
-              runtime.finishTurn(string(value.actorId), { summary: string(value.summary) }),
-            );
-            return;
-          }
-          if (url.pathname === '/admin/advance') {
-            if (typeof value.deltaMs !== 'number') throw new Error('expected-number');
-            respond(response, 200, runtime.advanceTime(value.deltaMs, string(value.requestId)));
-            return;
-          }
-        }
-      } else if (actor !== undefined) {
-        const value = request.method === 'POST' ? await body(request) : undefined;
-        const answer = answerResident(runtime, actor, url.pathname, value);
-        if (answer !== undefined) {
-          respond(response, 200, answer);
-          return;
-        }
-      }
-      respond(response, 404, { error: 'not-found' });
+      const value = request.method === 'POST' ? await body(request) : undefined;
+      const data = answerResident(runtime, actor, pathname, value);
+      if (data === undefined) answer(404, { error: 'not-found' });
+      else answer(200, data);
     })().catch((error: unknown) => {
       const status = httpStatusOf(error);
       if (status >= 500)
@@ -325,24 +56,24 @@ export async function startResidentServer(
           `${JSON.stringify({
             event: 'resident-server-error',
             method: request.method,
-            path: new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
+            path: pathname,
             error: error instanceof Error ? error.message : String(error),
           })}\n`,
         );
       if (response.headersSent) response.destroy();
-      else respond(response, status, httpErrorBody(error, status));
+      else answer(status, httpErrorBody(error, status));
     });
   };
-  const server = options.tls ? createHttpsServer(options.tls, handler) : createServer(handler);
+  const server = createServer(handler);
   server.requestTimeout = 15_000;
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, listener.host, resolve);
+    server.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('invalid-listen-address');
   return {
-    url: `${listener.protocol}://${listener.advertised}:${address.port}`,
+    url: `http://127.0.0.1:${address.port}`,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

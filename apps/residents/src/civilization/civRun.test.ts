@@ -14,7 +14,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test('civ run --mode free --brain uses the offline brain and each member town memory default', async () => {
+test('civ run --brain uses the offline brain and each member town memory default', async () => {
   vi.stubEnv('AIVILIZATION_WAKE_LOCALITY', 'off');
   vi.stubEnv('AIVILIZATION_RESIDENT_MEMORY', '');
   vi.stubEnv('AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS', '');
@@ -27,7 +27,6 @@ test('civ run --mode free --brain uses the offline brain and each member town me
     values: {
       preset: 'civilization-2024-g2',
       seed: 'civ-run-brain-test',
-      'wake-lookahead-minutes': '120',
     } as unknown as OperatorValues,
   });
   const chunks: string[] = [];
@@ -39,23 +38,17 @@ test('civ run --mode free --brain uses the offline brain and each member town me
     root,
     positionals: ['civ', 'run'],
     values: {
-      mode: 'free',
-      driver: 'agent',
       hours: '1',
       concurrency: '1',
       timeout: '60000',
-      'wake-locality': 'off',
       brain: 'heuristic-v2',
-      'brain-seed': 'civ-run-brain-test',
-      'outage-backoff-ms': '60000',
-      'max-outage-minutes': '180',
     } as unknown as OperatorValues,
   });
   const records = chunks.map((chunk) => JSON.parse(chunk) as Record<string, unknown>);
   expect(records[0]).toMatchObject({
     model: 'brain:heuristic-v2',
     memory: 'resident-memory-v2',
-    brain: { kind: 'heuristic-v2', seed: 'civ-run-brain-test' },
+    brain: { kind: 'heuristic-v2' },
   });
   expect(records.some((record) => record.status === 'until-reached')).toBe(true);
 }, 60_000);

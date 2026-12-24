@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
-import { parseSocietyObservationDocument } from '@aivilization/observability';
 import { createOpenSocietyManifest, serializableWorldPolicy } from '../../manifest';
 import { OpenSocietyRuntime } from '../../runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
@@ -112,30 +111,6 @@ function hashTree(root: string): string {
 }
 
 describe('read-only observation of a committed town', () => {
-  test('builds a contract-valid document with quoted original words', () => {
-    const { root } = foundedTown();
-    const observer = createTownObserver({ root });
-    observer.refresh();
-    const document = observer.document();
-    expect(() => parseSocietyObservationDocument(document)).not.toThrow();
-    expect(document.overview.population.residents).toBe(3);
-    expect(document.overview.speech.inPerson).toBeGreaterThan(0);
-    expect(document.overview.speech.directMessages).toBeGreaterThanOrEqual(2);
-    expect(document.brains.available).toBe(false);
-    const cards = document.residents;
-    expect(cards).toHaveLength(3);
-    const quotes = cards.flatMap((card) => card.day.quotes);
-    const spoken = quotes.find((entry) => entry.text === '我先去市场，回来再聊。');
-    expect(spoken?.attribution).toBe('resident-original-words');
-    expect(spoken?.factId).toMatch(/^f-\d+-inperson-/);
-    const message = quotes.find((entry) => entry.text === '晚上一起吃饭？');
-    expect(message?.channel).toBe('direct-message');
-    expect(message?.factId).toMatch(/^f-\d+-message-/);
-    // A quote is a fact entry on the author's own timeline and carries the same fact id.
-    const author = cards.find((card) => card.residentId === message?.authorId)!;
-    expect(author.day.timeline.some((entry) => entry.factId === message?.factId)).toBe(true);
-  });
-
   test('keyframe positioning equals a replay from genesis for every chosen commit', () => {
     const { root } = foundedTown();
     const observer = createTownObserver({ root, keyframeEveryCommits: 7 });
@@ -150,19 +125,19 @@ describe('read-only observation of a committed town', () => {
     }
   });
 
-  test('a simulation instant resolves to its last commit and replays the same document', () => {
+  test('a simulation instant resolves to its last commit and replays the same atlas', () => {
     const { root } = foundedTown();
     const observer = createTownObserver({ root });
     observer.refresh();
     const at = observer.history.simulationTime - HOUR;
     const commit = observer.history.commitAt(at);
     expect(commit).toBeGreaterThan(0);
-    expect(observer.document({ at }).meta.revision).toBe(commit);
-    expect(observer.document({ at })).toEqual(observer.document({ commit }));
-    expect(() => observer.document({ at, commit })).toThrow('observer-query-commit-and-at');
+    expect(observer.atlas({ at }).commit).toBe(commit);
+    expect(observer.atlas({ at })).toEqual(observer.atlas({ commit }));
+    expect(() => observer.atlas({ at, commit })).toThrow('observer-query-commit-and-at');
   });
 
-  test('a same-time later commit cannot leak into an earlier revision document', () => {
+  test('a same-time later commit cannot leak into an earlier revision', () => {
     const root = mkdtempSync(join(tmpdir(), 'observer-same-time-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
     const base = createOpenSocietyManifest({
@@ -209,11 +184,6 @@ describe('read-only observation of a committed town', () => {
     const prefixObserver = createTownObserver({ root: prefix });
     prefixObserver.refresh();
 
-    const atTarget = observer.document({ commit: target }, { mode: 'replay' });
-    const fromPrefix = prefixObserver.document({}, { mode: 'replay' });
-    expect(atTarget.meta.revision).toBe(target);
-    expect(fromPrefix.meta.revision).toBe(target);
-    expect(JSON.stringify(atTarget)).toBe(JSON.stringify(fromPrefix));
     const map = observer.atlas({ commit: target }, b);
     expect(map).toEqual(prefixObserver.atlas({}, b));
     expect(map.resident?.day.quotes).toEqual([]);
@@ -222,20 +192,6 @@ describe('read-only observation of a committed town', () => {
     expect(map.people.find((p) => p.residentId === b)?.cash).toBe(
       prefixObserver.history.currentState.world.agents[b]?.balance,
     );
-    expect(JSON.stringify(atTarget)).not.toContain('第二封');
-    expect(JSON.stringify(observer.document())).toContain('第二封');
-  });
-
-  test('an AMM crossing is an outside trade in the overview, never a domestic one', () => {
-    const { root, runtime, a, call } = foundedTown();
-    const commodity = Object.values(runtime.state.world.marketPools)[0]?.commodity;
-    if (commodity === undefined) return;
-    call(a, 'world.import', { commodityName: commodity, quantity: 1 });
-    const observer = createTownObserver({ root });
-    observer.refresh();
-    const document = observer.document();
-    expect(document.overview.trades.total).toBe(1);
-    expect(document.overview.trades.insideTown).toBe(0);
   });
 
   test('opening and reading leaves every town-directory byte unchanged', () => {
@@ -245,12 +201,7 @@ describe('read-only observation of a committed town', () => {
     const before = hashTree(root);
     const observer = createTownObserver({ root });
     observer.refresh();
-    parseSocietyObservationDocument(observer.document());
-    observer.frame();
-    observer.places();
-    observer.residents();
-    observer.resident('resident-0001');
-    observer.timeline();
+    observer.atlas({}, 'resident-0001');
     expect(hashTree(root)).toBe(before);
   });
 
@@ -262,9 +213,7 @@ describe('read-only observation of a committed town', () => {
     runtime.advanceTime(HOUR, 'more-time');
     observer.refresh();
     expect(observer.history.revision).toBeGreaterThan(revision);
-    const document = observer.document();
-    expect(() => parseSocietyObservationDocument(document)).not.toThrow();
-    expect(document.meta.revision).toBe(observer.history.revision);
+    expect(observer.atlas().commit).toBe(observer.history.revision);
   });
 });
 

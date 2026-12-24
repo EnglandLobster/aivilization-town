@@ -4,50 +4,22 @@ import type {
   AtlasStreet,
   TownAtlas,
   SocietyBanquet,
-  SocietyBrainLayer,
   SocietyLedgerLine,
-  SocietyMoneyFlowMatrix,
-  SocietyObservationDocument,
-  SocietyObservationEvidence,
-  SocietyObservationFrame,
-  SocietyObservationMode,
   SocietyOverview,
   SocietyPersonFrame,
-  SocietyPlaceObservation,
   SocietyRelationship,
   SocietyResidentCard,
   SocietyTimelineEntry,
-  EnterprisePnlView,
   AtlasOnlineTrade,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { residentActivityStage } from '../../body/activityStage';
-import {
-  buildW1Layer,
-  buildW2aLayer,
-  observationFactsOfCommits,
-  type ObservationFactsResult,
-} from '../facts';
-import type { W1EnterpriseSnapshot } from '../facts';
 import { officeHolders } from './atlasFacts';
 import { journeyOf } from './atlas';
 import type { ObservationHistory } from './history';
-import {
-  observerDayLengthMs,
-  observerDefinition,
-  observerManifestDigest,
-  observerPolicyVersions,
-} from './source';
-import type { BrainLayerProvider, MoneyFlowProvider, ObserverProviderContext } from './ports';
-import { createEconomicCompositionPayload } from '../../../marketMetrics';
+import { observerDayLengthMs } from './source';
 import { townStatsLayerOf } from '../../gen2/townStats';
 import { observationMarketDay } from './marketDay';
-
-type KeyframeView = {
-  readonly commit: number;
-  readonly at: number;
-  readonly state: OpenSocietyState;
-};
 
 function residentIdsOf(state: OpenSocietyState): string[] {
   return Object.keys(state.residents).sort((left, right) => left.localeCompare(right));
@@ -162,88 +134,6 @@ function onlineTradeAtlasOf(state: OpenSocietyState): AtlasOnlineTrade | undefin
       packagingFees: online.totals.packagingFees,
     },
   };
-}
-/** Frames plus each place's foot traffic. A residence stays out of the concentration metric. */
-function framesWithPlaces(
-  keyframes: readonly KeyframeView[],
-  manifest: OpenSocietyManifest,
-): readonly SocietyObservationFrame[] {
-  const previous = new Map<string, Set<string>>();
-  return keyframes.map((keyframe) => {
-    const names = displayNames(manifest, keyframe.state);
-    const people = residentIdsOf(keyframe.state).map((residentId) =>
-      personFrame(keyframe.state, residentId, names),
-    );
-    const present = new Map<string, Set<string>>();
-    for (const person of people) {
-      const here = present.get(person.locationId) ?? new Set<string>();
-      here.add(person.residentId);
-      present.set(person.locationId, here);
-    }
-    const places = [...present.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([locationId, residents]) => {
-        const before = previous.get(locationId) ?? new Set<string>();
-        return {
-          locationId,
-          present: residents.size,
-          arrivals: [...residents].filter((residentId) => !before.has(residentId)).length,
-        };
-      });
-    previous.clear();
-    for (const [locationId, residents] of present) previous.set(locationId, residents);
-    return {
-      at: keyframe.at,
-      commit: keyframe.commit,
-      people,
-      places,
-    };
-  });
-}
-
-function placesOf(
-  state: OpenSocietyState,
-  frames: readonly SocietyObservationFrame[],
-): readonly SocietyPlaceObservation[] {
-  const locations = Object.values(state.world.locations).sort((left, right) =>
-    left.locationId.localeCompare(right.locationId),
-  );
-  return locations.map((location) => {
-    let previous = new Set<string>();
-    const traffic = frames.map((frame) => {
-      const here = new Set(
-        frame.people
-          .filter((person) => person.locationId === location.locationId)
-          .map((person) => person.residentId),
-      );
-      const arrivals = [...here].filter((residentId) => !previous.has(residentId)).length;
-      previous = here;
-      return { at: frame.at, arrivals, present: here.size };
-    });
-    return {
-      locationId: location.locationId,
-      displayName: location.name,
-      kind: location.kind,
-      ...(location.mapPosition === undefined ? {} : { mapPosition: location.mapPosition }),
-      present: traffic.at(-1)?.present ?? 0,
-      traffic,
-      residential: location.kind === 'residence',
-    };
-  });
-}
-
-function enterpriseSnapshots(state: OpenSocietyState): W1EnterpriseSnapshot[] {
-  return Object.values(state.world.enterprises)
-    .map((enterprise) => ({
-      enterpriseId: enterprise.enterpriseId,
-      displayName: enterprise.name,
-      status: enterprise.status,
-      cash: enterprise.balance,
-      inventory: enterprise.inventory,
-      employees: enterprise.employeeAgentIds,
-      memberIds: [enterprise.ownerAgentId, ...enterprise.employeeAgentIds],
-    }))
-    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId));
 }
 
 function overviewOf(
@@ -405,259 +295,6 @@ function cardOf(
   };
 }
 
-type BuildDocumentOptions = {
-  readonly history: ObservationHistory;
-  readonly commit?: number;
-  readonly at?: number;
-  readonly mode: SocietyObservationMode;
-  readonly evidence: SocietyObservationEvidence;
-  readonly moneyFlowProvider?: MoneyFlowProvider;
-  readonly brainLayerProvider?: BrainLayerProvider;
-  readonly frameIntervalMs?: number;
-};
-
-/** One history's single translated fact stream, cached per commit. */
-const factsCache = new WeakMap<ObservationHistory, Map<string, ObservationFactsResult>>();
-
-function factsThrough(
-  history: ObservationHistory,
-  commit: number,
-  from: number,
-): ObservationFactsResult {
-  let cache = factsCache.get(history);
-  if (cache === undefined) {
-    cache = new Map();
-    factsCache.set(history, cache);
-  }
-  const key = `${commit}:${from}`;
-  const cached = cache.get(key);
-  if (cached !== undefined) return cached;
-  const translated = observationFactsOfCommits(history.manifest, history.commitsThrough(commit), {
-    from,
-  });
-  cache.set(key, translated);
-  return translated;
-}
-
-/** Reported when no operations-metadata brain-layer provider is injected (`available: false`). */
-function unavailableBrainLayer(context: ObserverProviderContext): SocietyBrainLayer {
-  const residents = Object.keys(context.state.residents).length;
-  const residentDays =
-    residents === 0
-      ? 0
-      : (residents * (context.window.to - context.window.from)) / context.dayLengthMs;
-  return {
-    available: false,
-    window: context.window,
-    residentDays,
-    wakes: { total: 0, byReason: [], perResidentDay: null },
-    requests: { total: 0, perResidentDay: null, rejected: 0, rejectionReasons: [] },
-    byCategory: [{ category: 'resident', residentDays, wakes: 0, requests: 0 }],
-    extrapolated: false,
-  };
-}
-
-/** The complete `society-observation-v1` document for one commit. */
-export function buildObservationDocument(
-  options: BuildDocumentOptions,
-): SocietyObservationDocument {
-  const { history } = options;
-  if (options.commit !== undefined && options.at !== undefined)
-    throw new Error('observer-query-commit-and-at');
-  const commit =
-    options.at !== undefined
-      ? history.commitAt(history.clampTime(options.at))
-      : history.clampCommit(options.commit ?? history.revision);
-  const state = history.stateAt(commit);
-  const at = state.world.clock.now;
-  const window = { from: history.foundingTime, to: at };
-  const keyframes: KeyframeView[] = [...history.keyframesThrough(commit)];
-  if (keyframes.at(-1)?.commit !== commit) keyframes.push({ commit, at, state });
-  const frames = framesWithPlaces(keyframes, history.manifest);
-  const places = placesOf(state, frames);
-  const names = displayNames(history.manifest, state);
-  const context = {
-    manifest: history.manifest,
-    state,
-    commits: history.commitsThrough(commit),
-    window,
-    currency: history.currency,
-    dayLengthMs: observerDayLengthMs(history.manifest),
-    openingMoneySupply: history.openingMoneySupply,
-  };
-  const translated = factsThrough(history, commit, history.foundingTime);
-  const allFacts = translated.stream.facts;
-  const moneyFlow =
-    options.moneyFlowProvider !== undefined
-      ? options.moneyFlowProvider(context)
-      : translated.context.moneyFlow;
-  const brains = (options.brainLayerProvider ?? unavailableBrainLayer)(context);
-  const definition = observerDefinition(history.manifest);
-  const w1 = buildW1Layer({ facts: allFacts, window, enterprises: enterpriseSnapshots(state) });
-  const pnlByEnterprise: Record<string, EnterprisePnlView> = {};
-  for (const enterprise of w1?.enterprises ?? [])
-    if (enterprise.pnl !== undefined) pnlByEnterprise[enterprise.enterpriseId] = enterprise.pnl;
-  const w2a = buildW2aLayer({
-    facts: allFacts,
-    window,
-    dayLengthMs: context.dayLengthMs,
-    places,
-    enterprises: enterpriseSnapshots(state).map((enterprise) => ({
-      enterpriseId: enterprise.enterpriseId,
-      employeeIds: enterprise.employees ?? [],
-    })),
-    brains,
-    ...(Object.keys(pnlByEnterprise).length === 0 ? {} : { pnlByEnterprise }),
-  });
-  return {
-    version: {
-      contract: 'society-observation-v1',
-      facts: translated.stream.contract,
-      schema: 1,
-    },
-    meta: {
-      townId: history.manifest.simulationId,
-      seed: history.manifest.seed,
-      manifestDigest: observerManifestDigest(history.manifest),
-      ...definition,
-      policyVersions: observerPolicyVersions(history.manifest),
-      evidence: options.evidence,
-      mode: options.mode,
-      simulationTime: at,
-      revision: commit,
-      ...(options.frameIntervalMs === undefined
-        ? {}
-        : { frameIntervalMs: options.frameIntervalMs }),
-      timeline: {
-        commits: commit,
-        from: history.foundingTime,
-        to: at,
-        keyframes: keyframes.map((keyframe) => ({
-          commit: keyframe.commit,
-          at: keyframe.at,
-        })),
-      },
-    },
-    overview: overviewOf(state, history.manifest, history, commit),
-    frames,
-    places,
-    moneyFlow,
-    brains,
-    residents: residentIdsOf(state).map((residentId) =>
-      cardOf(history, state, residentId, at, context.dayLengthMs, names, commit),
-    ),
-    ...(w1 === undefined ? {} : { w1 }),
-    ...(w2a === undefined ? {} : { w2a }),
-    ...(() => {
-      const townStats = townStatsLayerOf(state);
-      return townStats === undefined ? {} : { townStats };
-    })(),
-    ...(() => {
-      const marketDay = observationMarketDay(
-        history.manifest.townDefinition,
-        state.world,
-        at,
-        context.dayLengthMs,
-      );
-      return marketDay === undefined ? {} : { marketDay };
-    })(),
-  };
-}
-
-/** One frame at a commit, without building the whole document. */
-export function observationFrame(
-  history: ObservationHistory,
-  commit: number,
-): SocietyObservationFrame {
-  const keyframes: KeyframeView[] = [...history.keyframesThrough(commit)];
-  const state = history.stateAt(commit);
-  if (keyframes.at(-1)?.commit !== commit)
-    keyframes.push({ commit, at: state.world.clock.now, state });
-  return framesWithPlaces(keyframes, history.manifest).at(-1)!;
-}
-
-export function observationPlaces(
-  history: ObservationHistory,
-  commit: number,
-): readonly SocietyPlaceObservation[] {
-  const keyframes: KeyframeView[] = [...history.keyframesThrough(commit)];
-  const state = history.stateAt(commit);
-  if (keyframes.at(-1)?.commit !== commit)
-    keyframes.push({ commit, at: state.world.clock.now, state });
-  return placesOf(state, framesWithPlaces(keyframes, history.manifest));
-}
-
-export function observationOverview(history: ObservationHistory, commit: number): SocietyOverview {
-  return overviewOf(history.stateAt(commit), history.manifest, history, commit);
-}
-
-export function observationResidentCards(
-  history: ObservationHistory,
-  commit: number,
-): readonly SocietyResidentCard[] {
-  const state = history.stateAt(commit);
-  const at = state.world.clock.now;
-  const dayLengthMs = observerDayLengthMs(history.manifest);
-  const names = displayNames(history.manifest, state);
-  return residentIdsOf(state).map((residentId) =>
-    cardOf(history, state, residentId, at, dayLengthMs, names, commit),
-  );
-}
-
-export function observationResidentCard(
-  history: ObservationHistory,
-  commit: number,
-  residentId: string,
-): SocietyResidentCard | undefined {
-  const state = history.stateAt(commit);
-  if (!Object.hasOwn(state.residents, residentId)) return undefined;
-  return cardOf(
-    history,
-    state,
-    residentId,
-    state.world.clock.now,
-    observerDayLengthMs(history.manifest),
-    displayNames(history.manifest, state),
-    commit,
-  );
-}
-
-export function observationMoneyFlow(
-  history: ObservationHistory,
-  commit: number,
-  provider?: MoneyFlowProvider,
-): SocietyMoneyFlowMatrix {
-  if (provider === undefined)
-    return factsThrough(history, commit, history.foundingTime).context.moneyFlow;
-  const state = history.stateAt(commit);
-  return provider({
-    manifest: history.manifest,
-    state,
-    commits: history.commitsThrough(commit),
-    window: { from: history.foundingTime, to: state.world.clock.now },
-    currency: history.currency,
-    dayLengthMs: observerDayLengthMs(history.manifest),
-    openingMoneySupply: history.openingMoneySupply,
-  });
-}
-
-export function observationBrains(
-  history: ObservationHistory,
-  commit: number,
-  provider?: BrainLayerProvider,
-): SocietyBrainLayer {
-  const state = history.stateAt(commit);
-  return (provider ?? unavailableBrainLayer)({
-    manifest: history.manifest,
-    state,
-    commits: history.commitsThrough(commit),
-    window: { from: history.foundingTime, to: state.world.clock.now },
-    currency: history.currency,
-    dayLengthMs: observerDayLengthMs(history.manifest),
-    openingMoneySupply: history.openingMoneySupply,
-  });
-}
-
 /** Street view carries public reviews only. Speech is represented by the day index. */
 function publicCard(card: SocietyResidentCard): SocietyResidentCard {
   const quotes = card.day.quotes.filter((q) => q.channel === 'review');
@@ -754,9 +391,4 @@ export function observationAtlas(
       };
     })(),
   };
-}
-
-/** Periodic Town Statistics Bulletin layer at a commit, or undefined when not enabled. */
-export function observationTownStats(history: ObservationHistory, commit: number) {
-  return townStatsLayerOf(history.stateAt(commit));
 }

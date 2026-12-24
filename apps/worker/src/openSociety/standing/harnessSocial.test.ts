@@ -8,7 +8,6 @@ import { OpenSocietyRuntime } from '../runtime';
 import { TOWN_BODY_TERMS } from '../townBodyTerms';
 import { TOWN_REPLY_WAKE } from '../townLifeTerms';
 import { decideReplyWake, emptyReplyWakeLedger } from '../interrupts/replyWake';
-import { socialWakeReport } from '../interrupts/socialWakeReport';
 import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
 
 /**

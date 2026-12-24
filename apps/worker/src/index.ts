@@ -45,7 +45,6 @@ export {
   manifestEnabledFeatures,
 } from './openSociety/featureCommandTool';
 export { FEATURE_GROUPS, featureGateOf, featureGroupOf } from './openSociety/featureGroups';
-export { socialWakeReport, wakeReasonCategory } from './openSociety/interrupts/socialWakeReport';
 export type { FeatureGroup, FeatureGate, RoleKind } from './openSociety/featureGroups';
 export {
   RESIDENT_STANDING_VERSION,
@@ -148,15 +147,8 @@ export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefi
 /** The town-definition seam interfaces found, verify and export towns through. */
 export {
   assertTownDefinition,
-  auditTownDefinition,
-  formatDefinitionAuditReport,
-  DEFINITION_AUDIT_VERSION,
   townDefinitionDigest,
   townDefinitionReference,
-  type DefinitionAuditFinding,
-  type DefinitionAuditInput,
-  type DefinitionAuditReport,
-  type DefinitionAuditSeverity,
   type DefinitionAuditGate,
   type TownDefinition,
   type W1Terms,

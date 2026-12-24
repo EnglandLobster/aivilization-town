@@ -40,7 +40,7 @@ test('a completed counter order is a trade fact in every observation-facts versi
       if (runtime.state.world.agents[id]!.locationId !== 'county-market')
         ok(id, 'world.move', { targetLocationId: 'county-market' });
     expect(runtime.advanceTime(2 * HOUR, 'gather').ok).toBe(true);
-    ok(seller, 'world.trade', { side: 'buy', commodityName: '大米', quantity: 3 });
+    ok(seller, 'world.import', { commodityName: '大米', quantity: 3 });
     expect(runtime.advanceTime(300_000, 'stocked').ok).toBe(true);
     ok(seller, 'offers.publish', {
       id: 'counter-offer',

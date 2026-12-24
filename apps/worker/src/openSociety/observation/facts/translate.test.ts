@@ -227,68 +227,6 @@ describe('observation facts ACL', () => {
     expect(taxDebitSectorOf(state, { agentId: 'resident-1', amount: 5 })).toBe('household');
   });
 
-  test('an enterprise AMM trade and its tax stay in the enterprise sector', () => {
-    const t = town();
-    const owner = t.ids[0]!;
-    const enterpriseId = 'resident-audit-enterprise';
-    t.found(owner, enterpriseId, 'Audit trading firm');
-    const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
-    if (commodity === undefined) {
-      t.runtime.close();
-      return;
-    }
-    t.ok(owner, 'world.trade', {
-      side: 'buy',
-      commodityName: commodity,
-      quantity: 2,
-      enterpriseId,
-    });
-    t.runtime.advanceTime(15 * 60_000, t.request());
-    t.ok(owner, 'world.trade', {
-      side: 'sell',
-      commodityName: commodity,
-      quantity: 1,
-      enterpriseId,
-    });
-    t.runtime.advanceTime(15 * 60_000, t.request());
-
-    const facts = readObservationFacts(t.root);
-    const trades = facts.stream.facts.filter(
-      (fact) => fact.kind === 'trade' && fact.commodity === commodity,
-    );
-    expect(
-      trades.some(
-        (trade) =>
-          trade.kind === 'trade' &&
-          trade.buyer.sector === 'enterprise' &&
-          trade.buyer.id === enterpriseId &&
-          trade.seller.sector === 'outside',
-      ),
-    ).toBe(true);
-    expect(
-      trades.some(
-        (trade) =>
-          trade.kind === 'trade' &&
-          trade.seller.sector === 'enterprise' &&
-          trade.seller.id === enterpriseId &&
-          trade.buyer.sector === 'outside',
-      ),
-    ).toBe(true);
-
-    const flows = facts.context.moneyFlow.flows;
-    expect(
-      flows.some((flow) => flow.from === 'enterprise' && flow.to === 'outside' && flow.amount > 0),
-    ).toBe(true);
-    expect(
-      flows.some((flow) => flow.from === 'outside' && flow.to === 'enterprise' && flow.amount > 0),
-    ).toBe(true);
-    expect(
-      flows.some((flow) => flow.from === 'enterprise' && flow.to === 'treasury' && flow.amount > 0),
-    ).toBe(true);
-    expect(facts.context.moneyFlow.conservation.reconciled).toBe(true);
-    t.runtime.close();
-  });
-
   test('translates enterprise, employment, outside and medical events together', () => {
     const t = town();
     const [owner, worker, patient] = t.ids;

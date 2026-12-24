@@ -21,5 +21,12 @@ declare module '@aivilization/sim-core' {
     'property:seller-not-holder': null;
     'property:unknown-property': null;
     'land-grant:below-ask': { readonly askCents: number };
+    'land-grant:not-listed-yet': null;
+    'land-grant:method-not-allowed': null;
+    'property:buyer-is-holder': null;
+    'property:lien-to-self': null;
+    'property:other-lien-outstanding': null;
+    'property:pledged-share-not-held': null;
+    'property:co-owned-pledge-names-a-share': null;
   }
 }

@@ -8,7 +8,7 @@ import {
   agreementsWithoutParty,
   applyAgreementEvents,
   offersWithoutParty,
-  tenancyGivenUp,
+  tenancyEnded,
 } from '@aivilization/agreements';
 import type { AgreementEvent } from '@aivilization/agreements';
 import { applyGroupEvent, groupsWithoutDeceased, type GroupEvent } from '@aivilization/information';
@@ -22,9 +22,11 @@ import {
   townMailSentEvent,
   type WorldEvent,
 } from '@aivilization/world';
+import { agreementRulesOf } from './agreements/agreementPolicy';
 import { withAddressedWakes } from './attention';
 import { familyOf } from './household/family';
 import { tenanciesInForce } from './housing/residencePermit';
+import { townDefinitionOf } from './townDefinition';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
@@ -98,7 +100,14 @@ export function effectsOfGoing(input: {
       );
       if (cause === 'lives-elsewhere' && !familyStaysAt(state, id, gone))
         for (const { agreementId } of tenanciesInForce(state, id))
-          changed.push(...tenancyGivenUp(agreements, agreementId, at));
+          changed.push(
+            ...tenancyEnded(agreements, {
+              agreementId,
+              at,
+              by: 'party-gone',
+              graceMs: agreementRulesOf(townDefinitionOf(manifest), {}).graceMs,
+            }),
+          );
       agreements = applyAgreementEvents(agreements, changed);
       agreementEvents.push(...changed);
     }

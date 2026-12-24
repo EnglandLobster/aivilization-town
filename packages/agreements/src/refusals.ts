@@ -63,5 +63,7 @@ declare module '@aivilization/sim-core' {
     'security:no-default-fact': null;
     'security:none-on-this-obligation': null;
     'security:not-the-holder': null;
+    'agreement:expiry': null;
+    'obligation:assign-to-a-third-party': null;
   }
 }

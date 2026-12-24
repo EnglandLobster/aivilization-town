@@ -156,7 +156,8 @@ export function decideChangePartners(input: {
   const missing = [...holdersOf(e), ...named].filter((id) => !input.signedBy.includes(id));
   if (missing.length > 0)
     return rejected(refusal('firm-needs-everybody', { waitingFor: [...new Set(missing)] }));
-  if (holdersOf(e).some((id) => !named.includes(id))) return rejected('partners:holder-left-out');
+  if (holdersOf(e).some((id) => !named.includes(id)))
+    return rejected(refusal('partners:holder-left-out'));
   if (rows.some(({ share }) => !(share >= 0 && share <= 1))) return rejected('partners:share');
   const whole = rows.reduce((sum, { share }) => sum + share, 0);
   if (Math.abs(whole - 1) > 1e-9)

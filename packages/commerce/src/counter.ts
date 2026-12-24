@@ -126,7 +126,7 @@ export function decideTakeOwnGoods(
   const refused = enterpriseSellerRefusal(s, ports, actorId, c.enterpriseId);
   if (refused) return no(refused);
   const firm = ports.enterprise!;
-  if (!firm.insider(actorId, c.enterpriseId)) return no('own-goods-not-an-owner');
+  if (!firm.insider(actorId, c.enterpriseId)) return no(refusal('own-goods-not-an-owner'));
   const shop = firm.shop?.(c.enterpriseId, c.commodity) ?? {};
   const { counter, unitPrice } = ownGoodsTerms(s, c.enterpriseId, c.commodity, shop.unitPrice);
   const placeId = counter?.placeId ?? shop.placeId;
@@ -139,7 +139,8 @@ export function decideTakeOwnGoods(
   const shelf = counter?.shelf ?? 0;
   if (stored + shelf < c.quantity) return no(refusal('own-goods-short', { held: stored + shelf }));
   const total = roundCents(unitPrice * c.quantity);
-  if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+  if (!Number.isFinite(total) || total > s.policy.maxAmount)
+    return no(refusal('order-total-limit'));
   if (ports.balance(actorId) < total) return no(refusal('insufficient-balance'));
   const fromStore = Math.min(stored, c.quantity);
   const fromShelf = c.quantity - fromStore;
@@ -236,7 +237,8 @@ export function decideCounterBuyNow(
     if (offer.sellerAccount?.id === buyerAccount.id) return no(refusal('cannot-buy-own-offer'));
   }
   const total = roundCents(offer.unitPrice * c.quantity);
-  if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+  if (!Number.isFinite(total) || total > s.policy.maxAmount)
+    return no(refusal('order-total-limit'));
   const funds =
     buyerAccount === undefined
       ? ports.balance(actorId)
@@ -348,9 +350,11 @@ export function decideOfferBuyNow(
   if (offer.deliveryMode === 'shipped') {
     if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
     if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
-  } else if (c.pickupPointId !== undefined) return no('pickup-point-only-for-shipped-offers');
+  } else if (c.pickupPointId !== undefined)
+    return no(refusal('pickup-point-only-for-shipped-offers'));
   const total = roundCents(offer.unitPrice * c.quantity);
-  if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+  if (!Number.isFinite(total) || total > s.policy.maxAmount)
+    return no(refusal('order-total-limit'));
   const buyerSide =
     buyerAccount === undefined ? { buyerId: actorId } : { buyerId: actorId, buyerAccount };
   if (buyerBalance(ports, buyerSide) < total) return no(refusal('insufficient-balance'));

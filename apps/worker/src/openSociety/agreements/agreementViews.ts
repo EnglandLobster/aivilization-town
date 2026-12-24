@@ -1,4 +1,10 @@
-import { RENT_A_PLACE, type RentRequest } from '../housing/renting';
+import { propertyName } from '../housing/homeNames';
+import {
+  END_A_LEASE,
+  RENT_A_PLACE,
+  type EndLeaseRequest,
+  type RentRequest,
+} from '../housing/renting';
 /**
  * What a resident reads of the agreements context: the brief's "waiting for you" lines (the
  * addressed-request read model, `pendingRequestsFor`) and an agreement's terms in words. Lines are
@@ -11,6 +17,7 @@ import type { RefusalReason } from '@aivilization/sim-core';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
   agreementParties,
+  depositsHeld,
   isBetweenSeveral,
   paymentTotals,
   respondToAgreement,
@@ -51,12 +58,11 @@ function rentLine(
   day: number,
   place: (id: string) => string,
 ): string | undefined {
+  if (leg.operation === END_A_LEASE)
+    return `提前退租，租约 ${(leg.payload as unknown as EndLeaseRequest).leaseId} 签成就作废，还没到期的租金不用再付，押金照这份约定退，没写退的归房东`;
   if (leg.operation !== RENT_A_PLACE) return undefined;
   const { asset, from, to, beds, tenantId } = leg.payload as unknown as RentRequest;
-  const what =
-    asset.kind === 'space'
-      ? place(asset.id)
-      : `${asset.kind === 'property' ? '房产' : ''} ${asset.id}`;
+  const what = place(asset.id);
   return `${name(tenantId)}租用${what}${beds === undefined ? '（整处，租期内不能再租给别人）' : `的 ${beds} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
 }
 
@@ -81,7 +87,7 @@ export function legLine(
   if (leg.kind === 'employ')
     return `${who}雇${whom}在${name(leg.enterpriseId)}做${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}（按上工时长算，店里有钱当天付），每 ${Math.round(leg.everyMs / day)} 天镇上把欠的工钱结清，干到 ${timeText(leg.until, day)}`;
   if (leg.kind === 'pledge')
-    return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
+    return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${place(leg.asset.propertyId)}`}作押给${whom}（违约后${whom}可收走抵债）`;
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
   const { repeat } = leg;
   const priceCents = leg.kind === 'pay' ? leg.amountCents : leg.priceCents;
@@ -94,6 +100,8 @@ export function legLine(
     repeat === undefined || priceCents === undefined
       ? ''
       : `，${repeat.count} 次合计 ${yuanText(priceCents * repeat.count)}`;
+  if (leg.kind === 'pay' && leg.deposit !== undefined)
+    return `${who}${dates}${leg.deposit === 'given' ? '付给' : '退给'}${whom}押金 ${yuanText(leg.amountCents)}`;
   if (leg.kind === 'pay')
     return `${who}${dates}${each}付给${whom} ${yuanText(leg.amountCents)}${total}`;
   if (leg.kind === 'deliver') {
@@ -108,8 +116,11 @@ export function legLine(
   return `${who}${dates}${where}${each}为${whom}做到「${clip(leg.text, 40)}」${pay}${total}`;
 }
 
-const placeNames = (state: OpenSocietyState) => (id: string) =>
-  state.world.locations[id]?.name ?? id;
+/** A place, or a home by the name everybody has for it. */
+const placeNames =
+  (state: OpenSocietyState, manifest: Pick<OpenSocietyManifest, 'townDefinition'>) =>
+  (id: string): string =>
+    state.world.locations[id]?.name ?? propertyName(state.world, manifest.townDefinition, id);
 
 /** What the town knows of whether the one who promised a deed came to where it is done. */
 export function attendanceText(
@@ -132,7 +143,7 @@ export function attendanceText(
     else if (left !== undefined) stays.push(`${from} 到 ${timeText(left, day)}`);
   }
   const who = name(o.debtorId);
-  const where = placeNames(state)(placeId);
+  const where = state.world.locations[placeId]?.name ?? placeId;
   return stays.length === 0
     ? `镇上的记录：约好以后${who}没到过${where}`
     : `镇上的记录：${who}在${where}的时间是 ${stays.slice(-4).join('、')}`;
@@ -181,7 +192,7 @@ export function termsText(
   const name: Names = (id) =>
     parties.some((other) => other !== id && alone(other) === alone(id)) ? full(id) : alone(id);
   const day = dayLengthOf(policies);
-  const rows = legs.map((leg) => legLine(leg, name, day, placeNames(state)));
+  const rows = legs.map((leg) => legLine(leg, name, day, placeNames(state, manifest)));
   const paysTown = legs.some((leg) => leg.kind === 'pay' && leg.to === PUBLIC_CREDITOR);
   const totals = paymentTotals(legs, paysTown ? [...parties, PUBLIC_CREDITOR] : parties).map(
     ({ id, pays, receives }) => `${name(id)}共付 ${yuanText(pays)}、共收 ${yuanText(receives)}`,
@@ -210,7 +221,7 @@ export function legTexts(
 ): readonly string[] {
   const name = namesOf(state, manifest, viewer);
   return legs.map((leg) => {
-    const line = legLine(leg, name, dayLengthOf(policies), placeNames(state));
+    const line = legLine(leg, name, dayLengthOf(policies), placeNames(state, manifest));
     const trade =
       leg.kind === 'employ' ? state.world.enterprises[leg.enterpriseId]?.industryTag : undefined;
     return leg.kind !== 'employ' || trade === undefined
@@ -517,7 +528,8 @@ export function pendingRequestLines(
       lines.push(
         `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉${name(c.respondentId)}：「${clip(c.claim, 50)}」，可以答辩：court_case(action="answer", case_id="${c.id}", text="<你的说法>")`,
       );
-    else if (caseJudgeOf(state.world, c) === actorId) lines.push(judgeLine(state, c, name, day));
+    else if (caseJudgeOf(state.world, c) === actorId)
+      lines.push(judgeLine(state, manifest, c, name, day));
   }
   lines.push(
     ...permitLines(state, manifest, actorId, name),
@@ -527,7 +539,13 @@ export function pendingRequestLines(
 }
 
 /** A case as its judge reads it: both sides' words, the terms, what the town knows, how to rule. */
-function judgeLine(state: OpenSocietyState, c: Case, name: Names, day: number): string {
+function judgeLine(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  c: Case,
+  name: Names,
+  day: number,
+): string {
   const s = state.agreements!;
   const o = c.subject.kind === 'obligation' ? s.obligations[c.subject.id] : undefined;
   const agreement =
@@ -540,11 +558,17 @@ function judgeLine(state: OpenSocietyState, c: Case, name: Names, day: number): 
     ...(agreement === undefined
       ? []
       : [
-          `约定 ${agreement.id}：${agreement.legs.map((leg) => legLine(leg, name, day, placeNames(state))).join('；')}`,
+          `约定 ${agreement.id}：${agreement.legs.map((leg) => legLine(leg, name, day, placeNames(state, manifest))).join('；')}`,
         ]),
     ...(o === undefined
       ? []
       : [`${o.id} ${timeText(o.dueAt, day)} 到期，${STATUS_WORDS[o.status]}`]),
+    ...(agreement === undefined
+      ? []
+      : depositsHeld(s, agreement.id).map(
+          ({ debtorId, creditorId, content }) =>
+            `押金 ${yuanText(content.amountCents)} 还在${name(debtorId)}手里，判之前镇上不退，判完到期照数退给${name(creditorId)}；要扣下一部分，就判${name(creditorId)}付给${name(debtorId)}`,
+        )),
     ...(o === undefined
       ? []
       : [attendanceText(state, o, name, day)].filter((x) => x !== undefined)),

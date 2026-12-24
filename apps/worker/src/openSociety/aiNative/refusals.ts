@@ -2,7 +2,7 @@
  * What each refusal of the town means and what to do about it, one entry per code. The table covers
  * `RefusalCode`, so a refusal a package adds without words here does not compile, and facts come
  * typed from the place that refused. A reason outside the catalog is one no resident tool should
- * reach: they are told only that it was not done, never the code.
+ * reach: it is the town's own fault, and they are told so. The loops and the rehearsal fail on one.
  */
 import {
   refusalCodeOf,
@@ -39,9 +39,9 @@ const TIME_UNREADABLE: Words = {
   message: '时间没看懂。',
   next: '写成 第 7 天 18:00、3 天后 或 明天 09:00。',
 };
-const UNSAID: Words = {
-  message: '这件事没有办成。',
-  next: '同样的调用不要原样重试；先用 query_table 看看现在的情况，或换一种办法。',
+const TOWNS_FAULT: Words = {
+  message: '镇上办事的程序出了差错，这一步没有做；不是你填错了，也没有扣钱扣东西。',
+  next: '这条路眼下走不通，不用重试；换一种办法，或先做别的。',
 };
 const STATIONS = {
   careStations: '诊位',
@@ -1049,7 +1049,7 @@ const WORDS: Dictionary = {
     next: '把 amount_yuan 降到这个数以内再试。',
   }),
   'hire-refused': ({ cause }, say) =>
-    HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? UNSAID,
+    HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? TOWNS_FAULT,
   'enterprise-owner-only': { message: '这件事只有老板能办。' },
   'state-owned-enterprise-no-private-dividend': {
     message: '国营企业赚的钱是镇上的，不能分红。',
@@ -1146,13 +1146,13 @@ const WORDS: Dictionary = {
     message: `你现在是 ${current} 级学历，考 ${exam} 级要先有 ${exam - 1} 级。`,
   }),
   'exam-score-short': ({ exam, required, score }) => ({
-    message: `考 ${exam} 级要 ${required} 分，你有 ${score} 分。`,
+    message: `考 ${exam} 级要 ${required} 分，你有 ${Math.round(score * 100) / 100} 分。`,
     next: '去学校上课攒够了再报名；学校见 query_table(topic="places")。',
   }),
   'exam-track-ineligible': { message: '职业学历不能报考大学。' },
   'exam-attempts-spent': ({ limit }) => ({ message: `最多考 ${limit} 次，你已经考满了。` }),
   'education-short': ({ required, score }) => ({
-    message: `教育分要 ${required}，你有 ${score}。`,
+    message: `教育分要 ${required}，你有 ${Math.round(score * 100) / 100}。`,
     next: '先 health_or_study(action="study") 提高。',
   }),
   'job-applications-spent': ({ allowed }) => ({
@@ -1215,6 +1215,21 @@ const WORDS: Dictionary = {
     message: '说好的租期已经过去了，这份提议作不得数了。',
     next: '还想租就让对方按新的日期重新提。',
   },
+  'rent:no-lease-between-you': {
+    message: '你们俩之间没有还在期内的租约，没有可退的。',
+    next: '你签过的约定见 query_table(topic="agreements", scope="mine")。',
+  },
+  'rent:deposit-above-held': ({ heldCents }, { yuan }) => ({
+    message:
+      heldCents === 0
+        ? '这份租约里没有写押金，没有可退的押金。'
+        : `这份租约的押金是 ${yuan(heldCents)}，退的不能比它多。`,
+    next: '把 deposit_yuan 改对，或去掉它（押金全退）。',
+  }),
+  'rent:yard-is-shared': ({ homes, free }) => ({
+    message: `这个院子里有 ${homes} 套房，分属不同的房主，不能由一家整院租出去；现在空 ${free} 张床。`,
+    next: '租几张床就写 quantity=<张数>，再提一次。',
+  }),
   'rent:not-theirs-to-let': ({ byYou }) => ({
     message: byYou
       ? '这个地方不是你的，也没有空着归你管，你租不出去。'
@@ -1320,6 +1335,235 @@ const WORDS: Dictionary = {
     message: '包裹在取件点，要人过去拿。',
     next: goThere(placeId),
   }),
+  'work-place-taken': ({ tool, by, until }, { endTime }) => ({
+    message:
+      tool === null
+        ? `店里的工位都有人占着：${by.join('、')}；最早 ${endTime(until)} 空出来。没有开工。`
+        : `「${tool}」正在 ${by.join('、')} 手上用着，到 ${endTime(until)} 才空出来。没有开工。`,
+    next: '等空出来再开工；这段时间也可以先做别的。',
+  }),
+  'work-tool-needed': ({ commodity, wornOut }) => ({
+    message: wornOut
+      ? `店里的「${commodity}」已经用坏了，不够干这一班，没有开工。`
+      : `店里没有「${commodity}」，做这个要用它，没有开工。`,
+    next: `哪里有卖见 query_table(topic="market", filter="${commodity}")；进货归老板管。`,
+  }),
+  'work-needs-more-room': ({ needs, holds }) => ({
+    message: `做这个要占 ${needs} 个工位，这里一共只有 ${holds} 个。`,
+    next: '换一个配方；要更大的地方，由老板搬店。',
+  }),
+  'work-makes-nothing': ({ cause }) => ({
+    message: `照这个做法和店里现在的料，做不出东西（${cause}），没有开工。`,
+    next: '换一个配方，或换料再来。',
+  }),
+  'not-a-pickup-point': ({ placeId }) => ({
+    message: `${placeId} 不是取件点。`,
+    next: '取件点见 query_table(topic="places")。',
+  }),
+  'capital-out-of-range': ({ fromCents, toCents }, { yuan }) => ({
+    message: `开店的本钱要在 ${yuan(fromCents)} 到 ${yuan(toCents)} 之间，几个人出的合起来算。`,
+    next: '改 amount_yuan，或用 partners 写上别人出多少。',
+  }),
+  'logistics-tier-closed': { message: '这种寄法现在停了。' },
+  'logistics-capacity-full': ({ left, resetsAt }, { endTime }) => ({
+    message: `今天的运力只剩 ${left} 份，装不下；${endTime(resetsAt)} 重新算。`,
+    next: '寄少一点，或等到那时。',
+  }),
+  'parcel-going-back': ({ placeId, at }, { endTime }) => ({
+    message: `过了取件的日子，包裹正退回 ${placeId}，${endTime(at)} 到。`,
+  }),
+  'office-change-pending': ({ actId }) => ({
+    message: `这一项已经有一条改动公布了、还没生效（${actId}），生效以前不能再改同一项。`,
+    next: '等它生效再改；进展见 query_table(topic="gov")。',
+  }),
+  'order-total-limit': {
+    message: '这一单的总价超过一单能付的上限。',
+    next: '把 quantity 改小，分几单买。',
+  },
+  'own-goods-not-an-owner': {
+    message: '这家店不是你的，不能按自家取货。',
+    next: '按柜台价买：market_buy。',
+  },
+  'pickup-point-only-for-shipped-offers': { message: '这件货当面交，不用取件点。' },
+  'only-the-seller-ships': { message: '这一单要由卖家发货。' },
+  'order-is-not-shipped-delivery': {
+    message: '这一单说好当面交货，不寄。',
+    next: '见到对方再 fulfill_order(action="deliver")。',
+  },
+  'order-holds-no-goods': { message: '这一单里没有货可发。' },
+  'deposit-not-held': {
+    message: '这笔托管押金已经退掉或付掉了。',
+    next: '还在托管的见 query_table(topic="bank", scope="mine")。',
+  },
+  'deposit-authorization-required': {
+    message: '退押金要受益人点头，把押金付给受益人要交押金的人点头，你办不了这一步。',
+    next: '跟对方说，让对方来办。',
+  },
+  'commerce-party-not-in-town': { message: '对方现在不在镇上，办不了。' },
+  'seller-pending-required': { message: '这一单已经处理过了，卖家不用再答复。' },
+  'counter-required-for-shelf': {
+    message: '这里没有柜台，摆不了货。',
+    next: '换到有柜台的店，或去掉 place_id。',
+  },
+  'invalid-refund': { message: '退款要大于 0。' },
+  'agreement:expiry': {
+    message: '这份约定的有效期不对：要比现在晚，也不能拖得太久。',
+    next: '改 expires_time，或去掉它（默认一天）。',
+  },
+  'obligation:assign-to-a-third-party': {
+    message: '债权要转给第三个人，不能转给你们俩自己。',
+    next: 'to_person 换成别人。',
+  },
+  'permission-denied': { message: '这不是你写的，或那里不许你写。' },
+  'path-unavailable': {
+    message: '这篇帖子已经不在了。',
+    next: '现有的见 query_table(topic="board")。',
+  },
+  'invalid-content-length': { message: '字数不对：不能空着，也不能太长。' },
+  'review-already-attached': { message: '这一笔你已经评价过了。' },
+  'invalid-title': { message: '标题不能空着，也不能太长。' },
+  'document-limit': {
+    message: '你发的帖子到上限了。',
+    next: '先 post_public(action="delete", post_id="<帖子>") 删掉旧的。',
+  },
+  'logistics-unknown-tier': { message: '没有这种寄法。' },
+  'recipient-should-pickup-own-parcel': {
+    message: '这是寄给你自己的包裹，不算跑腿。',
+    next: '去取件点 fulfill_order(action="collect_parcel")。',
+  },
+  'logistics-destination-unreachable': { message: '那边没有路，送不到。' },
+  'housing-residence-not-registered': { message: '你现在没有登记的住处。' },
+  'policy-unchanged': {
+    message: '这一项现在就是这个数，不用改。',
+    next: '现行的见 query_table(topic="gov")。',
+  },
+  'petition-already-consumed': { message: '这份请愿已经办完了。' },
+  'partners:holder-left-out': {
+    message: '有合伙人没写进来：改合伙要把现有的每个人都写上。',
+    next: '不变的人也写一行；谁退出就写 share_percent=0。',
+  },
+  'own-earned-wage-required': { message: '这不是你的工钱，领不了。' },
+  'enterprise-is-closed': { message: '这家店已经关了。' },
+  'land-grant:not-listed-yet': {
+    message: '这块地还没有放出来。',
+    next: '现在能申请的见 query_table(topic="property")。',
+  },
+  'land-grant:method-not-allowed': {
+    message: '这块地不能这样申请。',
+    next: '现在能申请的见 query_table(topic="property")。',
+  },
+  'property:buyer-is-holder': { message: '这处房产本来就在买的人名下。' },
+  'property:lien-to-self': { message: '不能把房产押给自己。', next: 'to_person 写借钱给你的人。' },
+  'property:other-lien-outstanding': {
+    message: '这处房产还押着别的债，那笔没了结前办不了。',
+    next: '抵押见 query_table(topic="property", scope="mine")。',
+  },
+  'property:pledged-share-not-held': { message: '这处房产里没有你的份，押不了。' },
+  'property:co-owned-pledge-names-a-share': {
+    message: '这处房产是几个人共有的，只能押你自己那一份。',
+  },
+  'public-proposer-not-eligible': { message: '你现在不能提案。' },
+  'public-proposal-limit': {
+    message: '你还没有结果的提案已经到上限了。',
+    next: '等前面的有了结果再提。',
+  },
+  'public-objection-limit': { message: '你对这个提案的反对意见已经到上限了。' },
+  'public-withdrawal-deadline-passed': { message: '已经过了能撤回的时间。' },
+  'public-resident-required': { message: '这件事要镇上的居民才能办。' },
+  'public-residency-required': { message: '在镇上住得还不够久，这件事办不了。' },
+  'public-author-required': { message: '这个提案不是你提的，撤不了。' },
+  'public-procedure-unchanged': { message: '这一项现在就是这样，不用改。' },
+  'invalid-public-vote': {
+    message: '这个提案现在不能投票。',
+    next: '在投的见 query_table(topic="gov")。',
+  },
+  'factory:use-right-expired': {
+    message: '这处地方的租约不在期内，或这一班干不完就到期了，不能在这里开工。',
+    next: '跟房东续租：propose_agreement(template="rent")；或把 hours 改短。',
+  },
+  'study-physical-unavailable': {
+    message: '你身体太差，上不了课。',
+    next: '先看医生：health_or_study(action="doctor")。',
+  },
+  'study-fixed-unit-funding-unavailable': {
+    message: '你付不起这次的学费，镇上的补贴也不够。',
+    next: '把 hours 改短，或先挣到钱。',
+  },
+  'a-holder-is-not-in-town': { message: '有合伙人不在镇上，钱分不到人，办不了。' },
+  'logistics-courier-must-be-idle-in-town': {
+    message: '跑腿要空着手在镇上：你正有事，或还在路上。',
+    next: '手头的事完了再来；现在就要去，先 work_shift(action="stop")。',
+  },
+  'logistics-courier-on-outwork': { message: '你人在外地打工，送不了镇上的件。' },
+  'logistics-sender-must-be-idle-at-a-pickup-point': {
+    message: '寄东西要人在取件点，手上没有别的事。',
+    next: '取件点见 query_table(topic="places")。',
+  },
+  'logistics-unknown-recipient': { message: '镇上没有这个收件人。' },
+  'custom-venue:own-venue': { message: '这是你自己的场馆，不用付钱。' },
+  'custom-venue:unknown-venue': {
+    message: '没有这个收费场馆。',
+    next: '开着的见 query_table(topic="market")。',
+  },
+  'bundle:too-many-items': { message: '一个套餐最多 12 样货。' },
+  'prepaid-card:not-card-holder': {
+    message: '这张次卡不是你的。',
+    next: '你的卡见 query_table(topic="online", scope="mine")。',
+  },
+  'prepaid-card:unknown-card': {
+    message: '没有这张次卡。',
+    next: '你的卡见 query_table(topic="online", scope="mine")。',
+  },
+  'industry:nothing-under-way': { message: '你现在没有在做东西。' },
+  'can only start home leave while working at the outside destination': {
+    message: '人在外地上着工时才能请探亲假。',
+  },
+  'can only return to work while on home leave': { message: '你现在不在探亲假里。' },
+  'resident is busy with an activity': {
+    message: '你手头有事，等做完了再办。',
+    next: '用 wait_until 等它结束。',
+  },
+  'resident is in transit': {
+    message: '你还在路上，到了再办。',
+    next: '用 wait_until 收尾，到了会叫醒你。',
+  },
+  'resident is on outwork': { message: '你人在外地打工，办不了镇上的件。' },
+  'delivery is not in transit': { message: '这件货不在派送中。' },
+  'no delivery requested for this order': {
+    message: '这一单没有叫送货上门，要自己取。',
+    next: 'fulfill_order(action="collect_parcel", order_id="<单号>")。',
+  },
+  'parcel station is closed': { message: '驿站关了，这件货送不了。' },
+  'only the station owner or one of its couriers may deliver': {
+    message: '驿站的件只有驿站老板或它的快递员能送。',
+  },
+  'return shipping fee is not less than the item refund': {
+    message: '退货的邮费比能退的钱还多，退了也拿不到钱。',
+  },
+  'no route to delivery destination': { message: '那边没有路，送不到。' },
+  'order buyer is not in town': { message: '买的人现在不在镇上，送不到。' },
+  'pledged-goods-not-held': {
+    message: '要抵押的货，押的人手上没有这么多。',
+    next: '把 collateral_quantity 改小，或换别的抵押。',
+  },
+  'pledged-property-unknown': {
+    message: '没有登记过这处房产。',
+    next: '房产见 query_table(topic="property")。',
+  },
+  'pledged-property-not-the-grantors': {
+    message: '这处房产不在借钱的人名下，押不了。',
+    next: '房产归谁见 query_table(topic="property")。',
+  },
+  'routine-not-active': { message: '这个习惯现在不在用，不用停。' },
+  'routine-not-paused': { message: '这个习惯没有暂停着，不用恢复。' },
+  'routine-not-draft': { message: '这个习惯不用确认。' },
+  'invalid-clock-time': { message: '时间没看懂。', next: '写成 HH:MM，例如 07:30。' },
+  'land-grant:no-competent-office': {
+    message: '这块地要镇上管地的人批，眼下没有人在任。',
+    next: '有人上任后再申请。',
+  },
+  'not-at-a-place': { message: '你还在路上，身边没有地方可说话。', next: '到了再说。' },
+  'empty-statement': { message: '没写要说什么。' },
 };
 
 const isListed = (code: string): code is RefusalCode => Object.hasOwn(WORDS, code);
@@ -1350,7 +1594,7 @@ export function explainRefusal(
   const code = refusalCodeOf(reason);
   return {
     code: words !== undefined && isListed(code) ? code : undefined,
-    message: (words ?? UNSAID).message,
-    next: (words ?? UNSAID).next ?? '先做别的，或换一种办法。',
+    message: (words ?? TOWNS_FAULT).message,
+    next: (words ?? TOWNS_FAULT).next ?? '先做别的，或换一种办法。',
   };
 }

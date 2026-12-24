@@ -36,7 +36,7 @@ export function decideInformationCommand(input: {
     'content' in command &&
     (command.content.length === 0 || command.content.length > policy.maxTextLength)
   )
-    return reject('invalid-content-length');
+    return reject(refusal('invalid-content-length'));
   switch (command.type) {
     case 'space.create': {
       if (
@@ -109,8 +109,8 @@ export function decideInformationCommand(input: {
       const id = documentKey(command.spaceId, command.path);
       const existing = state.documents[id];
       if (command.type === 'file.create') {
-        if (!canPostToSpace(space, actorId)) return reject('permission-denied');
-        if (existing !== undefined) return reject('path-unavailable');
+        if (!canPostToSpace(space, actorId)) return reject(refusal('permission-denied'));
+        if (existing !== undefined) return reject(refusal('path-unavailable'));
         // A shared public channel is one space for the whole town: the cap is per author, and a
         // deleted document no longer counts (its path stays taken).
         if (
@@ -118,7 +118,7 @@ export function decideInformationCommand(input: {
             (doc) => doc.spaceId === space.id && doc.authorId === actorId && !doc.deleted,
           ).length >= policy.maxDocumentsPerAuthorPerSpace
         )
-          return reject('document-limit');
+          return reject(refusal('document-limit'));
         return accept({
           type: 'DocumentCreated',
           document: {
@@ -140,7 +140,7 @@ export function decideInformationCommand(input: {
         existing.authorId !== actorId &&
         !(command.type === 'file.delete' && personallyControls(space, actorId))
       )
-        return reject('permission-denied');
+        return reject(refusal('permission-denied'));
       if (command.expectedRevision !== existing.revision)
         return reject(refusal('revision-conflict'));
       return accept({

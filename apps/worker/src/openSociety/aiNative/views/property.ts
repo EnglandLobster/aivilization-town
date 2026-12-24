@@ -1,7 +1,12 @@
 /**
  * The `property` and `utilities` tables.
  */
-import { landAuctionAsk, parcelRightHolder, workLeftMs } from '@aivilization/premises';
+import {
+  landAuctionAsk,
+  parcelRightHolder,
+  propertyShareOf,
+  workLeftMs,
+} from '@aivilization/premises';
 import { useRightIsLive } from '@aivilization/services';
 import {
   builtPlaces,
@@ -22,6 +27,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { townRepresentativeOf } from '../../agreements/agreementPolicy';
+import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
 import { homesWithRoom } from '../../newcomers/townOpenings';
@@ -85,6 +91,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
   const p = w3PropertyStateOf(w);
+  const called = (id: string): string => propertyName(w, input.manifest.townDefinition, id);
 
   const grants = Object.values(p.landGrants ?? {})
     .filter((entry) => {
@@ -137,6 +144,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       if (
         args.filter !== undefined &&
         !matchesText(entry.propertyId, args.filter) &&
+        !matchesText(called(entry.propertyId), args.filter) &&
         !matchesText(entry.parcelId, args.filter)
       )
         return false;
@@ -145,6 +153,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     .sort((a, b) => a.propertyId.localeCompare(b.propertyId, 'en'))
     .map((entry) => ({
       propertyId: entry.propertyId,
+      propertyName: called(entry.propertyId),
       parcelId: entry.parcelId,
       holderId: entry.holderId,
       holderName:
@@ -192,6 +201,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     .slice(-30)
     .map(([propertyId, fact]) => ({
       propertyId,
+      propertyName: called(propertyId),
       priceYuan: centsToYuan(fact.price),
       at: formatTownTime(fact.at, dayMs),
     }));
@@ -374,6 +384,10 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       holders: home.holderIds.map((id) => ({
         id,
         name: residentNameOf(state, id, input.manifest),
+        home: homesOfYard(w, input.manifest.townDefinition, home.placeId)
+          .filter(({ record }) => propertyShareOf(record, id) > 0)
+          .map(({ name }) => name)
+          .join('、'),
       })),
       freeBeds: home.beds,
       lastMonthlyRentYuan:

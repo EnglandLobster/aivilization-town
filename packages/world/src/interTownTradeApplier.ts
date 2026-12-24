@@ -57,11 +57,12 @@ function moveMoney(
   projection: WorldProjection,
   transactions: readonly AccountingTransaction[] | undefined,
   eventType: string,
+  role: 'sale' | 'purchase',
 ): WorldProjection {
   if (transactions === undefined) fail(`money-without-books:${eventType}`);
   return transactions!.reduce(
     (next, transaction) =>
-      applyCityTransaction(next, createAccountingTransaction(transaction), eventType),
+      applyCityTransaction(next, createAccountingTransaction(transaction), eventType, role),
     projection,
   );
 }
@@ -222,7 +223,10 @@ export function applyInterTownTradeEvent(
           contract.sellerTown,
           (flows) => ({ ...flows, escrowPaidCents: flows.escrowPaidCents + contract.escrowCents }),
         );
-        return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
+        return writeInterTownTradeState(
+          moveMoney(projection, p.transactions, type, 'purchase'),
+          next,
+        );
       }
       const next = received(state, p.envelopeId);
       const record = next.offers[contract.offerId] ?? fail(`unknown-offer:${contract.offerId}`);
@@ -297,7 +301,7 @@ export function applyInterTownTradeEvent(
         ...flows,
         settlementsCents: flows.settlementsCents + p.amountCents,
       }));
-      return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
+      return writeInterTownTradeState(moveMoney(projection, p.transactions, type, 'sale'), next);
     }
     case 'InterTownEscrowRefunded': {
       const p = raw as Payload<'InterTownEscrowRefunded'>;
@@ -315,7 +319,10 @@ export function applyInterTownTradeEvent(
           ...next,
           board: { ...next.board, [contract.offerId]: { ...entry, left: p.offerLeft } },
         };
-      return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
+      return writeInterTownTradeState(
+        moveMoney(projection, p.transactions, type, 'purchase'),
+        next,
+      );
     }
     default:
       return undefined;

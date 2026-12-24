@@ -1002,7 +1002,7 @@ export function applyResidentEstateProjection(
         ...next,
         enterprises: {
           ...next.enterprises,
-          [hid]: applyEnterpriseCommerceCash(e, delta),
+          [hid]: applyEnterpriseCommerceCash(e, delta, 'sale'),
         },
       };
       continue;

@@ -20,7 +20,6 @@ import {
   mortgageLienIdFor,
   outstandingLoanDebt,
   TOWN_BANK_ACCOUNT_OWNER_ID,
-  type CreditPolicy,
   type LoanState,
 } from '@aivilization/credit';
 import { propertyHolders } from '@aivilization/premises';
@@ -33,6 +32,7 @@ import {
   propertyRegistryOf,
   type WorldCommandPolicies,
   type WorldProjection,
+  type TownDefinition,
 } from '@aivilization/world';
 import { nextCaseId } from '../agreements/agreementIds';
 import { courtJudgeOf, townHasCourt } from '../agreements/agreementPolicy';
@@ -43,6 +43,7 @@ import { ToolRefusal } from '../arguments';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { townDefinitionOf } from '../townDefinition';
+import { propertyName } from '../housing/homeNames';
 import { decideTownBankLoanRepay, estimateCollateralValueCents } from './mortgage';
 
 /** How long the bank lets a borrower be whom the court, or the mayor, has let off. */
@@ -165,9 +166,10 @@ export function mortgageAtStake(input: LoanContext & { readonly loanId: string }
 /** What the borrower is told when an instalment came up short. */
 export function shortInstalmentText(
   world: WorldProjection,
-  credit: CreditPolicy | undefined,
+  definition: TownDefinition | undefined,
   loanId: string,
 ): string | undefined {
+  const credit = definition?.credit.bank;
   const loan = world.bank?.loans[loanId];
   const record = mortgagedTitleOf(world, loanId);
   if (loan === undefined || record === undefined || credit === undefined || isOver(loan))
@@ -177,7 +179,7 @@ export function shortInstalmentText(
     loan.status === 'defaulted'
       ? '已经违约，银行要去法院请求收房还贷。判下来之前还清，房子就还是你的'
       : `连着 ${credit.graceMissedPayments + 1} 期不够就算违约，银行会去法院请求收房还贷。下一期约 ${centsToYuan(Math.ceil(due))} 元，会从你的现金和存款里扣`;
-  return `房贷没还够，这是连着第 ${loan.missedPayments} 期：抵押的是 ${record.propertyId}，一共还欠 ${centsToYuan(owedCents(loan))} 元。${next}。`;
+  return `房贷没还够，这是连着第 ${loan.missedPayments} 期：抵押的是 ${propertyName(world, definition, record.propertyId)}，一共还欠 ${centsToYuan(owedCents(loan))} 元。${next}。`;
 }
 
 /** A ruling for the bank, carried out: the title, the bank's money and what is owed to the owner. */

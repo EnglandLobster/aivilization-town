@@ -131,10 +131,11 @@ export function handleBookCustomVenue(input: {
   const { command, projection } = input;
   const state = commerceFreedomStateOf(projection);
   const venue = state?.venues.venues[command.payload.venueId];
-  if (state === undefined || venue === undefined) return rejected('custom-venue:unknown-venue');
+  if (state === undefined || venue === undefined)
+    return rejected(refusal('custom-venue:unknown-venue'));
   const payee = state.venuePayees[venue.venueId] ?? { kind: 'agent', id: venue.ownerId };
   if (payee.kind === 'agent' && payee.id === command.actorId)
-    return rejected('custom-venue:own-venue');
+    return rejected(refusal('custom-venue:own-venue'));
   const buyer = projection.agents[command.actorId];
   if (buyer === undefined) return rejected('custom-venue:unknown-customer');
   if (buyer.balance < venue.unitPrice) return rejected(refusal('custom-venue:insufficient-funds'));
@@ -190,7 +191,7 @@ export function handlePublishBundle(input: {
   const { command, terms } = input;
   const payload = command.payload;
   if (!Array.isArray(payload.items) || payload.items.length > terms.maxItems)
-    return rejected('bundle:too-many-items');
+    return rejected(refusal('bundle:too-many-items'));
   if (payload.items.some((item) => !goodExists(input.projection, item.commodity)))
     return rejected(refusal('unknown-commodity'));
   const card = payload.card;
@@ -357,8 +358,8 @@ export function handleRedeemPrepaidCard(input: {
   const card = state?.bundles.cards[command.payload.cardId];
   const bundleId = state?.cardBundles[command.payload.cardId];
   if (state === undefined || card === undefined || bundleId === undefined)
-    return rejected('prepaid-card:unknown-card');
-  if (card.buyerId !== command.actorId) return rejected('prepaid-card:not-card-holder');
+    return rejected(refusal('prepaid-card:unknown-card'));
+  if (card.buyerId !== command.actorId) return rejected(refusal('prepaid-card:not-card-holder'));
   const redemption = {
     redemptionId: command.payload.redemptionId,
     cardId: card.cardId,
@@ -397,7 +398,8 @@ export function handleRefundPrepaidCard(input: {
   const { command, projection } = input;
   const state = commerceFreedomStateOf(projection);
   const card = state?.bundles.cards[command.payload.cardId];
-  if (state === undefined || card === undefined) return rejected('prepaid-card:unknown-card');
+  if (state === undefined || card === undefined)
+    return rejected(refusal('prepaid-card:unknown-card'));
   if (card.sellerId !== command.actorId)
     return rejected(refusal('prepaid-card:seller-refunds', { sellerId: card.sellerId }));
   const decided = refundPrepaidCard({

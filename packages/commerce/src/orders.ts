@@ -65,9 +65,11 @@ export function decideOrder(
     if (offer.deliveryMode === 'shipped') {
       if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
       if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
-    } else if (c.pickupPointId !== undefined) return no('pickup-point-only-for-shipped-offers');
+    } else if (c.pickupPointId !== undefined)
+      return no(refusal('pickup-point-only-for-shipped-offers'));
     const total = roundCents(offer.unitPrice * c.quantity);
-    if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
+    if (!Number.isFinite(total) || total > s.policy.maxAmount)
+      return no(refusal('order-total-limit'));
     const order: Order = {
       id: c.id,
       offerId: offer.id,
@@ -203,7 +205,7 @@ export function decideOrder(
       },
     ];
   } else if (c.type === 'orders.accept') {
-    if (!seller || o.status !== 'pending') return no('seller-pending-required');
+    if (!seller || o.status !== 'pending') return no(refusal('seller-pending-required'));
     if (o.kind === 'goods') {
       if (sellerStock(ports, o, o.commodity) < o.quantity) return no(refusal('insufficient-stock'));
       stockTransfers.push(sellerToEscrowStock(o, o.commodity, o.quantity));
@@ -321,7 +323,7 @@ export function decideOrder(
       return no(refusal('order-is-over'));
     if (amount > o.paid - o.refunded)
       return no(refusal('refund-above-paid', { leftCents: o.paid - o.refunded }));
-    if (!Number.isFinite(amount) || amount <= 0) return no('invalid-refund');
+    if (!Number.isFinite(amount) || amount <= 0) return no(refusal('invalid-refund'));
     const held = Math.min(o.escrow, amount),
       own = amount - held;
     if (own > 0 && sellerBalance(ports, o) < own) return no(refusal('insufficient-balance'));

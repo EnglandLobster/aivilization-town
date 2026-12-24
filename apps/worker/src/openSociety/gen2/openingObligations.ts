@@ -10,7 +10,7 @@ import {
   type Obligation,
 } from '@aivilization/agreements';
 import { roundCents } from '@aivilization/economy';
-import { propertyIdFor } from '@aivilization/premises';
+import { openingHomeName } from '../housing/homeNames';
 import type { OpeningTenancy, OpeningObligation, TownDefinition } from '@aivilization/world';
 
 const HOUR_MS = 3_600_000;
@@ -61,7 +61,7 @@ export function openingTenancyEvents(
 ): readonly AgreementEvent[] {
   const tenancies = definition?.gen2?.tenure?.tenancies ?? [];
   const terms = definition?.gen2?.agreements;
-  if (tenancies.length === 0 || terms === undefined) return [];
+  if (definition === undefined || tenancies.length === 0 || terms === undefined) return [];
   const rules = {
     maxOpenProposals: Number.MAX_SAFE_INTEGER,
     defaultProposalMs: HOUR_MS,
@@ -80,8 +80,8 @@ export function openingTenancyEvents(
       proposerId: tenancy.landlordId,
       counterpartyIds: [tenancy.tenantId],
       templateId: 'rent',
-      text: tenancyText(tenancy),
-      legs: tenancyLegs(tenancy),
+      text: tenancyText(definition, tenancy),
+      legs: tenancyLegs(definition, tenancy),
     });
     if (!proposed.ok)
       throw new Error(`opening-tenancy:${tenancy.id}:${refusalCodeOf(proposed.reason)}`);
@@ -103,16 +103,16 @@ export function openingTenancyEvents(
 }
 
 const yuan = (cents: number) => `${cents / 100} 元`;
-function tenancyText(t: OpeningTenancy): string {
-  return `开局租约：房东 ${t.landlordId} 把自己在 ${t.locationId} 的房子（${propertyIdFor(t.parcelId, 'building-title')}）租给 ${t.tenantId} 住，月租 ${yuan(t.monthlyRent)}，每 30 天交一次${t.arrearsObligationId === undefined ? '' : `；此前欠下的房租另记在 ${t.arrearsObligationId}`}`;
+function tenancyText(definition: TownDefinition, t: OpeningTenancy): string {
+  return `开局租约：房东 ${t.landlordId} 把自己的房子 ${openingHomeName(definition, t.parcelId)} 租给 ${t.tenantId} 住，月租 ${yuan(t.monthlyRent)}，每 30 天交一次${t.arrearsObligationId === undefined ? '' : `；此前欠下的房租另记在 ${t.arrearsObligationId}`}`;
 }
-function tenancyLegs(t: OpeningTenancy): AgreementLeg[] {
+function tenancyLegs(definition: TownDefinition, t: OpeningTenancy): AgreementLeg[] {
   const legs: AgreementLeg[] = [
     {
       kind: 'deed',
       from: t.landlordId,
       to: t.tenantId,
-      text: `让对方住在 ${t.locationId}（${propertyIdFor(t.parcelId, 'building-title')}）到期满`,
+      text: `让对方住在 ${openingHomeName(definition, t.parcelId)} 到期满`,
       due: t.until,
     },
   ];

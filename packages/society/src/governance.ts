@@ -1,3 +1,4 @@
+import { refusal } from '@aivilization/sim-core';
 import { assertValidPublicBudgetPolicy, type PublicBudgetPolicy } from './publicBudget';
 import { assertValidTaxPolicy, type TaxPolicy } from './tax';
 import type { SafetyNetSubsidyPolicy } from './welfare';
@@ -149,7 +150,7 @@ export function decideGovernanceChange(input: {
   ) {
     return {
       status: 'rejected',
-      reason: 'petition-already-consumed',
+      reason: refusal('petition-already-consumed'),
       detail: `petition ${input.command.authority.petitionId} already authorized a governance change`,
     };
   }
@@ -164,7 +165,7 @@ export function decideGovernanceChange(input: {
   if (sameJson(current, proposed)) {
     return {
       status: 'rejected',
-      reason: 'policy-unchanged',
+      reason: refusal('policy-unchanged'),
       detail: `${input.command.type} did not change the current policy`,
     };
   }

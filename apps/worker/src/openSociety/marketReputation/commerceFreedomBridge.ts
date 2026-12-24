@@ -470,7 +470,7 @@ export function planBookCustomVenue(input: {
   const freedom = commerceFreedomStateOf(world);
   const venue = freedom?.venues.venues[input.venueId];
   if (freedom === undefined || venue === undefined) {
-    return { status: 'rejected', reason: 'custom-venue:unknown-venue' };
+    return { status: 'rejected', reason: refusal('custom-venue:unknown-venue') };
   }
   const terms = resolveVenueTerms(input.manifest);
   const minutes = Math.max(1, Math.round(input.stayMinutes ?? 60));

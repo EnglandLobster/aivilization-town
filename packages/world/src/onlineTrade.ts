@@ -705,7 +705,10 @@ function withFee(
   const station = stationId === undefined ? undefined : enterprises[stationId];
   return stationId === undefined || station === undefined || cents === 0
     ? enterprises
-    : { ...enterprises, [stationId]: applyEnterpriseCommerceCash(station, cents) };
+    : {
+        ...enterprises,
+        [stationId]: applyEnterpriseCommerceCash(station, cents, cents > 0 ? 'sale' : 'running'),
+      };
 }
 
 export function handleAgentOnlineTradeCommand(input: {
@@ -926,7 +929,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const order = state.orders[parsed.orderId];
     if (order === undefined) return reject(refusal('unknown-online-order'));
     const delivery = order.delivery;
-    if (delivery === undefined) return reject('no delivery requested for this order');
+    if (delivery === undefined) return reject(refusal('no delivery requested for this order'));
     if (delivery.status !== 'requested') return reject(`delivery is already ${delivery.status}`);
     if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
@@ -943,7 +946,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const isOwner = stationEnterprise.ownerAgentId === actorId;
     const couriers = state.couriers[order.stationEnterpriseId] ?? [];
     if (!isOwner && !couriers.includes(actorId))
-      return reject('only the station owner or one of its couriers may deliver');
+      return reject(refusal('only the station owner or one of its couriers may deliver'));
     const busy = projectionBusyReason(input.projection, actorId, order.stationPlaceId, now);
     if (busy !== undefined) return reject(busy);
     const seconds = travelSeconds(
@@ -951,7 +954,7 @@ export function handleAgentOnlineTradeCommand(input: {
       order.stationPlaceId,
       delivery.destinationLocationId,
     );
-    if (seconds === undefined) return reject('no route to delivery destination');
+    if (seconds === undefined) return reject(refusal('no route to delivery destination'));
     const wageCents = isOwner ? 0 : station.courierPieceWageCents;
     if (wageCents > 0 && stationEnterprise.balance < wageCents)
       return reject(
@@ -977,7 +980,7 @@ export function handleAgentOnlineTradeCommand(input: {
     if (order === undefined) return reject(refusal('unknown-online-order'));
     const delivery = order.delivery;
     if (delivery === undefined || delivery.status !== 'in-transit')
-      return reject('delivery is not in transit');
+      return reject(refusal('delivery is not in transit'));
     if (delivery.courierId !== actorId)
       return reject(refusal('only the assigned courier may complete it'));
     if (delivery.arrivesAt !== undefined && now < delivery.arrivesAt)
@@ -985,7 +988,7 @@ export function handleAgentOnlineTradeCommand(input: {
     if (order.stationEnterpriseId === undefined) return reject('order has no station');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
     if (stationEnterprise === undefined || stationEnterprise.status !== 'active')
-      return reject('parcel station is closed');
+      return reject(refusal('parcel station is closed'));
     const busy = projectionBusyReason(
       input.projection,
       actorId,
@@ -1037,14 +1040,15 @@ export function handleAgentOnlineTradeCommand(input: {
     if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery?.status === 'delivered') return reject('delivery is already delivered');
     if (input.projection.transitByAgent?.[actorId] !== undefined)
-      return reject('resident is in transit');
+      return reject(refusal('resident is in transit'));
     const busy = input.projection.activityTimeByAgent[actorId];
     if (busy !== undefined && busy.availableAt > now)
-      return reject('resident is busy with an activity');
-    if (isAgentOnOutwork(input.projection, actorId)) return reject('resident is on outwork');
+      return reject(refusal('resident is busy with an activity'));
+    if (isAgentOnOutwork(input.projection, actorId))
+      return reject(refusal('resident is on outwork'));
     if (agent.locationId === null) return reject('courier has no location in town');
     const buyer = input.projection.agents[order.buyerId];
-    if (buyer === undefined) return reject('order buyer is not in town');
+    if (buyer === undefined) return reject(refusal('order buyer is not in town'));
     const pickup = onlineOrderPickupTerms(input.projection, terms, order);
     const destinationLocationId =
       order.delivery?.destinationLocationId ??
@@ -1059,7 +1063,8 @@ export function handleAgentOnlineTradeCommand(input: {
       pickup.locationId === destinationLocationId
         ? 0
         : travelSeconds(input.projection, pickup.locationId, destinationLocationId);
-    if (leg1 === undefined || leg2 === undefined) return reject('no route to delivery destination');
+    if (leg1 === undefined || leg2 === undefined)
+      return reject(refusal('no route to delivery destination'));
     const totalSeconds = leg1 + leg2;
     const durationSeconds = Math.max(60, Math.round(totalSeconds));
     const energyCost = Math.min(12, Math.max(1, Math.round(totalSeconds / 180)));
@@ -1130,7 +1135,7 @@ export function handleAgentOnlineTradeCommand(input: {
     if (((firm ?? agent).inventory[order.commodity] ?? 0) + 1e-9 < order.quantity)
       return reject(refusal('online-order-not-returnable'));
     if (order.itemTotal <= order.returnShippingFeeCents)
-      return reject('return shipping fee is not less than the item refund');
+      return reject(refusal('return shipping fee is not less than the item refund'));
     const netRefund = roundCents(order.itemTotal - order.returnShippingFeeCents);
     const entries = [
       { account: economicAccount('external', 'online-shop'), amount: -order.itemTotal },
@@ -1301,9 +1306,10 @@ function projectionBusyReason(
   locationId: string,
   at: number,
 ): string | undefined {
-  if (projection.transitByAgent?.[actorId] !== undefined) return 'resident is in transit';
+  if (projection.transitByAgent?.[actorId] !== undefined) return refusal('resident is in transit');
   const busy = projection.activityTimeByAgent[actorId];
-  if (busy !== undefined && busy.availableAt > at) return 'resident is busy with an activity';
+  if (busy !== undefined && busy.availableAt > at)
+    return refusal('resident is busy with an activity');
   const agent = projection.agents[actorId];
   if (agent === undefined) return `unknown agent: ${actorId}`;
   if (agent.locationId !== locationId) return `must be at ${locationId}`;
@@ -1758,7 +1764,11 @@ export function applyOnlineTradeEvent(
           if (enterprise === undefined) throw new Error('online-sale-enterprise-missing');
           enterprises = {
             ...enterprises,
-            [sale.asEnterpriseId]: applyEnterpriseCommerceCash(enterprise, sale.netProceeds),
+            [sale.asEnterpriseId]: applyEnterpriseCommerceCash(
+              enterprise,
+              sale.netProceeds,
+              'sale',
+            ),
           };
         }
         moneySupply += delta;

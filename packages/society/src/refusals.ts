@@ -48,5 +48,14 @@ declare module '@aivilization/sim-core' {
     'transit:fare-unaffordable': null;
     'parcel-arrives-at': { readonly arrivesAt: number };
     'parcel-waits-at': { readonly placeId: string };
+    'logistics-unknown-tier': null;
+    'recipient-should-pickup-own-parcel': null;
+    'logistics-destination-unreachable': null;
+    'housing-residence-not-registered': null;
+    'policy-unchanged': null;
+    'petition-already-consumed': null;
+    'logistics-tier-closed': null;
+    'logistics-capacity-full': { readonly left: number; readonly resetsAt: number };
+    'parcel-going-back': { readonly placeId: string; readonly at: number };
   }
 }

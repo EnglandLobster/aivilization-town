@@ -97,6 +97,10 @@ declare module '@aivilization/sim-core' {
     /** `beds`: how many of them somebody has; 0: they have the whole place. */
     'service:already-let': { readonly until: number; readonly beds: number };
     /** Whoever lets a place holds it, runs the firm in it, or is the mayor for the town's. */
+    'rent:no-lease-between-you': null;
+    'rent:deposit-above-held': { readonly heldCents: number };
+    /** Several families have homes in the yard: how many, and the beds free then. */
+    'rent:yard-is-shared': { readonly homes: number; readonly free: number };
     'rent:not-theirs-to-let': { readonly landlordId: string; readonly byYou: boolean };
     'service:beds-short': { readonly free: number; readonly wanted: number };
     'service:beds-whole-number': null;
@@ -117,5 +121,15 @@ declare module '@aivilization/sim-core' {
     'utility:already-open': null;
     'not-yours-to-change': null;
     'no-stock-here-holds-these': null;
+    'pledged-goods-not-held': null;
+    'pledged-property-unknown': null;
+    'pledged-property-not-the-grantors': null;
+    'routine-not-active': null;
+    'routine-not-paused': null;
+    'routine-not-draft': null;
+    'invalid-clock-time': null;
+    'land-grant:no-competent-office': null;
+    'not-at-a-place': null;
+    'empty-statement': null;
   }
 }

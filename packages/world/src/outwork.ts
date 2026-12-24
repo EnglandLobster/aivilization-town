@@ -576,7 +576,7 @@ export function handleAgentOutworkCommand(input: {
   if (parsed.action === 'leave') {
     if (existing === undefined) return reject(refusal('not currently away on outwork'));
     if (existing.phase !== 'working')
-      return reject('can only start home leave while working at the outside destination');
+      return reject(refusal('can only start home leave while working at the outside destination'));
     const fareCents = existing.oneWayFareCents;
     if ((outworkFareShort(input.projection, actorId)?.toVisit ?? 0) > 0)
       return reject(refusal('insufficient funds for home leave fare'));
@@ -612,7 +612,8 @@ export function handleAgentOutworkCommand(input: {
 
   if (parsed.action === 'return-to-work') {
     if (existing === undefined) return reject(refusal('not currently on home leave'));
-    if (existing.phase !== 'on-leave') return reject('can only return to work while on home leave');
+    if (existing.phase !== 'on-leave')
+      return reject(refusal('can only return to work while on home leave'));
     const fareCents = existing.oneWayFareCents;
     if (agent.balance < fareCents)
       return reject(refusal('insufficient funds for return-to-work fare'));

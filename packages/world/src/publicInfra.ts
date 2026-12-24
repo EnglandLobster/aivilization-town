@@ -346,7 +346,7 @@ export function applyPublicInfraUpgradedEvent(
           'enterprises',
           next.enterprises,
           lp.sellerAccount.id,
-          applyEnterpriseCommerceCash(firm, lp.totalCents),
+          applyEnterpriseCommerceCash(firm, lp.totalCents, 'sale'),
         ),
       };
     } else {

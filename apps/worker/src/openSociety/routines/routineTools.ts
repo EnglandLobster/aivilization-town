@@ -358,7 +358,7 @@ export function executeRoutineTool(
     const clock = stringArg(args, 'at');
     const minutes = parseClockMinutes(clock);
     if (minutes === undefined)
-      throw new ToolRefusal('invalid-clock-time', { value: clock, format: 'HH:MM' });
+      throw new ToolRefusal(refusal('invalid-clock-time'), { value: clock, format: 'HH:MM' });
     const attention = attentionFor(resident, interrupts, at, dayLengthMs);
     const dayFraction = clockMinutesToDayFraction(minutes);
     const next: ResidentAttentionState = {
@@ -509,7 +509,7 @@ export function executeRoutineTool(
       });
     if (!validInformationId(id)) throw new ToolRefusal(refusal('invalid-routine-id'));
     const existing = requireRoutine(resident, actorId, id);
-    if (existing.status !== 'draft') throw new ToolRefusal('routine-not-draft');
+    if (existing.status !== 'draft') throw new ToolRefusal(refusal('routine-not-draft'));
     const expected = expectedRevision(args, true)!;
     assertRevision(existing, expected);
     const spec =
@@ -569,7 +569,7 @@ export function executeRoutineTool(
 
   if (name === 'routines.pause') {
     if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
-    if (existing.status !== 'active') throw new ToolRefusal('routine-not-active');
+    if (existing.status !== 'active') throw new ToolRefusal(refusal('routine-not-active'));
     const next: ResidentRoutine = {
       ...existing,
       revision: existing.revision + 1,
@@ -593,7 +593,7 @@ export function executeRoutineTool(
   if (name === 'routines.resume') {
     if (existing.status === 'cancelled') throw new ToolRefusal(refusal('routine-cancelled'));
     if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
-    if (existing.status !== 'paused') throw new ToolRefusal('routine-not-paused');
+    if (existing.status !== 'paused') throw new ToolRefusal(refusal('routine-not-paused'));
     const next: ResidentRoutine = {
       ...existing,
       revision: existing.revision + 1,

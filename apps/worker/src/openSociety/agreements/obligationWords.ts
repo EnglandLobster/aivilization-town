@@ -40,7 +40,7 @@ export function namesOf(
 
 export function obligationWhat(o: Obligation, name: Names): string {
   return o.content.kind === 'money'
-    ? yuanText(o.content.amountCents)
+    ? `${o.content.deposit === true ? '押金 ' : ''}${yuanText(o.content.amountCents)}`
     : o.content.kind === 'goods'
       ? `${o.content.commodity} ${o.content.quantity}`
       : o.content.kind === 'wages'
@@ -143,7 +143,7 @@ export function agreementStandsAt(
     const price = last.priceCents;
     const did =
       last.content.kind === 'money'
-        ? `${debtor}已经付给${creditor} ${yuanText(last.content.amountCents)}`
+        ? `${debtor}已经付给${creditor} ${obligationWhat(last, name)}`
         : last.content.kind === 'goods'
           ? `${debtor}已经把${obligationWhat(last, name)} 交给${creditor}`
           : `${debtor}做到了${obligationWhat(last, name)}`;

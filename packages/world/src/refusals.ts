@@ -167,5 +167,41 @@ declare module '@aivilization/sim-core' {
       readonly limitCents: number;
       readonly quotedCents: number;
     };
+    'factory:use-right-expired': null;
+    'study-physical-unavailable': null;
+    'study-fixed-unit-funding-unavailable': null;
+    'a-holder-is-not-in-town': null;
+    'logistics-courier-must-be-idle-in-town': null;
+    'logistics-courier-on-outwork': null;
+    'logistics-sender-must-be-idle-at-a-pickup-point': null;
+    'logistics-unknown-recipient': null;
+    'custom-venue:own-venue': null;
+    'custom-venue:unknown-venue': null;
+    'bundle:too-many-items': null;
+    'prepaid-card:not-card-holder': null;
+    'prepaid-card:unknown-card': null;
+    'industry:nothing-under-way': null;
+    'can only start home leave while working at the outside destination': null;
+    'can only return to work while on home leave': null;
+    'resident is busy with an activity': null;
+    'resident is in transit': null;
+    'resident is on outwork': null;
+    'delivery is not in transit': null;
+    'no delivery requested for this order': null;
+    'parcel station is closed': null;
+    'only the station owner or one of its couriers may deliver': null;
+    'return shipping fee is not less than the item refund': null;
+    'no route to delivery destination': null;
+    'order buyer is not in town': null;
+    /** A tool of the firm is in somebody's hands, or every work place in it is taken. */
+    'work-place-taken': {
+      readonly tool: string | null;
+      readonly by: readonly string[];
+      readonly until: number;
+    };
+    'work-tool-needed': { readonly commodity: string; readonly wornOut: boolean };
+    'work-needs-more-room': { readonly needs: number; readonly holds: number };
+    'work-makes-nothing': { readonly cause: string };
+    'not-a-pickup-point': { readonly placeId: string };
   }
 }

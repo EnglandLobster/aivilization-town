@@ -59,7 +59,8 @@ function standingAt(state: OpenSocietyState, actorId: string): string {
   if (resident === undefined) throw new ToolRefusal('unknown-resident');
   if (resident.gone) throw new ToolRefusal('resident-gone');
   const agent = state.world.agents[actorId];
-  if (agent === undefined || agent.locationId === null) throw new ToolRefusal('not-at-a-place');
+  if (agent === undefined || agent.locationId === null)
+    throw new ToolRefusal(refusal('not-at-a-place'));
   if (state.world.transitByAgent?.[actorId] !== undefined)
     throw new ToolRefusal(refusal('in-transit'));
   return agent.locationId;
@@ -103,7 +104,7 @@ export function executeNearbyTool(
   const locationId = standingAt(state, actorId);
   if (name === 'nearby.look') {
     const view = nearbyAt(state, locationId, actorId);
-    if (view === undefined) throw new ToolRefusal('not-at-a-place');
+    if (view === undefined) throw new ToolRefusal(refusal('not-at-a-place'));
     // person-cards-v1: the caller's own pages about the people here, when they wrote any.
     const pages = yourPagesAbout(
       state,
@@ -159,7 +160,7 @@ export function executeNearbyTool(
     throw new ToolRefusal('too-many-recipients', { maxSpeakingTo: policy.maxSpeakingTo });
   const alsoNamed = overflowHeard ? named.filter((id) => !recipientIds.includes(id)) : [];
   const content = stringArg(args, 'content');
-  if (content.trim().length === 0) throw new ToolRefusal('empty-statement');
+  if (content.trim().length === 0) throw new ToolRefusal(refusal('empty-statement'));
   if (content.length > policy.maxSpokenChars)
     throw new ToolRefusal('statement-too-long', {
       currentChars: content.length,

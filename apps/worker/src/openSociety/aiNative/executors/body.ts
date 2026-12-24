@@ -8,6 +8,7 @@ import {
 } from '@aivilization/world';
 import { foodOfTheHome, mealFromFamily } from '../../household/homeTable';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { schoolingText } from '../../schooling';
 import type { OpenSocietyState } from '../../types';
 import {
   aiErr,
@@ -440,10 +441,13 @@ export function execHealthOrStudy(
         year === undefined
           ? ''
           : `，${formatTownTime((Math.floor(now / year) + 1) * year, dayLengthOf(input))} 放榜，照样上课就是`;
-      return wrapResult(
-        call('world.apply_exam', { targetLevel: level }),
-        `报考 ${level} 级考试${told}`,
-      );
+      const result = call('world.apply_exam', { targetLevel: level });
+      const stands = schoolingText(input.state.world, input.actorId, input.policies);
+      if (refusedFor(result, 'exam-score-short') !== undefined && stands !== undefined)
+        return enrichRefusal(result, {
+          nextHint: `${stands}；学校见 query_table(topic="places")。`,
+        });
+      return wrapResult(result, `报考 ${level} 级考试${told}`);
     }
   }
 }
@@ -519,7 +523,11 @@ function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToo
       result,
       goToSchool(`${placeNameOf(state, here ?? undefined)}不是上课的地方。`),
     );
-  return wrapResult(result, `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时`);
+  const stands = schoolingText(state.world, actorId, input.policies);
+  return wrapResult(
+    result,
+    `学习 ${Math.round((durationSeconds / 3600) * 10) / 10} 小时${stands === undefined ? '' : `。开课时${stands}`}`,
+  );
 }
 
 /** What somebody without food can buy where they stand, for the money they have. */

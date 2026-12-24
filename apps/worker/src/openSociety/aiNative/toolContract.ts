@@ -78,7 +78,7 @@ const PLACE = { type: 'string', description: 'Place ID or name' } as const;
 const COMMODITY = { type: 'string' } as const;
 const AS_FIRM = {
   type: 'string',
-  description: 'Act for this firm you run, with its cash and warehouse',
+  description: 'For a firm you run, with its cash and warehouse',
 } as const;
 const YUAN = { type: 'number' } as const;
 const COUNT = { type: 'integer' } as const;
@@ -88,7 +88,7 @@ const HOURS = { type: 'number', maximum: 8 } as const;
 const BUY_FROM_ARG = {
   type: 'string',
   enum: BUY_FROM,
-  description: 'Whom to buy from: whoever is cheaper, the town first, or the port alone',
+  description: 'Whoever is cheaper, the town first, or the port alone',
 } as const;
 
 const SKU_ITEM = {
@@ -234,7 +234,7 @@ export const TOWN_TOOLS = [
   {
     name: 'eat_or_use',
     description:
-      'Eat food, take medicine or use up an item you carry. If you have none, market_buy it first.',
+      'Eat food, take medicine or use up an item you carry. If you have none: market_buy.',
     parameters: {
       type: 'object',
       properties: {
@@ -488,7 +488,7 @@ export const TOWN_TOOLS = [
   {
     name: 'transfer_pay',
     description:
-      'Give money, goods or both to someone, one way. Paying the exact sum you owe settles that debt. To buy: market_buy.',
+      'Give someone money or goods, one way: nothing comes back. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement(sale).',
     parameters: {
       type: 'object',
       properties: {
@@ -496,9 +496,9 @@ export const TOWN_TOOLS = [
           type: 'string',
           description: 'Resident ID/name, enterprise:<firm_id>, or public (the town treasury)',
         },
-        amount_yuan: { type: 'number', minimum: 0, description: 'Money' },
-        commodity: { type: 'string', description: 'Goods to hand over' },
-        quantity: { ...UNITS, description: 'How many of them' },
+        amount_yuan: { type: 'number', minimum: 0 },
+        commodity: { type: 'string', description: 'Instead of money' },
+        quantity: UNITS,
         as_enterprise_id: { ...AS_FIRM, description: 'Pay money from this firm or purse' },
         purpose: { type: 'string', maxLength: 160 },
       },
@@ -509,7 +509,7 @@ export const TOWN_TOOLS = [
   {
     name: 'market_buy',
     description:
-      'Buy from a counter, stall or posted offer in town, book a service on offer, or order online. For the outside port or another town use port_or_intertown_trade.',
+      'Buy from a counter, stall or posted offer in town, book a service on offer, or order online. For the port or another town: port_or_intertown_trade.',
     parameters: {
       type: 'object',
       properties: {
@@ -530,7 +530,7 @@ export const TOWN_TOOLS = [
   {
     name: 'market_sell',
     description:
-      'Put goods, a bundle or a prepaid card up for sale, reprice it, take it down, or run a market-day stall. A shop stocks its counter by set_shop_policy.',
+      'Put goods, a bundle or a prepaid card up for sale, reprice it, take it down, or run a market-day stall. A shop: set_shop_policy.',
     parameters: {
       type: 'object',
       properties: {
@@ -619,7 +619,7 @@ export const TOWN_TOOLS = [
   {
     name: 'job_employment',
     description:
-      'Get a job, leave it or claim unpaid wages; or, for your firm, advertise jobs, hire somebody, change their hours or lay them off. For one piece of work use propose_agreement.',
+      'Get a job, leave it or claim unpaid wages; or, for your firm, advertise jobs, hire somebody, change their hours or lay them off. For one piece of work: propose_agreement.',
     parameters: {
       type: 'object',
       properties: {
@@ -750,7 +750,7 @@ export const TOWN_TOOLS = [
   {
     name: 'propose_agreement',
     description:
-      'Offer someone a binding deal; nothing happens until everybody it names accepts. For a steady job use job_employment.',
+      'Offer someone a binding deal; nothing happens until everybody it names accepts. For a steady job: job_employment.',
     parameters: {
       type: 'object',
       properties: {
@@ -763,6 +763,7 @@ export const TOWN_TOOLS = [
             'supply',
             'paid_task',
             'rent',
+            'end_rent',
             'meet',
             'promise',
             'joint',
@@ -771,7 +772,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end_rent: end a lease early. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
         },
         to_person: {
           type: 'string',
@@ -793,6 +794,11 @@ export const TOWN_TOOLS = [
           description: 'loan: lent. payment/paid_task/rent: each time',
         },
         repay_yuan: { ...YUAN, description: 'Total to pay back' },
+        deposit_yuan: {
+          ...YUAN,
+          minimum: 0,
+          description: 'rent: paid now, back at the end. end_rent: back now (default: all)',
+        },
         commodity: { type: 'string', description: 'sale/supply: goods' },
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
         quantity: {
@@ -818,9 +824,9 @@ export const TOWN_TOOLS = [
         until_time: { type: 'string', description: 'Last time it may fall on. rent: when it ends' },
         place_id: {
           ...PLACE,
-          description: "rent: place or property ID. paid_task: where (default: the payer's shop)",
+          description: "rent: place or home. paid_task: where (default: the payer's shop)",
         },
-        collateral: { type: 'string', description: 'loan: goods or property ID they pledge' },
+        collateral: { type: 'string', description: 'loan: goods or home they pledge' },
         collateral_quantity: { ...UNITS, description: 'Units of the goods pledged' },
         payments: {
           type: 'array',
@@ -921,7 +927,7 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_property',
     description:
-      'Move, leave or upgrade your home, connect utilities, sell or pledge property. To rent a place use propose_agreement(template="rent").',
+      'Move, leave or upgrade your home, connect utilities, sell or pledge property. To rent: propose_agreement(rent).',
     parameters: {
       type: 'object',
       properties: {
@@ -939,7 +945,7 @@ export const TOWN_TOOLS = [
         },
         place_id: { ...PLACE, description: 'New home (home_move)' },
         connection_id: { type: 'string', description: 'Connection ID (utility_connect)' },
-        property_id: { type: 'string', description: 'Property ID (sell/pledge)' },
+        property_id: { type: 'string', description: 'Name or ID (sell/pledge)' },
         to_person: { ...PERSON, description: 'Buyer (sell) or lender (pledge)' },
         amount_yuan: { ...YUAN, description: 'Price (sell) or debt secured (pledge)' },
         pledge_id: { type: 'string', description: 'Pledge ID (release_pledge)' },
@@ -1317,8 +1323,9 @@ export const TOOL_ACTIONS: ActionTable = {
       },
       rent: {
         required: ['my_side', 'place_id', 'amount_yuan', 'due_time', 'until_time'],
-        optional: ['quantity', 'every_days'],
+        optional: ['quantity', 'every_days', 'deposit_yuan'],
       },
+      end_rent: { optional: ['place_id', 'deposit_yuan'] },
       meet: { required: ['task', 'due_time'], optional: OFFER },
       promise: { required: ['task', 'due_time'], optional: OFFER },
       joint: { required: ['payments'], optional: OFFER },

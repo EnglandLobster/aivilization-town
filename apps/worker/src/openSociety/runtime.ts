@@ -21,7 +21,7 @@ import {
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
 import { inPeoplesWords } from './industry/goodNames';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
-import { RENT_A_PLACE, rentPlace } from './housing/renting';
+import { END_A_LEASE, endLease, RENT_A_PLACE, rentPlace } from './housing/renting';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
 import {
   healthDeclinePerDay,
@@ -4486,7 +4486,7 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (operation === RENT_A_PLACE) {
+    if (operation === RENT_A_PLACE || operation === END_A_LEASE) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
         return this.failure(refusal('feature-not-enabled'));
@@ -4494,7 +4494,7 @@ export class OpenSocietyRuntime {
         actorId,
         request.requestId,
         () =>
-          rentPlace({
+          (operation === RENT_A_PLACE ? rentPlace : endLease)({
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,

@@ -1,3 +1,4 @@
+import type { RefusalReason } from '@aivilization/sim-core';
 import type { PrincipalControlRequest, PrincipalOperationRequest } from '@aivilization/authority';
 import type { PublicBankTerms } from '@aivilization/credit';
 import type {
@@ -395,6 +396,6 @@ export type PublicCommand =
     };
 export type PublicDecision =
   | { readonly accepted: true; readonly events: readonly PublicGovernanceEvent[] }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 import type { PublicOfficeEvent, PublicOfficesState } from './offices';

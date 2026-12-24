@@ -159,12 +159,12 @@ function sendParcel(
   | Refusal {
   const s = w.residentLogistics!;
   const origin = idleAt(w, input.senderId);
-  if (origin === null) return no('logistics-sender-must-be-idle-at-a-pickup-point');
-  if (!w.agents[input.recipientId]) return no('logistics-unknown-recipient');
+  if (origin === null) return no(refusal('logistics-sender-must-be-idle-at-a-pickup-point'));
+  if (!w.agents[input.recipientId]) return no(refusal('logistics-unknown-recipient'));
   if (!isPickupPoint(w, input.destinationId))
-    return no(`not-a-pickup-point:${input.destinationId}`);
+    return no(refusal('not-a-pickup-point', { placeId: input.destinationId }));
   const travelSeconds = pickupTravelSeconds(w, origin, input.destinationId);
-  if (travelSeconds === undefined) return no('logistics-destination-unreachable');
+  if (travelSeconds === undefined) return no(refusal('logistics-destination-unreachable'));
   const d = decideParcelSend(s, { ...input, originId: origin, travelSeconds, at: w.clock.now });
   if (!d.accepted) return d;
   const bountyCents = d.event.parcel.bountyHeld ?? 0;
@@ -276,8 +276,8 @@ export function decideResidentLogistics(
   }
   if (c.type === 'gig-deliver') {
     const here = idleAt(w, actorId);
-    if (here === null) return no('logistics-courier-must-be-idle-in-town');
-    if (isAgentOnOutwork(w, actorId)) return no('logistics-courier-on-outwork');
+    if (here === null) return no(refusal('logistics-courier-must-be-idle-in-town'));
+    if (isAgentOnOutwork(w, actorId)) return no(refusal('logistics-courier-on-outwork'));
     const d = decideParcelGigDelivery(s, {
       parcelId: c.parcelId,
       courierId: actorId,
@@ -287,7 +287,8 @@ export function decideResidentLogistics(
     const p = d.parcel;
     const leg1 = pickupTravelSeconds(w, here, p.originId);
     const leg2 = pickupTravelSeconds(w, p.originId, p.destinationId);
-    if (leg1 === undefined || leg2 === undefined) return no('logistics-destination-unreachable');
+    if (leg1 === undefined || leg2 === undefined)
+      return no(refusal('logistics-destination-unreachable'));
     const totalSeconds = leg1 + leg2;
     const durationSeconds = Math.max(60, Math.round(totalSeconds));
     const energyCost = Math.min(12, Math.max(1, Math.round(totalSeconds / 180)));
@@ -329,10 +330,11 @@ export function decideResidentLogistics(
     const commerce = w.residentCommerce;
     if (!commerce) return no('commerce-not-enabled');
     const origin = idleAt(w, actorId);
-    if (origin === null) return no('logistics-sender-must-be-idle-at-a-pickup-point');
-    if (!isPickupPoint(w, c.destinationId)) return no(`not-a-pickup-point:${c.destinationId}`);
+    if (origin === null) return no(refusal('logistics-sender-must-be-idle-at-a-pickup-point'));
+    if (!isPickupPoint(w, c.destinationId))
+      return no(refusal('not-a-pickup-point', { placeId: c.destinationId }));
     const travelSeconds = pickupTravelSeconds(w, origin, c.destinationId);
-    if (travelSeconds === undefined) return no('logistics-destination-unreachable');
+    if (travelSeconds === undefined) return no(refusal('logistics-destination-unreachable'));
     const parcelId = `parcel-${s.parcelCount + 1}`;
     const shipped = decideOrderShipment(commerce, actorId, w.clock.now, {
       id: c.orderId,

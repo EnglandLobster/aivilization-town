@@ -34,6 +34,8 @@ export type AgreementLeg =
       /** Absent: settles on acceptance. Present: an obligation due then. */
       readonly due?: number;
       readonly repeat?: LegRepeat;
+      /** Not a payment for anything: a deposit handed over to be kept, or that one given back. */
+      readonly deposit?: 'given' | 'returned';
     }
   | (Priced & {
       /**
@@ -173,7 +175,12 @@ export type Agreement = {
 };
 
 export type ObligationContent =
-  | { readonly kind: 'money'; readonly amountCents: number }
+  | {
+      readonly kind: 'money';
+      readonly amountCents: number;
+      /** The creditor's own deposit, which the debtor keeps for them until then. */
+      readonly deposit?: true;
+    }
   /**
    * The wages a firm owes its worker under continuing employment, settled every `everyMs` until
    * `until`: what is owed is the worker's earned and unpaid wages at the firm on the day.
@@ -296,6 +303,8 @@ export type ObligationChange =
   | 'defaulted'
   | 'forgiven'
   | 'extended'
+  /** What was to be done later is due already. */
+  | 'brought-forward'
   | 'assigned'
   /** Paid in part: the same debt, for what is left. */
   | 'reduced'
@@ -318,9 +327,18 @@ export type AgreementEvent =
        * fulfilled: who met it (`auto` is the agreed settlement at the due time); discharged:
        * `judge` by a ruling, `security` by the enforcement of the right that secured it, `unpaid`
        * goods that stayed with their seller because the buyer could not pay for them,
-       * `party-gone` when whoever it was owed to is gone from the town.
+       * `party-gone` when whoever it was owed to is gone from the town, `agreed` when both signed
+       * that what it came from is over.
        */
-      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security' | 'unpaid' | 'party-gone';
+      readonly by?:
+        | 'auto'
+        | 'debtor'
+        | 'creditor'
+        | 'judge'
+        | 'security'
+        | 'unpaid'
+        | 'party-gone'
+        | 'agreed';
     }
   | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
   | {

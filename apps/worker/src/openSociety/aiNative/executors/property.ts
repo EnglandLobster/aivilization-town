@@ -12,6 +12,8 @@ import {
   propertyRegistryOf,
   w3PropertyStateOf,
 } from '@aivilization/world';
+import { propertyName, propertyNamed } from '../../housing/homeNames';
+import { tenanciesInForce } from '../../housing/residencePermit';
 import type { BuildingBegun } from '../../property/building';
 import { stallText } from '../../property/buildingLines';
 import { readTime, yuanText } from '../../units/humanUnits';
@@ -238,8 +240,14 @@ export function execManageProperty(
       if (!other.ok) return other.err;
       const sells = args.action === 'sell';
       const amount = args.amount_yuan;
+      const { world } = input.state;
+      const definition = input.manifest.townDefinition;
+      const property = propertyNamed(world, definition, args.property_id!);
+      if (property === undefined)
+        return explained(refusal('property:unknown-property'), dayLengthOfState(input.state));
+      const what = propertyName(world, definition, property.propertyId);
       const result = featureCall(call, sells ? 'property.sell' : 'property.lien', {
-        propertyId: args.property_id,
+        propertyId: property.propertyId,
         counterpartyId: other.id,
         ...(sells ? { price: amount } : { amount }),
       });
@@ -249,8 +257,8 @@ export function execManageProperty(
       return wrapResult(
         result,
         sells
-          ? `${done ? '成交：' : '向对方提出：'}${args.property_id}，${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才成交'}`
-          : `${done ? '抵押登记好了：' : '向对方提出抵押：'}${args.property_id}，担保 ${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才登记'}`,
+          ? `${done ? '成交：' : '向对方提出：'}${what}，${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才成交'}`
+          : `${done ? '抵押登记好了：' : '向对方提出抵押：'}${what}，担保 ${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才登记'}`,
       );
     }
     case 'release_pledge': {
@@ -282,6 +290,7 @@ export function execManageProperty(
     case 'home_leave': {
       const { agents, housingOccupancy } = input.state.world;
       const home = agents[input.actorId]?.residenceLocationId;
+      const leases = tenanciesInForce(input.state, input.actorId);
       if (home == null) return aiErr('no-residence', '你现在没有登记的住处。', '不用搬离。');
       return wrapResult(
         call('housing.leave', {
@@ -291,7 +300,7 @@ export function execManageProperty(
               ? 0
               : housingOccupancyRevision(housingOccupancy, input.actorId),
         }),
-        `搬离 ${placeNameOf(input.state, home)}，不再登记住在那里`,
+        `搬离 ${placeNameOf(input.state, home)}，不再登记住在那里${leases.length === 0 ? '' : `。租约 ${leases.map(({ agreementId }) => agreementId).join('、')} 还没到期，租金照付；要提前退租、拿回押金，得和房东都签 propose_agreement(template="end_rent", to_person="${leases[0]!.landlordId}", text="<要说的话>")`}`,
       );
     }
     case 'home_upgrade':

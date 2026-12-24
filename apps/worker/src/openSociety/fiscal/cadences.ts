@@ -43,6 +43,7 @@ import {
   environmentExposureFact,
   environmentFieldLedgerOf,
   environmentFieldSettlementFact,
+  firmSalesBetween,
   handleAgentTradePortCommand,
   isAgentOnOutwork,
   planSectorSubsidy,
@@ -60,7 +61,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import { periodEnterpriseSales, periodLabel, readCityLedgerFamily } from '../city/cityState';
+import { periodLabel } from '../city/cityState';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortOf } from '../outside';
@@ -258,7 +259,6 @@ export function advanceFiscalCadences(input: {
   const worldEvents: WorldEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
   let port = outsidePortOf(input.state, input.manifest);
-  const cityLedger = readCityLedgerFamily(input.state.w3?.families.cityLedger);
   const utilityPeriodDays =
     utilityNetworkLedgerOf(world)?.law.periodDays ??
     definition.w3?.districts?.utilityLaw?.periodDays ??
@@ -484,7 +484,6 @@ export function advanceFiscalCadences(input: {
       const periodStart = boundary - utilityPeriodMs;
       const startDay = Math.floor(periodStart / DAY_MS);
       const endDay = Math.floor(boundary / DAY_MS);
-      const salesInPeriod = periodEnterpriseSales(cityLedger, startDay, endDay);
       const ledger = utilityNetworkLedgerOf(world);
       if (ledger !== undefined) {
         const cityNetworks = readW3CityProjection(world)?.networks;
@@ -546,7 +545,7 @@ export function advanceFiscalCadences(input: {
                   usage = meteredPeriodUsage(
                     world,
                     conn.accountId,
-                    salesInPeriod[conn.accountId] ?? 0,
+                    firmSalesBetween(world, conn.accountId, startDay, endDay),
                     carrier,
                     utilityPeriodDays,
                   );
@@ -766,7 +765,6 @@ export function advanceFiscalCadences(input: {
       );
       const startDay = (monthIndex - 1) * MONTH_DAYS;
       const endDay = monthIndex * MONTH_DAYS;
-      const salesByFirm = periodEnterpriseSales(cityLedger, startDay, endDay);
       const schedule = sectorTaxScheduleOf(world, sectorTaxSeed);
 
       const firms = Object.values(world.enterprises)
@@ -775,7 +773,7 @@ export function advanceFiscalCadences(input: {
 
       for (const firm of firms) {
         const industryTag = firm.industryTag!;
-        const base = Math.round(salesByFirm[firm.enterpriseId] ?? 0);
+        const base = Math.round(firmSalesBetween(world, firm.enterpriseId, startDay, endDay));
         if (base <= 0) continue;
 
         const assessmentId = `sector-tax:${period}:${firm.enterpriseId}`;

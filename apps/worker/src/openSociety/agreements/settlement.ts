@@ -24,6 +24,7 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   propertyRegistryOf,
+  type AgreedMoney,
   type AgreementSettlementGoods,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -78,8 +79,8 @@ type Transfer = {
   readonly from: string;
   readonly to?: string;
   readonly amountCents: number;
-  /** What goods or work under the agreement cost, not a debt paid back or a gift. */
-  readonly isPrice?: true;
+  /** The price of goods or work under the agreement, or a deposit; else a debt, rent or gift. */
+  readonly what?: AgreedMoney;
 };
 
 function settlementEffects(
@@ -102,7 +103,7 @@ function settlementEffects(
       from: t.from,
       ...(t.to === undefined || t.to === PUBLIC_CREDITOR ? {} : { to: t.to }),
       amount: t.amountCents,
-      ...(t.isPrice === true ? { isPrice: true as const } : {}),
+      ...(t.what === undefined ? {} : { what: t.what }),
     })),
     ...(input.goods === undefined ? {} : { goods: input.goods }),
     requestId: input.requestId,
@@ -196,7 +197,11 @@ export function settleLegs(input: {
             from: leg.from,
             ...(leg.to === PUBLIC_CREDITOR ? {} : { to: leg.to }),
             amountCents: leg.amountCents,
-            ...(input.isPrice === true ? { isPrice: true as const } : {}),
+            ...(leg.deposit !== undefined
+              ? { what: 'deposit' as const }
+              : input.isPrice === true
+                ? { what: 'price' as const }
+                : {}),
           },
         ]
       : [],
@@ -222,7 +227,7 @@ export function settleLegs(input: {
               ref: input.agreementId,
               reason: input.reason ?? 'agreement-leg',
               transfers: [
-                { from: leg.to, to: leg.from, amountCents: leg.priceCents, isPrice: true },
+                { from: leg.to, to: leg.from, amountCents: leg.priceCents, what: 'price' },
               ],
               requestId: `${input.requestId}:price-${index}`,
             }),
@@ -314,7 +319,7 @@ export function settleLegs(input: {
         // Nothing moves now; the grantor must hold the goods they pledge.
         const held = running.world.agents[leg.from]?.inventory[asset.commodity] ?? 0;
         if (held + 1e-9 < asset.quantity)
-          throw new ToolRefusal('pledged-goods-not-held', {
+          throw new ToolRefusal(refusal('pledged-goods-not-held'), {
             commodity: asset.commodity,
             held,
             pledged: asset.quantity,
@@ -322,11 +327,11 @@ export function settleLegs(input: {
         return;
       }
       const record = propertyRegistryOf(running.world).records[asset.propertyId];
-      if (record === undefined) throw new ToolRefusal('pledged-property-unknown');
+      if (record === undefined) throw new ToolRefusal(refusal('pledged-property-unknown'));
       // A property held in shares is pledged share by share: the grantor's own share.
       const coOwned = record.shares !== undefined;
       if (coOwned ? propertyShareOf(record, leg.from) === 0 : record.holderId !== leg.from)
-        throw new ToolRefusal('pledged-property-not-the-grantors');
+        throw new ToolRefusal(refusal('pledged-property-not-the-grantors'));
       const securedCents = (input.agreementLegs ?? []).reduce(
         (sum, other) =>
           other.kind === 'pay' &&
@@ -405,7 +410,18 @@ export function performObligation(input: {
   const { debtorId: from, creditorId: to } = o;
   if (content.kind === 'money')
     return {
-      effects: settle([{ kind: 'pay', from, to, amountCents: content.amountCents }], true),
+      effects: settle(
+        [
+          {
+            kind: 'pay',
+            from,
+            to,
+            amountCents: content.amountCents,
+            ...(content.deposit === true ? { deposit: 'returned' } : {}),
+          },
+        ],
+        true,
+      ),
       paid: true,
     };
   if (content.kind === 'goods') {

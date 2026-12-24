@@ -44,7 +44,8 @@ export function decideGroup(input: {
   if (command.type === 'open') {
     if (!validInformationId(command.id) || group !== undefined)
       return no('invalid-or-existing-group');
-    if (command.title.trim() === '' || command.title.length > MAX_TITLE) return no('invalid-title');
+    if (command.title.trim() === '' || command.title.length > MAX_TITLE)
+      return no(refusal('invalid-title'));
     const members = [...new Set([actorId, ...command.members])];
     if (members.length < 2) return no(refusal('group-needs-others'));
     return changed({ id: command.id, title: command.title, members, revision: 1, at });

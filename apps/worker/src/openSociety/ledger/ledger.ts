@@ -474,6 +474,8 @@ export type LedgerMoneyView = {
   readonly counterparty: LedgerParty;
   readonly purpose: PaymentPurpose;
   readonly purposeLabel: string;
+  /** What its transaction says of itself. */
+  readonly reason: string;
   readonly note?: string;
   readonly ref?: string;
   readonly eventType: string;
@@ -703,6 +705,7 @@ export function ledgerMoneyViewsFor(
       counterparty,
       purpose: entry.purpose,
       purposeLabel: PAYMENT_PURPOSE_LABELS[entry.purpose],
+      reason: entry.reason,
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.ref === undefined ? {} : { ref: entry.ref }),
       eventType: entry.eventType,

@@ -86,7 +86,7 @@ describe('firms', () => {
     ).toBe(Math.floor(qty));
   });
 
-  test('goods and money go to a firm in one call, together or not at all', () => {
+  test('goods or money go to a firm, never both in one call', () => {
     const { runtime } = bootTown({ withLife: true });
     const hardware = runtime.state.world.enterprises['hardware']!;
     const hwOwner = hardware.ownerAgentId;
@@ -105,22 +105,16 @@ describe('firms', () => {
     expect(runtime.state.world.agents[hwOwner]!.inventory['钢材']).toBe(60);
     expect(runtime.state.world.enterprises['hardware']!.inventory['钢材']).toBe(hwSteelBefore + 40);
 
-    // 2. Goods and money go in one call; without the money the goods stay too.
-    const both = { to_account: 'enterprise:hardware', commodity: '钢材', quantity: 60 };
-    const tooMuch = callTool(runtime, hwOwner, 'transfer_pay', {
-      ...both,
-      amount_yuan: ownerCashBefore / 100 + 1,
+    // 2. A price beside the goods is no gift of both: whoever sells is not made to pay the buyer.
+    const refused = callTool(runtime, hwOwner, 'transfer_pay', {
+      to_account: 'enterprise:hardware',
+      commodity: '钢材',
+      quantity: 60,
+      amount_yuan: 1,
     });
-    expect(tooMuch.ok).toBe(false);
+    expect(refused).toMatchObject({ ok: false, error: 'goods-or-money' });
     expect(runtime.state.world.agents[hwOwner]!.inventory['钢材']).toBe(60);
-    const paid = callTool(runtime, hwOwner, 'transfer_pay', { ...both, amount_yuan: 1 });
-    expect(paid.ok, JSON.stringify(paid)).toBe(true);
-    expect(runtime.state.world.agents[hwOwner]!.inventory['钢材'] ?? 0).toBe(0);
-    expect(runtime.state.world.enterprises['hardware']!.inventory['钢材']).toBe(
-      hwSteelBefore + 100,
-    );
-    expect(runtime.state.world.agents[hwOwner]!.balance).toBe(ownerCashBefore - 100);
-    expect(runtime.state.world.enterprises['hardware']!.balance).toBe(hwCashBefore + 100);
+    expect(runtime.state.world.agents[hwOwner]!.balance).toBe(ownerCashBefore);
 
     // 3. State-owned utility (`water-works`) manager can contribute personal input (`电`) into warehouse.
     const waterWorks = runtime.state.world.enterprises['water-works']!;

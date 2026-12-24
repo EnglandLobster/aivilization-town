@@ -9,5 +9,11 @@ declare module '@aivilization/sim-core' {
     'not-found': null;
     'not-present': null;
     'review-fact-not-reviewable': null;
+    'permission-denied': null;
+    'path-unavailable': null;
+    'invalid-content-length': null;
+    'review-already-attached': null;
+    'invalid-title': null;
+    'document-limit': null;
   }
 }

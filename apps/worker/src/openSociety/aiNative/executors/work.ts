@@ -309,7 +309,27 @@ function whyNot(
   const lacking = refusedFor(result, 'firm-lacks-inputs');
   if (lacking !== undefined) return lacksInputs(input, result, firm, lacking.commodities);
   if (refusedFor(result, 'workplace-required') !== undefined) return notAtFirm(input, result, firm);
+  const taken = refusedFor(result, 'work-place-taken');
+  if (taken !== undefined) return whoIsAtIt(input, result, taken);
   return wrapResult(result);
+}
+
+/** Who has the tool or the places, by name, and until when. */
+function whoIsAtIt(
+  input: ToolContext,
+  result: TownResult,
+  { tool, by, until }: { tool: string | null; by: readonly string[]; until: number },
+): AiToolResult {
+  const who = by
+    .map((id) => `${residentNameOf(input.state, id, input.manifest)}（${id}）`)
+    .join('、');
+  const free = endTimeText(until, result.dayMs);
+  return enrichRefusal(result, {
+    message:
+      tool === null
+        ? `店里的工位都占着，在干活的是${who}，最早 ${free} 空出来；没有开工。`
+        : `「${tool}」正被${who}用着，到 ${free} 才空出来；没有开工。`,
+  });
 }
 
 function whichRecipe(input: ToolContext, result: TownResult, firm: Firm): AiToolResult {

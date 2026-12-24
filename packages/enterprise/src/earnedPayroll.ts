@@ -140,7 +140,7 @@ export function assertEarnedPayrollState(s: EarnedPayrollState): void {
 
 export function decideEnableEarnedPayroll(enterprise: EnterpriseState): Decision {
   if (enterprise.earnedPayroll) return reject('earned-payroll-already-enabled');
-  if (enterprise.status === 'closed') return reject('enterprise-is-closed');
+  if (enterprise.status === 'closed') return reject(refusal('enterprise-is-closed'));
   return {
     accepted: true,
     event: { type: 'EnterpriseEarnedPayrollEnabled' },
@@ -231,7 +231,7 @@ export function decidePayEarnedWage(input: {
   const s = input.enterprise.earnedPayroll;
   if (!s) return reject('earned-payroll-not-enabled');
   const c = claimAt(s, input.claimId);
-  if (!c || c.actorId !== input.actorId) return reject('own-earned-wage-required');
+  if (!c || c.actorId !== input.actorId) return reject(refusal('own-earned-wage-required'));
   if (c.revision !== input.expectedRevision)
     return reject(refusal('earned-wage-revision-conflict'));
   // Flooring cash never promises sub-cent currency or overdraws the real account.

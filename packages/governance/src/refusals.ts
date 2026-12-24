@@ -36,5 +36,15 @@ declare module '@aivilization/sim-core' {
     'public-voting-closed': null;
     'public-voting-deadline-passed': null;
     'public-voting-still-open': null;
+    'public-proposer-not-eligible': null;
+    'public-proposal-limit': null;
+    'public-objection-limit': null;
+    'public-withdrawal-deadline-passed': null;
+    'public-resident-required': null;
+    'public-residency-required': null;
+    'public-author-required': null;
+    'public-procedure-unchanged': null;
+    'invalid-public-vote': null;
+    'office-change-pending': { readonly actId: string };
   }
 }

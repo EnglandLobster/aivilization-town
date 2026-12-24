@@ -8,6 +8,7 @@ import {
   elapsedStudyEffects,
   validateEducationSystemPolicy,
   deriveEducationLevel,
+  isEducationExamTargetLevel,
   evaluateStudyCost,
   applyStudyEfficiency,
   evaluateAutomaticPromotion,
@@ -120,6 +121,66 @@ function moodStudyMultiplier(
 const isPupil = ({ lifeStage }: WorldAgentState): boolean =>
   lifeStage === 'child' || lifeStage === 'teen';
 
+/** What an hour in class brings somebody now. */
+function pointsPerSecond(
+  w: WorldProjection,
+  actorId: string,
+  mood: ResidentMoodPolicy | undefined,
+): number {
+  const policy = w.residentStudy!.configuration.education;
+  return (
+    applyStudyEfficiency({
+      educationRatePerSecond: policy.scorePerStudyHour! / 3600,
+      employed: w.agents[actorId]!.job !== null,
+      policy,
+    }) * moodStudyMultiplier(w, actorId, mood)
+  );
+}
+
+export type StudyOutlook = {
+  readonly score: number;
+  readonly level: number;
+  readonly pointsPerHour: number;
+  /** The next level, what it takes, and the hours of class still missing at the rate of now. */
+  readonly next?: {
+    readonly level: number;
+    readonly required: number;
+    readonly byExam: boolean;
+    readonly hours: number;
+  };
+};
+
+/** Where somebody's schooling stands and how far the next level is. */
+export function studyOutlook(
+  w: WorldProjection,
+  actorId: string,
+  mood?: ResidentMoodPolicy,
+): StudyOutlook | undefined {
+  const agent = w.agents[actorId];
+  const policy = w.residentStudy?.configuration.education;
+  if (agent === undefined || policy === undefined) return undefined;
+  const score = agent.educationScore;
+  const level = agent.educationLevel ?? deriveEducationLevel(score, policy);
+  const pointsPerHour = pointsPerSecond(w, actorId, mood) * 3600;
+  const thresholds: readonly number[] = policy.levelScoreThresholds;
+  const required = thresholds[level];
+  return {
+    score,
+    level,
+    pointsPerHour,
+    ...(required === undefined
+      ? {}
+      : {
+          next: {
+            level: level + 1,
+            required,
+            byExam: isEducationExamTargetLevel(level + 1),
+            hours: Math.max(0, (required - score) / pointsPerHour),
+          },
+        }),
+  };
+}
+
 /** Quote the explicitly retained initial educational institution. Never accepts a resident-supplied rate. */
 export function quoteResidentStudy(
   w: WorldProjection,
@@ -142,16 +203,11 @@ export function quoteResidentStudy(
     policy,
   });
   if (cost.status === 'rejected') return { accepted: false, reason: cost.detail };
-  const rate =
-    applyStudyEfficiency({
-      educationRatePerSecond: policy.scorePerStudyHour! / 3600,
-      employed: a.job !== null,
-      policy,
-    }) * moodStudyMultiplier(w, actorId, mood);
+  const rate = pointsPerSecond(w, actorId, mood);
   const residentCents = roundCents(cost.selfPayCost),
     treasuryCents = roundCents(cost.treasuryCoveredCost);
   if (residentCents > a.balance || treasuryCents > (w.treasury ?? 0))
-    return { accepted: false, reason: 'study-fixed-unit-funding-unavailable' };
+    return { accepted: false, reason: refusal('study-fixed-unit-funding-unavailable') };
   // The source follows the recorded allocation, which replay checks: a treasury share that
   // rounds to zero cents (a treasury holding only rounding dust) is a personal course.
   const publicFunding = treasuryCents > 0;
@@ -234,7 +290,7 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
       w.transitByAgent?.[a.agentId]
     )
       return reject(refusal('study-place-required'));
-    if (a.physiology.health <= 0) return reject('study-physical-unavailable');
+    if (a.physiology.health <= 0) return reject(refusal('study-physical-unavailable'));
     const quote = quoteResidentStudy(
       paid ? applyWorldEvent(w, paid) : w,
       a.agentId,

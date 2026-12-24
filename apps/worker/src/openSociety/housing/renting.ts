@@ -4,8 +4,17 @@
  * The other one agrees through the consent gate of `agreements-v1`; the rent is a payment in the same
  * agreement, to whoever holds the place: a resident, their firm, or the town, whose places the mayor
  * lets and whose rent goes to the treasury. Breach and disputes stay with agreements and cases.
+ *
+ * A deposit is two more payments of the same agreement: to the holder when it is signed, and back to
+ * the tenant when the lease is over. `place.give_back` ends a lease before its time; what of the
+ * deposit goes back is in what both sign, and where they do not agree a judge says.
  */
-import type { AgreementLeg } from '@aivilization/agreements';
+import {
+  agreementParties,
+  depositsHeld,
+  tenancyEnded,
+  type AgreementLeg,
+} from '@aivilization/agreements';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   conflictingUseRight,
@@ -16,11 +25,13 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   builtPlaces,
   enterprisePartyId,
+  firmsOutOfTheirPlace,
   propertyRegistryOf,
   serviceStateOf,
   vacantShopfronts,
+  type WorldEvent,
 } from '@aivilization/world';
-import { townRepresentativeOf } from '../agreements/agreementPolicy';
+import { agreementRulesOf, townRepresentativeOf } from '../agreements/agreementPolicy';
 import type { FeatureOperation } from '../featureCommandTool';
 import {
   consentGate,
@@ -28,10 +39,15 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
+import { applyOpenSocietyEffects } from '../state';
+import type { OpenSocietyState } from '../types';
 import { homeBedsOf } from './homeBeds';
+import { homesOfYard, holdsTitle } from './homeNames';
 import { PUBLIC_CREDITOR } from './publicRent';
+import { tenanciesInForce } from './residencePermit';
 
 export const RENT_A_PLACE = 'place.rent';
+export const END_A_LEASE = 'place.give_back';
 export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
   {
     name: RENT_A_PLACE,
@@ -39,7 +55,14 @@ export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
     description:
       'Let your place, or some beds of a home, to somebody, or rent theirs; the first rent is paid on acceptance.',
     payload:
-      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "everyMs"?: number, "beds"?: number, "note"?: text}',
+      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "everyMs"?: number, "beds"?: number, "deposit"?: yuan, "note"?: text}',
+  },
+  {
+    name: END_A_LEASE,
+    feature: 'service-orders-v1',
+    description:
+      'End a lease between you and somebody before its time, and settle its deposit; both sign.',
+    payload: '{"counterpartyId": text, "leaseId": text, "deposit": yuan, "note"?: text}',
   },
 ];
 
@@ -129,25 +152,51 @@ export type RentRequest = {
   readonly price: number;
   readonly everyMs?: number;
   readonly beds?: number;
+  /** Paid when it is signed, back when the lease is over. */
+  readonly deposit?: number;
   readonly note?: string;
 };
 
 /** The payments a lease comes to: the first when it is signed, the others as its time goes on. */
 function rentLegs(
-  { from, to, price, everyMs, tenantId }: RentRequest,
+  { from, to, price, everyMs, tenantId, deposit = 0 }: RentRequest,
   holderId: string,
 ): readonly AgreementLeg[] {
-  if (price === 0) return [];
+  const kept: readonly AgreementLeg[] =
+    deposit === 0
+      ? []
+      : [
+          {
+            kind: 'pay',
+            from: tenantId,
+            to: holderId,
+            amountCents: deposit,
+            deposit: 'given',
+          },
+          {
+            kind: 'pay',
+            from: holderId,
+            to: tenantId,
+            amountCents: deposit,
+            due: to,
+            deposit: 'returned',
+          },
+        ];
+  if (price === 0) return kept;
   const pay = { kind: 'pay' as const, from: tenantId, to: holderId, amountCents: price };
   const more = everyMs === undefined ? 0 : Math.ceil((to - from) / everyMs) - 1;
-  if (everyMs === undefined || more < 1) return [pay];
+  if (everyMs === undefined || more < 1) return [pay, ...kept];
   const due = from + everyMs;
-  return [pay, { ...pay, due, ...(more === 1 ? {} : { repeat: { everyMs, count: more } }) }];
+  return [
+    pay,
+    { ...pay, due, ...(more === 1 ? {} : { repeat: { everyMs, count: more } }) },
+    ...kept,
+  ];
 }
 
 export function rentPlace(context: FeatureOperationContext): FeatureOperationOutcome {
   const request = context.payload as RentRequest;
-  const { counterpartyId, tenantId, asset, from, to, price, everyMs, beds } = request;
+  const { counterpartyId, tenantId, asset, from, to, price, everyMs, beds, deposit } = request;
   const world = context.state.world;
   const now = world.clock.now;
   if (world.agents[counterpartyId] === undefined) return refuse('rent:unknown-party');
@@ -155,7 +204,7 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
   if (asset === undefined || !['space', 'property'].includes(asset.kind) || !asset.id)
     return refuse('rent:asset');
   if (!isTime(from) || !isTime(to) || to <= from) return refuse('rent:window');
-  if (!isTime(price)) return refuse('rent:price');
+  if (!isTime(price) || (deposit !== undefined && !isTime(deposit))) return refuse('rent:price');
   if (everyMs !== undefined && !(isTime(everyMs) && everyMs > 0)) return refuse('rent:period');
   if (context.actorId === counterpartyId) return refuse(refusal('with-yourself'));
   const landlordId = tenantId === context.actorId ? counterpartyId : context.actorId;
@@ -181,6 +230,7 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
       price,
       ...(everyMs === undefined ? {} : { everyMs }),
       ...(beds === undefined ? {} : { beds }),
+      ...(deposit === undefined ? {} : { deposit }),
     },
     legs,
   );
@@ -208,6 +258,17 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
       refusal('service:already-let', { until: taken.to, beds: taken.capacityUnits ?? 0 }),
     );
   if (isHome) {
+    // Beds of a yard are for all its homes: one family cannot let the others' with its own.
+    const others = homesOfYard(world, context.definition, locationId).filter(
+      ({ record }) => !holdsTitle(world, record, landlordId),
+    );
+    if (beds === undefined && others.length > 0)
+      return refuse(
+        refusal('rent:yard-is-shared', {
+          homes: others.length + 1,
+          free: homeBedsOf(context.state, context.definition).free(locationId, wanted, tenantId),
+        }),
+      );
     // The whole of a home with a shop in it is worth renting without a bed.
     const needed =
       beds ?? (world.locations[locationId]!.activityAffinities.includes('work') ? 0 : 1);
@@ -222,7 +283,10 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
     providerId: holderId,
     ...wanted,
     priceCents: legs.reduce(
-      (sum, leg) => (leg.kind === 'pay' ? sum + leg.amountCents * (leg.repeat?.count ?? 1) : sum),
+      (sum, leg) =>
+        leg.kind === 'pay' && leg.deposit === undefined
+          ? sum + leg.amountCents * (leg.repeat?.count ?? 1)
+          : sum,
       0,
     ),
     grantedAt: now,
@@ -236,5 +300,111 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
       worldEvents: envelopes(context, [{ type: 'ServiceUseRightGranted', payload: { grant } }]),
     },
     data: { grantId: grant.grantId, agreementId },
+  };
+}
+
+/** A lease in force between two people, whichever of them has the place. */
+export function leasesBetween(
+  state: OpenSocietyState,
+  a: string,
+  b: string,
+): readonly {
+  readonly leaseId: string;
+  readonly placeId?: string;
+  readonly depositCents: number;
+}[] {
+  const agreements = state.agreements;
+  if (agreements === undefined) return [];
+  const rights = Object.values(serviceStateOf(state.world).useRights);
+  return [a, b]
+    .flatMap((tenantId) => tenanciesInForce(state, tenantId))
+    .filter(({ agreementId }) => {
+      const parties = agreementParties(agreements.agreements[agreementId]!);
+      return parties.includes(a) && parties.includes(b);
+    })
+    .map(({ agreementId }) => {
+      const placeId = rights.find((right) => right.agreementId === agreementId)?.locationId;
+      return {
+        leaseId: agreementId,
+        ...(placeId === undefined ? {} : { placeId }),
+        depositCents: depositsHeld(agreements, agreementId).reduce(
+          (sum, { content }) => sum + content.amountCents,
+          0,
+        ),
+      };
+    });
+}
+
+/** What both sign when a lease ends early. */
+export type EndLeaseRequest = {
+  readonly counterpartyId: string;
+  readonly leaseId: string;
+  /** How much of the deposit goes back to the tenant. */
+  readonly deposit: number;
+  readonly note?: string;
+};
+
+export function endLease(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { counterpartyId, leaseId, deposit } = context.payload as EndLeaseRequest;
+  const { state, definition, policies, requestId } = context;
+  const { world } = state;
+  const lease = leasesBetween(state, context.actorId, counterpartyId).find(
+    (one) => one.leaseId === leaseId,
+  );
+  if (state.agreements === undefined || lease === undefined)
+    return refuse(refusal('rent:no-lease-between-you'));
+  if (!isTime(deposit) || deposit > lease.depositCents)
+    return refuse(refusal('rent:deposit-above-held', { heldCents: lease.depositCents }));
+  const [held] = depositsHeld(state.agreements, leaseId);
+  const gate = consentGate(
+    context,
+    END_A_LEASE,
+    counterpartyId,
+    { counterpartyId, leaseId, deposit },
+    held === undefined || deposit === 0
+      ? []
+      : [
+          {
+            kind: 'pay',
+            from: held.debtorId,
+            to: held.creditorId,
+            amountCents: deposit,
+            deposit: 'returned',
+          },
+        ],
+  );
+  if (!gate.ready) return gate.outcome;
+  const at = world.clock.now;
+  const right = Object.values(serviceStateOf(world).useRights).find(
+    (one) => one.agreementId === leaseId && one.status === 'active',
+  );
+  const over: readonly WorldEvent[] =
+    right === undefined
+      ? []
+      : envelopes(context, [
+          { type: 'ServiceUseRightExpired', payload: { grantId: right.grantId, at } },
+        ]);
+  const without = applyOpenSocietyEffects(state, { worldEvents: over });
+  // Out of the building it rented, a firm is out of its place too.
+  const moved = envelopes(
+    { ...context, state: without, requestId: `${requestId}:out` },
+    firmsOutOfTheirPlace(without.world, at).map((payload) => ({
+      type: 'EnterprisePlaced',
+      payload,
+    })),
+  );
+  return {
+    kind: 'commit',
+    capability: 'feature.end-lease',
+    effects: {
+      ...(over.length + moved.length === 0 ? {} : { worldEvents: [...over, ...moved] }),
+      agreementEvents: tenancyEnded(state.agreements, {
+        agreementId: leaseId,
+        at,
+        by: 'agreed',
+        graceMs: agreementRulesOf(definition, policies).graceMs,
+      }),
+    },
+    data: { ended: leaseId },
   };
 }

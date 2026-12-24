@@ -389,7 +389,7 @@ export function decideParcelSend(
   | { readonly accepted: true; readonly event: Extract<LogisticsEvent, { type: 'ParcelSent' }> }
   | Refusal {
   const p = s.policy;
-  if (!LOGISTICS_TIERS.includes(input.tier)) return no('logistics-unknown-tier');
+  if (!LOGISTICS_TIERS.includes(input.tier)) return no(refusal('logistics-unknown-tier'));
   if (
     ![input.senderId, input.recipientId, input.originId, input.destinationId].every((v) =>
       ID.test(v),
@@ -405,17 +405,15 @@ export function decideParcelSend(
   if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > p.maxParcelUnits)
     return no('logistics-invalid-quantity');
   if (!Number.isFinite(input.travelSeconds) || input.travelSeconds < 0)
-    return no('logistics-destination-unreachable');
+    return no(refusal('logistics-destination-unreachable'));
   if (input.note !== undefined && (!input.note.trim() || input.note.length > p.maxNoteLength))
     return no('logistics-invalid-note');
   if (input.originId === input.destinationId && input.travelSeconds !== 0)
     return no('logistics-invalid-distance');
   const room = logisticsCapacity(s, input.at, input.tier);
-  if (room.capacity === 0) return no(`logistics-tier-closed:${input.tier}`);
+  if (room.capacity === 0) return no(refusal('logistics-tier-closed'));
   if (input.quantity > room.left + 1e-9)
-    return no(
-      `logistics-capacity-full:${input.tier}:${room.left}-of-${room.capacity}-units-left-today:resets-at:${room.resetsAt}`,
-    );
+    return no(refusal('logistics-capacity-full', { left: room.left, resetsAt: room.resetsAt }));
   const terms = s.current.terms;
   const { fee: rawFee, transitMs } = quoteParcel(
     terms,
@@ -501,7 +499,7 @@ export function decideParcelCollection(
   if (where.phase === 'in-transit')
     return no(refusal('parcel-arrives-at', { arrivesAt: p.arrivesAt }));
   if (where.phase === 'returning')
-    return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
+    return no(refusal('parcel-going-back', { placeId: p.originId, at: p.returnsAt }));
   const senderMayCollect =
     where.phase === 'returned' && p.senderAccount !== undefined && input.senderMayCollect === true;
   const authorized =
@@ -551,11 +549,11 @@ export function decideParcelGigDelivery(
   | Refusal {
   const p = Object.hasOwn(s.parcels, input.parcelId) ? s.parcels[input.parcelId] : undefined;
   if (!p) return no(refusal('parcel-not-found'));
-  if (p.recipientId === input.courierId) return no('recipient-should-pickup-own-parcel');
+  if (p.recipientId === input.courierId) return no(refusal('recipient-should-pickup-own-parcel'));
   const phase = parcelPhase(p, input.at);
   if (phase === 'collected') return no(refusal('parcel-already-collected'));
   if (phase === 'returning' || phase === 'returned')
-    return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
+    return no(refusal('parcel-going-back', { placeId: p.originId, at: p.returnsAt }));
   return {
     accepted: true,
     parcel: p,

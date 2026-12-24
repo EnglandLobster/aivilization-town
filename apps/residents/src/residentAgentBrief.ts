@@ -111,6 +111,16 @@ const people = (
   list: readonly { readonly id: string; readonly name: string; readonly relation: string }[],
 ) => list.map((person) => `${person.name}（${person.relation}，${person.id}）`).join('、');
 
+/** What an illness does to the health beside it, and when it is over by itself. */
+function illnessText(illness: unknown, now: unknown): string {
+  if (!isObject(illness)) return '';
+  const { healthDecayPerSecond: loss, recoverAtMs } = illness;
+  if (typeof loss !== 'number' || typeof recoverAtMs !== 'number' || typeof now !== 'number')
+    return '（生病了）';
+  const hours = Math.max(1, Math.ceil((recoverAtMs - now) / 3_600_000));
+  return `（生病了：每小时掉 ${one(loss * 3600)}，不看医生约 ${hours} 小时后自己好）`;
+}
+
 /**
  * The status header (3–6 lines plus one per role, at most five roles): the full state, every wake.
  * `mood` is the resident's own mood slice when the town has one.
@@ -156,6 +166,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
     mood !== undefined && typeof mood.mood === 'number' && typeof mood.stress === 'number'
       ? `；心情 ${one(mood.mood)}、压力 ${one(mood.stress)}`
       : '';
+  const illness = isObject(self.mood) ? illnessText(self.mood.illness, context.simulationTime) : '';
   const accounts = [
     `现金 ${money(standing.balance, unit)}`,
     ...('deposit' in standing && standing.deposit !== undefined
@@ -176,7 +187,7 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
   const owLine = outworkLine(standing);
   return [
     `时间：${standing.now}；地点：${placeText}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
-    `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
+    `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${illness}${moodText}；${accounts.join('，')}`,
     ...(owLine === undefined ? [] : [owLine]),
     ...(social === undefined ? [] : [social]),
     `工作：${jobText(standing)}${practisedText(standing)}`,
@@ -294,10 +305,6 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     standing.rolesTotal === 0
       ? '你没有公职、银行席位、章程授权，名下也没有企业。'
       : `你现在的职权：${standing.roles.map((role) => role.title).join('；')}${standing.rolesTotal > standing.roles.length ? `，另有 ${standing.rolesTotal - standing.roles.length} 项` : ''}。`;
-  const level =
-    'educationLevel' in standing && standing.educationLevel !== undefined
-      ? `，学历档 ${standing.educationLevel}`
-      : '';
   const debt =
     'debt' in standing && standing.debt !== undefined ? `，欠款 ${money(standing.debt, unit)}` : '';
   const temperament = temperamentBrief(context);
@@ -307,7 +314,7 @@ export function identityBrief(context: Readonly<Record<string, unknown>>): strin
     ...(capacity === undefined ? [] : [capacity]),
     `住处：${standing.residence === null ? '暂无' : place(standing.residence)}。工作：${jobText(standing)}${practisedText(standing)}。`,
     roles,
-    `教育分 ${one(standing.educationScore)}${level}。现金 ${money(standing.balance, unit)}${debt}。`,
+    `${standing.schooling}。现金 ${money(standing.balance, unit)}${debt}。`,
     standing.householdTotal === 0
       ? '你没有登记的家人。'
       : `家里有：${people(standing.household)}。`,

@@ -2,6 +2,9 @@
  * What became of a firm's goods, day by day: what it had, made, lost to spoiling and has left. The
  * rest went to somebody, sold or taken. A day is closed at the town's midnight, when its spoilage
  * is taken; the firm keeps the last one closed and the one it is in.
+ *
+ * What it sold for is counted once, in the firm itself (`cumulativeSales`); closing a day notes how
+ * far that count had come, and the sales of any days are the difference between two such notes.
  */
 import type { WorldProjection } from './projection';
 import type { GoodsSpoiledPayload } from './events';
@@ -18,7 +21,13 @@ export type ClosedFirmDay = FirmDay & {
   readonly left: Goods;
 };
 export type FirmBook = { readonly today: FirmDay; readonly yesterday?: ClosedFirmDay };
-type WithBooks = WorldProjection & { readonly firmBooks?: Readonly<Record<string, FirmBook>> };
+/** By the day that began then, what each firm had sold for until then, in cents. */
+type SoldByDawn = Readonly<Record<string, Readonly<Record<string, number>>>>;
+type WithBooks = WorldProjection & {
+  readonly firmBooks?: Readonly<Record<string, FirmBook>>;
+  readonly soldByDawn?: SoldByDawn;
+};
+const DAY_MS = 86_400_000;
 
 const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 const EMPTY: FirmDay = { opened: {}, made: {} };
@@ -64,12 +73,43 @@ const heldBy =
       w.enterprises[enterpriseId]?.inventory[good] ?? 0,
     );
 
-/** Closes the day of every firm that makes something; `w` has the day's spoilage taken out already. */
-export function withFirmDaysClosed(
+/** What a firm sold for in the days from `fromDay` up to but not `toDay`, whoever bought. */
+export function firmSalesBetween(
   w: WorldProjection,
+  enterpriseId: string,
+  fromDay: number,
+  toDay: number,
+): number {
+  const dawns = (w as WithBooks).soldByDawn ?? {};
+  const lastDawn = Math.max(0, ...Object.keys(dawns).map(Number));
+  // Nothing noted at a dawn gone by: the firm was not there yet. No dawn yet: as far as it is now.
+  const soldBy = (day: number): number =>
+    dawns[day]?.[enterpriseId] ??
+    (day <= lastDawn ? 0 : (w.enterprises[enterpriseId]?.cumulativeSales ?? 0));
+  return soldBy(toDay) - soldBy(fromDay);
+}
+
+function withDawnNoted(w: WorldProjection, at: number): WithBooks {
+  return {
+    ...w,
+    soldByDawn: {
+      ...(w as WithBooks).soldByDawn,
+      [Math.floor(at / DAY_MS)]: Object.fromEntries(
+        Object.values(w.enterprises)
+          .filter(({ cumulativeSales }) => cumulativeSales !== 0)
+          .map(({ enterpriseId, cumulativeSales }) => [enterpriseId, cumulativeSales]),
+      ),
+    },
+  };
+}
+
+/** Closes the day of every firm; `w` has the day's spoilage taken out already. */
+export function withFirmDaysClosed(
+  before: WorldProjection,
   { at, items }: GoodsSpoiledPayload,
 ): WorldProjection {
-  const books = (w as WithBooks).firmBooks;
+  const w = withDawnNoted(before, at);
+  const books = w.firmBooks;
   if (books === undefined) return w;
   const offers = w.residentCommerce?.offers ?? {};
   const lost = new Map<string, Record<string, number>>();

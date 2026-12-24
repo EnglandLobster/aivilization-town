@@ -181,7 +181,7 @@ export function decideAttachReview(
     return { accepted: false, reason: refusal('review-fact-not-reviewable') };
   if (!validAt(at)) return { accepted: false, reason: 'invalid-review-time' };
   if (Object.hasOwn(state.reviews, reviewKey(fact, authorId)))
-    return { accepted: false, reason: 'review-already-attached' };
+    return { accepted: false, reason: refusal('review-already-attached') };
   if (stars !== undefined && !isReviewStarBand(stars))
     return { accepted: false, reason: 'stars-must-be-1-to-5' };
   if (!validText(text, ATTESTED_REVIEW_LIMITS.maxReviewChars))

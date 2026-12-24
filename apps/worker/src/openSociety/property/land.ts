@@ -189,7 +189,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
   // Negotiated lease / homestead allocation: the office holder names the grantee, the grantee
   // names the office holder; acceptance carries the grant.
   const office = officeHolder(world, terms.grantOfficeIds);
-  if (office === undefined) return refuse('land-grant:no-competent-office');
+  if (office === undefined) return refuse(refusal('land-grant:no-competent-office'));
   const asOffice = holdsOffice(world, context.actorId, terms.grantOfficeIds);
   const granteeId = asOffice ? p['granteeId'] : context.actorId;
   if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));

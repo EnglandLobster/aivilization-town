@@ -146,6 +146,7 @@ const FEATURE_OPERATIONS: Readonly<
   Record<string, { readonly decisionType: HighRiskDecisionType; readonly party: string }>
 > = {
   'place.rent': { decisionType: '签约或约定', party: 'counterpartyId' },
+  'place.give_back': { decisionType: '签约或约定', party: 'counterpartyId' },
 };
 
 /** What a resolved request is, for the four guarded kinds of decision; undefined otherwise. */

@@ -101,7 +101,8 @@ export function endTimeText(atMs: number, dayLengthMs: number): string {
   return timeText(Math.ceil(atMs / minute) * minute, dayLengthMs);
 }
 
-const RELATIVE = /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
+const RELATIVE =
+  /^\s*(\d+(?:\.\d+)?)\s*(分钟|小时|天|周|个?星期|个月|minutes?|hours?|days?)\s*(?:后|later)?\s*$/iu;
 const DAY_CN = /^\s*第\s*(\d+)\s*天\s*(\d{1,2})[:：](\d{2})\s*$/u;
 const DAY_ONLY = /^\s*(?:第\s*(\d+)\s*天|day\s*(\d+))\s*$/iu;
 const DAY_PERIOD =
@@ -179,7 +180,11 @@ export function readTime(
         ? dayLengthMs
         : unit.startsWith('小时') || unit.startsWith('hour')
           ? dayLengthMs / 24
-          : dayLengthMs / 1440;
+          : unit === '个月'
+            ? dayLengthMs * 30
+            : unit === '周' || unit.endsWith('星期')
+              ? dayLengthMs * 7
+              : dayLengthMs / 1440;
     const at = nowMs + Math.round(n * scale);
     return Number.isSafeInteger(at) ? at : undefined;
   }

@@ -259,10 +259,8 @@ export function nowLines(context: Readonly<Record<string, unknown>>): LineItem[]
       : header.split('\n').map((line) => line.replace(/（simulationTime \d+）/u, ''));
   const standing = standingOf(context);
   const self = isObject(context.self) ? context.self : {};
-  const mood = isObject(self.mood) ? self.mood : undefined;
-  const ill = mood !== undefined && mood.illness !== undefined && mood.illness !== null;
   const selfCritical =
-    standing !== undefined && (standing.body.satiety <= 20 || standing.body.health <= 40 || ill);
+    standing !== undefined && (standing.body.satiety <= 20 || standing.body.health <= 40);
   const lines: LineItem[] = rawLines.map((line) =>
     line.startsWith('身体：') || line.includes('饿得直哭') ? criticalLine(line) : line,
   );
@@ -270,8 +268,7 @@ export function nowLines(context: Readonly<Record<string, unknown>>): LineItem[]
     const parts: string[] = [];
     if (standing.body.satiety <= 20) parts.push(`饱腹仅 ${Math.round(standing.body.satiety)}`);
     if (standing.body.health <= 40) parts.push(`健康仅 ${Math.round(standing.body.health)}`);
-    if (ill) parts.push('正在生病');
-    lines.unshift(criticalLine(`危急：你自身${parts.join('、')}，请优先吃东西或看病。`));
+    lines.unshift(criticalLine(`危急：你自身${parts.join('、')}。`));
   }
   const action = isObject(context.action) ? context.action : {};
   const activity = isObject(action.activity) ? action.activity : undefined;

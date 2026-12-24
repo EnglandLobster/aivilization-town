@@ -153,7 +153,10 @@ export function decideFoundEnterprise(input: {
     together > input.policy.maximumInitialCapital
   ) {
     return rejected(
-      `initial capital must be between ${input.policy.minimumInitialCapital} and ${input.policy.maximumInitialCapital}`,
+      refusal('capital-out-of-range', {
+        fromCents: input.policy.minimumInitialCapital,
+        toCents: input.policy.maximumInitialCapital,
+      }),
     );
   }
   return accepted({
@@ -691,17 +694,21 @@ export function ownershipPayments(input: {
 
 /**
  * Commerce cash into (+) or out of (-) an enterprise: the balance, retained earnings and its
- * books move together, so closing tax and dividends see the same profit. As a seller (`sale`)
- * cash in is gross sales; as a buyer (`purchase`, a firm buying stock) cash out is a purchase and
- * cash back (a refund) takes it back; `running` is what it costs or brings to be open: rent, fees,
- * bills, grants. Every movement of a firm's cash that is no capital goes through here, or an owner
- * reads a profit that is none. Legacy states without `retainedEarnings` are
- * normalized by the usual rule first.
+ * books move together, so closing tax and dividends see the same profit. What it is, whoever moves
+ * it has to say:
+ * - `sale`: somebody paid for its goods, its work or its rooms, and `cumulativeSales`, the one count
+ *   of what a firm sold, goes up; money given back takes it down again;
+ * - `purchase`: it bought goods, and cash back (a refund) takes that back;
+ * - `running`: what it costs or brings to be open: rent, fees, bills, grants, gifts, fines;
+ * - `held`: money it keeps for somebody and has to give back (a tenant's deposit): no profit.
+ * Every movement of a firm's cash that is no capital goes through here, or an owner reads a profit
+ * that is none. Legacy states without `retainedEarnings` are normalized by the usual rule first.
  */
+export type FirmCashRole = 'sale' | 'purchase' | 'running' | 'held';
 export function applyEnterpriseCommerceCash(
   enterprise: EnterpriseState,
   amount: number,
-  role: 'sale' | 'purchase' | 'running' = 'sale',
+  role: FirmCashRole,
 ): EnterpriseState {
   if (!Number.isFinite(amount)) throw Error('invalid-enterprise-commerce-cash');
   const normalized = normalizeEnterpriseState(enterprise);
@@ -709,10 +716,10 @@ export function applyEnterpriseCommerceCash(
   return normalizeEnterpriseState({
     ...normalized,
     balance: normalized.balance + amount,
-    retainedEarnings: (normalized.retainedEarnings ?? 0) + amount,
+    ...(role === 'held' ? {} : { retainedEarnings: (normalized.retainedEarnings ?? 0) + amount }),
     ...(role === 'purchase'
       ? { cumulativePurchases: normalized.cumulativePurchases - amount }
-      : role === 'sale' && amount > 0
+      : role === 'sale'
         ? { cumulativeSales: normalized.cumulativeSales + amount }
         : {}),
   });

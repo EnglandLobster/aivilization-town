@@ -53,6 +53,7 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^pension-|retirement-pension/u, '养老金'],
   [/^public-office-salary$/u, '公职薪水'],
   [/^outwork-wage$/u, '外出打工的工钱'],
+  [/^agreement-deposit$/u, '押金'],
   [/^land-lease-rent$/u, '租地的租金'],
   [/upkeep/u, '住处的维护费'],
   [/tax/u, '税'],

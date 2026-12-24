@@ -35,5 +35,9 @@ declare module '@aivilization/sim-core' {
     'partners:too-many': { readonly max: number };
     'partners:whoever-runs-it-holds-a-share': { readonly personId: string };
     'partners:takes-above-cash': { readonly cashCents: number };
+    'partners:holder-left-out': null;
+    'own-earned-wage-required': null;
+    'enterprise-is-closed': null;
+    'capital-out-of-range': { readonly fromCents: number; readonly toCents: number };
   }
 }

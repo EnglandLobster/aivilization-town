@@ -116,7 +116,8 @@ export function decideCommerce(
         ? { ...c, deliveryMode: 'shipped' as const }
         : c;
     // commerce-counter-v1: a shelf exists only on a counter offer; never drop it silently.
-    if (c.shelf !== undefined && c.counter !== true) return no('counter-required-for-shelf');
+    if (c.shelf !== undefined && c.counter !== true)
+      return no(refusal('counter-required-for-shelf'));
     if (c.counter === true) {
       const refused = counterPublishRefusal(s, p, a, pc, seller);
       if (refused) return no(refused);
@@ -321,10 +322,10 @@ export function decideCommerce(
   }
   if (c.type === 'deposits.release' || c.type === 'deposits.settle') {
     const d = s.deposits[c.id];
-    if (!d || d.status !== 'held') return no('deposit-not-held');
+    if (!d || d.status !== 'held') return no(refusal('deposit-not-held'));
     if (d.revision !== c.expectedRevision) return no(refusal('revision-conflict'));
     if (a !== (c.type === 'deposits.release' ? d.beneficiaryId : d.payerId))
-      return no('deposit-authorization-required');
+      return no(refusal('deposit-authorization-required'));
     return {
       accepted: true,
       events: [

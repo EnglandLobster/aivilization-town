@@ -296,7 +296,7 @@ export function handleRecipeMakingStop(input: {
 }): IndustryHandlerResult {
   const { command, projection, nextSequence } = input;
   const making = makingOf(projection, command.actorId);
-  if (making === undefined) return rejected('industry:nothing-under-way');
+  if (making === undefined) return rejected(refusal('industry:nothing-under-way'));
   const { made, returned } = makingOutcome(making, command.issuedAt);
   return {
     status: 'accepted',

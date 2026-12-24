@@ -13,10 +13,11 @@ import {
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { useRightCoversInstant } from '@aivilization/services';
+import type { Agreement } from '@aivilization/agreements';
 import type { OpenSocietyState } from '../types';
 import { familyGroups } from './homeBeds';
 
-/** The tenancies in force a tenant holds: accepted rent agreements whose stay is still owed. */
+/** The tenancies in force a tenant holds: the leases whose time runs, whoever offered them. */
 export function tenanciesInForce(
   state: OpenSocietyState,
   tenantId: string,
@@ -36,23 +37,36 @@ export function tenanciesInForce(
       )
       .map((o) => `${o.source.id}|${o.debtorId}`),
   );
+  const let_ = Object.values(serviceStateOf(state.world).useRights).filter(
+    (right) => right.status === 'active' && right.customerId === tenantId && right.to > now,
+  );
   return Object.values(s.agreements)
     .filter(
       (a) =>
         a.status === 'accepted' &&
-        a.counterpartyIds.includes(tenantId) &&
-        (a.templateId === 'rent' ||
-          a.legs.some(
-            (leg) =>
-              leg.kind === 'pay' &&
-              leg.repeat !== undefined &&
-              leg.from === tenantId &&
-              leg.to === a.proposerId,
-          )) &&
-        owed.has(`${a.id}|${a.proposerId}`),
+        (let_.some(({ agreementId }) => agreementId === a.id) || isOpeningLease(a)),
     )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
-    .map((a) => ({ agreementId: a.id, landlordId: a.proposerId }));
+    .map((a) => ({
+      agreementId: a.id,
+      landlordId: a.proposerId === tenantId ? a.counterpartyIds[0]! : a.proposerId,
+    }));
+  /** A lease from before the town's records began: the landlord promised the stay itself. */
+  function isOpeningLease(a: Agreement): boolean {
+    return (
+      a.status === 'accepted' &&
+      a.counterpartyIds.includes(tenantId) &&
+      (a.templateId === 'rent' ||
+        a.legs.some(
+          (leg) =>
+            leg.kind === 'pay' &&
+            leg.repeat !== undefined &&
+            leg.from === tenantId &&
+            leg.to === a.proposerId,
+        )) &&
+      owed.has(`${a.id}|${a.proposerId}`)
+    );
+  }
 }
 
 /** Tenancies and registered family as the world's permit port; undefined without the rule. */

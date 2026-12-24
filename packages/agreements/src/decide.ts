@@ -128,12 +128,14 @@ export function legProblem(
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {
       // Money is promised by who signs; the work may be done, and its pay received, by a firm.
       const [payer, other] = leg.kind === 'pay' ? [leg.from, leg.to] : [leg.to, leg.from];
+      // A deposit goes back from the account it was given to, which may be a firm's or the town's.
+      const givesBack = leg.kind === 'pay' && leg.deposit === 'returned';
       if (payer === other) return refusal('agreement:same-account');
       if (!isText(other, 200)) return `${at_}:parties`;
       for (const personId of [payer, other])
         if (
           !parties.has(personId) &&
-          (personId === payer ||
+          ((personId === payer && !givesBack) ||
             !(personId.startsWith('enterprise:') || isTownsBy(personId, forTownId)))
         )
           return refusal('agreement:payment-between-others', { personId });
@@ -237,7 +239,7 @@ export function proposeAgreement(input: {
   );
   const expiresAt = Math.min(input.expiresAt ?? at + rules.defaultProposalMs, firstDate);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= at || expiresAt > at + rules.maxProposalMs)
-    return refuse('agreement:expiry');
+    return refuse(refusal('agreement:expiry'));
   const events: AgreementEvent[] = [];
   if (input.counterOf !== undefined) {
     // Anybody in it may put other terms in its place, whoever offered it first still being asked;
@@ -287,7 +289,11 @@ function legObligation(
 ): Obligation {
   const content: ObligationContent =
     leg.kind === 'pay'
-      ? { kind: 'money', amountCents: leg.amountCents }
+      ? {
+          kind: 'money',
+          amountCents: leg.amountCents,
+          ...(leg.deposit === 'returned' ? { deposit: true as const } : {}),
+        }
       : leg.kind === 'deliver'
         ? { kind: 'goods', commodity: leg.commodity, quantity: leg.quantity }
         : {
@@ -480,38 +486,83 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
   });
 }
 
-/** Whoever lived somewhere on this agreement is gone from there: what was not yet due is owed no more. */
-export function tenancyGivenUp(
+/** A deposit still to be given back under an agreement. */
+export const depositsHeld = (
   state: AgreementsState,
   agreementId: string,
-  at: number,
+): readonly (Obligation & {
+  readonly content: { readonly kind: 'money'; amountCents: number };
+})[] =>
+  state.openObligations.flatMap((id) => {
+    const one = state.obligations[id]!;
+    const { source, content } = one;
+    return source.kind === 'agreement' &&
+      source.id === agreementId &&
+      content.kind === 'money' &&
+      content.deposit === true
+      ? [{ ...one, content }]
+      : [];
+  });
+
+/**
+ * A lease over before its time: what was not yet due under it is owed no more. The deposit is due
+ * back now (`party-gone`: the tenant moved away), or is settled by the two who signed that the lease
+ * is over (`agreed`: their own agreement pays back what they agreed on).
+ */
+export function tenancyEnded(
+  state: AgreementsState,
+  input: {
+    readonly agreementId: string;
+    readonly at: number;
+    readonly by: 'party-gone' | 'agreed';
+    readonly graceMs: number;
+  },
 ): AgreementEvent[] {
+  const { agreementId, at, by, graceMs } = input;
   const agreement = state.agreements[agreementId]!;
+  const deposits = new Set(depositsHeld(state, agreementId).map(({ id }) => id));
   return [
-    {
-      type: 'AgreementChanged',
-      change: 'ended',
-      agreement: { ...agreement, status: 'ended' },
-    },
+    { type: 'AgreementChanged', change: 'ended', agreement: { ...agreement, status: 'ended' } },
     ...state.openObligations
       .map((id) => state.obligations[id]!)
-      .filter(
-        (one) =>
-          one.source.kind === 'agreement' &&
-          one.source.id === agreementId &&
-          one.status === 'open' &&
-          one.dueAt > at,
-      )
-      .map(
-        (one): AgreementEvent => ({
-          type: 'ObligationChanged',
-          change: 'discharged',
-          obligation: { ...one, status: 'discharged', closedAt: at },
-          by: 'party-gone',
-        }),
-      ),
+      .filter(({ source }) => source.kind === 'agreement' && source.id === agreementId)
+      .flatMap((one): AgreementEvent[] => {
+        const isDeposit = deposits.has(one.id);
+        if (
+          isDeposit
+            ? by === 'party-gone' && one.dueAt <= at
+            : one.status !== 'open' || one.dueAt <= at
+        )
+          return [];
+        return isDeposit && by === 'party-gone'
+          ? [
+              {
+                type: 'ObligationChanged',
+                change: 'brought-forward',
+                obligation: { ...one, dueAt: at, graceUntil: at + graceMs },
+              },
+            ]
+          : [
+              {
+                type: 'ObligationChanged',
+                change: 'discharged',
+                obligation: { ...one, status: 'discharged', closedAt: at },
+                by,
+              },
+            ];
+      }),
   ];
 }
+
+/** Whether a case that may decide over an obligation is still to be ruled on. */
+export const isBeforeAJudge = (state: AgreementsState, { id, source }: Obligation): boolean =>
+  state.openCases.some((caseId) => {
+    const { subject } = state.cases[caseId]!;
+    return (
+      (subject.kind === 'obligation' && subject.id === id) ||
+      (subject.kind === 'agreement' && source.kind === 'agreement' && subject.id === source.id)
+    );
+  });
 
 /** Offers somebody made or was made lapse; what is signed stands (they live in another town now). */
 export const offersWithoutParty = (
@@ -716,6 +767,9 @@ export function obligationsToSettle(
   for (const id of state.openObligations) {
     const o = state.obligations[id]!;
     if (o.status !== 'open' || o.content.kind === 'deed' || o.dueAt > at) continue;
+    // Nobody hands a deposit back while a judge is still to say whose it is.
+    if (o.content.kind === 'money' && o.content.deposit === true && isBeforeAJudge(state, o))
+      continue;
     due.push(o);
     if (o.graceUntil <= at) lapsed.push(o);
   }
@@ -899,7 +953,7 @@ export function creditorActs(input: {
     };
   }
   if (act.toId === o.creditorId || act.toId === o.debtorId)
-    return refuse('obligation:assign-to-a-third-party');
+    return refuse(refusal('obligation:assign-to-a-third-party'));
   const events: AgreementEvent[] = [
     {
       type: 'ObligationChanged',

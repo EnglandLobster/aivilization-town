@@ -47,7 +47,7 @@ export function decideOrderShipment(
   if (o.buyerId !== actorId && o.sellerAccount !== undefined && !sellerParty)
     return no(refusal('enterprise-not-yours-to-trade'));
   if (o.buyerId !== actorId && !sellerParty) return no(refusal('order-not-found'));
-  if (!sellerParty) return no('only-the-seller-ships');
+  if (!sellerParty) return no(refusal('only-the-seller-ships'));
   if (o.revision !== input.expectedRevision) return no(refusal('revision-conflict'));
   const destinationId =
     input.allowGigDispatch === true ? (o.pickupPointId ?? input.pickupPointId) : o.pickupPointId;
@@ -55,9 +55,9 @@ export function decideOrderShipment(
     destinationId === undefined ||
     (input.allowGigDispatch !== true && o.deliveryMode !== 'shipped')
   )
-    return no('order-is-not-shipped-delivery');
+    return no(refusal('order-is-not-shipped-delivery'));
   if (o.status !== 'paid') return no(notToHandOver(o.status));
-  if (o.kind !== 'goods' || !(o.stockHeld > 0)) return no('order-holds-no-goods');
+  if (o.kind !== 'goods' || !(o.stockHeld > 0)) return no(refusal('order-holds-no-goods'));
   return {
     accepted: true,
     commodity: o.commodity,

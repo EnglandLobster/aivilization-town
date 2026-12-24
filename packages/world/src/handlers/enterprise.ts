@@ -217,7 +217,8 @@ export function payDividendRefusal(input: {
       reserveCents: reserve,
     });
   const holders = Object.entries(normalizeEnterpriseState(enterprise).ownershipShares ?? {});
-  if (holders.some(([id]) => !input.projection.agents[id])) return 'a-holder-is-not-in-town';
+  if (holders.some(([id]) => !input.projection.agents[id]))
+    return refusal('a-holder-is-not-in-town');
   return undefined;
 }
 
@@ -303,7 +304,7 @@ export function enterprisePartnersEvent<E>(
   if (short !== undefined)
     return { accepted: false, reason: refusal('partner-short-of-money', { personId: short.id }) };
   const gone = change.rows.find(({ id }) => projection.agents[id] === undefined);
-  if (gone !== undefined) return { accepted: false, reason: 'a-holder-is-not-in-town' };
+  if (gone !== undefined) return { accepted: false, reason: refusal('a-holder-is-not-in-town') };
   const decision = decideChangePartners({ enterprise, ...change });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
   const { type: _type, ...payload } = decision.event;

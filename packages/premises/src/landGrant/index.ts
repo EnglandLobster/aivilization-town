@@ -128,7 +128,8 @@ export function decideLandGrant(input: {
 }): LandGrantDecision {
   const { parcel } = input;
   if (parcel === undefined) return refuse(refusal('land-grant:unknown-parcel'));
-  if (!input.methods.includes(parcel.method)) return refuse('land-grant:method-not-allowed');
+  if (!input.methods.includes(parcel.method))
+    return refuse(refusal('land-grant:method-not-allowed'));
   if (input.alreadyGranted) return refuse(refusal('land-grant:already-granted'));
   if (!isName(input.grantId)) return refuse('land-grant:grantId');
   if (!isName(input.granteeId)) return refuse('land-grant:grantee');
@@ -136,7 +137,7 @@ export function decideLandGrant(input: {
   let price: number;
   switch (parcel.method) {
     case 'judicial-auction': {
-      if (input.at < (parcel.listedAt ?? 0)) return refuse('land-grant:not-listed-yet');
+      if (input.at < (parcel.listedAt ?? 0)) return refuse(refusal('land-grant:not-listed-yet'));
       const ask = landAuctionAsk(parcel, input.auction, input.at);
       // The ask is named in 元, as the grantee writes an offer.
       if (input.offer < ask) return refuse(refusal('land-grant:below-ask', { askCents: ask }));

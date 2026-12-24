@@ -1,4 +1,4 @@
-import { floorCents, roundCents, refusal } from '@aivilization/sim-core';
+import { floorCents, roundCents, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   PUBLIC_OFFICES_GRANT,
   type PublicAction,
@@ -428,7 +428,7 @@ export type PublicOfficeCommand =
 const fail = (reason: string): never => {
   throw Error(reason);
 };
-const no = (reason: string) => ({ accepted: false as const, reason });
+const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 const cents = (n: number) => roundCents(n);
 
 /** A plain boolean, so a readonly array keeps its element type. */
@@ -804,7 +804,7 @@ export function preparePublicOfficeAct(
   context?: PublicOfficeActContext,
 ):
   | { readonly accepted: true; readonly id: string; readonly authorization: PublicProposal }
-  | { readonly accepted: false; readonly reason: string } {
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   const o = s.offices;
   if (!o) return no('public-offices-not-enabled');
   const office = publicOffice(o, officeId);
@@ -843,7 +843,7 @@ export function preparePublicOfficeAct(
     const pending = Object.values(o.acts).find(
       (a) => a.status === 'pending-notice' && a.action.kind === action.kind,
     );
-    if (pending) return no(`office-act-pending-on-setting:${pending.id}`);
+    if (pending) return no(refusal('office-change-pending', { actId: pending.id }));
   }
   const id = `office-act-${o.actCount + 1}`;
   if (Object.hasOwn(s.proposals, id)) return no('public-office-act-id-taken');

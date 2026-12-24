@@ -52,5 +52,17 @@ declare module '@aivilization/sim-core' {
     'counter-shelf-empty': null;
     'enterprise-closed': null;
     'unknown-commodity': null;
+    'order-total-limit': null;
+    'own-goods-not-an-owner': null;
+    'pickup-point-only-for-shipped-offers': null;
+    'only-the-seller-ships': null;
+    'order-is-not-shipped-delivery': null;
+    'order-holds-no-goods': null;
+    'deposit-not-held': null;
+    'deposit-authorization-required': null;
+    'commerce-party-not-in-town': null;
+    'seller-pending-required': null;
+    'counter-required-for-shelf': null;
+    'invalid-refund': null;
   }
 }

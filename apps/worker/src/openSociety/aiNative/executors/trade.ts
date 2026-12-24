@@ -170,6 +170,15 @@ export function execTransferPay(
       '没有说给多少钱，或给什么东西。',
       '给钱填 amount_yuan；给东西填 commodity 和 quantity。',
     );
+  // Both would go the same way: whoever writes a price beside the goods means to be paid it.
+  if (cents > 0 && commodity !== undefined)
+    return aiErr(
+      'goods-or-money',
+      `一次只给一样：你写的 ${commodity} 和 ${amountYuan} 元都会归${payee.name}，没有给出。`,
+      payee.kind === 'resident'
+        ? `卖给对方：propose_agreement(template="sale", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, unit_price_yuan=<每份的价>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
+        : '给钱就去掉 commodity 和 quantity，给东西就去掉 amount_yuan。',
+    );
   if (input.args.as_enterprise_id !== undefined) {
     if (commodity !== undefined)
       return aiErr(
@@ -191,26 +200,16 @@ export function execTransferPay(
   }
   if (payee.id === input.actorId)
     return aiErr('transfer-to-self', '收的人就是你自己，不用给。', '换成要给的人。');
-  // Goods and money go together or not at all: the money is counted before the goods are handed over.
-  const cash = input.state.world.agents[input.actorId]?.balance ?? 0;
-  if (commodity !== undefined && cents > cash)
-    return explained(
-      refusal('balance-short', { requiredCents: cents, availableCents: cash }),
-      dayLengthOfState(input.state),
-    );
   const town = payee.kind === 'resident' ? isInTown(input.state.world, payee.id) : undefined;
   if (town !== undefined && commodity !== undefined)
     return aiErr(
       'goods-do-not-go-by-post',
       `${payee.name}在 ${town}，东西寄不过去；没有给出。`,
-      '只汇钱就去掉 commodity 和 quantity；要给东西，等见了面。',
+      `汇钱可以：transfer_pay(to_account="${payee.id}", amount_yuan=<元>)；要给东西，等见了面。`,
     );
-  const goods =
-    commodity === undefined ? undefined : handOverGoods(input, call, payee, commodity, quantity!);
-  if (goods !== undefined && (!goods.ok || cents === 0)) return goods;
-  const money = payMoney(input, call, payee, amountYuan!, cents);
-  if (goods === undefined || !money.ok) return money;
-  return { ...money, effects: [...(goods.effects ?? []), ...(money.effects ?? [])] };
+  return commodity === undefined
+    ? payMoney(input, call, payee, amountYuan!, cents)
+    : handOverGoods(input, call, payee, commodity, quantity!);
 }
 
 function handOverGoods(

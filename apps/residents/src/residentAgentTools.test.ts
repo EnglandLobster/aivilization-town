@@ -488,7 +488,7 @@ test('every agreement template can be proposed as its schema says', async () => 
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
     // Asked of one person by who may (`verifyLoops`).
-    const elsewhere = ['rent', 'joint', 'marriage', 'child', 'divorce'];
+    const elsewhere = ['rent', 'end_rent', 'joint', 'marriage', 'child', 'divorce'];
     expect(
       [...new Set([...cases.map((one) => String(one.template)), ...elsewhere])].sort(),
     ).toEqual([...(template as { readonly enum: readonly string[] }).enum].sort());

@@ -187,8 +187,8 @@ export function decideEnforcedTransfer(input: {
   if (!record.liens.some((lien) => lien.lienId === input.enforcingLienId))
     return refuse('property:enforcing-lien-missing');
   if (record.liens.some((lien) => lien.lienId !== input.enforcingLienId))
-    return refuse('property:other-lien-outstanding');
-  if (record.holderId === input.buyerId) return refuse('property:buyer-is-holder');
+    return refuse(refusal('property:other-lien-outstanding'));
+  if (record.holderId === input.buyerId) return refuse(refusal('property:buyer-is-holder'));
   return accept({
     ...withPropertyHolders(record, [{ holderId: input.buyerId, bps: 10_000 }], input.at),
     liens: [],
@@ -215,14 +215,15 @@ export function decideLienRegistration(input: {
     return refuse(refusal('property:pledged-already'));
   // A property held in shares is pledged share by share: each co-owner pledges only their own.
   if (record.shares !== undefined) {
-    if (input.lien.shareOf === undefined) return refuse('property:co-owned-pledge-names-a-share');
+    if (input.lien.shareOf === undefined)
+      return refuse(refusal('property:co-owned-pledge-names-a-share'));
     if (propertyShareOf(record, input.lien.shareOf) === 0)
-      return refuse('property:pledged-share-not-held');
-    if (input.lien.holderId === input.lien.shareOf) return refuse('property:lien-to-self');
+      return refuse(refusal('property:pledged-share-not-held'));
+    if (input.lien.holderId === input.lien.shareOf) return refuse(refusal('property:lien-to-self'));
     return accept(input.lien);
   }
   if (input.lien.shareOf !== undefined) return refuse(refusal('property:not-held-in-shares'));
-  if (input.lien.holderId === record.holderId) return refuse('property:lien-to-self');
+  if (input.lien.holderId === record.holderId) return refuse(refusal('property:lien-to-self'));
   return accept(input.lien);
 }
 

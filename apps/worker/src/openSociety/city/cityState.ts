@@ -19,7 +19,7 @@ import {
   type StatisticsSector,
 } from '@aivilization/economy';
 import type { SubscriptionRecord, SubscriptionTerms } from '@aivilization/information';
-import { AGREED_PRICE, type WorldEvent } from '@aivilization/world';
+import type { WorldEvent } from '@aivilization/world';
 import { accountingTransactions, type TracedTransaction } from '../moneyTrace';
 import type { W3FamilyState } from '../w3StateAppliers';
 
@@ -76,8 +76,6 @@ type CityLedgerFamily = {
   readonly receipts: Readonly<
     Record<string, Readonly<Record<string, { readonly sum: number; readonly count: number }>>>
   >;
-  /** Per day key, per enterprise id: committed sales revenue (cents, excluding capital funding/loans). */
-  readonly enterpriseSales?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 
 const dayKey = (day: number): string => `day:${day}`;
@@ -127,32 +125,12 @@ export function periodReceipts(
   return out;
 }
 
-/** Per-enterprise sales revenue (cents) across `[startDay, endDay)` from committed trade facts. */
-export function periodEnterpriseSales(
-  family: CityLedgerFamily,
-  startDay: number,
-  endDay: number,
-): Readonly<Record<string, number>> {
-  const out: Record<string, number> = {};
-  for (let day = startDay; day < endDay; day += 1)
-    for (const [enterpriseId, sum] of Object.entries(family.enterpriseSales?.[dayKey(day)] ?? {}))
-      out[enterpriseId] = (out[enterpriseId] ?? 0) + sum;
-  return out;
-}
-
 export function readCityLedgerFamily(state: W3FamilyState | undefined): CityLedgerFamily {
   return {
     accumulator:
       (state?.['accumulator'] as StatisticsAccumulator | undefined) ?? emptyStatisticsAccumulator(),
     book: (state?.['book'] as StatisticsReleaseBook | undefined) ?? emptyStatisticsReleaseBook(),
     receipts: (state?.['receipts'] as CityLedgerFamily['receipts'] | undefined) ?? {},
-    ...(state?.['enterpriseSales'] === undefined
-      ? {}
-      : {
-          enterpriseSales: state['enterpriseSales'] as NonNullable<
-            CityLedgerFamily['enterpriseSales']
-          >,
-        }),
   };
 }
 
@@ -219,16 +197,6 @@ function flowsOf(transaction: TracedTransaction): readonly {
   );
 }
 
-/** Where a firm's money is what somebody paid for its goods or work: here, from outside, online. */
-const SOLD_IN: ReadonlySet<string> = new Set<WorldEvent['type']>([
-  'ResidentCommerceCommitted',
-  'ResidentOrdersAutoConfirmed',
-  'PassersByServed',
-  'PortTradeSettled',
-  'OnlineSalesSettled',
-  'InterTownSettlementReceived',
-]);
-
 /** Fold one committed event into the city ledger. */
 export function applyCityLedgerStateEvent(
   state: W3FamilyState,
@@ -247,12 +215,7 @@ export function applyCityLedgerStateEvent(
   const receipts: Record<string, { sum: number; count: number }> = {
     ...(family.receipts[period] ?? {}),
   };
-  let enterpriseSalesDay: Record<string, number> | undefined;
-  const isSaleEvent = SOLD_IN.has(event.type);
   for (const transaction of transactions) {
-    const isSaleTx =
-      (isSaleEvent && !/(refund|fund|loan|subsidy|deposit|withdraw)/iu.test(transaction.reason)) ||
-      transaction.reason === AGREED_PRICE;
     for (const flow of flowsOf(transaction)) {
       flows.push({
         id: `${event.id}:${flows.length}`,
@@ -268,11 +231,6 @@ export function applyCityLedgerStateEvent(
           count: cell.count + 1,
         };
       }
-      if (isSaleTx && flow.to.accountId.startsWith('enterprise:')) {
-        const enterpriseId = flow.to.accountId.slice('enterprise:'.length);
-        enterpriseSalesDay ??= { ...(family.enterpriseSales?.[period] ?? {}) };
-        enterpriseSalesDay[enterpriseId] = (enterpriseSalesDay[enterpriseId] ?? 0) + flow.amount;
-      }
     }
   }
   if (flows.length === 0) return undefined;
@@ -280,8 +238,5 @@ export function applyCityLedgerStateEvent(
     ...family,
     accumulator: accumulatorOf(flows, family.accumulator),
     receipts: { ...family.receipts, [period]: receipts },
-    ...(enterpriseSalesDay === undefined
-      ? {}
-      : { enterpriseSales: { ...(family.enterpriseSales ?? {}), [period]: enterpriseSalesDay } }),
   };
 }

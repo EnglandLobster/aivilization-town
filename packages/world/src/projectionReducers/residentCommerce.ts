@@ -4,6 +4,7 @@ import {
   commerceEscrowBalance,
   commerceEscrowStock,
   decideCommerce,
+  type CommerceCommand,
   type CommercePorts,
   type CommerceState,
   type Offer,
@@ -283,8 +284,8 @@ export function applyResidentCommerceProjection(
   let treasuryChanged = false;
   let escrowDelta = 0;
   // A firm that buys in this commit (a local wholesale purchase, `buyerAccount`): its cash out is
-  // a purchase in its books (进货), a refund to it takes the purchase back; never a sale. Firms
-  // only buy since that record existed, so every older record reads as it did.
+  // a purchase in its books (进货), a refund to it takes the purchase back. Any other firm in it
+  // sells, except where money alone was handed over: nothing was bought with that.
   const buyingFirms = new Set(
     e.payload.events.flatMap((event) =>
       event.type === 'OrderChanged' && event.order.buyerAccount !== undefined
@@ -310,7 +311,11 @@ export function applyResidentCommerceProjection(
           enterprises[id] = applyEnterpriseCommerceCash(
             enterprise,
             entry.amount,
-            buyingFirms.has(id) || entry.amount < 0 ? 'purchase' : 'sale',
+            t.reason === ('payments.transfer' satisfies CommerceCommand['type'])
+              ? 'running'
+              : buyingFirms.has(id)
+                ? 'purchase'
+                : 'sale',
           );
         } catch {
           throw new Error('invalid-commerce-balance');

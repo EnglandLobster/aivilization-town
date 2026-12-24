@@ -35,6 +35,7 @@ import { FIRM_DECISION } from './enterprise/firmDecision';
 import { firmDecide } from './enterprise/firmDecisions';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { stableJson } from './jsonCommitments';
+import { propertyName } from './housing/homeNames';
 import { yuanText } from './units/humanUnits';
 import type {
   FeatureConsent,
@@ -181,13 +182,19 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
 }
 
 /** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
-function actSummary(operation: string, payload: Readonly<Record<string, unknown>>): string {
+function actSummary(
+  { state, definition, payload }: FeatureOperationContext,
+  operation: string,
+): string {
+  const called = (id: unknown) =>
+    `${propertyName(state.world, definition, String(id))}（${String(id)}）`;
   // The acts a menu starts read as words in the other side's waiting line, not as JSON.
   if (operation === FIRM_DECISION) return String(payload['summary']);
   if (operation === 'couple.marry') return '结为夫妻';
   if (operation === 'couple.child') return '要一个孩子';
   if (operation === 'couple.part') return '两人离婚';
   if (operation === 'place.rent') return '租用一处地方';
+  if (operation === 'place.give_back') return `提前退租，租约 ${String(payload['leaseId'])} 作废`;
   if (operation === 'land.grant') {
     const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
     const offer = typeof payload['offer'] === 'number' ? payload['offer'] : undefined;
@@ -198,9 +205,9 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
   if (operation === 'building.contract')
     return `在 ${String(payload['parcelId'])} 包工包料盖楼，总价 ${yuanText(Number(payload['price']))}`;
   if (operation === 'property.sell')
-    return `买卖房产 ${String(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
+    return `买卖房产 ${called(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
   if (operation === 'property.lien')
-    return `抵押房产 ${String(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
+    return `抵押房产 ${called(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
@@ -273,7 +280,7 @@ export function consentGate(
   // Try the act as if accepted now: what could not be carried out is refused, not offered.
   const trial = agreedActRunner?.({ context, operation, counterpartyIds });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
-  const summary = actSummary(operation, context.payload);
+  const summary = actSummary(context, operation);
   const decided = proposeAgreement({
     state: agreements,
     rules: agreementRulesOf(context.definition, {}),

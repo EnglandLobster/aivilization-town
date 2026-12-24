@@ -332,10 +332,6 @@ function identityLines(context: Readonly<Record<string, unknown>>): BriefLine[] 
   const since = standing.inTownSince === 'founding' ? '从开镇起住在这里' : '开镇后迁来这里';
   const background = str(identity.background);
   const capacity = life === undefined ? undefined : CAPACITY_TEXT[life.capacity];
-  const level =
-    'educationLevel' in standing && standing.educationLevel !== undefined
-      ? `，学历档 ${standing.educationLevel}`
-      : '';
   const temperament = temperamentOf(context);
   return [
     push(
@@ -348,7 +344,7 @@ function identityLines(context: Readonly<Record<string, unknown>>): BriefLine[] 
         ? '我没有公职、银行席位、章程授权，名下也没有企业。'
         : `我现在的职权：${standing.roles.map((role) => role.title).join('；')}${standing.rolesTotal > standing.roles.length ? `，另有 ${standing.rolesTotal - standing.roles.length} 项` : ''}。`,
     ),
-    push(`教育分 ${standing.educationScore}${level}。`),
+    push(`${standing.schooling}。`),
     ...(temperament === undefined
       ? []
       : [

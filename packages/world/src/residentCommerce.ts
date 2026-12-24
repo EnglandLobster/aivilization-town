@@ -22,6 +22,7 @@ import {
 } from '@aivilization/enterprise';
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
 import {
+  refusal,
   canonicalJsonDigest,
   createEventEnvelope,
   type RefusalReason,
@@ -307,7 +308,7 @@ export function residentCommerceEvent(input: {
       (t) => endpointMissing(t.from, t.fromKind) || endpointMissing(t.to, t.toKind),
     )
   )
-    return { accepted: false, reason: 'commerce-party-not-in-town' };
+    return { accepted: false, reason: refusal('commerce-party-not-in-town') };
   return {
     accepted: true,
     events: [

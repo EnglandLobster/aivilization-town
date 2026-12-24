@@ -7,7 +7,7 @@
  * replay digest are unchanged. Every number here is definition data or a committed fact; there is
  * no land-price score and no formula that decides for a resident.
  */
-import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
+import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import { movePublicServiceBalance } from '../publicServices';
 import {
   calculateCirculatingMoneyDelta,
@@ -230,6 +230,7 @@ function creditAccount(
   accountId: string,
   amount: number,
   eventType: string,
+  role: FirmCashRole,
 ): WorldProjection {
   const ownerId = accountId.slice(sector.length + 1);
   if (!nonEmpty(ownerId)) throw new Error(`w3-city-account-missing:${eventType}`);
@@ -263,7 +264,7 @@ function creditAccount(
         'enterprises',
         projection.enterprises,
         ownerId,
-        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+        applyEnterpriseCommerceCash(enterprise, amount, role),
       ),
     };
   }
@@ -283,6 +284,8 @@ export function applyCityTransaction(
   projection: WorldProjection,
   transaction: AccountingTransaction,
   eventType: string,
+  /** What it is to a firm in it. */
+  role: FirmCashRole = 'running',
 ): WorldProjection {
   let next = projection;
   for (const entry of transaction.entries) {
@@ -293,6 +296,7 @@ export function applyCityTransaction(
       entry.account.accountId,
       entry.amount,
       eventType,
+      role,
     );
   }
   const delta = calculateCirculatingMoneyDelta(transaction);

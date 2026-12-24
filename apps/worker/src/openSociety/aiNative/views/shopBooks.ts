@@ -5,13 +5,13 @@
 import {
   batchesToKept,
   firmBookOf,
+  firmSalesBetween,
   firmStockOf,
   goneToSomebody,
   keptOf,
   resolveFactoryLine,
   type WorldProjection,
 } from '@aivilization/world';
-import { periodEnterpriseSales, readCityLedgerFamily } from '../../city/cityState';
 import { ledgerMoneyViewsFor } from '../../ledger/ledger';
 import type { OpenSocietyState } from '../../types';
 import { centsToYuan } from '../selfHeal';
@@ -36,29 +36,32 @@ function goodsMade(w: WorldProjection, firm: Firm): readonly string[] {
   ];
 }
 
-/** What it sold for, whoever bought: the same sum it is taxed on. */
-const salesIn = (state: OpenSocietyState, enterpriseId: string, from: number, to: number): number =>
-  periodEnterpriseSales(readCityLedgerFamily(state.w3?.families['cityLedger']), from, to)[
-    enterpriseId
-  ] ?? 0;
-
 /**
  * What came in for its goods and what went out for them, day beside day: what it sold for against
- * the wages and the goods it bought. The week so far says what one good market day hides.
+ * the wages and the goods it bought; whatever else came in (capital, a deposit, a grant) stands
+ * beside them. The week so far says what one good market day hides.
  */
 function moneyByDay(state: OpenSocietyState, firm: Firm, today: number) {
   const account = `enterprise:${firm.enterpriseId}`;
-  const paid = ledgerMoneyViewsFor(state, String(firm.ownerAgentId)).filter(
-    ({ accountId, direction }) => accountId === account && direction === 'out',
+  const moved = ledgerMoneyViewsFor(state, String(firm.ownerAgentId)).filter(
+    ({ accountId }) => accountId === account,
   );
   const row = (when: string, from: number, to: number) => {
-    const out = paid.filter(({ at }) => at >= from * DAY_MS && at < to * DAY_MS);
-    const sum = (rows: typeof out) =>
-      centsToYuan(Math.round(rows.reduce((all, { amountCents }) => all + amountCents, 0)));
+    const those = moved.filter(({ at }) => at >= from * DAY_MS && at < to * DAY_MS);
+    const cents = (rows: typeof those) =>
+      Math.round(rows.reduce((all, { amountCents }) => all + amountCents, 0));
+    // What it gave back to a customer is a sale less, not a purchase.
+    const isRefund = ({ reason }: (typeof those)[number]) => reason.includes('refund');
+    const out = those.filter((one) => one.direction === 'out' && !isRefund(one));
+    const back = those.filter((one) => one.direction === 'out' && isRefund(one));
+    const sum = (rows: typeof out) => centsToYuan(cents(rows));
+    const soldCents = firmSalesBetween(state.world, firm.enterpriseId, from, to);
+    const inCents = cents(those.filter(({ direction }) => direction === 'in')) - cents(back);
     const isMain = (purpose: string) => purpose === 'wages' || purpose === 'goods';
     return {
       when,
-      soldForYuan: centsToYuan(salesIn(state, firm.enterpriseId, from, to)),
+      soldForYuan: centsToYuan(soldCents),
+      otherReceivedYuan: centsToYuan(Math.max(0, inCents - soldCents)),
       wagesYuan: sum(out.filter(({ purpose }) => purpose === 'wages')),
       goodsBoughtYuan: sum(out.filter(({ purpose }) => purpose === 'goods')),
       otherPaidYuan: sum(out.filter(({ purpose }) => !isMain(purpose))),

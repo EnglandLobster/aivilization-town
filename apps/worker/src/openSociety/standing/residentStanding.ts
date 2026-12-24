@@ -31,6 +31,7 @@ import { manifestEnabledFeatures, enabledFeatureOperations } from '../featureCom
 import { featureGateOf, featureGroupOf, type RoleKind } from '../featureGroups';
 import { familyOf } from '../household/family';
 import { residentIdentity } from '../residentIdentity';
+import { schoolingText } from '../schooling';
 import { tradesText } from '../workPractice';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -299,8 +300,7 @@ export function residentStanding(
       .slice(0, 8)
       .map((member) => ({ ...member, name: nameOf(state, manifest, member.id) })),
     householdTotal: household.length,
-    educationScore: round(agent.educationScore, 1),
-    ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
+    schooling: schoolingText(w, actorId, policies) ?? `教育分 ${round(agent.educationScore, 1)}`,
     /** The town's name and the towns it has a bus to; absent in a town that stands alone. */
     ...(town === undefined ? {} : { town }),
     inTownSince:

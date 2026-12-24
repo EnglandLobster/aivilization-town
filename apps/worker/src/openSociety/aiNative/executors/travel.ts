@@ -8,6 +8,7 @@ import {
   outworkPhaseEtaAt,
   readOutworkByAgent,
 } from '@aivilization/world';
+import { propertyName } from '../../housing/homeNames';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import {
   aiErr,
@@ -15,8 +16,10 @@ import {
   type AiToolResult,
   centsToYuan,
   dayLengthOfState,
+  enrichRefusal,
   formatTownTime,
   placeNameOf,
+  refusedFor,
   resolveEnterprise,
   resolvePlace,
   resolveResident,
@@ -28,6 +31,7 @@ import {
   buildBodyTravelRule,
   dayLengthOf,
   featureCall,
+  type ToolContext,
   type ToolInput,
   wrapResult,
 } from './shared';
@@ -159,7 +163,7 @@ export function execLeaveTown(input: ToolInput<'leave_town'>, call: AiNativeCall
     case 'migrate':
       return migrate(input, call);
     case 'leave_for_good':
-      return leaveForGood(call);
+      return leaveForGood(input, call);
   }
 }
 
@@ -212,8 +216,13 @@ function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolRe
   );
 }
 
-function leaveForGood(call: AiNativeCallFn): AiToolResult {
+function leaveForGood(input: ToolContext, call: AiNativeCallFn): AiToolResult {
   const left = featureCall(call, 'town.leave', {});
+  const owns = refusedFor(left, 'leave-town:owns-property');
+  if (owns !== undefined) {
+    const name = propertyName(input.state.world, input.manifest.townDefinition, owns.propertyId);
+    return enrichRefusal(left, { message: `你名下还有 ${name}，卖掉以后才能离开本镇。` });
+  }
   const { takenCents = 0 } = (left.data ?? {}) as { readonly takenCents?: number };
   return wrapResult(
     left,

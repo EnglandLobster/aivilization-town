@@ -589,11 +589,7 @@ const mortgageShortSource: InterruptSource = {
       if (event.type !== 'LoanInstallmentCollected' || event.payload.missedPayments === 0)
         return [];
       const { loanId, borrowerAgentId, missedPayments } = event.payload;
-      const text = shortInstalmentText(
-        (after ?? state).world,
-        manifest?.townDefinition?.credit.bank,
-        loanId,
-      );
+      const text = shortInstalmentText((after ?? state).world, manifest?.townDefinition, loanId);
       return text === undefined
         ? []
         : [detected(borrowerAgentId, at, `${loanId}:${missedPayments}`, text, [loanId])];

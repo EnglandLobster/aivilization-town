@@ -52,7 +52,7 @@ export function decideHousingDeparture(input: {
   assertHousingOccupancyState(state);
   const no = (reason: string) => ({ accepted: false as const, reason });
   if (!id(actorId) || !id(expectedResidenceId) || !time(at)) return no('invalid-housing-departure');
-  if (!currentResidenceId) return no('housing-residence-not-registered');
+  if (!currentResidenceId) return no(refusal('housing-residence-not-registered'));
   if (
     currentResidenceId !== expectedResidenceId ||
     expectedRevision !== housingOccupancyRevision(state, actorId)

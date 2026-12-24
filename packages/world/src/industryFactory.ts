@@ -210,29 +210,40 @@ function reserveFactorySlot(input: {
   readonly slots: number;
   readonly from: number;
   readonly to: number;
-  readonly toolBatchIds: readonly string[];
+  readonly tools: readonly { readonly batchId: string; readonly commodity: string }[];
   readonly entries: readonly ActiveCalendarEntry[];
 }):
   | { readonly ok: true; readonly siteSlot: number; readonly facilitySlots: number }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: RefusalReason } {
   const capacity = facilityCapacityOf(input.factory.capacity, input.facilityKind);
   if (capacity === undefined)
     return { ok: false, reason: `factory-capacity-kind-unknown:${input.facilityKind}` };
   if (capacity.semantics !== 'time-slot')
     return { ok: false, reason: `factory-capacity-unsupported:${capacity.semantics}` };
   if (input.slots > capacity.slots)
-    return { ok: false, reason: 'process-station-capacity-insufficient' };
-  for (const active of input.entries) {
-    if (
-      !factoryIntervalOverlaps(
-        { from: active.from, to: active.to },
-        { from: input.from, to: input.to },
-      )
-    )
-      continue;
-    if (active.actorId === input.workerId) return { ok: false, reason: 'process-actor-busy' };
-    if (active.toolBatchIds.some((id) => input.toolBatchIds.includes(id)))
-      return { ok: false, reason: 'process-tool-busy' };
+    return {
+      ok: false,
+      reason: refusal('work-needs-more-room', { needs: input.slots, holds: capacity.slots }),
+    };
+  const during = input.entries.filter((active) =>
+    factoryIntervalOverlaps(
+      { from: active.from, to: active.to },
+      { from: input.from, to: input.to },
+    ),
+  );
+  for (const active of during) {
+    if (active.actorId === input.workerId)
+      return { ok: false, reason: refusal('agent-busy', { activity: 'labor', until: active.to }) };
+    const tool = input.tools.find(({ batchId }) => active.toolBatchIds.includes(batchId));
+    if (tool !== undefined)
+      return {
+        ok: false,
+        reason: refusal('work-place-taken', {
+          tool: tool.commodity,
+          by: [active.actorId],
+          until: active.to,
+        }),
+      };
   }
   const bookings: Record<string, CapacityBooking> = {};
   for (const active of input.entries)
@@ -259,8 +270,21 @@ function reserveFactorySlot(input: {
     });
     if (decision.accepted) return { ok: true, siteSlot: slot, facilitySlots: capacity.slots };
   }
-  return { ok: false, reason: 'process-station-slot-taken' };
+  const there = during.filter(({ stationId }) => stationId === input.stationId);
+  return {
+    ok: false,
+    reason: refusal('work-place-taken', {
+      tool: null,
+      by: there.map(({ actorId }) => actorId),
+      until: Math.min(...there.map(({ to }) => to)),
+    }),
+  };
 }
+
+const toolNamed = (tools: readonly FactoryToolFact[], batchId: string) => ({
+  batchId,
+  commodity: tools.find((one) => one.batchId === batchId)?.definitionId ?? batchId,
+});
 
 const stockOf = (input: FactoryStartPlanInput, inventory: Inventory): StockHolder => ({
   projection: input.projection,
@@ -375,9 +399,10 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
       const present = (enterprise.inventory[requirement.commodity] ?? 0) > 0;
       return {
         status: 'rejected',
-        reason: present
-          ? `process-tool-exhausted:${requirement.commodity}`
-          : `process-tool-missing:${requirement.commodity}`,
+        reason: refusal('work-tool-needed', {
+          commodity: requirement.commodity,
+          wornOut: present,
+        }),
       };
     }
     toolWear.push({
@@ -406,7 +431,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     slots,
     from: startedAt,
     to: endsAt,
-    toolBatchIds: toolWear.map((wear) => wear.batchId),
+    tools: toolWear.map(({ batchId }) => toolNamed(toolFacts, batchId)),
     entries,
   });
   if (!reservation.ok) return { status: 'rejected', reason: reservation.reason };
@@ -558,7 +583,14 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
   const first = evaluateFor(1);
   if (!first.ok) {
     if (typeof first.reason !== 'string') return { status: 'empty', reason: first.reason };
-    return { status: 'rejected', reason: `factory:${first.reason}` };
+    const [cause, capability] = first.reason.split(':');
+    return {
+      status: 'rejected',
+      reason:
+        (cause === 'tool-required' || cause === 'tool-exhausted') && capability !== undefined
+          ? refusal('recipe:tool-needed', { capability })
+          : refusal('work-makes-nothing', { cause: first.reason }),
+    };
   }
   const wanted = batchesToKept(
     input.projection,
@@ -619,7 +651,7 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
     slots,
     from: startedAt,
     to: endsAt,
-    toolBatchIds: evaluationWithId.toolWear.map((wear) => wear.batchId),
+    tools: evaluationWithId.toolWear.map(({ batchId }) => toolNamed(toolFacts, batchId)),
     entries: calendarEntries(input.projection),
   });
   if (!reservation.ok) return { status: 'rejected', reason: reservation.reason };
@@ -679,7 +711,8 @@ export function factoryUseRightRefusal(input: {
   const spaceGrants = grants.filter(
     (grant) => grant.asset.id === input.sitePlaceId || grant.locationId === input.sitePlaceId,
   );
-  if (spaceGrants.length > 0 && !spaceGrants.some(live)) return 'factory:use-right-expired';
+  if (spaceGrants.length > 0 && !spaceGrants.some(live))
+    return refusal('factory:use-right-expired');
   return undefined;
 }
 

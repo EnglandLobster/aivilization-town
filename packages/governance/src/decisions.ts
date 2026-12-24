@@ -64,20 +64,21 @@ export function decidePublicCommand(
         ? s.proposals[c.id]!.procedure
         : undefined;
   const live = procedure?.electorateRule !== undefined;
-  if (!publicTime(at) || !publicId(actorId)) return no('public-resident-required');
+  if (!publicTime(at) || !publicId(actorId)) return no(refusal('public-resident-required'));
   if (live) {
-    if (!residency) return no('public-residency-required');
-    if (!residency.isResident(actorId)) return no('public-resident-required');
-  } else if (!s.grant.residents.includes(actorId)) return no('public-resident-required');
+    if (!residency) return no(refusal('public-residency-required'));
+    if (!residency.isResident(actorId)) return no(refusal('public-resident-required'));
+  } else if (!s.grant.residents.includes(actorId)) return no(refusal('public-resident-required'));
   if (!publicId(c.id)) return no('invalid-public-id');
   if (c.type === 'propose') {
     const proposingLive = s.procedure.electorateRule !== undefined;
     if (proposingLive ? !residency!.isResident(actorId) : !s.procedure.electorate.includes(actorId))
-      return no('public-proposer-not-eligible');
+      return no(refusal('public-proposer-not-eligible'));
     if (c.expectedProcedureRevision !== s.procedureRevision)
       return no(refusal('public-procedure-revision-conflict'));
     if (Object.hasOwn(s.proposals, c.id)) return no('public-proposal-id-exists');
-    if (livePublicProposals(s, at) >= s.policy.maxLiveProposals) return no('public-proposal-limit');
+    if (livePublicProposals(s, at) >= s.policy.maxLiveProposals)
+      return no(refusal('public-proposal-limit'));
     try {
       assertPublicAction(c.action, s.grant);
     } catch {
@@ -129,7 +130,7 @@ export function decidePublicCommand(
       return no('public-objection-needs-existing-proposal-and-text');
     if (Object.hasOwn(s.objections, c.id)) return no('public-objection-id-exists');
     if (publicObjectionsOn(s, c.proposalId) >= s.policy.maxObjectionsPerProposal)
-      return no('public-objection-limit');
+      return no(refusal('public-objection-limit'));
     return yes({
       type: 'PublicObjectionRecorded',
       objection: { id: c.id, proposalId: c.proposalId, actorId, text: c.text, at },
@@ -141,8 +142,8 @@ export function decidePublicCommand(
   if (at < p.createdAt) return no('invalid-public-time');
   if (p.status !== 'voting') return no(refusal('public-voting-closed'));
   if (c.type === 'withdraw') {
-    if (actorId !== p.authorId) return no('public-author-required');
-    if (at >= p.closesAt) return no('public-withdrawal-deadline-passed');
+    if (actorId !== p.authorId) return no(refusal('public-author-required'));
+    if (at >= p.closesAt) return no(refusal('public-withdrawal-deadline-passed'));
     return yes({
       type: 'PublicProposalWithdrawn',
       proposalId: p.id,
@@ -157,7 +158,7 @@ export function decidePublicCommand(
     if (p.procedure.electorateRule && !residency?.isResident(actorId))
       return no(refusal('public-voter-not-eligible'));
     if (at >= p.closesAt) return no(refusal('public-voting-deadline-passed'));
-    if (!['yes', 'no', 'abstain'].includes(c.choice)) return no('invalid-public-vote');
+    if (!['yes', 'no', 'abstain'].includes(c.choice)) return no(refusal('invalid-public-vote'));
     if (p.votes[actorId] && !p.procedure.allowVoteChanges)
       return no(refusal('public-vote-change-disabled'));
     if ((p.voteChanges[actorId] ?? 0) >= s.policy.maxVoteChanges)
@@ -174,7 +175,7 @@ export function decidePublicCommand(
     living = { yes: 0, no: 0, abstain: 0 };
   const rule = p.procedure.electorateRule;
   if (rule) {
-    if (!residency) return no('public-residency-required');
+    if (!residency) return no(refusal('public-residency-required'));
     for (const v of Object.values(p.votes)) {
       counts[v.choice]++;
       if (residency.isResident(v.actorId)) living[v.choice]++;
@@ -281,7 +282,7 @@ export function completePublicExecution(
   if (a.kind === 'set-procedure') {
     if (a.expectedRevision !== s.procedureRevision)
       return no(refusal('public-procedure-revision-conflict'));
-    if (publicEqual(a.terms, s.procedure)) return no('public-procedure-unchanged');
+    if (publicEqual(a.terms, s.procedure)) return no(refusal('public-procedure-unchanged'));
     effects.push({
       type: 'PublicProcedureChanged',
       proposalId: id,

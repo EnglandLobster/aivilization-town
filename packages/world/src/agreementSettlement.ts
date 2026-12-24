@@ -22,7 +22,7 @@ import {
   normalizeInventoryQuantity,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
+import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -76,8 +76,33 @@ export type AgreementSettlementGoods = {
   readonly fromCounters?: readonly { readonly offerId: string; readonly quantity: number }[];
 };
 
-/** What a transaction says when the money is the price of goods or work an agreement was about. */
-export const AGREED_PRICE = 'agreement-price';
+/** What the money of a transfer is, where the reason of the settlement does not say it. */
+export type AgreedMoney =
+  /** The price of goods or work the agreement was about. */
+  | 'price'
+  /** A deposit, given to keep or given back. */
+  | 'deposit';
+
+/** What it is to a firm: what an agreement has it paid is for its goods, work or rooms. */
+function roleOf(
+  reason: AgreementSettlementPayload['reason'],
+  what: AgreedMoney | undefined,
+  side: 'payer' | 'payee',
+): FirmCashRole {
+  if (what === 'deposit') return 'held';
+  if (what === 'price') return side === 'payer' ? 'purchase' : 'sale';
+  return side === 'payee' && (reason === 'agreement-leg' || reason === 'obligation')
+    ? 'sale'
+    : 'running';
+}
+const reasonOf = (reason: string, what: AgreedMoney | undefined): string =>
+  `agreement-${what ?? reason}`;
+const whatOf = (reason: string): AgreedMoney | undefined =>
+  reason === reasonOf('', 'price')
+    ? 'price'
+    : reason === reasonOf('', 'deposit')
+      ? 'deposit'
+      : undefined;
 
 const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 const refused = (reason: RefusalReason) => ({ refused: reason });
@@ -117,7 +142,13 @@ function withCounters(
 /** Balances (and holdings) after the transfers, or why they cannot all be made. */
 function settle(
   w: WorldProjection,
-  transfers: readonly { readonly from: string; readonly to?: string; readonly amount: number }[],
+  reason: AgreementSettlementPayload['reason'],
+  transfers: readonly {
+    readonly from: string;
+    readonly to?: string;
+    readonly amount: number;
+    readonly what?: AgreedMoney | undefined;
+  }[],
   goods: readonly AgreementSettlementGoods[] = [],
 ):
   | {
@@ -226,7 +257,11 @@ function settle(
         if (current.balance < t.amount)
           return refused(refusal('settlement:payer-short', { payerId: t.from }));
         enterprises ??= { ...w.enterprises };
-        enterprises[fromEnterprise] = applyEnterpriseCommerceCash(current, -t.amount, 'purchase');
+        enterprises[fromEnterprise] = applyEnterpriseCommerceCash(
+          current,
+          -t.amount,
+          roleOf(reason, t.what, 'payer'),
+        );
       } else {
         const from = agents[t.from];
         if (from === undefined) return refused('settlement-unknown-payer');
@@ -244,7 +279,11 @@ function settle(
       if (current === undefined) return refused('settlement-unknown-payee');
       if (current.status === 'closed') return refused(firmClosed(current));
       enterprises ??= { ...w.enterprises };
-      enterprises[enterpriseId] = applyEnterpriseCommerceCash(current, t.amount, 'sale');
+      enterprises[enterpriseId] = applyEnterpriseCommerceCash(
+        current,
+        t.amount,
+        roleOf(reason, t.what, 'payee'),
+      );
     } else {
       const to = agents[t.to];
       if (to === undefined || t.to === t.from) return refused('settlement-unknown-payee');
@@ -269,7 +308,7 @@ export function agreementSettlementEvent(input: {
     readonly from: string;
     readonly to?: string;
     readonly amount: number;
-    readonly isPrice?: true;
+    readonly what?: AgreedMoney;
   }[];
   /** Goods of a firm are what it has in store and on its counters, the store first. */
   readonly goods?: readonly Omit<AgreementSettlementGoods, 'fromCounters'>[];
@@ -281,7 +320,7 @@ export function agreementSettlementEvent(input: {
   | { readonly accepted: false; readonly reason: RefusalReason } {
   const goods = (input.goods ?? []).map((one) => withCounters(input.projection, one));
   if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
-  const outcome = settle(input.projection, input.transfers, goods);
+  const outcome = settle(input.projection, input.reason, input.transfers, goods);
   if ('refused' in outcome) return no(outcome.refused);
   const eventId = `${input.requestId}:settlement`;
   const transfers = input.transfers.map((t, index) => ({
@@ -290,7 +329,7 @@ export function agreementSettlementEvent(input: {
     amount: t.amount,
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${index}`,
-      reason: t.isPrice === true ? AGREED_PRICE : `agreement-${input.reason}`,
+      reason: reasonOf(input.reason, t.what),
       from: (() => {
         if (t.from === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
         const entId = parseEnterprisePartyId(t.from);
@@ -358,7 +397,12 @@ export function applyAgreementSettlementProjection(
     )
       throw Error('agreement-settlement-proof-mismatch');
   }
-  const outcome = settle(w, p.transfers, p.goods ?? []);
+  const outcome = settle(
+    w,
+    p.reason,
+    p.transfers.map((t) => ({ ...t, what: whatOf(t.transaction.reason) })),
+    p.goods ?? [],
+  );
   if ('refused' in outcome)
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
   return {

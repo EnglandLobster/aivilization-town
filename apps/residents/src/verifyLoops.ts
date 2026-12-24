@@ -30,6 +30,7 @@ import {
   propertyRegistryOf,
   sharesOf,
   siteOnParcel,
+  serviceStateOf,
   vacantShopfronts,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
@@ -170,6 +171,8 @@ class LoopContext {
         memory === undefined ? {} : { memory },
       );
       this.onCall?.(toolName, args, out.content);
+      if (raw !== null && typeof raw === 'object' && 'cause' in raw)
+        throw new Error(`${toolName} was refused without a reason to give: ${String(raw.cause)}`);
       return { ...out, raw };
     } finally {
       this.runtime.finishTurn(actorId, { summary: `verify-loops:${toolName}` });
@@ -2053,25 +2056,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         filed.respondentId === c && filed.subject.kind === 'obligation',
         'the claim is not on c',
       );
-
-      // A deposit is two payments in one agreement: there now, and back when the room is left.
-      await ctx.mustOk(a, 'propose_agreement', {
-        to_person: b,
-        template: 'joint',
-        text: '租房押金：先付 60 元，两天后退房时退回。',
-        payments: [
-          { from_person: b, to_person: a, amount_yuan: 60, due_time: '1 小时后' },
-          { from_person: a, to_person: b, amount_yuan: 60, due_time: '2 天后' },
-        ],
-      });
-      const deposit = last().id;
-      await answer(b, deposit, true);
-      const met = () => owedUnder(deposit).filter((one) => one.status === 'fulfilled').length;
-      ctx.advance(2 * HOUR_MS);
-      need(met() === 1, 'the deposit was not paid');
-      await ctx.fundFromRichest(a, 60);
-      ctx.advance(2 * DAY_MS);
-      need(met() === 2, 'the deposit did not come back');
     },
   },
   {
@@ -2132,6 +2116,61 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         my_side: 'provide',
       });
       need(content.includes('not-theirs-to-let'), `somebody let a home of others: ${content}`);
+      // A deposit is given with the first rent and comes back by itself when the time is over.
+      const pocket = (id: string) => ctx.balanceOf(id);
+      const kept = { ...lets, deposit_yuan: 30, until_time: '2 天后', every_days: undefined };
+      const offer = (by: string, terms: Record<string, unknown>) =>
+        ctx.mustOk(by, 'propose_agreement', JSON.parse(JSON.stringify(terms)));
+      await offer(landlord, { ...kept, to_person: other });
+      const short = last().id;
+      let [theirs, his] = [pocket(other), pocket(landlord)];
+      await ctx.mustOk(other, 'respond_agreement', { ref_id: short, answer: 'accept' });
+      need(pocket(other) === theirs - 4_000, 'rent and deposit were not both paid at the signing');
+      need(pocket(landlord) === his + 4_000, 'the deposit is not with the landlord');
+      const back = () =>
+        Object.values(runtime.state.agreements!.obligations).find(
+          ({ source, content }) =>
+            source.id === short && content.kind === 'money' && content.deposit === true,
+        )!;
+      need(back().status === 'open', 'nobody owes the deposit back');
+      // While a judge is to say whose it is, it stays where it is.
+      await ctx.mustOk(landlord, 'court_case', {
+        action: 'file',
+        against: short,
+        text: '床板压断了，押金想扣二十块。',
+      });
+      ctx.advance(2 * DAY_MS + HOUR_MS);
+      need(back().status === 'open', 'the deposit went back while the case was open');
+      const suit = Object.values(runtime.state.agreements!.cases).at(-1)!;
+      await ctx.mustOk(landlord, 'court_case', { action: 'withdraw', case_id: suit.id });
+      ctx.advance(HOUR_MS);
+      need(back().status === 'fulfilled', `the deposit did not come back: ${back().status}`);
+
+      // Over early, and part of it kept, only as both sign; no rent falls due after that.
+      await offer(landlord, { ...kept, to_person: other, every_days: 1, until_time: '9 天后' });
+      const long = last().id;
+      await ctx.mustOk(other, 'respond_agreement', { ref_id: long, answer: 'accept' });
+      [theirs, his] = [pocket(other), pocket(landlord)];
+      await offer(other, {
+        to_person: landlord,
+        template: 'end_rent',
+        text: '我提前搬走，押金退我二十就行。',
+        deposit_yuan: 20,
+      });
+      need(pocket(other) === theirs, 'the deposit moved before the landlord signed');
+      await ctx.mustOk(landlord, 'respond_agreement', { ref_id: last().id, answer: 'accept' });
+      need(pocket(other) === theirs + 2_000, 'what both agreed on did not come back');
+      need(pocket(landlord) === his - 2_000, 'the landlord did not give it back');
+      need(
+        Object.values(serviceStateOf(world()).useRights).every(
+          (right) => right.agreementId !== long || right.status !== 'active',
+        ) &&
+          Object.values(runtime.state.agreements!.obligations).every(
+            ({ source, status }) => source.id !== long || status !== 'open',
+          ),
+        'the lease goes on after both ended it',
+      );
+
       await ctx.mustOk(landlord, 'propose_agreement', lets);
       const bed = last().id;
       await ctx.mustOk(tenant, 'respond_agreement', { ref_id: bed, answer: 'accept' });

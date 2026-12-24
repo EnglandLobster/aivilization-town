@@ -1,7 +1,7 @@
 /**
  * resident-memory-v2.5: a deterministic, read-only life spine projected from committed town
  * events. It calls no model, keeps no second ledger and can be rebuilt byte for byte from the
- * event log. Only high-signal life milestones enter it (work, firm, home, family, serious illness,
+ * event log. Only high-signal life milestones enter it (work, firm, home, family, illness,
  * contract/court, public office, death of kin/friends); daily errands never displace them.
  *
  * Each milestone carries the committed event's id/seq, the objective `occurredAt`, an optional
@@ -480,17 +480,11 @@ function milestoneOfEvent(
     case 'ResidentIllnessChanged': {
       if (str(payload.agentId) !== actorId) return [];
       if (payload.status === 'started') {
-        const illness = isObject(payload.illness) ? payload.illness : undefined;
-        const severity = num(illness?.severity) ?? num(payload.severity);
-        if (severity === undefined || severity < 0.5) return [];
-        return [make('health', '得了重病', [], { openKey: `health:${actorId}` })];
+        return [make('health', '生病了', [], { openKey: `health:${actorId}` })];
       }
       if (payload.status === 'ended') {
-        const previous = isObject(payload.previous) ? payload.previous : undefined;
-        const severity = num(previous?.severity);
-        if (severity !== undefined && severity < 0.5) return [];
         return [
-          make('health', payload.reason === 'treated' ? '病情经治疗后好转' : '病情康复', [], {
+          make('health', payload.reason === 'treated' ? '看好了病' : '病自己好了', [], {
             closesKey: `health:${actorId}`,
           }),
         ];

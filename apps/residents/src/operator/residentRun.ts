@@ -184,6 +184,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
         concurrency: one.concurrency,
         share: one.share,
         maxTotalTokens: one.maxTotalTokens,
+        ...(one.tokensPerMinute === undefined ? {} : { tokensPerMinute: one.tokensPerMinute }),
         servedModel: one.machines ?? one.model,
         configure: configure({}, backendEnvironment(one)),
       }))
@@ -209,7 +210,8 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     },
     onStopped: (backend, reason) => print({ backend, status: 'backend-stopped', reason }),
     onRefusal: (backend, refusal) => print({ backend, status: 'backend-refused', refusal }),
-    onLowered: (backend, concurrency) => print({ backend, status: 'backend-lowered', concurrency }),
+    onLowered: (backend, tokensPerMinute) =>
+      print({ backend, status: 'backend-lowered', tokensPerMinute }),
   });
   const { config } = pool.backends[0]!;
   const concurrency = plans.reduce((sum, one) => sum + one.concurrency, 0);

@@ -26,7 +26,7 @@ export const runCommand: OperatorCommand = {
     '          starts and the running ones finish; AIVILIZATION_LLM_SERVED_MODEL=NAME refuses the words of any other model.',
     '          With either set, an answer about access or a spent quota ends the use of the server; one about the rate rests it.',
     '          AIVILIZATION_LLM_BACKENDS=FILE names several backends instead of one, a JSON array of {name, endpoint, keyFile, model,',
-    '          concurrency, share, contextWindowTokens, compactTokens, hardLimitTokens, maxTotalTokens, extraBody?}: each resident lives on one,',
+    '          concurrency, share, contextWindowTokens, compactTokens, hardLimitTokens, maxTotalTokens, tokensPerMinute?, extraBody?}: each resident lives on one,',
     '          each has both bounds above, and the residents of one that stops go on on the others; --concurrency is then their sum',
     '          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_TOKENS, AIVILIZATION_LLM_PARALLEL_TOOL_CALLS=on|off, AIVILIZATION_LLM_SESSION_SCOPE=conversation|resident, AIVILIZATION_RESIDENT_BATCH_CUE=on|off, AIVILIZATION_CONSOLIDATION_MAX_CONCURRENCY=N, and the model gateway: AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY, _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES, one slot pool for every resident, town and seed in the process, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing',
     '          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed.',

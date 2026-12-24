@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import {
   createRunGuard,
+  lineAt,
   NO_LIMITS,
   NO_USAGE,
   refusalKind,
@@ -117,20 +118,21 @@ test('a refusal is told apart by its words, not by its status alone', () => {
     expect([text, refusalKind(status, text)]).toEqual([text, kind]);
 });
 
-test('one that limits the rate rests as told, then takes one at a time, then more; limited often, it takes one less', async () => {
+test('one that limits the rate rests as told, and is asked for a little less a minute', async () => {
   let at = 1_000_000;
+  let kept = NO_LIMITS;
   let answers = () => answer('ours');
   const told: string[] = [];
-  let kept = NO_LIMITS;
   const guard = createRunGuard({
     before: NO_USAGE,
     keep: () => {},
     concurrency: 3,
+    tokensPerMinute: 10_000,
     servedModel: 'ours',
     drain: () => {},
     stop: (reason) => told.push(reason),
     keepLimits: (limits) => (kept = limits),
-    onLowered: (to) => told.push(`lowered to ${to}`),
+    onLowered: (to) => told.push(`line ${to}`),
     onRefusal: ({ status, kind, text }) => told.push(`${status} ${kind} ${text}`),
     now: () => at,
     fetch: () => Promise.resolve(answers()),
@@ -148,38 +150,87 @@ test('one that limits the rate rests as told, then takes one at a time, then mor
   // Two on their way together are one limit, and the key is in nobody's log.
   answers = () => limited({ 'retry-after': '20' });
   expect(await Promise.all([ask(), ask()])).toEqual([429, 429]);
-  expect(told).toEqual(Array(2).fill('429 rate rate limit for [KEY]'));
+  expect(told.filter((one) => one.startsWith('429'))).toEqual(
+    Array(2).fill('429 rate rate limit for [KEY]'),
+  );
+  expect(told.filter((one) => one.startsWith('line'))).toEqual(['line 9000']);
   answers = () => answer('ours');
   at += 19_000;
   expect(await ask()).toBe(429);
   expect(guard.usage().requests).toBe(2);
+  // Rested, it takes as many at once as before.
   at += 1_000;
-  expect([guard.slots(), await ask()]).toEqual([1, 200]);
-  at += 60_000;
-  expect(guard.slots()).toBe(2);
-  at += 600_000;
-  expect(guard.slots()).toBe(3);
-  // Nothing said: a minute. Three times within an hour, and it takes one less, down to one.
-  told.length = 0;
+  expect(await Promise.all([ask(), ask(), ask()])).toEqual([200, 200, 200]);
+  // Nothing said: a minute. However often, its use goes on, and the line has a floor.
   answers = () => limited();
-  for (let time = 1; time <= 9; time++) {
+  for (let time = 1; time <= 20; time++) {
     at += 61_000;
     expect(await ask()).toBe(429);
     expect(guard.restsUntil()).toBe(at + 60_000);
   }
-  expect(told.filter((one) => one.startsWith('lowered'))).toEqual(['lowered to 2', 'lowered to 1']);
-  at += 10 * 3_600_000;
-  answers = () => answer('ours');
-  expect([guard.slots(), await ask()]).toEqual([1, 200]);
-  // A later run goes on with what is left.
-  const later = createRunGuard({
+  expect(told.every((one) => /^(429 rate|line )/u.test(one))).toBe(true);
+  expect(kept.line!.to).toBe(2_500);
+  // It comes back hour by hour, never above what the list says.
+  expect(lineAt(10_000, kept, at + 59 * 60_000)).toBe(2_500);
+  expect(lineAt(10_000, kept, at + 2 * 3_600_000)).toBeCloseTo(2_756, 0);
+  expect(lineAt(10_000, kept, at + 48 * 3_600_000)).toBe(10_000);
+});
+
+test('no minute holds more than the line: requests wait their turn for it, and no longer', async () => {
+  let at = 0;
+  const sent: { at: number; took: number }[] = [];
+  const guard = createRunGuard({
     before: NO_USAGE,
     keep: () => {},
     concurrency: 3,
-    limits: kept,
+    tokensPerMinute: 1_000,
     drain: () => {},
     stop: () => {},
     now: () => at,
   });
-  expect(later.slots()).toBe(1);
+  // One clock for all who wait: it goes on by the shortest wait.
+  const waits = (ms: number) => {
+    at += ms;
+    return Promise.resolve();
+  };
+  const one = async (estimate: number, took: number) => {
+    const answered = await guard.admit(estimate, waits);
+    sent.push({ at, took });
+    at += 2_000;
+    answered(took);
+  };
+  for (let i = 0; i < 30; i++) await one(300, 300);
+  for (const { at: from } of sent) {
+    const minute = sent.filter((other) => other.at >= from && other.at < from + 60_000);
+    expect(minute.reduce((sum, { took }) => sum + took, 0)).toBeLessThanOrEqual(1_000);
+  }
+  // Three a minute: the line is used, not only kept.
+  expect(at).toBeLessThan(11 * 62_000);
+  expect(guard.usage().waitedMs).toBeGreaterThan(8 * 50_000);
+
+  // Answers that take twice what was thought teach it to count so.
+  at += 60_000;
+  for (let i = 0; i < 12; i++) await one(200, 400);
+  const last = sent.slice(-6);
+  expect(last.at(-1)!.at - last[0]!.at).toBeGreaterThanOrEqual(2 * 60_000);
+
+  // What is longer than the line goes alone; what was refused took nothing.
+  at += 60_000;
+  const before = at;
+  (await guard.admit(5_000, waits))(0);
+  expect(at).toBe(before);
+  (await guard.admit(100, waits))(100);
+  expect(at).toBe(before);
+
+  // Several at once: first come, first sent.
+  at += 60_000;
+  const order: number[] = [];
+  await Promise.all(
+    [900, 50, 900].map(async (estimate, i) => {
+      const answered = await guard.admit(estimate / 2, waits);
+      order.push(i);
+      answered(estimate);
+    }),
+  );
+  expect(order).toEqual([0, 1, 2]);
 });

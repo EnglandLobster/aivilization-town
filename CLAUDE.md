@@ -66,9 +66,9 @@ and runs, `status`, `stop`, `archive`; usage at its top): one town or several th
 program without `node_modules`, a list of one or more model backends (key by file, own concurrency,
 share of the residents, compaction and token limit), a day limit. At each day's end it checks the books, the replay and the
 ledger between towns and writes the story. A backend that limits the
-rate rests and its residents wait, limited often it takes one request fewer at once; one that refuses
+rate rests and its residents wait, and `tokensPerMinute` keeps the asking under a line; one that refuses
 the key, has no quota left, reaches its token limit or answers as another model is left for one with as
-large a share, and where there is none the run ends. Both last until `release`. Walk it without a
+large a share, and where there is none the run ends. That lasts until `release`. Walk it without a
 model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 

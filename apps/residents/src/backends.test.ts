@@ -198,7 +198,7 @@ test('a limited one is waited for where one is; only one that ended its use is l
   await expect(
     both.backends[0]!.config.client.complete({ model: 'm', messages: [], tools: [] }),
   ).rejects.toThrow();
-  expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 1]);
+  expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 3]);
   expect((await say(both.configOf('a').client, 'three')).model).toBe('cloud');
   expect((await say(both.any().client, 'four')).model).toBe('cloud');
   expect(seen.slice(1)).toEqual(['waits 60000', 'cloud three', 'cloud four']);
@@ -239,10 +239,13 @@ test('a file that leaves something out is refused', () => {
     maxTotalTokens: 1_000,
   };
   expect(parseBackends([one])).toEqual([one]);
+  const paced = { ...one, tokensPerMinute: 2_600_000 };
+  expect(parseBackends([paced])).toEqual([paced]);
   for (const wrong of [
     [],
     [{ ...one, concurrency: 0 }],
     [{ ...one, share: 0 }],
+    [{ ...one, tokensPerMinute: 0 }],
     [{ ...one, key: 'x' }],
     [one, one],
   ])

@@ -34,7 +34,8 @@ import {
  *   request any more; its residents go on at once on another that carries as much or more, the very
  *   request that was refused included: nothing had come of it. Where there is none the run ends: a
  *   small one is never left to carry the town.
- * - One that limits the rate rests a while (`runGuard.ts`), and its residents wait where they are.
+ * - One that limits the rate rests a while, and one with a line of tokens a minute is asked no
+ *   faster than that (`runGuard.ts`): its residents wait where they are, off their wakes' time.
  * - One that does not answer is left in the same way, and waited for where there is no such other.
  * - What refused or answered as another model stays stopped in later runs too, until `stopped` is
  *   taken out of the file (`live-town.mjs release`).
@@ -63,6 +64,8 @@ export type BackendSettings = {
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
   readonly maxTotalTokens: number;
+  /** Tokens it may be asked for in any minute, cached ones included; absent: as many as come. */
+  readonly tokensPerMinute?: number;
   /**
    * Several machines behind this address: the header that names the one that answered, and the
    * exact model name each answers with. Without it the answer's name is `model` itself.
@@ -71,8 +74,7 @@ export type BackendSettings = {
   /** Merged into every request to this backend, e.g. what only one's own server understands. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
 };
-/** The optional ones are the objects. */
-const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'object'>> = {
+const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'count?' | 'object?'>> = {
   name: 'text',
   endpoint: 'text',
   keyFile: 'text',
@@ -83,8 +85,9 @@ const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'object'
   compactTokens: 'count',
   hardLimitTokens: 'count',
   maxTotalTokens: 'count',
-  extraBody: 'object',
-  machines: 'object',
+  tokensPerMinute: 'count?',
+  extraBody: 'object?',
+  machines: 'object?',
 };
 
 export function parseBackends(value: unknown): readonly BackendSettings[] {
@@ -102,10 +105,11 @@ export function parseBackends(value: unknown): readonly BackendSettings[] {
       const right =
         kind === 'text'
           ? typeof given === 'string' && given !== ''
-          : kind === 'count'
-            ? Number.isSafeInteger(given) && (given as number) > 0
-            : given === undefined ||
-              (given !== null && typeof given === 'object' && !Array.isArray(given));
+          : given === undefined
+            ? kind.endsWith('?')
+            : kind === 'object?'
+              ? given !== null && typeof given === 'object' && !Array.isArray(given)
+              : Number.isSafeInteger(given) && (given as number) > 0;
       if (!right) fail(`${String(one.name)}: ${key}`);
     }
     if (one.machines !== undefined) {
@@ -141,6 +145,7 @@ export type BackendPlan = {
   readonly concurrency: number;
   readonly share: number;
   readonly maxTotalTokens?: number;
+  readonly tokensPerMinute?: number;
   readonly servedModel?: string | MachineModels;
   /** The driver's settings, its requests sent through `fetch`. */
   readonly configure: (fetch: OpenAiCompatibleFetch | undefined) => ResidentDriverConfig;
@@ -207,7 +212,7 @@ export function openBackends(input: {
   };
   const rests = (name: string) => guards.get(name)?.restsUntil();
   const backends = plans.map((plan): Backend => {
-    const { name, concurrency, share, maxTotalTokens, servedModel } = plan;
+    const { name, concurrency, share, maxTotalTokens, tokensPerMinute, servedModel } = plan;
     if (maxTotalTokens === undefined && servedModel === undefined)
       return { name, concurrency, share, config: plan.configure(input.fetch) };
     const { [name]: before } = kept.backends;
@@ -240,6 +245,7 @@ export function openBackends(input: {
       },
       now,
       ...(maxTotalTokens === undefined ? {} : { maxTotalTokens }),
+      ...(tokensPerMinute === undefined ? {} : { tokensPerMinute }),
       ...(servedModel === undefined ? {} : { servedModel }),
       onAnswer: (answer) =>
         appendFileSync(
@@ -292,20 +298,15 @@ export function openBackends(input: {
   /** The backend a resident's next wake runs on. */
   const of = (residentId: string): Backend => {
     const home = byName(kept.homes[residentId]) ?? settle(residentId);
-    if (open(home.name)) return asNow(home);
+    if (open(home.name)) return home;
     const guest = byName(guests.get(residentId));
-    if (guest !== undefined && open(guest.name)) return asNow(guest);
+    if (guest !== undefined && open(guest.name)) return guest;
     const others = heirsOf(home);
-    if (others.length === 0) return asNow(home);
+    if (others.length === 0) return home;
     const next = least(others, [...Object.values(kept.homes), ...guests.values()]);
     guests.set(residentId, next.name);
-    return asNow(next);
+    return next;
   };
-  /** With as many wakes at once as it takes now. */
-  const asNow = (one: Backend): Backend => ({
-    ...one,
-    concurrency: guards.get(one.name)?.slots() ?? one.concurrency,
-  });
   /**
    * The client of one wake, and the limits of the backend it is on: it stays where it began, waits
    * there for a rest to end, off the wake's time, and goes elsewhere only from a backend that was
@@ -343,23 +344,38 @@ export function openBackends(input: {
       complete: async (request) => {
         for (;;) {
           if (stopped.has(at.name)) at = instead(request) ?? at;
-          const until = stopped.has(at.name) ? undefined : rests(at.name);
-          if (until !== undefined) {
+          const wait = async (ms: number) => {
             request.admission?.waiting?.(true);
             try {
-              await sleep(until - now(), request.signal);
+              await sleep(ms, request.signal);
             } finally {
               request.admission?.waiting?.(false);
             }
             request.signal?.throwIfAborted();
+          };
+          const until = stopped.has(at.name) ? undefined : rests(at.name);
+          if (until !== undefined) {
+            await wait(until - now());
+            continue;
+          }
+          const answered = await guards
+            .get(at.name)!
+            .admit(estimateRequestTokens(request.messages, request.tools), wait);
+          // What it said while this one waited for its turn.
+          if (stopped.has(at.name) || rests(at.name) !== undefined) {
+            answered(0);
             continue;
           }
           try {
-            return await at.config.client.complete({ ...request, model: at.config.model });
+            const result = await at.config.client.complete({ ...request, model: at.config.model });
+            answered(result.usage && result.usage.promptTokens + result.usage.completionTokens);
+            return result;
           } catch (error) {
+            const refused = error instanceof ChatCompletionError && error.status === 429;
+            answered(refused ? 0 : undefined);
             if (request.signal?.aborted) throw error;
             // Limited: asked again here once it has rested.
-            if (error instanceof ChatCompletionError && error.status === 429) continue;
+            if (refused) continue;
             // Its own failure, or nobody is left to ask.
             if (!stopped.has(at.name) || heirsOf(at).length === 0) throw error;
           }

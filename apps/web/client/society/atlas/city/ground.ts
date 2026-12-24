@@ -270,6 +270,11 @@ const snowfield = (plan: TownPlan) =>
       vec2 at = vSpot.xz;
       float big = noise2(at * 0.021), mid = noise2(at * 0.12), fine = noise2(at * 1.7);
       vec3 snowy = mix(vec3(0.7, 0.77, 0.88), vec3(0.89, 0.92, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
+      // Close by, wind ripples and hollows show in the snow.
+      float near_ = 1.0 - smoothstep(0.05, 0.4, fwidth(at.x));
+      float ripple_ = noise2(vec2(at.x * 0.9 + at.y * 0.35, at.y * 0.34 - at.x * 0.1)) * 0.6 + noise2(at * 2.3) * 0.4;
+      snowy *= 1.0 - near_ * 0.24 * (1.0 - smoothstep(0.2, 0.62, ripple_));
+      snowy += near_ * 0.35 * step(0.9965, hash21(floor(at * 9.0)));
       // Beyond the last gardens the country lies in fields: rows of stubble, ploughland, plain snow.
       float v0 = (-at.x * 0.34 + at.y * 0.94) / 52.0;
       vec2 cell = vec2(((at.x - 9.0 * sin(v0 * 1.9)) * 0.94 + at.y * 0.34) / 74.0, v0);

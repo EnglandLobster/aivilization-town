@@ -142,9 +142,37 @@ export class Stage {
     this.stand(new Scatter(dressing.wild, [plain(bareTree())], true, 0));
     for (const [w, list] of dressing.garlands)
       this.stand(new Scatter(list, [plain(garland(w))], false));
-    dressing.trees.forEach((list, i) =>
-      this.stand(new Scatter(list, [{ ...plain(spruce(i)), from: 1.9 }, plain(spruce(i, true))])),
-    );
+    // Each third of the firs is a kind of its own and is split again once the real trees are here.
+    dressing.trees.forEach((list, i) => {
+      const kinds = firs[i]!;
+      kinds.forEach(([id, tall], k) => {
+        const mine = list.filter((_, n) => n % kinds.length === k);
+        const layer = this.stand(
+          new Scatter(mine, [{ ...plain(spruce(i)), from: 1.9 }, plain(spruce(i, true))]),
+        );
+        void thing('nature', id, false).then((pair) => {
+          if (!pair || !this.alive) return;
+          // Stands are given by height, delivered trees have their own.
+          resize(pair.near, 1 / tall);
+          layer.dress([
+            { ...plain(pair.near), from: 8 },
+            { ...plain(spruce(i)), from: 1.9 },
+            plain(spruce(i, true)),
+          ]);
+          this.shadowAt.x = 1e9;
+        });
+      });
+    });
+    for (const [id, list] of dressing.wilds) {
+      const layer = this.stand(new Scatter(list, [], false));
+      void thing('nature', id, false).then((pair) => {
+        if (!pair || !this.alive) return;
+        layer.dress([
+          { ...plain(pair.near), from: 11 },
+          { ...plain(pair.far), from: 1.6 },
+        ]);
+      });
+    }
     for (const [id, list] of dressing.things) {
       const simple = simpler[id]?.();
       const layer = this.stand(new Scatter(list, simple ? [plain(simple)] : [], !small.has(id)));
@@ -593,6 +621,26 @@ export class Stage {
 }
 const widest = 430;
 const tone = new Color();
+/** The firs of the nature pack with their height in metres. */
+const firs = [
+  [
+    ['pine_spruce_tall', 12.2],
+    ['pine_young', 3.9],
+  ],
+  [
+    ['pine_spruce_pyramid', 9.2],
+    ['pine_scots', 11.1],
+  ],
+  [
+    ['pine_fir_wide', 7.6],
+    ['pine_snow_bend', 8.6],
+  ],
+] as const;
+/** The same shape at another scale, leaving what others share of it alone. */
+function resize(geometry: BufferGeometry, k: number) {
+  geometry.setAttribute('position', geometry.getAttribute('position').clone());
+  geometry.scale(k, k, k);
+}
 /** What stands in for a piece of street furniture, and for all of them from far away. */
 const simpler: Record<string, () => BufferGeometry> = {
   lamp_classic: lampPost,

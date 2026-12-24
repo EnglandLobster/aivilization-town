@@ -41,7 +41,7 @@ export function spruce(kind: number, plain = false): BufferGeometry {
     const r = 0.25 - (0.17 * i) / tiers + (kind === 2 ? 0.05 : 0),
       y = 0.12 + (0.62 * i) / tiers;
     s.lathe(i % 2 ? '#21503c' : '#1b4334', 0, y, 0, r, 0, 0.4, 7, {}, i + kind);
-    s.lathe('#dbe6f4', 0.01, y + 0.13, 0, r * 0.66, 0, 0.275, 7, {}, i + kind + 0.4);
+    s.lathe('#dbe6f4', 0.01, y + 0.085, 0, r * 0.8, 0, 0.325, 7, {}, i + kind + 0.4);
   }
   return s.build();
 }
@@ -156,11 +156,21 @@ export type Dressing = {
   readonly bare: readonly Stand[];
   /** Bare trees out in the fields, where nobody hangs lights. */
   readonly wild: readonly Stand[];
+  /** Pieces of the nature pack, by their name there. */
+  readonly wilds: ReadonlyMap<string, readonly Stand[]>;
   /** Cars, wagons and vans at the kerb. */
   readonly parked: readonly (readonly Stand[])[];
   readonly spill: readonly Lamp[];
 };
 
+const shrubs = [
+  'shrub_snow_ball',
+  'shrub_berry',
+  'shrub_evergreen',
+  'grass_snow',
+  'veggie_bed',
+  'fruit_tree_apple',
+];
 const furniture = [
   'bench',
   'bench',
@@ -199,6 +209,7 @@ export function furnish(
   const bare: Stand[] = [],
     wild: Stand[] = [],
     trees: Stand[][] = [[], [], []];
+  const wilds = new Map<string, Stand[]>();
   const garlands = new Map<number, Stand[]>();
   const spill: Lamp[] = [];
   const glow: [number, number, number] = [1.5, 0.78, 0.3];
@@ -424,6 +435,33 @@ export function furnish(
         };
         if (clear(p, 1.6)) trees[i % 3]!.push({ ...p, angle: rand() * 6, size: 8 + rand() * 7 });
       }
+  // What grows and lies about: shrubs in the yards, reeds on the banks, hay and rocks in the country.
+  const grow = (id: string, p: P, size = 1) =>
+    wilds.set(id, [
+      ...(wilds.get(id) ?? []),
+      { ...p, y: height(p.x, p.z), angle: rand() * 6, size },
+    ]);
+  for (let i = 0; i < 1500; i++) {
+    const p = { x: (rand() - 0.5) * plan.core.w, z: (rand() - 0.5) * plan.core.d };
+    if (clear(p, 1.2)) grow(shrubs[Math.floor(rand() * shrubs.length)]!, p, 0.8 + rand() * 0.6);
+  }
+  if (plan.river)
+    for (let i = 0; i < 420; i++) {
+      const { line, width } = plan.river,
+        p = line.sample(
+          rand() * line.length,
+          (rand() < 0.5 ? 1 : -1) * (width / 2 + 1.8 + rand() * 2.5),
+        );
+      if (Math.abs(p.x) < 900) grow(rand() < 0.7 ? 'reeds' : 'rock_cluster', p, 0.8 + rand() * 0.7);
+    }
+  for (let i = 0; i < 520; i++) {
+    const a = rand() * Math.PI * 2,
+      r = 330 + rand() * 520,
+      p = { x: Math.sin(a) * r, z: Math.cos(a) * r * 0.9 };
+    if (inTown(p) || !clear(p, 2)) continue;
+    if (woods(p.x, p.z) < 0.5) grow('haystack', p, 1 + rand() * 0.5);
+    else grow(rand() < 0.5 ? 'rock_crag' : 'rock_boulder', p, 1 + rand() * 1.6);
+  }
   // Light falls out of the shops onto the pavement.
   for (const lot of plan.lots) {
     const shop = !['house', 'works'].includes(lot.building.role ?? '') && lot.building.floors < 9;
@@ -434,7 +472,7 @@ export function furnish(
       color: shop ? [0.95, 0.5, 0.2] : [0.45, 0.24, 0.1],
     });
   }
-  return { things, garlands, trees, bare, wild, parked, spill };
+  return { things, garlands, trees, bare, wild, wilds, parked, spill };
 }
 
 /** Fields under snow, quarries and pits: how the land around the town is used. */

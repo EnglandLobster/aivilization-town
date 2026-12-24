@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import {
   createRunGuard,
+  NO_LIMITS,
   NO_USAGE,
   refusalKind,
   tokensOf,
@@ -116,10 +117,11 @@ test('a refusal is told apart by its words, not by its status alone', () => {
     expect([text, refusalKind(status, text)]).toEqual([text, kind]);
 });
 
-test('one that limits the rate rests as told, then takes one at a time, then more; the fifth time ends it', async () => {
+test('one that limits the rate rests as told, then takes one at a time, then more; limited often, it takes one less', async () => {
   let at = 1_000_000;
   let answers = () => answer('ours');
   const told: string[] = [];
+  let kept = NO_LIMITS;
   const guard = createRunGuard({
     before: NO_USAGE,
     keep: () => {},
@@ -127,6 +129,8 @@ test('one that limits the rate rests as told, then takes one at a time, then mor
     servedModel: 'ours',
     drain: () => {},
     stop: (reason) => told.push(reason),
+    keepLimits: (limits) => (kept = limits),
+    onLowered: (to) => told.push(`lowered to ${to}`),
     onRefusal: ({ status, kind, text }) => told.push(`${status} ${kind} ${text}`),
     now: () => at,
     fetch: () => Promise.resolve(answers()),
@@ -155,13 +159,27 @@ test('one that limits the rate rests as told, then takes one at a time, then mor
   expect(guard.slots()).toBe(2);
   at += 600_000;
   expect(guard.slots()).toBe(3);
-  // Nothing said: a minute.
+  // Nothing said: a minute. Three times within an hour, and it takes one less, down to one.
+  told.length = 0;
   answers = () => limited();
-  for (let time = 2; time <= 4; time++) {
+  for (let time = 1; time <= 9; time++) {
+    at += 61_000;
     expect(await ask()).toBe(429);
     expect(guard.restsUntil()).toBe(at + 60_000);
-    at += 61_000;
   }
-  await expect(ask()).rejects.toThrow('rate-limited');
-  expect(told.at(-1)).toBe('rate-limited:5-times-in-an-hour');
+  expect(told.filter((one) => one.startsWith('lowered'))).toEqual(['lowered to 2', 'lowered to 1']);
+  at += 10 * 3_600_000;
+  answers = () => answer('ours');
+  expect([guard.slots(), await ask()]).toEqual([1, 200]);
+  // A later run goes on with what is left.
+  const later = createRunGuard({
+    before: NO_USAGE,
+    keep: () => {},
+    concurrency: 3,
+    limits: kept,
+    drain: () => {},
+    stop: () => {},
+    now: () => at,
+  });
+  expect(later.slots()).toBe(1);
 });

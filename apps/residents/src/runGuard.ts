@@ -14,7 +14,8 @@ import { estimateTokens } from './brainInput/tokens';
  * - An answer about access or a spent quota ends its use: asking again would not help.
  * - An answer about the rate rests it, for as long as the server says or a minute, and then it is
  *   asked by one request at a time, by two a minute later, and so on up to its concurrency. Rested
- *   `LIMITS_TO_STOP` times within an hour, its use ends too.
+ *   `LIMITS_TO_LOWER` times within an hour, its concurrency is one less from then on, down to one:
+ *   it never goes up again by itself (`live-town.mjs release`).
  */
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
@@ -25,7 +26,7 @@ const REST_MS = 60_000;
 /** How long each request more at once waits after a rest. */
 const RAMP_MS = 60_000;
 const HOUR_MS = 3_600_000;
-const LIMITS_TO_STOP = 5;
+const LIMITS_TO_LOWER = 3;
 
 /** Why a server would not answer: who asks, what is left to them, or how often they ask. */
 export type RefusalKind = 'access' | 'quota' | 'rate';
@@ -36,8 +37,15 @@ export type ProviderRefusal = {
   /** The server's own words, without the key. */
   readonly text: string;
 };
-/** How a server has limited the rate: when, within the last hour, and until when it rests. */
-export type RateLimits = { readonly at: readonly number[]; readonly restUntil: number };
+/**
+ * How a server has limited the rate: when, within the last hour and since the concurrency was last
+ * lowered; until when it rests; and each time the concurrency was lowered, to how many.
+ */
+export type RateLimits = {
+  readonly at: readonly number[];
+  readonly restUntil: number;
+  readonly lowered?: readonly { readonly at: string; readonly to: number }[];
+};
 export const NO_LIMITS: RateLimits = { at: [], restUntil: 0 };
 
 /** Several machines behind one address: the header that says which one answered, and its model. */
@@ -139,6 +147,8 @@ export function createRunGuard(input: {
   readonly keepLimits?: (limits: RateLimits) => void;
   /** Hears of every refusal, in the server's words. */
   readonly onRefusal?: (refusal: ProviderRefusal) => void;
+  /** It limits the rate too often: from now on it takes this many at once. */
+  readonly onLowered?: (to: number) => void;
   readonly now?: () => number;
   /** Hears of every answer that counts. */
   readonly onAnswer?: (answer: ServedAnswer) => void;
@@ -191,13 +201,12 @@ export function createRunGuard(input: {
     if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
   const restsUntil = () => (limits.restUntil > now() ? limits.restUntil : undefined);
+  /** Its concurrency, or what is left of it. */
+  const most = () => Math.min(input.concurrency, limits.lowered?.at(-1)?.to ?? Infinity);
   const slots = () =>
     limits.restUntil === 0
-      ? input.concurrency
-      : Math.min(
-          input.concurrency,
-          1 + Math.max(0, Math.floor((now() - limits.restUntil) / RAMP_MS)),
-        );
+      ? most()
+      : Math.min(most(), 1 + Math.max(0, Math.floor((now() - limits.restUntil) / RAMP_MS)));
   const letIn = () => {
     while (waiting.length > 0 && busy < slots()) {
       busy += 1;
@@ -223,7 +232,7 @@ export function createRunGuard(input: {
       if (signal?.aborted) leave();
     });
   };
-  /** Not to be asked again by whoever asked: they go elsewhere or wait for the rest to end. */
+  /** Not to be asked again by whoever asked before the rest has ended. */
   const resting = (text: string) =>
     new Response(text, { status: 429, headers: { 'x-should-retry': 'false' } });
   const limited = (sentAt: number, stated: number | undefined) => {
@@ -231,13 +240,15 @@ export function createRunGuard(input: {
     // Those sent before the server first said so are one with it.
     const again = sentAt > limitedAt;
     if (again) limitedAt = now();
-    limits = {
-      restUntil,
-      at: [...limits.at, ...(again ? [now()] : [])].filter((at) => at > now() - HOUR_MS),
-    };
+    const at = [...limits.at, ...(again ? [now()] : [])].filter((one) => one > now() - HOUR_MS);
+    const often = at.length >= LIMITS_TO_LOWER;
+    limits = { ...limits, restUntil, at: often ? [] : at };
+    if (often && most() > 1) {
+      const lowered = { at: new Date(now()).toISOString(), to: most() - 1 };
+      limits = { ...limits, lowered: [...(limits.lowered ?? []), lowered] };
+      input.onLowered?.(lowered.to);
+    }
     input.keepLimits?.(limits);
-    if (limits.at.length >= LIMITS_TO_STOP)
-      throw halt(`rate-limited:${LIMITS_TO_STOP}-times-in-an-hour`);
   };
   save({});
   if (halted === undefined) near();

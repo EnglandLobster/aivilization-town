@@ -182,6 +182,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     ? parseBackends(JSON.parse(readFileSync(backendsFile!, 'utf8'))).map((one) => ({
         name: one.name,
         concurrency: one.concurrency,
+        share: one.share,
         maxTotalTokens: one.maxTotalTokens,
         servedModel: one.machines ?? one.model,
         configure: configure({}, backendEnvironment(one)),
@@ -190,6 +191,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
         {
           name: 'model',
           concurrency: integer(values.concurrency, 1, MAX_RUN_CONCURRENCY),
+          share: 1,
           ...(values.brain !== undefined || !totalTokens
             ? {}
             : { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) }),
@@ -207,6 +209,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     },
     onStopped: (backend, reason) => print({ backend, status: 'backend-stopped', reason }),
     onRefusal: (backend, refusal) => print({ backend, status: 'backend-refused', refusal }),
+    onLowered: (backend, concurrency) => print({ backend, status: 'backend-lowered', concurrency }),
   });
   const { config } = pool.backends[0]!;
   const concurrency = plans.reduce((sum, one) => sum + one.concurrency, 0);
@@ -295,7 +298,7 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
       ? new CalmHabitAutopilotTracker(run.calmHabitAutopilot)
       : undefined;
   const askWhoeverIsOutside = async () => {
-    const asked = pool.any().config;
+    const asked = pool.any();
     const outsiders = await askOutsiders({
       runtime,
       populationLimit: populationLimitOf(

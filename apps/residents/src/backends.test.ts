@@ -19,16 +19,17 @@ const people = Array.from({ length: 21 }, (_, i) => `r${String(i).padStart(2, '0
 const good = (model: string) => () =>
   new Response(JSON.stringify({ model, usage: { prompt_tokens: 900, completion_tokens: 100 } }));
 
-function pool(slots: Record<string, number>, root = mkdtempSync(join(tmpdir(), 'backends-'))) {
+function pool(shares: Record<string, number>, root = mkdtempSync(join(tmpdir(), 'backends-'))) {
   if (!roots.includes(root)) roots.push(root);
   const told: string[] = [];
   const answers: Record<string, () => Response> = {};
   const sends: Record<string, OpenAiCompatibleFetch> = {};
   const opened = openBackends({
     root,
-    plans: Object.entries(slots).map(([name, concurrency]) => ({
+    plans: Object.entries(shares).map(([name, share]) => ({
       name,
-      concurrency,
+      concurrency: 2,
+      share,
       servedModel: name,
       maxTotalTokens: 100_000,
       configure: (fetch) => {
@@ -47,7 +48,7 @@ function pool(slots: Record<string, number>, root = mkdtempSync(join(tmpdir(), '
 }
 const count = (names: string[], name: string) => names.filter((one) => one === name).length;
 
-test('homes follow the slots, last across runs, and make room for a backend that comes later', () => {
+test('homes follow the shares in the list, last across runs, and make room for a backend that comes later', () => {
   const alone = pool({ own: 4 });
   alone.opened.settle(people);
   expect(count(alone.homes(), 'own')).toBe(21);
@@ -57,6 +58,12 @@ test('homes follow the slots, last across runs, and make room for a backend that
   const again = pool({ own: 4, cloud: 3 }, alone.root);
   again.opened.settle(people);
   expect(again.homes()).toEqual(both.homes());
+  // The list says otherwise now: only so many move, and nobody the other way.
+  const few = pool({ own: 1, cloud: 9 }, alone.root);
+  few.opened.settle(people);
+  expect([count(few.homes(), 'own'), count(few.homes(), 'cloud')]).toEqual([3, 18]);
+  const was = both.homes();
+  expect(few.homes().every((home, i) => home === 'cloud' || was[i] === 'own')).toBe(true);
 });
 
 test('one that refuses is asked nothing more, in later runs neither, until it is released', async () => {
@@ -101,80 +108,87 @@ test('one that refuses is asked nothing more, in later runs neither, until it is
   ]);
 });
 
-test('a wake goes on elsewhere with the very request that was limited, and waits where it is alone', async () => {
+test('a limited one is waited for where one is; only one that ended its use is left', async () => {
   let at = 1_000_000;
   const root = mkdtempSync(join(tmpdir(), 'backends-'));
   roots.push(root);
-  const limits = new Set<string>();
+  const refuses = new Map<string, Response>();
   const seen: string[] = [];
-  const open = (names: readonly string[]) =>
-    openBackends({
-      root,
-      plans: names.map((name) => ({
-        name,
-        concurrency: 3,
-        servedModel: name,
-        configure: (fetch) => ({
-          kind: 'agent',
-          model: name,
-          client: createChatCompletionClient({ endpoint: `http://${name}.test/v1`, fetch: fetch! }),
-        }),
-      })),
-      drain: (reason) => seen.push(`drain ${reason}`),
-      stop: (reason) => seen.push(`stop ${reason}`),
-      now: () => at,
-      sleep: (ms) => {
-        seen.push(`waits ${ms}`);
-        at += ms;
-        limits.clear();
-        return Promise.resolve();
-      },
-      fetch: (url, init) => {
-        const name = new URL(url as string).hostname.replace('.test', '');
-        const { messages } = JSON.parse(init!.body as string) as {
-          messages: { content: string }[];
-        };
-        seen.push(`${name} ${messages[0]!.content}`);
-        return Promise.resolve(
-          limits.has(name)
-            ? new Response('Requests rate limit exceeded', { status: 429 })
-            : new Response(
-                JSON.stringify({
-                  model: name,
-                  choices: [{ finish_reason: 'stop', message: { content: 'ok' } }],
-                  usage: { prompt_tokens: 9, completion_tokens: 1 },
-                }),
-              ),
-        );
-      },
-    });
+  const both = openBackends({
+    root,
+    plans: ['cloud', 'own'].map((name) => ({
+      name,
+      concurrency: 3,
+      share: 1,
+      servedModel: name,
+      configure: (fetch) => ({
+        kind: 'agent',
+        model: name,
+        client: createChatCompletionClient({ endpoint: `http://${name}.test/v1`, fetch: fetch! }),
+      }),
+    })),
+    drain: (reason) => seen.push(`drain ${reason}`),
+    stop: (reason) => seen.push(`stop ${reason}`),
+    now: () => at,
+    sleep: (ms) => {
+      seen.push(`waits ${ms}`);
+      at += ms;
+      return Promise.resolve();
+    },
+    fetch: (url, init) => {
+      const name = new URL(url as string).hostname.replace('.test', '');
+      const { messages } = JSON.parse(init!.body as string) as {
+        messages: { content: string }[];
+      };
+      seen.push(`${name} ${messages[0]!.content}`);
+      const refusal = refuses.get(name);
+      refuses.delete(name);
+      return Promise.resolve(
+        refusal ??
+          new Response(
+            JSON.stringify({
+              model: name,
+              choices: [{ finish_reason: 'stop', message: { content: 'ok' } }],
+              usage: { prompt_tokens: 9, completion_tokens: 1 },
+            }),
+          ),
+      );
+    },
+  });
   const say = (client: ChatCompletionClient, content: string) =>
     client.complete({ model: 'whatever', messages: [{ role: 'user', content }], tools: [] });
-  const both = open(['cloud', 'own']);
   both.settle(['a', 'b']);
   const { client } = both.configOf('a');
   await say(client, 'one');
-  limits.add('cloud');
-  expect((await say(client, 'two')).model).toBe('own');
-  await say(client, 'three');
-  expect(seen).toEqual(['cloud one', 'cloud two', 'own two', 'own three']);
-  // The next wakes of its people begin elsewhere, and at home again once it has rested.
-  expect(both.of('a').name).toBe('own');
-  at += 60_000;
-  limits.clear();
-  expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 1]);
+  const limited = () => new Response('Requests rate limit exceeded', { status: 429 });
+  refuses.set('cloud', limited());
+  expect((await say(client, 'two')).model).toBe('cloud');
+  expect(seen).toEqual(['cloud one', 'cloud two', 'waits 60000', 'cloud two']);
 
+  // While it rests its people's next wakes, and the questions nobody asks, are still its own.
   seen.length = 0;
-  const alone = open(['cloud']);
-  alone.settle(['a']);
-  limits.add('cloud');
-  expect((await say(alone.configOf('a').client, 'four')).model).toBe('cloud');
-  expect(seen).toEqual(['cloud four', 'waits 60000', 'cloud four']);
+  refuses.set('cloud', limited());
+  await expect(
+    both.backends[0]!.config.client.complete({ model: 'm', messages: [], tools: [] }),
+  ).rejects.toThrow();
+  expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 1]);
+  expect((await say(both.configOf('a').client, 'three')).model).toBe('cloud');
+  expect((await say(both.any().client, 'four')).model).toBe('cloud');
+  expect(seen.slice(1)).toEqual(['waits 60000', 'cloud three', 'cloud four']);
+
+  // No quota is left: the very request goes to the other one, and so do all after it.
+  seen.length = 0;
+  refuses.set('cloud', new Response('quota has been exhausted', { status: 429 }));
+  expect((await say(client, 'five')).model).toBe('own');
+  expect(seen).toEqual(['cloud five', 'own five']);
+  expect(both.of('a').name).toBe('own');
 });
 
-test('one that is silent is left while there is another, and waited for while there is none', async () => {
+test('one that is silent is left for another that carries as much, and for no smaller one', async () => {
   for (const [slots, told] of [
     [{ own: 1, cloud: 1 }, ['own not-answering']],
+    [{ own: 1, cloud: 9 }, ['own not-answering']],
+    [{ own: 9, cloud: 1 }, []],
     [{ own: 1 }, []],
   ] as const) {
     const { ask, answers, told: said } = pool({ ...slots });
@@ -191,12 +205,19 @@ test('a file that leaves something out is refused', () => {
     keyFile: '/k',
     model: 'm',
     concurrency: 4,
+    share: 1,
     contextWindowTokens: 131_072,
     compactTokens: 48_000,
     hardLimitTokens: 64_000,
     maxTotalTokens: 1_000,
   };
   expect(parseBackends([one])).toEqual([one]);
-  for (const wrong of [[], [{ ...one, concurrency: 0 }], [{ ...one, key: 'x' }], [one, one]])
+  for (const wrong of [
+    [],
+    [{ ...one, concurrency: 0 }],
+    [{ ...one, share: 0 }],
+    [{ ...one, key: 'x' }],
+    [one, one],
+  ])
     expect(() => parseBackends(wrong)).toThrow('invalid backends');
 });

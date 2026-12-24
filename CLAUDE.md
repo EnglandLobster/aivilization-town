@@ -64,10 +64,11 @@ pnpm residents --help
 A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`start` prepares
 and runs, `status`, `stop`, `archive`; usage at its top): one town or several that trade (`--towns 3`),
 program without `node_modules`, a list of one or more model backends (key by file, own concurrency,
-compaction and token limit), a day limit. At each day's end it checks the books, the replay and the
+share of the residents, compaction and token limit), a day limit. At each day's end it checks the books, the replay and the
 ledger between towns and writes the story. A backend that limits the
-rate rests and comes back; one that refuses the key, has no quota left or answers as another model is
-left, in later starts too, until `release`; with none left the run ends. Walk it without a
+rate rests and its residents wait, limited often it takes one request fewer at once; one that refuses
+the key, has no quota left or answers as another model is left for the others, in later starts too.
+Both last until `release`; with none left the run ends. Walk it without a
 model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 

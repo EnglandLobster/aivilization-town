@@ -9,7 +9,7 @@
 //                                      [--thinking on|off]   (prepares first where nothing is yet)
 //   node scripts/live-town.mjs status  --dir DIR
 //   node scripts/live-town.mjs stop    --dir DIR      (running wakes finish first; start goes on)
-//   node scripts/live-town.mjs release --dir DIR --backend NAME   (asks again one that was stopped)
+//   node scripts/live-town.mjs release --dir DIR --backend NAME   (asks again one that was stopped or slowed)
 //   node scripts/live-town.mjs archive --dir DIR --to FILE.tar.zst
 //
 // The town stops at the end of each day: its books and the replay from the first commit are checked,
@@ -19,15 +19,17 @@
 // DIR holds `program/` (the CLI in one piece, without node_modules, and this script), `town/` (one
 // town, or several under `town/towns/`), `run.log`, `days.jsonl` (what each check found) and
 // `story/` (start at 目录.md; written new each day).
-// FILE lists the model backends, one or several, all of the same model; each resident lives on one:
+// FILE lists the model backends, one or several, all of the same model; each resident lives on one,
+// so many on each as its `share` says beside the others' (9 and 1: nine in ten, and one):
 //   [{ "name": "own", "endpoint": "http://HOST:PORT/v1", "keyFile": "/path/key", "model": "NAME",
-//      "concurrency": 4, "contextWindowTokens": 131072, "compactTokens": 48000,
+//      "concurrency": 4, "share": 1, "contextWindowTokens": 131072, "compactTokens": 48000,
 //      "hardLimitTokens": 64000, "maxTotalTokens": 50000000,
 //      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
 // An address with several machines behind it names them: "machines": { "header": "x-backend",
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
-// One that limits the rate rests and its residents think elsewhere meanwhile; one that refuses the key
-// or says its quota is spent is stopped, and stays so in later starts until it is released.
+// One that limits the rate rests, its residents wait, and limited often it is asked by one fewer at
+// once from then on; one that refuses the key or says its quota is spent is stopped and its residents
+// go to the others. Both stay so in later starts until it is released.
 // A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -120,6 +122,7 @@ const lastingStop = (one) =>
 const REFUSED = { access: '不认密钥', quota: '额度用尽', rate: '限流' };
 /** How a backend stands with its server: resting, limited lately, and the last refusals. */
 const refusals = ({ limits, refusals: said = [] }) => [
+  ...(limits?.lowered ?? []).map(({ at, to }) => `  ${at} 反复限流，并发降到 ${to}`),
   ...(limits?.restUntil > Date.now()
     ? [`  限流，歇到 ${new Date(limits.restUntil).toISOString()}`]
     : []),
@@ -340,7 +343,7 @@ async function start() {
     `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；${backends
       .map(
         (one) =>
-          `${one.name} ${stopped(one) ? `停用着（${stopped(one).why}）` : `并发 ${one.concurrency}、上限 ${one.maxTotalTokens}`}`,
+          `${one.name} ${stopped(one) ? `停用着（${stopped(one).why}）` : `分到 ${one.share} 份居民、并发 ${one.concurrency}、上限 ${one.maxTotalTokens}`}`,
       )
       .join('；')}\n`,
   );
@@ -434,22 +437,32 @@ function status() {
   const hours = (latest - from) / 3_600_000;
   let tokens = 0;
   let requests = 0;
+  const split = [];
   for (const [name, { usage, stopped, ...rest }] of Object.entries(now)) {
     const before = began?.used[name]?.usage;
     const since = (field) => usage[field] - (before?.[field] ?? 0);
     tokens += total(usage) - (before === undefined ? 0 : total(before));
     requests += since('requests');
+    split.push([name, since('answered')]);
+    const limited = (rest.refusals ?? []).filter(
+      (one) => one.kind === 'rate' && Date.parse(one.at) >= from,
+    ).length;
     const { endpoint, maxTotalTokens } = began?.backends.find((one) => one.name === name) ?? {};
     const { wakes, took } = hosts.get(endpoint && new URL(endpoint).host) ?? { wakes: 0, took: [] };
     took.sort((a, b) => a - b);
     const second = (share) => ((took[Math.floor(took.length * share)] ?? 0) / 1000).toFixed(1);
     told.push(
       `【${name}】${stopped === undefined ? '' : `已停用（${stopped.at}：${stopped.why}）；`}共请求 ${usage.requests}，总 token ${total(usage)}${maxTotalTokens ? `，上限 ${maxTotalTokens}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
-      `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
+      `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内；被限流 ${limited} 次`,
       ...machines(name, from),
       ...refusals(rest),
     );
   }
+  const answered = split.reduce((sum, [, many]) => sum + many, 0);
+  if (answered > 0)
+    told.push(
+      `这一次谁答的：${split.map(([name, many]) => `${name} ${many} 次，占 ${((100 * many) / answered).toFixed(1)}%`).join('；')}`,
+    );
   if (began !== undefined && at > began.clock) {
     const days = (at - began.clock) / DAY_MS;
     told.push(
@@ -473,14 +486,17 @@ function release() {
   const name = need('backend');
   const file = join(town, 'llm-backends.json');
   const kept = json(file);
-  if (kept.backends[name]?.stopped === undefined) fail(`${name} is not stopped`);
-  const { stopped, limits: _limits, ...rest } = kept.backends[name];
+  const { stopped, limits, ...rest } = kept.backends[name] ?? {};
+  if (stopped === undefined && limits?.lowered === undefined)
+    fail(`${name} is neither stopped nor slowed`);
   writeFileSync(
     file,
     `${JSON.stringify({ ...kept, backends: { ...kept.backends, [name]: rest } }, null, 2)}\n`,
     { mode: 0o600 },
   );
-  process.stdout.write(`${name} 放开了（停用于 ${stopped.at}：${stopped.why}）\n`);
+  process.stdout.write(
+    `${name} 放开了（${stopped === undefined ? `并发降到过 ${limits.lowered.at(-1).to}` : `停用于 ${stopped.at}：${stopped.why}`}）\n`,
+  );
 }
 
 function archive() {

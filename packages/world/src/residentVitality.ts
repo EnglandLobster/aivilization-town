@@ -6,7 +6,6 @@ import {
 } from '@aivilization/sim-core';
 import {
   assertResidentVitalityPolicy,
-  residentBodyCapable,
   residentBodyDead,
   residentDeathCause,
   type ResidentDeathCause,
@@ -57,11 +56,6 @@ export function applyResidentVitalityProjection(
   return { ...w, residentVitality: { policy: structuredClone(e.payload.policy) } };
 }
 
-/** Whether this body may work now (paid work, production, construction). */
-export function worldBodyCapable(w: WorldProjection, health: number): boolean {
-  return residentBodyCapable(health, w.residentVitality?.policy);
-}
-
 /** Living residents whose health has reached 0: due to die at the current instant, by ID. */
 export function residentsDueToDie(w: WorldProjection): string[] {
   if (!w.residentVitality) return [];
@@ -98,9 +92,6 @@ function commerceEndedByGoing(w: WorldProjection, id: string): CommerceCommand[]
           !(o.counter === true && (o.shelf ?? 0) > 0),
       )
       .map((o) => ({ type: 'offers.withdraw' as const, id: o.id, expectedRevision: o.revision })),
-    ...byId(s.requests)
-      .filter((r) => !r.closed && r.requesterId === id)
-      .map((r) => ({ type: 'payments.cancel' as const, id: r.id, expectedRevision: r.revision })),
     ...byId(s.orders)
       .filter(
         (o) =>

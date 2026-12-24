@@ -1,8 +1,6 @@
-import { assertEnterpriseControlState } from './control';
 import type { ResourceControl } from '@aivilization/authority';
 import type { Inventory } from '@aivilization/economy';
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
-import { assertProductionEmployment, type ProductionEmploymentState } from './productionEmployment';
 import {
   assertEarnedPayrollState,
   earnedPayrollArrears,
@@ -89,8 +87,6 @@ export type EnterpriseOperatingPolicy = {
  * money deliberately remain outside this boundary.
  */
 export type EnterpriseState = {
-  /** Explicit management handover only; never replaces capital shares or employee identity. */
-  readonly control?: ResourceControl;
   readonly enterpriseId: string;
   readonly name: string;
   readonly ownerAgentId: AgentId;
@@ -140,7 +136,6 @@ export type EnterpriseState = {
   readonly wageArrears?: number;
   /** Explicit new mode only. Creditor claims survive membership changes and are not inferred for old snapshots. */
   readonly earnedPayroll?: EarnedPayrollState;
-  readonly productionEmployment?: ProductionEmploymentState;
   /**
    * The firm's own place of business: where its people work and its counters stand. Recorded
    * at founding; absent on firms founded before it (they work at any workplace, as before).
@@ -305,8 +300,6 @@ export function assertValidEnterpriseOperatingPolicy(policy: EnterpriseOperating
 }
 
 export function assertValidEnterpriseState(state: EnterpriseState): void {
-  assertEnterpriseControlState(state);
-  if (state.productionEmployment) assertProductionEmployment(state.productionEmployment);
   if (state.earnedPayroll) {
     assertEarnedPayrollState(state.earnedPayroll);
     if (state.wageArrears !== earnedPayrollArrears(state.earnedPayroll))

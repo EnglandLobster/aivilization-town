@@ -1,8 +1,4 @@
 import { floorCents } from '@aivilization/economy';
-import { applyPremisesProjection } from './premises';
-import type { PrincipalCollectivePort } from '../principalCollectivePort';
-import { applyMaterialsProjection } from './materials';
-import { applyWorldPrincipalControl } from '../resourcePrincipals';
 import { applyPublicHousingActivation, applyApprovedHousing } from '../publicHousing';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -28,7 +24,6 @@ import { applyPublicPayment } from '../publicPayment';
 import { applyPublicBankAction, officeActRestoration, standingSetting } from '../publicOffices';
 import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
-import { readW2bProjection, writeW2bProjection } from '../w2bSidecar';
 import { applyStateOwnedGovernanceTerms } from '../stateOwned';
 import { writeTownRule } from '../townRules';
 import { applyLogisticsAction } from '../residentLogistics';
@@ -36,7 +31,6 @@ import { applyLogisticsAction } from '../residentLogistics';
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
   e: WorldEvent,
-  collective?: PrincipalCollectivePort,
 ): WorldProjection | undefined {
   const activation = applyPublicHousingActivation(w, e) ?? applyPublicEmploymentActivation(w, e);
   if (activation) return activation;
@@ -75,9 +69,6 @@ export function applyResidentPublicGovernanceProjection(
   if (
     !executes &&
     (second ||
-      e.payload.materialCommit ||
-      e.payload.premisesCommit ||
-      e.payload.principalChange ||
       e.payload.policyChange ||
       e.payload.employmentChange ||
       e.payload.housingChange ||
@@ -163,13 +154,7 @@ export function applyResidentPublicGovernanceProjection(
         if (!office) throw Error('public-office-notice-holder-mismatch');
         const checks = officeChecksOf(office.policy);
         if (!checks) throw Error('public-office-notice-checks-missing');
-        const context = publicOfficeActContext(
-          {
-            projection: w,
-            ...(collective?.members ? { memberCollectives: collective.members } : {}),
-          },
-          pending.holderId,
-        );
+        const context = publicOfficeActContext({ projection: w }, pending.holderId);
         if (officePaymentBenefitsHolder(pending.holderId, pending.action.recipient, context))
           throw Error('public-office-notice-beneficiary-mismatch');
         const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
@@ -216,12 +201,6 @@ export function applyResidentPublicGovernanceProjection(
     }
     const actorId = 'actorId' in first ? first.actorId : (p?.authorId ?? '');
     const effectSecond = act ? undefined : second;
-    if (e.payload.premisesCommit && p?.action.kind !== 'manage-resource')
-      throw Error('unapproved-public-premises-effect');
-    if (e.payload.materialCommit && p?.action.kind !== 'manage-resource')
-      throw Error('unapproved-public-material-effect');
-    if (e.payload.principalChange && p?.action.kind !== 'control-resource')
-      throw Error('unapproved-public-principal-effect');
     if (e.payload.housingChange && p?.action.kind !== 'set-housing')
       throw Error('unapproved-public-housing-effect');
     if (e.payload.employmentChange && p?.action.kind !== 'set-employment')
@@ -243,89 +222,7 @@ export function applyResidentPublicGovernanceProjection(
     if (!p || first.at !== w.clock.now || !publicEqual(effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
     const command = publicPolicyCommand(current.authority.grant.id, p, actorId);
-    if (p.action.kind === 'manage-resource') {
-      if (
-        effectSecond ||
-        e.payload.policyChange ||
-        e.payload.housingChange ||
-        e.payload.employmentChange ||
-        e.payload.principalChange ||
-        !e.payload.materialCommit === !e.payload.premisesCommit
-      )
-        throw Error('public-material-effect-mismatch');
-      const execution = { proposalId: p.id, proposalRevision: p.revision };
-      if (e.payload.premisesCommit) {
-        const receipts = e.payload.premisesCommit.events.filter(
-            (v) => v.type === 'PremisesPrincipalOperationRecorded',
-          ),
-          proof =
-            receipts[0]?.type === 'PremisesPrincipalOperationRecorded'
-              ? receipts[0].receipt.authorization
-              : undefined;
-        if (
-          receipts.length !== 1 ||
-          !proof ||
-          proof.actorId !== actorId ||
-          proof.source.kind !== 'public' ||
-          proof.source.proposalId !== p.id ||
-          !publicEqual(proof.request, p.action.request)
-        )
-          throw Error('public-premises-proof-mismatch');
-        const applied = applyPremisesProjection(
-          w,
-          { ...e, type: 'ResidentPremisesCommitted', payload: e.payload.premisesCommit },
-          execution,
-          collective,
-        );
-        if (!applied) throw Error('missing-public-premises-effects');
-        next = applied;
-      } else if (e.payload.materialCommit) {
-        const receipts = e.payload.materialCommit.events.filter(
-          (v) => v.type === 'MaterialReceiptRecorded',
-        );
-        const proof =
-          receipts[0]?.type === 'MaterialReceiptRecorded'
-            ? receipts[0].receipt.principalAuthorization
-            : undefined;
-        if (
-          receipts.length !== 1 ||
-          !proof ||
-          proof.actorId !== actorId ||
-          proof.source.kind !== 'public' ||
-          proof.source.proposalId !== p.id ||
-          !publicEqual(proof.request, p.action.request)
-        )
-          throw Error('public-material-proof-mismatch');
-        const applied = applyMaterialsProjection(
-          w,
-          { ...e, type: 'ResidentMaterialsCommitted', payload: e.payload.materialCommit },
-          execution,
-          collective,
-        );
-        if (!applied) throw Error('missing-public-material-effects');
-        next = applied;
-      }
-    } else if (p.action.kind === 'control-resource') {
-      if (
-        effectSecond ||
-        e.payload.policyChange ||
-        e.payload.housingChange ||
-        e.payload.employmentChange ||
-        !e.payload.principalChange ||
-        !publicEqual(e.payload.principalChange.request, p.action.request)
-      )
-        throw Error('public-principal-effect-mismatch');
-      next = applyWorldPrincipalControl(
-        w,
-        actorId,
-        e.payload.principalChange,
-        {
-          proposalId: p.id,
-          proposalRevision: p.revision,
-        },
-        collective,
-      );
-    } else if (p.action.kind === 'set-housing') {
+    if (p.action.kind === 'set-housing') {
       if (
         effectSecond ||
         e.payload.policyChange ||
@@ -340,9 +237,6 @@ export function applyResidentPublicGovernanceProjection(
         e.payload.policyChange ||
         e.payload.housingChange ||
         e.payload.employmentChange ||
-        e.payload.principalChange ||
-        e.payload.materialCommit ||
-        e.payload.premisesCommit ||
         !e.payload.publicPayment ||
         e.payload.publicPayment.transaction.transactionId !== e.id
       )
@@ -367,33 +261,6 @@ export function applyResidentPublicGovernanceProjection(
     } else if (p.action.kind === 'set-sector-tax' || p.action.kind === 'set-land-tenure') {
       // These settings are facts in the committed proposal itself; no second state is written.
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
-    } else if (p.action.kind === 'set-commons-rules') {
-      if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
-      const sidecar = readW2bProjection(w) ?? {};
-      const commons = sidecar.commons;
-      if (commons !== undefined) {
-        const t = p.action.terms;
-        next = writeW2bProjection(w, {
-          ...sidecar,
-          commons: {
-            ...commons,
-            rules: {
-              ...(commons.rules ?? {}),
-              [t.parcelId]: {
-                version: 'metered-access-v1',
-                parcelId: t.parcelId,
-                mode: t.mode,
-                quota: t.quota,
-                fee: t.fee,
-                deposit: t.deposit,
-                periodDays: t.periodDays,
-                setBy: actorId,
-                setAt: first.at,
-              },
-            },
-          },
-        });
-      }
     } else if (p.action.kind === 'set-town-rule') {
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
       next = writeTownRule(next, p.action.terms, first.at, actorId);

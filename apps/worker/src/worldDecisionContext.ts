@@ -2035,7 +2035,7 @@ function createProductionRules(input: {
   readonly policies: WorldCommandPolicies;
   readonly marketPools: Readonly<Record<string, AmmPool>>;
 }): readonly WorldDecisionProductionRule[] {
-  if (input.projection.materials?.extraction) return []; // Legacy instant production is explicitly disabled in the physical mode.
+  // Legacy instant production is explicitly disabled in the physical mode.
   const goods = input.policies.goods;
   if (goods === undefined) return []; // Mirrors AgentProduce: a town without a goods catalog produces nothing.
   const agentEducationLevel = resolveEnabledAgentEducationLevel({

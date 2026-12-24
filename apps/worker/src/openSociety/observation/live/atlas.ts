@@ -174,9 +174,6 @@ export class AtlasAddresses {
         },
       });
     }
-    const buildings = new Map(
-      Object.values(state.world.premises?.buildings ?? {}).map((b) => [b.locationId, b]),
-    );
     // A construction completion may open a reachable location. Link only by that
     // recorded fact. A building without a street address still has its parcel.
     const completed = new Map<string, AtlasChange>();
@@ -221,8 +218,6 @@ export class AtlasAddresses {
     for (const location of Object.values(state.world.locations)) {
       if (mapped.has(location.locationId) && !mapped.get(location.locationId)) continue;
       const id = 'place:' + location.locationId;
-      const building = buildings.get(location.locationId);
-      if (building?.status === 'demolished') continue;
       sites.push({
         id,
         slot: this.slots.get(
@@ -233,15 +228,6 @@ export class AtlasAddresses {
         kind: location.kind,
         firms: tenants.get(location.locationId) ?? [],
         ...(mapped.get(location.locationId) ? { building: mapped.get(location.locationId)! } : {}),
-        ...(building
-          ? {
-              building: {
-                id: building.id,
-                area: building.blueprint.floorArea,
-                status: building.status,
-              },
-            }
-          : {}),
       });
     }
     if (state.world.streetFootfall) {

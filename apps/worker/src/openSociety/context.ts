@@ -3,7 +3,6 @@ import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourse/legalCapacity';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
-import { physicalProductionContext } from './physicalProductionContext';
 import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
@@ -13,20 +12,9 @@ import {
   residentSelfContextFragments,
 } from './contextDelivery';
 import { asAgentId } from '@aivilization/sim-core';
-import {
-  enterpriseController,
-  enterpriseControlVersion,
-  isDelegatedManager,
-} from '@aivilization/enterprise';
-import { controllerVisibleTo } from './resourceControlAccess';
+import { isDelegatedManager } from '@aivilization/enterprise';
 import type { WorldCommandPolicies } from '@aivilization/world';
-import {
-  allStationOccupancy,
-  marketCalendarScheduleOf,
-  marketDayFactsAt,
-  placeFacilities,
-  townFacilitiesOn,
-} from '@aivilization/world';
+import { marketCalendarScheduleOf, marketDayFactsAt } from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
 import { affairsElsewhereLines } from './migration/affairsElsewhere';
 import { withoutHomeOrWorkLines } from './newcomers/withoutHomeOrWork';
@@ -360,7 +348,6 @@ export function buildOpenResidentContext(
     policy.perception === undefined
       ? undefined
       : residentPerceptionContext(state, manifest, actorId);
-  const followView = undefined;
   const householdView =
     state.household === undefined ? undefined : householdContext(state, actorId);
   const reviewsView =
@@ -519,7 +506,6 @@ export function buildOpenResidentContext(
     ...(results.length === 0 ? {} : { results }),
     ...(townMoney.length === 0 ? {} : { townMoney: { lines: townMoney } }),
     ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),
-    ...(followView === undefined ? {} : { follow: followView }),
     ...(householdView === undefined ? {} : { household: householdView }),
     ...(reviewsView === undefined ? {} : { reviews: reviewsView }),
     ...(parcels ? { parcels } : {}),
@@ -705,15 +691,9 @@ export function buildOpenResidentContext(
       : {
           previousWakeNote: `上次醒来因为连续 ${lastTurn.loopStopped.attempts} 次用完全相同的参数调用「${lastTurn.loopStopped.tool}」都失败，被护栏停下；那不是正常收工。`,
         }),
-    ...(state.cityChannels === undefined || state.publicRegistries ? {} : {}),
-    ...(state.world.materials?.extraction
-      ? { physicalProduction: physicalProductionContext(state.world) }
-      : {}),
     capabilities: [
-      ...(state.world.materials?.extraction ? ['sources'] : []),
       ...(state.world.publicGovernance ? ['governance'] : []),
       'rules',
-      ...(state.world.materials ? ['stocks', 'production'] : []),
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),
       'world',
       'memory',
@@ -781,16 +761,6 @@ function unitsContext(state: OpenSocietyState, actorId: string, policies: WorldC
   };
 }
 
-/** town-facilities-v1: stations, how many are in use and the posted price, per place. */
-function facilitiesAt(state: OpenSocietyState, actorId: string) {
-  const w = state.world;
-  if (!townFacilitiesOn(w)) return () => ({});
-  const occupancy = allStationOccupancy(w);
-  return (locationId: string) => {
-    const facilities = placeFacilities(w, actorId, occupancy, locationId);
-    return facilities ? { facilities } : {};
-  };
-}
 export function observeResidentWorld(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -856,14 +826,12 @@ export function observeResidentWorld(
       };
     case 'locations': {
       const travel = travelFromResident(state.world, actorId);
-      const facilities = facilitiesAt(state, actorId);
       return pageItems(
         nearestFirst(state.world, actorId, Object.values(state.world.locations), (l) =>
           String(l.locationId),
         ).map((l) => ({
           ...l,
           travelSeconds: travel(l.locationId),
-          ...facilities(l.locationId),
         })),
         args,
       );
@@ -872,12 +840,7 @@ export function observeResidentWorld(
       const agent = state.world.agents[actorId]!;
       return {
         location:
-          agent.locationId === null
-            ? null
-            : {
-                ...state.world.locations[agent.locationId]!,
-                ...facilitiesAt(state, actorId)(agent.locationId),
-              },
+          agent.locationId === null ? null : { ...state.world.locations[agent.locationId]! },
         people: pageItems(visiblePeople(state, manifest, actorId), args),
       };
     }
@@ -891,15 +854,11 @@ export function observeResidentWorld(
           enterpriseId: enterprise.enterpriseId,
           name: enterprise.name,
           ownerAgentId: enterprise.ownerAgentId,
-          controller: enterpriseController(enterprise),
-          controlVersion: enterpriseControlVersion(enterprise),
           occupationName: enterprise.occupationName,
           status: enterprise.status,
           employeeCount: enterprise.employeeAgentIds.length,
           jobPosting: enterprise.jobPosting ?? null,
-          ...(controllerVisibleTo(enterpriseController(enterprise), actorId)
-            ? { ownBusiness: enterprise }
-            : {}),
+          ...(enterprise.ownerAgentId === actorId ? { ownBusiness: enterprise } : {}),
         })),
         args,
       );
@@ -937,21 +896,8 @@ export function observeResidentWorld(
                   : 'enterprise-employment-only-public-scenario-work-retains-its-recorded-policy',
                 source: 'employment-offer-or-declared-initial-wage-regime',
                 withholding: 'labor-reference-period-withholding-v1',
-                ...(state.world.productiveEmployment
-                  ? {
-                      productiveEmployment: {
-                        policyVersion: state.world.productiveEmployment.policyVersion,
-                        clearingOrder: state.world.productiveEmployment.clearingOrder,
-                        source:
-                          'Actual production receipts; one body time and one effort deduction; wages do not change stock ownership.',
-                      },
-                    }
-                  : {}),
               },
             }
-          : {}),
-        ...(state.world.materials?.extraction
-          ? { production: physicalProductionContext(state.world) }
           : {}),
         ...(state.world.residentStudy
           ? {

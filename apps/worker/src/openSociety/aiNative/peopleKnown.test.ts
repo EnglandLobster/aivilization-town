@@ -241,15 +241,13 @@ describe('people', () => {
     )!;
     expect(deedOb).toBeDefined();
 
-    // Debtor calling respond(start/complete) gets role-aware deed guidance instead of service:unknown-order.
+    // Whoever promised the deed cannot confirm it.
     const startRes = callTool(runtime, worker.agentId, 'respond_agreement', {
       ref_id: deedOb.id,
-      answer: 'start',
+      answer: 'confirm',
     }) as AiToolErr;
     expect(startRes.ok).toBe(false);
-    expect(startRes.error).not.toContain('service:unknown-order');
-    expect(startRes.error).toBe('agreement-deed-requires-creditor-confirm');
-    expect(startRes.next).toContain(`respond_agreement(ref_id="${deedOb.id}", answer="confirm")`);
+    expect(startRes.error).toBe('obligation:a-deed-is-confirmed-by-the-creditor');
 
     // Unattached worker calling live(work, target=A*.1) gets deed guidance instead of current-public-employment-required.
     const liveDeedRes = callTool(runtime, worker.agentId, 'work_shift', {
@@ -262,11 +260,11 @@ describe('people', () => {
       `respond_agreement(ref_id="${deedOb.id}", answer="confirm")`,
     );
 
-    // Creditor calling respond(ref=deedOb.id, answer="complete") cleanly routes to obligations.release confirm.
+    // Creditor calling respond(ref=deedOb.id, answer="confirm") settles it.
     const moneyBefore = runtime.state.world.moneySupply;
     const confirmRes = callTool(runtime, employer.agentId, 'respond_agreement', {
       ref_id: deedOb.id,
-      answer: 'complete',
+      answer: 'confirm',
     });
     expect(confirmRes.ok, JSON.stringify(confirmRes)).toBe(true);
     expect(runtime.state.agreements!.obligations[deedOb.id]?.status).toBe('fulfilled');

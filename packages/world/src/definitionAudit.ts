@@ -19,8 +19,6 @@ import {
   type DefinitionAuditFinding,
   type DefinitionAuditSeverity,
 } from '@aivilization/economy';
-import { auditMaterialsTerms } from '@aivilization/materials';
-import { auditPremisesTerms, premisesMaintenanceCostPerSecond } from '@aivilization/premises';
 import { auditSocietyDemand } from '@aivilization/society';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import type { AreaId } from './areas';
@@ -46,7 +44,6 @@ export type DefinitionAuditReport = {
     readonly referenceWagePerHour: number | null;
     readonly referenceWageSource: string;
     readonly referencePrices: Readonly<Record<string, number>>;
-    readonly premisesMaintenanceCostPerSecond: number;
   };
   readonly counts: {
     readonly error: number;
@@ -86,22 +83,13 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
 
   const referencePrices = referencePricesOf(definition);
   const wagesPerHour = wage.perHour;
-  const importPrice = (good: string): number | undefined => {
-    const spot = referencePrices[good];
-    return spot;
-  };
-  const premisesCostPerSecond = premisesMaintenanceCostPerSecond({
-    premises: definition.premises,
-    importPrice,
-    referenceWagePerHour: wagesPerHour,
-  });
   if (definition.economy.goods.recipes.length > 0) {
     findings.push({
       rule: 'definition.unpriced-physical-costs',
       severity: 'info',
       path: 'economy.goods.recipes',
       witness:
-        'recipe energyCost and satietyCost have no monetary price in the definition; production cost counts only material inputs, recipe time at the reference wage and premises maintenance',
+        'recipe energyCost and satietyCost have no monetary price in the definition; production cost counts only material inputs and recipe time at the reference wage',
     });
   }
 
@@ -110,26 +98,12 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
       goods: definition.economy.goods,
       referencePrices,
       referenceWagePerHour: wagesPerHour,
-      premisesCostPerSecond,
-      workSecondsPerRecipeSecond: definition.materials.recipeTiming.workMsPerRecipeSecond / 1000,
     }),
   );
   findings.push(
     ...auditSocietyDemand({
       goods: definition.economy.goods,
       society: definition.society,
-    }),
-  );
-  findings.push(
-    ...auditMaterialsTerms({
-      goods: definition.economy.goods,
-      materials: definition.materials,
-    }),
-  );
-  findings.push(
-    ...auditPremisesTerms({
-      goods: definition.economy.goods,
-      premises: definition.premises,
     }),
   );
 
@@ -151,7 +125,6 @@ export function auditTownDefinition(input: DefinitionAuditInput): DefinitionAudi
       referenceWagePerHour: wage.perHour,
       referenceWageSource: wage.source,
       referencePrices,
-      premisesMaintenanceCostPerSecond: premisesCostPerSecond,
     },
     counts,
     findings: sorted,
@@ -169,9 +142,6 @@ export function formatDefinitionAuditReport(report: DefinitionAuditReport): stri
         ? 'none (labour not costed; arbitrage findings are warnings)'
         : `${formatNumber(report.effectiveTerms.referenceWagePerHour)} per hour (${report.effectiveTerms.referenceWageSource})`
     }`,
-  );
-  lines.push(
-    `premises maintenance: ${formatNumber(report.effectiveTerms.premisesMaintenanceCostPerSecond)} per second`,
   );
   lines.push(
     `findings: ${report.counts.error} error, ${report.counts.warn} warn, ${report.counts.info} info`,

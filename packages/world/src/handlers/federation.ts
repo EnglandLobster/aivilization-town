@@ -54,11 +54,6 @@ export function interTownUnitWeightKg(
   return definition.civ?.trade?.trade?.unitWeightsKg?.[commodity];
 }
 
-/** When a message sent now on this line is delivered. */
-export function interTownMessageDeliverAt(route: InterTownRouteTerms, sentAt: number): number {
-  return sentAt + route.messageLatencyMs;
-}
-
 /** The next lorry on the line at or after `at`, and when it gets there at the road's speed. */
 export function interTownFreightTimes(
   federation: CivFederationTerms,

@@ -1,13 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { createWorldProjection } from './projection';
-import { writeServiceProjection, emptyServiceProjectionState } from './serviceProjection';
+import { writeServiceProjection } from './serviceProjection';
 import { factoryUseRightRefusal } from './industryFactory';
 
 const baseProjection = createWorldProjection({ agents: [] });
 
 function projectionWithGrant(input: {
   readonly status: 'active' | 'expired';
-  readonly kind: 'equipment' | 'space';
   readonly id: string;
   readonly from: number;
   readonly to: number;
@@ -15,24 +14,24 @@ function projectionWithGrant(input: {
 }) {
   const grant = {
     grantId: 'grant-1',
-    orderId: 'order-1',
-    asset: { kind: input.kind, id: input.id },
+    agreementId: 'A1',
+    priceCents: 100,
+    asset: { kind: 'space' as const, id: input.id },
     customerId: input.customerId ?? 'owner-1',
     providerId: 'provider-1',
     from: input.from,
     to: input.to,
     grantedAt: input.from,
     status: input.status,
-    ...(input.kind === 'space' ? { locationId: input.id } : {}),
+    locationId: input.id,
   };
   return writeServiceProjection(baseProjection, {
-    ...emptyServiceProjectionState(),
     useRights: { [grant.grantId]: grant },
   });
 }
 
 describe('factory line use rights (S6)', () => {
-  test('an active rented equipment or space right covers a start; expiry refuses with a stable reason', () => {
+  test('an active right to the site covers a start; one that runs out before the end refuses it', () => {
     const input = {
       enterpriseId: 'firm-1',
       ownerAgentId: 'owner-1',
@@ -46,31 +45,6 @@ describe('factory line use rights (S6)', () => {
         ...input,
         projection: projectionWithGrant({
           status: 'active',
-          kind: 'equipment',
-          id: 'provider-firm',
-          from: 0,
-          to: 1_000,
-        }),
-      }),
-    ).toBeUndefined();
-    expect(
-      factoryUseRightRefusal({
-        ...input,
-        projection: projectionWithGrant({
-          status: 'expired',
-          kind: 'equipment',
-          id: 'provider-firm',
-          from: 0,
-          to: 100,
-        }),
-      }),
-    ).toBe('factory:use-right-expired');
-    expect(
-      factoryUseRightRefusal({
-        ...input,
-        projection: projectionWithGrant({
-          status: 'active',
-          kind: 'space',
           id: 'site-1',
           from: 0,
           to: 1_000,
@@ -82,7 +56,6 @@ describe('factory line use rights (S6)', () => {
         ...input,
         projection: projectionWithGrant({
           status: 'active',
-          kind: 'space',
           id: 'site-1',
           from: 0,
           to: 150,
@@ -98,7 +71,6 @@ describe('factory line use rights (S6)', () => {
         ...baseInput(),
         projection: projectionWithGrant({
           status: 'expired',
-          kind: 'space',
           id: 'other-site',
           from: 0,
           to: 100,

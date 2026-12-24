@@ -1,3 +1,4 @@
+import { isEnterpriseWorkplace } from '../townFacilities';
 /**
  * Making something of one's own: trying a recipe out, registering what came of it, and making it
  * again.
@@ -28,11 +29,10 @@ import {
 } from '@aivilization/industry';
 import {
   enterpriseDelegatedAuthority,
-  enterpriseManagementAuthority,
+  ownsAlone,
   isEnterpriseOperational,
   type EnterpriseState,
 } from '@aivilization/enterprise';
-import { decideStationUse } from '@aivilization/premises';
 import {
   PRODUCT_DEFINITION_EVENT_VERSION,
   RECIPE_MAKING_VERSION,
@@ -44,7 +44,6 @@ import { goodCoordinates, industryStateOf, mayMakeRecipe } from '../industryProj
 import { homeSupplies, stockProfiles, stockTools } from '../industryStock';
 import { makingEndedEvent, makingOf, makingOutcome } from '../making';
 import { goodsUsed } from '../partialWork';
-import { enterpriseWorkplace, stationRequired, stationsInUse } from '../townFacilities';
 import type { HomeKitchen } from '../industryTerms';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
@@ -109,26 +108,12 @@ function placeRefusal(
           placeId: maker.residenceLocationId ?? null,
           firmName: null,
         });
-  const workplace =
-    here === null || travelling
-      ? undefined
-      : enterpriseWorkplace(projection, firm.enterpriseId, here);
-  if (here === null || workplace === undefined)
-    return refusal('recipe:place-required', {
-      placeId: firm.placeId ?? null,
-      firmName: firm.name,
-    });
-  return workplace === 'building' &&
-    !decideStationUse({
-      state: projection.premises!,
-      locationId: here,
-      kind: 'workstations',
-      inUse: stationsInUse(projection, here, 'workstations'),
-      userId: actorId,
-      durationSeconds: 1,
-    }).accepted
-    ? stationRequired(projection, actorId, 'workstations')
-    : undefined;
+  return here !== null && !travelling && isEnterpriseWorkplace(projection, firm.enterpriseId, here)
+    ? undefined
+    : refusal('recipe:place-required', {
+        placeId: firm.placeId ?? null,
+        firmName: firm.name,
+      });
 }
 
 export type RecipeMakingInput = {
@@ -173,7 +158,7 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
     if (!isEnterpriseOperational(firm))
       return rejected(refusal('enterprise is bankrupt or closed'));
     if (
-      !enterpriseManagementAuthority(firm, maker.agentId, 'produce') &&
+      !ownsAlone(firm, maker.agentId) &&
       !enterpriseDelegatedAuthority(firm, maker.agentId, 'produce')
     )
       return rejected(refusal('enterprise-owner-only'));

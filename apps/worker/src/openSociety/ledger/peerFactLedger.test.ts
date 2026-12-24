@@ -218,24 +218,6 @@ function baseState(): Record<string, unknown> {
             statements: [],
           },
         },
-        market: {
-          reviews: {
-            'market-review-1': {
-              id: 'market-review-1',
-              n: 1,
-              orderId: 'order-1',
-              registerLineId: 'commerce-1',
-              reviewerId: 'alice',
-              sellerId: 'bob',
-              offerId: 'offer-1',
-              kind: 'goods',
-              commodity: '米',
-              stars: 5,
-              content: '米很新鲜',
-              at: 285,
-            },
-          },
-        },
       },
     },
     agreements: {
@@ -458,14 +440,6 @@ function baseState(): Record<string, unknown> {
         },
       },
     },
-    followEdges: {
-      version: 'resident-follow-v1',
-      followers: {
-        bob: ['alice'],
-        alice: ['carol'],
-      },
-      cursors: {},
-    },
   };
 }
 
@@ -582,11 +556,6 @@ describe('buildPeerFactLedger', () => {
       (fact) => fact.channel === 'review' && fact.sourceId === 'attested-review-1',
     )!;
     expect(attested.summary).toContain('你评价了鲍勃：随礼很周到');
-    const marketReview = bob.facts.find(
-      (fact) => fact.channel === 'review' && fact.sourceId === 'market-review-1',
-    )!;
-    expect(marketReview.summary).toContain('你评价了鲍勃的商品：米很新鲜');
-    expect(marketReview.summary).not.toContain('星');
 
     const sent = bob.facts.find((fact) => fact.channel === 'message-sent')!;
     expect(sent).toMatchObject({ sourceId: 'm1', occurredAt: 120, learnedAt: 120 });
@@ -681,13 +650,11 @@ describe('buildPeerFactLedger', () => {
       'p2',
       'k1',
       'attested-review-1',
-      'market-review-1',
       'm1',
       'm2',
       'm3',
       's1',
       's2',
-      'follow:alice:bob',
       'contact:alice:bob',
       'encounter:alice:bob',
       'employment:old-shop:alice:dave',
@@ -721,7 +688,6 @@ describe('buildPeerFactLedger', () => {
       'case-1',
       'p1',
       'attested-review-1',
-      'market-review-1',
       'm1',
       'm2',
       's1',

@@ -3,7 +3,7 @@
  *
  * Only people who appear in one of this wake's social channels are candidates: people here,
  * face-to-face statements, unread/recent private messages, pending counterparties and open
- * agreements/appointments, household members, follows, contacts, encounter recall, recent gifts
+ * agreements/appointments, household members, contacts, encounter recall, recent gifts
  * or banquets, and employment. Each candidate gets at most a handful of objective facts from
  * the viewer's own ledger; the total number of peers is fixed. The slice is deterministic,
  * read-only and, in an old town without `resident-memory-v2`, never built.

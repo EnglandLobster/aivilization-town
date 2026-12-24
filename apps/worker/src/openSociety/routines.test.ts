@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { readCivPresence, writeCivPresence } from '@aivilization/world';
-import type { MaterialStock } from '@aivilization/materials';
 import { ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { createOpenSocietyManifest } from './manifest';
@@ -210,16 +209,6 @@ function town() {
       },
     };
   };
-  const setStock = (stock: MaterialStock) => {
-    const materials = state.world.materials!;
-    state = {
-      ...state,
-      world: {
-        ...state.world,
-        materials: { ...materials, stocks: { ...materials.stocks, [stock.id]: stock } },
-      },
-    };
-  };
   const replay = () => {
     let next = initialOpenSocietyState(manifest);
     for (const effects of applied) next = applyOpenSocietyEffects(next, effects);
@@ -251,7 +240,6 @@ function town() {
     setBody,
     setSatietyAndInventory,
     setMarket,
-    setStock,
     replay,
     setPresence,
   };

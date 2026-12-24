@@ -62,8 +62,6 @@ export type OpenAgentPolicy = {
   readonly cityLedgers?: OpenAgentCityLedgersPolicy;
   /** attested-reviews-v1: one review record per (fact, author). Absent: market-street reviews only. */
   readonly attestedReviews?: OpenAgentAttestedReviewsPolicy;
-  /** resident-follow-v1: following a resident's public speech by time. Absent: no following. */
-  readonly follow?: OpenAgentFollowPolicy;
   /** household-registry-v1: partnerships, kin and their agreements. Absent: no household records. */
   readonly household?: OpenAgentHouseholdPolicy;
   /**
@@ -465,11 +463,6 @@ export const ATTESTED_REVIEWS_POLICY_VERSION = 'attested-reviews-v1';
 export type OpenAgentAttestedReviewsPolicy = {
   readonly version: typeof ATTESTED_REVIEWS_POLICY_VERSION;
 };
-/** `resident-follow-v1`: follow a resident's public speech by time; no weighting or ranking. */
-export const RESIDENT_FOLLOW_POLICY_VERSION = 'resident-follow-v1';
-export type OpenAgentFollowPolicy = {
-  readonly version: typeof RESIDENT_FOLLOW_POLICY_VERSION;
-};
 /**
  * `household-registry-v1`: a registered partnership is a mutual agreement (one proposal, the
  * other's acceptance of that exact revision; either side may end it alone). The succession order
@@ -832,7 +825,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
       policy.cityLedgers.version !== CITY_LEDGERS_POLICY_VERSION) ||
     (policy.attestedReviews !== undefined &&
       policy.attestedReviews.version !== ATTESTED_REVIEWS_POLICY_VERSION) ||
-    (policy.follow !== undefined && policy.follow.version !== RESIDENT_FOLLOW_POLICY_VERSION) ||
     (policy.household !== undefined &&
       (policy.household.version !== HOUSEHOLD_REGISTRY_POLICY_VERSION ||
         !Number.isSafeInteger(policy.household.maxPartners) ||

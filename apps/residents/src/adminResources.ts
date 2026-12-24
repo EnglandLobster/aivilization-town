@@ -13,13 +13,15 @@ function sections(s: State): Readonly<Record<string, Section>> {
     sources: {
       title: '有限原料源',
       statePath: 'materials.extraction',
-      records: w.materials?.extraction?.sources,
+      records: undefined,
     },
-    stocks: { title: '材料库存', statePath: 'materials', records: w.materials?.stocks },
-    production: { title: '实际生产', statePath: 'materials', records: w.materials?.productions },
-    sites: { title: '建设用地', statePath: 'premises', records: w.premises?.sites },
-    construction: { title: '建设工程', statePath: 'premises', records: w.premises?.projects },
-    buildings: { title: '实体建筑', statePath: 'premises', records: w.premises?.buildings },
+    stocks: { title: '材料库存', statePath: 'materials', records: undefined },
+    production: { title: '实际生产', statePath: 'materials', records: undefined },
+    buildings: {
+      title: '实体建筑',
+      statePath: 'premises.builtStock',
+      records: w.premises?.builtStock?.buildings,
+    },
     study: {
       title: '实际学习',
       statePath: 'residentStudy.process',

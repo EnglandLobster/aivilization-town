@@ -1,3 +1,4 @@
+import type { ProcessRecipe } from '@aivilization/materials';
 import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import { applyResidentEstateProjection } from './residentEstate';
@@ -11,7 +12,6 @@ import {
 } from './physicalHousingRest';
 import { applyOpenLaborProjection } from './openLabor';
 import type { OpenLaborPolicy, PhysicalHousingRestPolicy } from '@aivilization/society';
-import type { PrincipalCollectivePort } from './principalCollectivePort';
 import type { TownRulesState } from './townRules';
 import {
   applyHousingOccupancyProjection,
@@ -24,10 +24,6 @@ import { applyHousingChoiceProjection, advanceHousingChoiceRevision } from './ho
 import type { HousingChoiceState } from '@aivilization/society';
 import type { PublicEmploymentState } from '@aivilization/society';
 import { assertPublicEmploymentEventSource } from './publicEmployment';
-import {
-  applyEnterpriseControlProjection,
-  assertEnterpriseOperationSource,
-} from './enterpriseControl';
 import type { PublicLaborWorldState } from './publicLaborModel';
 import { applyPublicLaborProjection } from './projectionReducers/publicLabor';
 import { assertInventoryQuantityEvidence } from './inventoryQuantityEvidence';
@@ -40,17 +36,11 @@ import {
 import type { QualificationOrigin } from '@aivilization/society';
 import type { ResidentStudyState } from './residentStudyModel';
 import type { ResidentLaborWorldState } from './residentLaborModel';
-import type { ProductiveEmploymentState } from './productiveEmploymentModel';
-import { applyProductiveEmploymentProjection } from './productiveEmployment';
 import { applyResidentLaborProjection } from './projectionReducers/residentLabor';
 import { applyResidentStudyProjection } from './projectionReducers/residentStudy';
 import { applyMoodProjection } from './projectionReducers/mood';
 import { assertWorldMoodState, type WorldMoodProjection } from './mood';
 import type { PremisesState } from '@aivilization/premises';
-import { applyPremisesProjection } from './projectionReducers/premises';
-import { applyTownFacilitiesProjection } from './projectionReducers/townFacilities';
-import type { MaterialsState } from '@aivilization/materials';
-import { applyMaterialsProjection } from './projectionReducers/materials';
 import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
 import { applyResidentTimeSettlement } from './residentTimeSettlement';
@@ -542,14 +532,12 @@ export type WorldProjection = {
   readonly moodByAgent?: WorldMoodProjection;
   readonly publicLabor?: PublicLaborWorldState;
   readonly residentLabor?: ResidentLaborWorldState;
-  readonly productiveEmployment?: ProductiveEmploymentState;
   readonly educationAuthority?: EducationAuthorityState;
   readonly publicEmployment?: PublicEmploymentState;
   readonly publicGovernance?: {
     readonly authority: PublicGovernanceState;
     readonly institutionPolicy: TownGovernancePolicy;
   };
-  readonly materials?: MaterialsState;
   readonly premises?: PremisesState;
   readonly residentCommerce?: CommerceState;
   /** Goods held by the town public account (`public`), beside the treasury; absent until used. */
@@ -558,6 +546,8 @@ export type WorldProjection = {
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;
   readonly locations: Readonly<Record<string, WorldLocationState>>;
+  /** The town's recipes (its definition's production catalog), as founded. */
+  readonly recipes?: readonly ProcessRecipe[];
   /**
    * Optional spatial hierarchy (one rooted tree of areas, see `./areas`).
    * Absent means one implicit root holding every location; absent is never
@@ -1161,14 +1151,6 @@ export function applyWorldEvent(
   sourceProjection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection {
-  return applyWorldEventWithPrincipalAuthority(sourceProjection, event);
-}
-/** Composition may supply the authoritative collective journal; ordinary world replay grants no such authority. */
-export function applyWorldEventWithPrincipalAuthority(
-  sourceProjection: WorldProjection,
-  event: WorldEvent,
-  collective?: PrincipalCollectivePort,
-): WorldProjection {
   // W1 facts (RFC §7): an event no town recorded before W1 can never appear in a legacy replay,
   // so joining the union and dispatching here leaves every pre-W1 state and journal byte identical.
   // W2a generalizes the hard-coded family call into the central registry: later tracks add a
@@ -1182,7 +1164,7 @@ export function applyWorldEventWithPrincipalAuthority(
   // amm-twap-v1: every pool an event moved is observed after it (no events of its own).
   const observed = observeTownSafeguardsTwap(
     sourceProjection,
-    applyWorldEventUnobserved(sourceProjection, event, collective),
+    applyWorldEventUnobserved(sourceProjection, event),
     event,
   );
   return recordStreetFootfall(observed, event);
@@ -1190,7 +1172,6 @@ export function applyWorldEventWithPrincipalAuthority(
 function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,
   event: WorldEvent,
-  collective?: PrincipalCollectivePort,
 ): WorldProjection {
   const timeSettled = applyResidentTimeSettlement(sourceProjection, event);
   if (timeSettled) return timeSettled;
@@ -1234,27 +1215,16 @@ function applyWorldEventUnobserved(
       : { ...sourceProjection, townPulse };
   const restProjection = applyResidentRestProjection(projection, event);
   const studyProjection = applyResidentStudyProjection(projection, event);
-  assertEnterpriseOperationSource(projection, event);
-  const enterpriseControlProjection = applyEnterpriseControlProjection(projection, event);
-  if (enterpriseControlProjection) return enterpriseControlProjection;
   const publicLaborProjection = applyPublicLaborProjection(projection, event);
   if (publicLaborProjection) return publicLaborProjection;
   const laborProjection = applyResidentLaborProjection(projection, event);
   const educationAuthorityProjection = applyEducationAuthorityProjection(projection, event);
   if (educationAuthorityProjection) return educationAuthorityProjection;
-  const productiveProjection = applyProductiveEmploymentProjection(projection, event);
-  if (productiveProjection) return productiveProjection;
   if (laborProjection) return laborProjection;
   if (studyProjection) return studyProjection;
-  const publicProjection = applyResidentPublicGovernanceProjection(projection, event, collective);
+  const publicProjection = applyResidentPublicGovernanceProjection(projection, event);
   if (publicProjection) return publicProjection;
   if (restProjection) return restProjection;
-  const premisesProjection = applyPremisesProjection(projection, event, undefined, collective);
-  if (premisesProjection) return premisesProjection;
-  const facilityProjection = applyTownFacilitiesProjection(projection, event);
-  if (facilityProjection) return facilityProjection;
-  const materialsProjection = applyMaterialsProjection(projection, event, undefined, collective);
-  if (materialsProjection !== undefined) return materialsProjection;
   const commerceProjection = applyResidentCommerceProjection(projection, event);
   if (commerceProjection !== undefined) return commerceProjection;
   const logisticsProjection = applyResidentLogisticsProjection(projection, event);
@@ -1373,7 +1343,6 @@ function applyWorldEventUnobserved(
         }),
       };
     case 'RenewableResourceRegenerated':
-      if (projection.materials?.extraction) throw Error('legacy-resource-pool-disabled');
       return updateRenewableResource(projection, {
         regionId: event.payload.regionId,
         commodityName: event.payload.commodityName,
@@ -1384,7 +1353,6 @@ function applyWorldEventUnobserved(
         updatedAt: event.payload.settledThrough,
       });
     case 'RenewableResourceExtracted':
-      if (projection.materials?.extraction) throw Error('legacy-resource-pool-disabled');
       return {
         ...updateRenewableResource(projection, {
           regionId: event.payload.regionId,
@@ -1407,7 +1375,6 @@ function applyWorldEventUnobserved(
         },
       };
     case 'CommodityProduced':
-      if (projection.materials?.extraction) throw Error('legacy-instant-production-disabled');
       return updateAgent(
         event.payload.enterpriseId === undefined
           ? projection

@@ -138,17 +138,12 @@ function correspondence(commits: Records, id: string, at: number) {
           );
       }
     for (const e of c.informationEvents ?? [])
-      if ((e.type === 'MessageSent' || e.type === 'MessageRead') && e.message.sentAt <= at) {
+      if (e.type === 'MessageSent' && e.message.sentAt <= at) {
         const m = e.message;
         if (m.senderId === id && e.type === 'MessageSent')
           add('发出私信', m.content, true, 'mail:' + m.id);
         if (m.recipientId === id)
-          add(
-            (e.type === 'MessageRead' ? '已读' : '送达未证已读') + ' · ' + m.senderId,
-            m.content,
-            false,
-            'mail:' + m.id,
-          );
+          add('送达未证已读' + ' · ' + m.senderId, m.content, false, 'mail:' + m.id);
       }
     for (const e of c.cognitiveEvents ?? [])
       if (e.entry.ownerId === id && e.entry.updatedAt <= at)

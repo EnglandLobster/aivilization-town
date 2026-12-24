@@ -13,13 +13,12 @@ import {
   type Obligation,
   type ObligationContent,
 } from '@aivilization/agreements';
-import { enterpriseController, enterpriseRoleLabel, hiredAs } from '@aivilization/enterprise';
+import { enterpriseRoleLabel, hiredAs } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { canReadSpace } from '@aivilization/information';
 import { publicLaborQuotedWage } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
 import { holdsOffice } from '../property/context';
-import { controllerVisibleTo } from '../resourceControlAccess';
 import { timeText, yuanText } from '../units/humanUnits';
 import type {
   AgreementEventHistoryEntry,
@@ -162,7 +161,7 @@ export function isPermissionScopeAllowed(
       return holdsOffice(state.world, viewerId, [scope.id]);
     case 'enterprise': {
       const firm = state.world.enterprises[scope.id];
-      return firm !== undefined && controllerVisibleTo(enterpriseController(firm), viewerId);
+      return firm !== undefined && firm.ownerAgentId === viewerId;
     }
     case 'information-space': {
       const space = state.information?.spaces[scope.id];
@@ -803,7 +802,7 @@ function addSupplementalFacts(
     });
   }
   for (const firm of Object.values(state.world.enterprises)) {
-    if (!controllerVisibleTo(enterpriseController(firm), viewerId)) continue;
+    if (firm.ownerAgentId !== viewerId) continue;
     const participantIds = uniqueIds([
       viewerId,
       String(firm.ownerAgentId),
@@ -818,8 +817,8 @@ function addSupplementalFacts(
         recordId: firm.enterpriseId,
         originalRef: `authority:enterprise:${firm.enterpriseId}`,
       },
-      occurredAt: firm.control?.at ?? firm.foundedAt,
-      defaultLearnedAt: firm.control?.at ?? firm.foundedAt,
+      occurredAt: firm.foundedAt,
+      defaultLearnedAt: firm.foundedAt,
       summary: `你管理企业「${firm.name}」（${firm.enterpriseId}）`,
       permissionScope: { kind: 'enterprise', id: firm.enterpriseId },
     });

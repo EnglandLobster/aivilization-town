@@ -14,19 +14,11 @@ import {
   normalizeInventoryQuantity,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import type { CompositeRegistryState, FormatLedgerState } from '@aivilization/knowledge';
-type PatentLedgerState = Readonly<
-  {
-    byArtifact: Readonly<Record<string, string>>;
-    licenses: Readonly<Record<string, unknown>>;
-  } & Record<string, unknown>
->;
-type FranchiseSignBoard = Readonly<Record<string, unknown>>;
 import type { ConstructionLedger } from '@aivilization/materials';
 import type { DevelopmentPermit, LandGrant, PropertyRegistryState } from '@aivilization/premises';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
-import type { CompositeProducedPayload, ConstructionSite } from './w3PropertyEvents';
+import type { ConstructionSite } from './w3PropertyEvents';
 
 export type W3ConstructionState = {
   readonly open: Readonly<Record<string, ConstructionSite>>;
@@ -37,16 +29,7 @@ export type W3ConstructionState = {
   readonly usedPermits?: Readonly<Record<string, string>>;
 };
 
-export type W3CompositeProductionState = {
-  readonly runs: Readonly<Record<string, CompositeProducedPayload>>;
-};
-
 export type W3PropertyState = {
-  readonly composites?: CompositeRegistryState;
-  readonly production?: W3CompositeProductionState;
-  readonly patents?: PatentLedgerState;
-  readonly formats?: FormatLedgerState;
-  readonly signs?: FranchiseSignBoard;
   readonly permits?: Readonly<Record<string, DevelopmentPermit>>;
   readonly construction?: W3ConstructionState;
   readonly landGrants?: Readonly<Record<string, LandGrant>>;
@@ -160,30 +143,6 @@ function creditAccount(
     };
   }
   throw new Error(`w3-property-unsupported-sector:${eventType}:${sector}`);
-}
-
-/** Moves goods between an agent's inventory and nowhere (consumed) or back (produced). */
-export function adjustAgentInventory(
-  projection: WorldProjection,
-  agentId: string,
-  changes: Readonly<Record<string, number>>,
-  eventType: string,
-): WorldProjection {
-  const agent = projection.agents[agentId];
-  if (agent === undefined) throw new Error(`w3-property-unknown-agent:${eventType}:${agentId}`);
-  const inventory: Record<string, number> = { ...agent.inventory };
-  for (const [commodity, change] of Object.entries(changes)) {
-    const rawNext = (inventory[commodity] ?? 0) + change;
-    if (rawNext < -1e-9)
-      throw new Error(`w3-property-inventory-overdrawn:${eventType}:${agentId}:${commodity}`);
-    const next = normalizeInventoryQuantity(rawNext);
-    if (next === 0) delete inventory[commodity];
-    else inventory[commodity] = next;
-  }
-  return {
-    ...projection,
-    agents: cowSet('agents', projection.agents, agentId, { ...agent, inventory }),
-  };
 }
 
 /** The money every block Ⅱ account holds inside the slice (the land funds), for money checks. */

@@ -8,7 +8,6 @@ declare module '@aivilization/sim-core' {
     'agent-busy': { readonly activity: AgentActivityKind; readonly until: number };
     'already away on outwork': null;
     'bank-unavailable': null;
-    'bank:insufficient-cash': null;
     'bundle:insufficient-funds': null;
     'bundle:unknown': null;
     'bundle:your-own': null;
@@ -34,9 +33,6 @@ declare module '@aivilization/sim-core' {
     'delivery-not-arrived': { readonly arrivesAt: number };
     'dividend-cuts-payroll': { readonly cashCents: number; readonly reserveCents: number };
     'firm-lacks-inputs': { readonly commodities: readonly string[] };
-    'gathering:closed': null;
-    'gathering:not-at-place': null;
-    'gathering:not-public-place': null;
     'insufficient funds for home leave fare': null;
     'insufficient funds for outwork fare': null;
     'insufficient funds for return fare': null;

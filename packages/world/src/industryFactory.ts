@@ -84,9 +84,7 @@ export const factoryEventEnvelope = <TType extends keyof FactoryEventPayloadByTy
   }) as unknown as Extract<WorldEvent, { readonly type: TType }>;
 
 function processRecipeOf(projection: WorldProjection, recipeId: string): ProcessRecipe | undefined {
-  return projection.materials?.process?.policy.recipes.recipes.find(
-    (recipe) => recipe.id === recipeId,
-  );
+  return projection.recipes?.find((recipe) => recipe.id === recipeId);
 }
 
 export type ResolvedFactoryLine =
@@ -199,20 +197,6 @@ function calendarEntries(projection: WorldProjection): readonly ActiveCalendarEn
           : session.evaluation.evaluation.toolWear.map((wear) => wear.batchId),
     }),
   );
-  const processState = projection.materials?.process;
-  if (processState !== undefined)
-    for (const session of Object.values(processState.sessions))
-      if (session.status === 'active')
-        entries.push({
-          sessionId: `process:${session.sessionId}`,
-          actorId: session.actorId,
-          stationId: session.stationId,
-          siteSlot: session.siteSlot,
-          slots: session.slots,
-          from: session.startedAt,
-          to: session.endsAt,
-          toolBatchIds: session.toolBatchIds,
-        });
   return entries;
 }
 
@@ -669,10 +653,10 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
 }
 
 /**
- * S6: a line whose equipment or site is rented under a `service-orders-v1` use right may start
- * only while that right is active and covers the booked interval. Own assets need no grant; once a
- * grant for the line's equipment or site exists, an expired or not-yet-live grant refuses the start
- * (`factory:use-right-expired`) rather than silently treating the asset as owned.
+ * S6: a line whose site is rented may start
+ * only while that right is active and covers the booked interval. An own site needs no grant; once a
+ * grant for the site exists, an expired or not-yet-live one refuses the start
+ * (`factory:use-right-expired`) rather than silently treating the site as owned.
  */
 export function factoryUseRightRefusal(input: {
   readonly projection: WorldProjection;
@@ -693,13 +677,9 @@ export function factoryUseRightRefusal(input: {
     useRightCoversInstant(grant, input.at) &&
     useRightCoversInstant(grant, input.through);
   const spaceGrants = grants.filter(
-    (grant) =>
-      ['space', 'building', 'property', 'parcel'].includes(grant.asset.kind) &&
-      (grant.asset.id === input.sitePlaceId || grant.locationId === input.sitePlaceId),
+    (grant) => grant.asset.id === input.sitePlaceId || grant.locationId === input.sitePlaceId,
   );
   if (spaceGrants.length > 0 && !spaceGrants.some(live)) return 'factory:use-right-expired';
-  const equipmentGrants = grants.filter((grant) => grant.asset.kind === 'equipment');
-  if (equipmentGrants.length > 0 && !equipmentGrants.some(live)) return 'factory:use-right-expired';
   return undefined;
 }
 

@@ -309,7 +309,7 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
         });
         continue;
       }
-      if (event.type === 'MessageSent' || event.type === 'MessageRead') {
+      if (event.type === 'MessageSent') {
         const message = event.message;
         const self = message.senderId === actorId;
         const recipient = message.recipientId === actorId;
@@ -320,7 +320,7 @@ export function exportDecisionTrace(options: DecisionTraceOptions): DecisionTrac
           at: message.sentAt,
           sequence: commit.sequence,
           source: commitSource(commit),
-          summary: `${event.type === 'MessageRead' ? '私信已读' : self ? '本人发送私信' : '收到私信'}${message.groupId === undefined ? '' : `（群 ${message.groupId}）`}：${self ? `发给 ${message.recipientId}` : `来自 ${message.senderId}`}：${excerpt(message.content, 400)}`,
+          summary: `${self ? '本人发送私信' : '收到私信'}${message.groupId === undefined ? '' : `（群 ${message.groupId}）`}：${self ? `发给 ${message.recipientId}` : `来自 ${message.senderId}`}：${excerpt(message.content, 400)}`,
           data: { type: event.type, message },
         });
       }

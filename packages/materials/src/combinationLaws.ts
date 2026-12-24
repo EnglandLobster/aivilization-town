@@ -1,16 +1,3 @@
-/**
- * `combination-law-v1` contract plus the quantified attribute batch key (W2a.1).
- *
- * RFC §4 D2 fixes the law family to a closed set so `definition-audit-v3` can prove no-arbitrage
- * instead of sampling. A law may only combine bounded, monotone, piecewise-linear, saturating
- * primitives with a bounded knob. Extensive quantities are conserved; intensive ones mix under a
- * bounded law. Two slots are frozen now — a local hidden parameter and a continuous mastery degree —
- * so W2b's `craft-mastery-v1` does not have to version every county law.
- *
- * Shape only. Evaluation, the process executor and the audit arrive with Track K.
- */
-import type { AttributeRevealTiming } from '@aivilization/economy';
-
 export const COMBINATION_LAW_VERSION = 'combination-law-v1' as const;
 export type CombinationLawVersion = typeof COMBINATION_LAW_VERSION;
 

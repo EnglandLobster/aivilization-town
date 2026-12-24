@@ -145,8 +145,7 @@ type Classified =
 const FEATURE_OPERATIONS: Readonly<
   Record<string, { readonly decisionType: HighRiskDecisionType; readonly party: string }>
 > = {
-  'bank.loan.offer': { decisionType: '借入借出', party: 'borrowerId' },
-  'service.order': { decisionType: '签约或约定', party: 'counterpartyId' },
+  'place.rent': { decisionType: '签约或约定', party: 'counterpartyId' },
 };
 
 /** What a resolved request is, for the four guarded kinds of decision; undefined otherwise. */

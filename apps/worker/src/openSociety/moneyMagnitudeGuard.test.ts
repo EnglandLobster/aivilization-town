@@ -74,7 +74,6 @@ const STAPLE_FOOD_GOODS = new Set([
   '猪肉',
   '熟食',
   '一碗面',
-  '鱼',
 ]);
 const DAILY_AND_FARM_INPUT_GOODS = new Set([
   '包装耗材',
@@ -339,12 +338,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       expectRealisticYuan(
         `${tag}.permits.changeOfUseFee`,
         def.w3!.permits!.changeOfUseFee,
-        10,
-        1_000,
-      );
-      expectRealisticYuan(
-        `${tag}.meteredAccess.defaultDeposit`,
-        def.w2b!.meteredAccess!.defaultDeposit,
         10,
         1_000,
       );

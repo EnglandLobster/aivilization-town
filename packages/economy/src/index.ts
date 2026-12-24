@@ -45,7 +45,6 @@ export * from './pensionSchedules';
 export * from './statistics/publicStatistics';
 export * from './statistics/accumulator';
 export * from './statistics/publication';
-export * from './regeneratingStock';
 export * from './districtSeries';
 
 // W4 Wave 0: one barrel per block (RFC W4 §6 S17). Blocks add exports only to their own barrel.

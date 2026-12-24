@@ -13,7 +13,6 @@
  */
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { AccountingTransaction } from '@aivilization/economy';
-import type { CompositeReading, FormatTemplate } from '@aivilization/knowledge';
 import type { ConstructionLedger } from '@aivilization/materials';
 import type {
   BuiltStockLaw,
@@ -33,34 +32,6 @@ import type {
 /** A decided permit plus the change-of-use fee transaction when one is charged on grant. */
 export type W3DevelopmentPermitDecidedPayload = DevelopmentPermitDecidedPayload & {
   readonly transaction?: AccountingTransaction;
-};
-
-/**
- * One composite production run: real goods out of the producer's inventory, the composite's output
- * commodity in. `licenseId` names the licence it ran under, if any; a run without licence or
- * holding of a patented composite is still committed (infringement is physically possible).
- */
-export type CompositeProducedPayload = {
-  readonly runId: string;
-  readonly specificationId: string;
-  readonly producerId: string;
-  readonly inputs: Readonly<Record<string, number>>;
-  readonly outputCommodity: string;
-  readonly quantity: number;
-  /** The output's committed reference value at production (quantity × reference price). */
-  readonly outputValue: number;
-  readonly licenseId?: string;
-  readonly at: number;
-};
-
-export type FranchiseRoyaltyPaidPayload = {
-  readonly agreementId: string;
-  /** The committed takings this payment covers (cumulative through `at`). */
-  readonly salesThrough: number;
-  readonly sales: number;
-  readonly royalty: number;
-  readonly transaction: AccountingTransaction;
-  readonly at: number;
 };
 
 /** The grant plus the parcel it made buildable (area and district for the built-stock ceilings). */

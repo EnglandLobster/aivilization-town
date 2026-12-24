@@ -23,22 +23,6 @@ export const ESTATE_CASH_SETTLEMENT_SOURCES = {
     accountId: 'bank:town-bank',
   },
 } as const;
-export const ESTATE_RESPONSIBILITY_DOMAINS = [
-  'credit',
-  'enterprise',
-  'commerce',
-  'society',
-  'materials',
-  'premises',
-  'information',
-  'collaboration',
-] as const;
-export type EstateResponsibilityDomain = (typeof ESTATE_RESPONSIBILITY_DOMAINS)[number];
-export type EstateResponsibilityRead = {
-  readonly domain: EstateResponsibilityDomain;
-  readonly status: 'observed' | 'unavailable';
-  readonly references: readonly { readonly id: string; readonly revision: number }[];
-};
 export type EstateCashCaptureSource = {
   readonly populationEventId: string;
   readonly ownerId: string;
@@ -99,13 +83,6 @@ export type EstateCashEvent =
       readonly policyVersion: 'resident-vitality-v1';
       readonly received: number;
       readonly paid: number;
-    }
-  | {
-      readonly type: 'EstateCashClosed';
-      readonly id: string;
-      readonly previousRevision: number;
-      readonly at: number;
-      readonly responsibilityReads: readonly EstateResponsibilityRead[];
     };
 export type EstateCashDecision =
   | {

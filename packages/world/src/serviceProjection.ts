@@ -1,52 +1,21 @@
-/**
- * Optional service-order projection slice. Absent on towns that never committed a service fact,
- * so generation-1 and non-service towns keep their snapshot bytes unchanged.
- */
-import type {
-  ServiceOffer,
-  ServiceOrder,
-  ServiceOccupancyRecord,
-  ServiceUseRecord,
-  ServiceUseRightGrant,
-} from '@aivilization/services';
-import type { ServiceShipment } from './serviceEvents';
+/** The rights to use a place that were let. Absent until the first one. */
+import type { ServiceUseRightGrant } from '@aivilization/services';
 import type { WorldProjection } from './projection';
 
 export type ServiceProjectionState = {
-  readonly offers: Readonly<Record<string, ServiceOffer>>;
-  readonly orders: Readonly<Record<string, ServiceOrder>>;
   readonly useRights: Readonly<Record<string, ServiceUseRightGrant>>;
-  readonly uses: Readonly<Record<string, ServiceUseRecord>>;
-  readonly occupancies: Readonly<Record<string, ServiceOccupancyRecord>>;
-  readonly shipments: Readonly<Record<string, ServiceShipment>>;
 };
 
 type WorldProjectionWithServices = WorldProjection & {
   readonly services?: ServiceProjectionState;
 };
 
-export const emptyServiceProjectionState = (): ServiceProjectionState => ({
-  offers: {},
-  orders: {},
-  useRights: {},
-  uses: {},
-  occupancies: {},
-  shipments: {},
-});
+const NOTHING_LET: ServiceProjectionState = { useRights: {} };
 
-export function readServiceProjection(
+export const serviceStateOf = (projection: WorldProjection): ServiceProjectionState =>
+  (projection as WorldProjectionWithServices).services ?? NOTHING_LET;
+
+export const writeServiceProjection = (
   projection: WorldProjection,
-): ServiceProjectionState | undefined {
-  return (projection as WorldProjectionWithServices).services;
-}
-
-export function serviceStateOf(projection: WorldProjection): ServiceProjectionState {
-  return readServiceProjection(projection) ?? emptyServiceProjectionState();
-}
-
-export function writeServiceProjection(
-  projection: WorldProjection,
-  state: ServiceProjectionState,
-): WorldProjection {
-  return { ...projection, services: state } as WorldProjectionWithServices;
-}
+  services: ServiceProjectionState,
+): WorldProjection => ({ ...projection, services }) as WorldProjectionWithServices;

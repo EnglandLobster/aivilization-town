@@ -46,11 +46,6 @@ export function assertResidentVitalityPolicy(p: ResidentVitalityPolicy): void {
     throw Error('invalid-resident-vitality-policy');
 }
 
-/** Whether a body may work. Without the policy only a body with no health is unable. */
-export function residentBodyCapable(health: number, policy?: ResidentVitalityPolicy): boolean {
-  return policy ? health >= policy.workMinimumHealth : health > 0;
-}
-
 export function residentBodyDead(health: number): boolean {
   return health <= RESIDENT_DEATH_HEALTH_TOLERANCE;
 }

@@ -144,7 +144,7 @@ test('a quiet day can feature a real outing but never invents one', () => {
   ).toMatchObject({ topic: '出行', target: { kind: 'person', id: 'a' }, commit: 4 });
 });
 
-test('service order facts appear in the 服务 daily story', () => {
+test('a place let appears in the 服务 daily story with its rent', () => {
   const news = chronicle({
     ...town,
     keyframes: [
@@ -154,13 +154,12 @@ test('service order facts appear in the 服务 daily story', () => {
         facts: [
           {
             kind: 'service',
-            id: 'o-1',
-            change: 'order-changed',
-            orderId: 'o-1',
+            id: 'let:A1',
+            change: 'use-right-granted',
+            orderId: 'A1',
             customerId: 'a',
             providerId: 'b',
-            status: 'fulfilled',
-            orderChange: 'fulfilled',
+            status: 'active',
             amountCents: 500,
           },
         ],
@@ -168,7 +167,7 @@ test('service order facts appear in the 服务 daily story', () => {
     ],
   });
   expect(news.daily[0]).toMatchObject({ topic: '服务', target: { kind: 'person', id: 'a' } });
-  expect(news.daily[0]?.text).toContain('服务订单成交了');
+  expect(news.daily[0]?.text).toContain('租金');
 });
 
 test('registration links the source trial, then follows a renamed product only through completed purchases in the visible prefix', () => {

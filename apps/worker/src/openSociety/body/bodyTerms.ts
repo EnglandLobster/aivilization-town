@@ -1,7 +1,6 @@
 import { refusal, refusalCodeOf } from '@aivilization/sim-core';
 import { effectiveController, personallyControls } from '@aivilization/authority';
-import { materialProductionWorkWindow } from '@aivilization/materials';
-import { quoteResidentStudy, serviceStationUse, townFacilitiesOn } from '@aivilization/world';
+import { quoteResidentStudy } from '@aivilization/world';
 import type {
   BodyLeg,
   BodyStopReason,
@@ -192,7 +191,7 @@ function tolerance(
   return 'tolerant';
 }
 
-/** Quote study and its teaching station at a planned place (a shallow agent projection). */
+/** Quote study at a planned place (a shallow agent projection). */
 function studyAt(
   state: OpenSocietyState,
   actorId: string,
@@ -208,11 +207,7 @@ function studyAt(
           ...world,
           agents: { ...world.agents, [actorId]: { ...agent, locationId } },
         } as typeof world);
-  const quote = quoteResidentStudy(projected, actorId, durationSeconds);
-  const station = townFacilitiesOn(projected)
-    ? serviceStationUse(projected, actorId, 'teachingStations', durationSeconds)
-    : undefined;
-  return { quote, station };
+  return quoteResidentStudy(projected, actorId, durationSeconds);
 }
 
 /**
@@ -368,21 +363,14 @@ export function bindLegTerms(
           },
         };
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
-      const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
+      const quote = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted)
         return {
           ok: false,
           reason: `refused:${refusalCodeOf(quote.reason)}`,
           facts: { reason: quote.reason },
         };
-      if (station !== undefined && !station.accepted)
-        return {
-          ok: false,
-          reason: `refused:${refusalCodeOf(station.reason)}`,
-          facts: { reason: station.reason, locationId },
-        };
       const tuition = quote.terms.allocation.residentCents;
-      const charge = station?.accepted && station.charge ? station.charge.amount : 0;
       return {
         ok: true,
         terms: {
@@ -392,7 +380,7 @@ export function bindLegTerms(
             provider: study.configuration.source.sourceId,
             model: quote.terms.modelVersion,
           },
-          bounds: { maxTuition: tuition + charge },
+          bounds: { maxTuition: tuition },
         },
       };
     }
@@ -614,14 +602,9 @@ export function checkLegTerms(
       if (study === undefined || locationId === null)
         return fail('state-drifted', { study: study !== undefined, locationId });
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
-      const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
+      const quote = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted)
         return fail(`refused:${refusalCodeOf(quote.reason)}`, { reason: quote.reason });
-      if (station !== undefined && !station.accepted)
-        return fail(`refused:${refusalCodeOf(station.reason)}`, {
-          reason: station.reason,
-          locationId,
-        });
       const current = {
         until,
         locationId,
@@ -631,11 +614,10 @@ export function checkLegTerms(
       const changed = changedFields(exact ?? {}, current);
       if (changed.length) return termsChanged(changed);
       const tuition = quote.terms.allocation.residentCents;
-      const charge = station?.accepted && station.charge ? station.charge.amount : 0;
       const maxTuition = bound?.bounds.maxTuition;
-      if (maxTuition !== undefined && tuition + charge > maxTuition)
+      if (maxTuition !== undefined && tuition > maxTuition)
         return fail('price-out-of-bounds', {
-          tuition: tuition + charge,
+          tuition,
           maxTuition,
           locationId,
         });

@@ -17,9 +17,6 @@ import './w2bStatisticsApplier';
 import './w2bHazardApplier';
 import './w2bLossApplier';
 import './w2bInformationApplier';
-import './w2bRegistryApplier';
-import './w2bTransferApplier';
-import './w2bCommonsApplier';
 // Commercial freedom (custom venues, bundles and prepaid cards); returns undefined for any other fact.
 import './w2bCommerceApplier';
 import './w3PropertyApplier';

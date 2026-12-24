@@ -247,9 +247,7 @@ const IGNORED_WORLD_EVENTS = new Set([
   // A gift moves goods, not money or a trade; no observation fact family covers it yet.
   'ResourceTransferred',
   'ResidentIllnessChanged',
-  'ResidentMaterialsCommitted',
   'ResidentMealRecorded',
-  'ResidentPremisesCommitted',
   'ResidentStudyCommitted',
   'ResidentTimeSettled',
   'ResidentialTierDowngraded',
@@ -270,7 +268,6 @@ const IGNORED_WORLD_EVENTS = new Set([
   'PublicLaborEnabled',
   'ResidentLaborCommitted',
   'ResidentLaborEnabled',
-  'ResidentProductiveWagePaid',
   'ResidentCommerceCommitted',
   'ResidentLogisticsCommitted',
   'ResidentRestSessionChanged',
@@ -283,21 +280,12 @@ const IGNORED_WORLD_EVENTS = new Set([
   'ResidentPublicEmploymentEnabled',
   'ResidentOpenLaborEnabled',
   'ResidentPublicGovernanceEnabled',
-  'ResidentPremisesResourcePrincipalsEnabled',
-  'ResidentResourcePrincipalsEnabled',
-  'ResidentResourcePrincipalControlCommitted',
-  'ResidentEnterpriseControlCommitted',
-  'ResidentExtractionEnabled',
   'ResidentVitalityEnabled',
   'ResidentRestEnabled',
   'ResidentEducationAuthorityEnabled',
-  'ResidentProductiveEmploymentEnabled',
   'ResidentStudyCommitted',
-  'ResidentExtractionEnabled',
   'ResidentCommerceCommitted',
   'ResidentLogisticsCommitted',
-  'ResidentMaterialsCommitted',
-  'ResidentPremisesCommitted',
   'ResidentRestSessionChanged',
   'ResidentPublicGovernanceCommitted',
   'AgentRegistrationRejected',
@@ -321,7 +309,6 @@ const IGNORED_INFORMATION_EVENTS = new Set([
   'DocumentCreated',
   'DocumentUpdated',
   'DocumentDeleted',
-  'MessageRead',
 ]);
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -1608,22 +1595,6 @@ function translateReview(
       ...(subjectId === undefined ? {} : { subjectId }),
       ...(stars === undefined ? {} : { stars }),
       hasReply: false,
-      origin: { eventIndex: index, eventType: type },
-    });
-  } else if (type === 'AttestedReviewReplied') {
-    const reply = record(event.reply);
-    const reviewId = str(reply?.reviewId);
-    const known = reviewId === undefined ? undefined : context.reviewById.get(reviewId);
-    if (reviewId === undefined || known === undefined) return;
-    context.writer.emit({
-      kind: 'attested-review',
-      reviewId,
-      authorId: known.authorId,
-      factKind: known.factKind as ObservationReviewedFactKind,
-      sourceId: known.sourceId,
-      ...(known.subjectId === undefined ? {} : { subjectId: known.subjectId }),
-      ...(known.stars === undefined ? {} : { stars: known.stars }),
-      hasReply: true,
       origin: { eventIndex: index, eventType: type },
     });
   }

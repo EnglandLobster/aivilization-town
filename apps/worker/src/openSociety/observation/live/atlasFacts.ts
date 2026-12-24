@@ -350,43 +350,14 @@ export function atlasFacts(
           change: 'relabeled',
         });
         break;
-      case 'ServiceOrderChanged': {
-        const { order, change } = event.payload;
-        const effect = order.effect;
-        const asset =
-          effect.kind === 'use-right'
-            ? effect.asset
-            : effect.kind === 'transform-state'
-              ? effect.target
-              : undefined;
-        facts.push({
-          kind: 'service',
-          id: order.orderId,
-          change: 'order-changed',
-          orderId: order.orderId,
-          customerId: order.customerId,
-          providerId: order.providerId,
-          status: order.status,
-          orderChange: change,
-          effect: effect.kind === 'transform-state' ? effect.change.kind : effect.kind,
-          amountCents: order.priceTerms.priceCents,
-          ...(asset === undefined ? {} : { assetKind: asset.kind, assetId: asset.id }),
-          ...(effect.kind === 'relocate'
-            ? { locationId: effect.toLocationId }
-            : asset !== undefined &&
-                (asset.kind === 'room' || asset.kind === 'space' || asset.kind === 'building')
-              ? { locationId: asset.id }
-              : {}),
-        });
-        break;
-      }
       case 'ServiceUseRightGranted': {
         const grant = event.payload.grant;
         facts.push({
           kind: 'service',
           id: grant.grantId,
           change: 'use-right-granted',
-          orderId: grant.orderId,
+          orderId: grant.agreementId,
+          amountCents: grant.priceCents,
           customerId: grant.customerId,
           providerId: grant.providerId,
           assetKind: grant.asset.kind,
@@ -408,7 +379,7 @@ export function atlasFacts(
           ...(grant === undefined
             ? {}
             : {
-                orderId: grant.orderId,
+                orderId: grant.agreementId,
                 customerId: grant.customerId,
                 providerId: grant.providerId,
                 assetKind: grant.asset.kind,
@@ -418,66 +389,6 @@ export function atlasFacts(
         });
         break;
       }
-      case 'ServiceOccupancyRecorded': {
-        const occupancy = event.payload.occupancy;
-        facts.push({
-          kind: 'service',
-          id: occupancy.occupancyId,
-          change: 'occupied',
-          orderId: occupancy.orderId,
-          actorId: occupancy.providerId,
-          providerId: occupancy.providerId,
-          locationId: occupancy.venueId,
-          status: 'occupied',
-          from: occupancy.from,
-          to: occupancy.to,
-        });
-        break;
-      }
-      case 'ServiceShipmentStarted': {
-        const shipment = event.payload.shipment;
-        facts.push({
-          kind: 'service',
-          id: shipment.shipmentId,
-          change: 'shipment-started',
-          orderId: shipment.orderId,
-          customerId: shipment.customerId,
-          providerId: shipment.carrierId,
-          locationId: shipment.fromLocationId,
-          status: shipment.status,
-          quantity: shipment.goods.reduce((sum, entry) => sum + entry.quantity, 0),
-          from: shipment.departAt,
-          to: shipment.arrivalAt,
-        });
-        break;
-      }
-      case 'ServiceShipmentDelivered': {
-        const shipment = serviceStateOf(after.world).shipments[event.payload.shipmentId];
-        facts.push({
-          kind: 'service',
-          id: event.payload.shipmentId,
-          change: 'shipment-delivered',
-          status: 'delivered',
-          ...(shipment === undefined
-            ? {}
-            : {
-                orderId: shipment.orderId,
-                customerId: shipment.customerId,
-                providerId: shipment.carrierId,
-                locationId: shipment.toLocationId,
-              }),
-        });
-        break;
-      }
-      case 'ServiceEquipmentRestored':
-        facts.push({
-          kind: 'service',
-          id: event.payload.batchId,
-          change: 'equipment-restored',
-          status: 'restored',
-          quantity: event.payload.restored,
-        });
-        break;
       case 'NetworkUsageBilled': {
         const { payeeEnterpriseId: firm, carrier, amount, unpaid } = event.payload;
         if (!firm || !amount) break; // No named payee means the treasury receives it.

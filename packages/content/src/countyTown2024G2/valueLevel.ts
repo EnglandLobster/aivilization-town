@@ -279,7 +279,6 @@ export function withG2ValueLevel(definition: TownDefinition): TownDefinition {
           ]),
         );
 
-  const baseMaterials = G2_VALUE_LEVEL_BUILT_STOCK['old-brick']!;
   return {
     ...definition,
     economy: {
@@ -292,10 +291,6 @@ export function withG2ValueLevel(definition: TownDefinition): TownDefinition {
         ...endowment,
         ...(marketReservesByGood === undefined ? {} : { marketReservesByGood }),
       },
-    },
-    premises: {
-      ...definition.premises,
-      policy: { ...definition.premises.policy, baseMaterialsPerArea: baseMaterials },
     },
     ...(builtStock === undefined ? {} : { w2: { ...definition.w2!, builtStock } }),
     w1: {

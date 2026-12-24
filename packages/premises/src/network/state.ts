@@ -128,16 +128,6 @@ export type UtilityNetworkFact =
   | ({ readonly type: 'NetworkPeriodSettled' } & NetworkPeriodFact)
   | ({ readonly type: 'NetworkOutsidePurchased' } & NetworkOutsidePurchaseFact)
   | {
-      readonly type: 'NetworkAssetChanged';
-      readonly assetId: string;
-      readonly at: number;
-      readonly change: 'maintained' | 'expanded';
-      readonly condition?: number;
-      readonly capacity?: number;
-      readonly connectionPoints?: number;
-      readonly processId?: string;
-    }
-  | {
       readonly type: 'MeterReadingRecorded';
       readonly meterId: string;
       readonly connectionId: string;
@@ -380,60 +370,6 @@ export function applyUtilityNetworkFact(
             period: fact.period,
           },
         ],
-      };
-    }
-    case 'NetworkAssetChanged': {
-      const asset = ledger.assets[fact.assetId];
-      if (asset === undefined) throw new Error('invalid-utility-ledger:unknown-asset');
-      if (!isTime(fact.at)) throw new Error('invalid-utility-ledger:at');
-      if (!isName(fact.processId))
-        throw new Error('invalid-utility-ledger:asset-change-needs-process');
-      if (fact.change === 'maintained') {
-        if (
-          fact.condition === undefined ||
-          !isNonNegative(fact.condition) ||
-          fact.condition > NETWORK_CONDITION_SCALE
-        )
-          throw new Error('invalid-utility-ledger:maintenance-condition');
-        const current = assetConditionUnits(asset, fact.at, ledger.law);
-        if (fact.condition < current) throw new Error('invalid-utility-ledger:condition-falls');
-        return {
-          ...ledger,
-          assets: {
-            ...ledger.assets,
-            [fact.assetId]: {
-              ...asset,
-              conditionUnits: fact.condition,
-              conditionOriginAt: fact.at,
-            },
-          },
-        };
-      }
-      if (fact.capacity === undefined && fact.connectionPoints === undefined)
-        throw new Error('invalid-utility-ledger:expansion-without-change');
-      if (
-        fact.capacity !== undefined &&
-        (!isNonNegative(fact.capacity) || !Number.isSafeInteger(fact.capacity))
-      )
-        throw new Error('invalid-utility-ledger:capacity');
-      if (
-        fact.connectionPoints !== undefined &&
-        (!Number.isSafeInteger(fact.connectionPoints) || fact.connectionPoints < 0)
-      )
-        throw new Error('invalid-utility-ledger:points');
-      const conditionNow = assetConditionUnits(asset, fact.at, ledger.law);
-      return {
-        ...ledger,
-        assets: {
-          ...ledger.assets,
-          [fact.assetId]: {
-            ...asset,
-            capacity: fact.capacity ?? asset.capacity,
-            connectionPoints: fact.connectionPoints ?? asset.connectionPoints,
-            conditionUnits: conditionNow,
-            conditionOriginAt: fact.at,
-          },
-        },
       };
     }
     case 'MeterReadingRecorded': {

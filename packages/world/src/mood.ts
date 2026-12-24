@@ -95,18 +95,6 @@ export function agentMoodEfficiency(input: {
     : { ...efficiency, multiplier: efficiency.multiplier * capacity };
 }
 
-/**
- * Production phrase the materials domain consumes: a *time* multiplier. An efficiency of 1.1
- * shortens the recipe by 1/1.1; illness (×0.6) lengthens it. 1 when no mood policy is on.
- */
-export function agentMoodTimeMultiplier(input: {
-  readonly projection: Pick<WorldProjection, 'moodByAgent'>;
-  readonly agentId: AgentId | string;
-  readonly policy: ResidentMoodPolicy | undefined;
-}): number {
-  return 1 / agentMoodEfficiency(input).multiplier;
-}
-
 /** Prune buckets older than the window and merge this interval's actual labour into its hour. */
 export function updateMoodLaborBuckets(input: {
   readonly previous: readonly MoodLaborBucket[];

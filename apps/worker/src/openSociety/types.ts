@@ -28,7 +28,6 @@ import type {
   OpenAgentAttestedReviewsPolicy,
   OpenAgentBodyPolicy,
   OpenAgentCityLedgersPolicy,
-  OpenAgentFollowPolicy,
   OpenAgentHouseholdPolicy,
   OpenAgentInterruptsPolicy,
   OpenAgentMoodPolicy,
@@ -267,10 +266,6 @@ export type OpenSocietyState = {
    * only whitelisted party/date/safe fields, never money, wages, illness or private text.
    */
   readonly reviewFacts?: ReviewFactIndex;
-  /** resident-follow-v1: copied from the manifest policy; absent when following is off. */
-  readonly follow?: OpenAgentFollowPolicy;
-  /** resident-follow-v1: edges and cursors; absent when following is off. */
-  /** tiered-history-v1: each resident's experiences folded by day; absent when off. */
   /** household-registry-v1: copied from the manifest policy; absent when households are off. */
   readonly household?: OpenAgentHouseholdPolicy;
   /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
@@ -390,7 +385,6 @@ export type OpenSocietyEffects = {
   readonly placeReads?: readonly PlaceRead[];
   /** resident-nearby-v1: new face-to-face statements to persist (speaker and recipients only). */
   readonly inPersonStatements?: readonly InPersonStatement[];
-  /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
   /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
   readonly agreementEvents?: readonly AgreementEvent[];
   /** town-stats-bulletin-v1 (gen2): one immutable 2-day bulletin published at a period boundary. */

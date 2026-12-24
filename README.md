@@ -311,7 +311,7 @@ pnpm --filter @aivilization/residents verify:<feature>                      # �
 ## 仓库地图
 
 - `packages/sim-core`：只追加的 JSONL 存储、快照、检查点、确定性随机数、重放、内容寻址 ID、整数金额。
-- 领域包（纯决策和应用函数）：`economy`、`enterprise`、`credit`、`agreements`、`society`、`commerce`、`information`、`governance`、`industry`、`services`、`materials`、`premises`、`knowledge`；`authority` 管主体和资源控制权交接。
+- 领域包（纯决策和应用函数）：`economy`、`enterprise`、`credit`、`agreements`、`society`、`commerce`、`information`、`governance`、`industry`、`services`、`materials`、`premises`；`authority` 管主体和资源控制权交接。
 - `packages/content`：只放数据，不放逻辑。里面是各份镇子定义，包括 `countyTown2024G2` 和 `civilization2024G2`。
 - `packages/world`：命令 → 事件 → 投影；跨聚合编排。
 - `packages/agent-runtime`、`memory`、`llm`：规划循环、记忆和模型客户端（包括模型网关）。

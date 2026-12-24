@@ -1,4 +1,5 @@
 /** What is on the bench when its maker dies or its firm would close: no loop of town life gets here. */
+import { createInitialStateOwnedState, writeStateOwnedState } from '@aivilization/world';
 import { composeRecipe, methodParameterDefaults } from '@aivilization/industry';
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
 import {
@@ -68,6 +69,29 @@ const command = (
   expect(refused?.payload).toBeUndefined();
   return fold(w, events);
 };
+/** A firm the town runs: what nobody inherits goes to it. */
+const TOWN_FIRM = Object.values(opening.enterprises)
+  .filter((one) => one.status === 'active')
+  .at(-1)!.enterpriseId;
+const withTownFirm = (w: WorldProjection) =>
+  writeStateOwnedState(
+    w,
+    createInitialStateOwnedState({
+      version: 'state-owned-v1',
+      enterprises: [
+        {
+          enterpriseId: TOWN_FIRM,
+          commodity: '水',
+          minPrice: 1,
+          maxPrice: 9,
+          defaultPrice: 5,
+          dailySubsidyCap: 0,
+          cashFloor: 0,
+          minShelfTarget: 0,
+        },
+      ],
+    }),
+  );
 /** They die where they are, and what was theirs is settled. */
 const dies = (alive: WorldProjection, agentId: string) => {
   serial += 1;
@@ -96,11 +120,10 @@ const dies = (alive: WorldProjection, agentId: string) => {
   );
 };
 const inTown = (w: WorldProjection, good: string) =>
-  [
-    ...Object.values(w.agents),
-    ...Object.values(w.enterprises),
-    ...Object.values(w.materials?.stocks ?? {}),
-  ].reduce((sum, { inventory }) => sum + (inventory[good] ?? 0), 0);
+  [...Object.values(w.agents), ...Object.values(w.enterprises)].reduce(
+    (sum, { inventory }) => sum + (inventory[good] ?? 0),
+    0,
+  );
 
 /** Three batches of grain and greens begun by somebody, for themselves or in a firm. */
 const cooking = (cook: string, enterpriseId?: string) => {
@@ -171,7 +194,11 @@ test('who dies over the stove leaves the batches done and the materials of the o
     deltaMs: Math.floor(making!.evaluation.durationMs * 0.5),
   });
   expect(makingsUnderWay(later)).toHaveLength(1);
-  const after = dies(later, String(cook.agentId));
+  const after = dies(withTownFirm(later), String(cook.agentId));
+  const goods = (w: WorldProjection) => w.enterprises[TOWN_FIRM]!.inventory[GREENS] ?? 0;
+  expect(goods(after)).toBeGreaterThan(goods(later));
+  // A town that runs no firm has them cleared away.
+  expect(inTown(dies(later, String(cook.agentId)), GREENS)).toBeLessThan(inTown(after, GREENS));
   expect(makingsUnderWay(after)).toHaveLength(0);
   // One of three was done; the town's own meals took nothing of either meanwhile.
   expect(inTown(after, GRAIN)).toBeCloseTo(inTown(later, GRAIN) + 2.4, 6);

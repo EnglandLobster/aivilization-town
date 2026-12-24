@@ -1,10 +1,10 @@
 import { refusal } from '@aivilization/sim-core';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { decideAttachReview, decideReplyReview, reviewById } from '@aivilization/information';
+import { decideAttachReview } from '@aivilization/information';
 import { numberArg, stringArg, ToolRefusal } from '../arguments';
 import { choice, integer, page, text, tool } from '../capabilitySchema';
 import { FACT_REF_KINDS, projectFactRef, type FactRef, type FactRefKind } from '../facts/factRef';
-import { currentOfficeHolder, resolveReviewFact } from '../facts/factResolvers';
+import { resolveReviewFact } from '../facts/factResolvers';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
 import { reviewList, reviewableFacts } from './reviewAdapters';
@@ -100,42 +100,8 @@ export function executeReviewTool(
           revision: review.revision,
           content: review.text,
           ...(review.stars === undefined ? {} : { stars: review.stars }),
-          reply: null,
         },
         note: '一件事只能评一次。',
-      },
-      effects: { reviewEvents: [decision.event] },
-    };
-  }
-  if (name === 'reviews.reply' || name === 'orders.review-reply') {
-    const reviewId = stringArg(args, 'reviewId');
-    const review = reviewById(store, reviewId);
-    if (!review) throw new ToolRefusal('review-not-found');
-    const additionalReplierIds: string[] = [];
-    if (review.fact.kind === 'office-act') {
-      const record = state.reviewFacts?.records[`office-act|${review.fact.sourceId}`];
-      const office = record?.publicFields.office;
-      if (typeof office === 'string') {
-        const holder = currentOfficeHolder(state, office);
-        if (holder !== undefined) additionalReplierIds.push(holder);
-      }
-    }
-    const decision = decideReplyReview(store, {
-      reviewId,
-      authorId: actorId,
-      text: stringArg(args, 'content'),
-      at: state.world.clock.now,
-      ...(additionalReplierIds.length ? { additionalReplierIds } : {}),
-    });
-    if (!decision.accepted) throw new ToolRefusal(decision.reason);
-    if (decision.event.type !== 'AttestedReviewReplied')
-      throw new ToolRefusal('invalid-review-decision');
-    return {
-      data: {
-        reply: decision.event.reply,
-        reviewId,
-        source: 'attested-reviews-v1',
-        note: '只能公开回复一次，发出后不能改。',
       },
       effects: { reviewEvents: [decision.event] },
     };

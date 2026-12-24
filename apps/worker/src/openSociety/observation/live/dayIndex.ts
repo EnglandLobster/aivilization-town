@@ -180,19 +180,6 @@ export class DayIndex {
           for (const [j, v] of e.payload.events.entries())
             session(v.session, 'work', ref + '/payload/events/' + j);
           break;
-        case 'ResidentMaterialsCommitted': {
-          const body = e.payload.elapsedBody;
-          if (body && body.workedMs > 0) {
-            const location = state.world.agents[body.actorId]?.locationId;
-            add(ref, {
-              kind: 'work',
-              resident: body.actorId,
-              durationMs: body.workedMs,
-              ...(location ? { location } : {}),
-            });
-          }
-          break;
-        }
         case 'WagePaid':
           if (e.payload.laborSeconds)
             add(ref, {

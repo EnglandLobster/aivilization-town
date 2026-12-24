@@ -110,10 +110,6 @@ describe('townDefinitionDigest', () => {
 
 test('the founding parts are checked against the goods, occupations and places they name', () => {
   const v0 = copy();
-  const premises = { ...v0.premises.policy, baseMaterialsPerArea: { Mooncake: 1 } };
-  expect(() =>
-    assertTownDefinition({ ...v0, premises: { ...v0.premises, policy: premises } }),
-  ).toThrow('invalid-town-definition:unknown-good:premises-materials:Mooncake');
   expect(v0.founding.population.kind).toBe('explicit');
   expect(() =>
     assertTownDefinition({
@@ -121,9 +117,6 @@ test('the founding parts are checked against the goods, occupations and places t
       founding: { ...v0.founding, endowmentByArea: { harbour: v0.founding.endowment } },
     }),
   ).toThrow('invalid-town-definition:unknown-settlement-area:endowment:harbour');
-  expect(() =>
-    assertTownDefinition({ ...v0, materials: { ...v0.materials, goodIds: { Wood: '木' } } }),
-  ).toThrow('invalid-town-definition:materials:invalid-materials-terms:good-id:木');
 });
 
 test('institutions and features: optional entries, each by its owner, nothing else', () => {

@@ -2,7 +2,6 @@ import {
   assertResidentDepartureActivitySource,
   type ResidentDepartureActivitySource,
 } from './residentDepartureActivitySource';
-import { interruptResidentConstructionForDeparture } from './residentPremises';
 import { interruptResidentRest, stopElapsedStudy } from '@aivilization/society';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
@@ -81,28 +80,6 @@ export function prepareResidentDepartureActivities(input: {
     );
     w = applyWorldEvent(w, event);
     events.push(event);
-  }
-  for (const project of Object.values(w.premises?.projects ?? {})
-    .filter((p) => p.session?.actorId === actorId)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    const d = interruptResidentConstructionForDeparture({
-      projection: w,
-      projectId: project.id,
-      departure: source,
-      requestId: `${input.departure.id}:construction:${events.length}`,
-      simulationId: input.departure.simulationId,
-      nextSequence: input.nextSequence + events.length,
-      authorization: {
-        authorize: () => undefined,
-        controlAvailable: () => false,
-        additionalObligations: () => true,
-      },
-    });
-    if (!d.accepted) throw Error(d.reason);
-    for (const e of d.events) {
-      w = applyWorldEvent(w, e);
-      events.push(e);
-    }
   }
   return events;
 }

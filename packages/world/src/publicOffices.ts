@@ -194,7 +194,6 @@ export function standingSetting(
     }
     case 'set-sector-tax':
     case 'set-land-tenure':
-    case 'set-commons-rules':
     case 'set-town-rule':
     case 'set-state-owned': {
       const proposals = w.publicGovernance?.authority.proposals ?? {};
@@ -227,7 +226,7 @@ export function officeActRestoration(
     // A standing setting that did not exist before the act (a town's first subsidy) has no
     // earlier value to return to: residents change it directly instead.
     // A payment is not undone: the money it moved stays where it went.
-    return act.action.kind === 'pay' || act.action.kind === 'control-resource'
+    return act.action.kind === 'pay'
       ? { accepted: true }
       : { accepted: false, reason: 'public-office-act-nothing-to-restore' };
   const now = standingSetting(w, act.action.kind, policies);

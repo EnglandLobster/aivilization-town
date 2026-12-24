@@ -78,17 +78,6 @@ const methodLabel = (method: string): string | undefined => {
   return undefined;
 };
 
-function resolveAssetLocation(world: WorldProjection, assetId: string): string | undefined {
-  if (world.locations[assetId] !== undefined) return assetId;
-  const firm = world.enterprises[assetId];
-  if (firm?.placeId !== undefined && world.locations[firm.placeId] !== undefined)
-    return firm.placeId;
-  const building = world.premises?.buildings[assetId];
-  if (building !== undefined && world.locations[building.locationId] !== undefined)
-    return building.locationId;
-  return undefined;
-}
-
 function homeLocationOfParcel(definition: TownDefinition, parcelId: string): string | undefined {
   return definition.society.housing.assignment.permit?.homes.find(
     (home) => home.parcelId === parcelId,
@@ -109,11 +98,6 @@ function areaOfPlace(
   const city = readW3CityProjection(world);
   const fromRent = latestRentArea(city, placeId);
   if (fromRent !== undefined) return fromRent;
-  const building = Object.values(world.premises?.buildings ?? {})
-    .filter((entry) => entry.locationId === placeId && entry.status !== 'demolished')
-    .sort((a, b) => b.revision - a.revision || a.id.localeCompare(b.id, 'en'))[0];
-  if (building !== undefined && building.blueprint.floorArea > 0)
-    return building.blueprint.floorArea;
   const parcelId = definition.society.housing.assignment.permit?.homes.find(
     (home) => home.locationId === placeId,
   )?.parcelId;
@@ -183,60 +167,23 @@ function collectMarketFacts(
     });
   }
 
-  const services = serviceStateOf(world);
-  const addServiceUseRight = (input: {
-    readonly kind: MarketFactKind;
-    readonly at: number;
-    readonly sourceId: string;
-    readonly asset: { readonly kind: string; readonly id: string };
-    readonly from: number;
-    readonly to: number;
-    readonly priceCents: number;
-  }): void => {
-    if (!isPositive(input.priceCents) || input.to <= input.from) return;
-    if (input.asset.kind !== 'room' && input.asset.kind !== 'space') return;
-    const locationId = resolveAssetLocation(world, input.asset.id);
-    const districtId = locationId === undefined ? undefined : districtOfPlace(locationId);
-    if (districtId === undefined) return;
-    const areaM2 =
-      locationId === undefined ? undefined : areaOfPlace(world, definition, locationId);
+  // 2. Places let from one to another.
+  for (const right of Object.values(serviceStateOf(world).useRights)) {
+    const placeId = right.locationId;
+    const districtId = placeId === undefined ? undefined : districtOfPlace(placeId);
+    if (placeId === undefined || districtId === undefined || !isPositive(right.priceCents))
+      continue;
+    const areaM2 = areaOfPlace(world, definition, placeId);
     out.push({
-      category: input.asset.kind === 'room' ? 'housing-rent' : 'shop-rent',
-      kind: input.kind,
-      at: input.at,
-      districtId,
-      ...(areaM2 === undefined ? {} : { areaM2 }),
-      priceCents: input.priceCents,
-      rentPeriodDays: (input.to - input.from) / DAY_MS,
-      sourceId: input.sourceId,
-    });
-  };
-
-  // 2. Public service listings (active room/space use-right offers) and fulfilled orders.
-  for (const offer of Object.values(services.offers)) {
-    if (!offer.active || offer.effect.kind !== 'use-right') continue;
-    addServiceUseRight({
-      kind: 'listing',
-      at: offer.createdAt,
-      sourceId: `offer:${offer.offerId}`,
-      asset: offer.effect.asset,
-      from: offer.effect.from,
-      to: offer.effect.to,
-      priceCents: offer.priceCents,
-    });
-  }
-  for (const order of Object.values(services.orders)) {
-    if (order.effect.kind !== 'use-right') continue;
-    if (order.status !== 'fulfilled' && order.status !== 'confirmed') continue;
-    const at = order.acceptedAt ?? order.fulfilledAt ?? order.createdAt;
-    addServiceUseRight({
+      category: world.locations[placeId]?.kind === 'residence' ? 'housing-rent' : 'shop-rent',
       kind: 'transaction',
-      at,
-      sourceId: `order:${order.orderId}`,
-      asset: order.effect.asset,
-      from: order.effect.from,
-      to: order.effect.to,
-      priceCents: order.priceTerms.priceCents,
+      at: right.grantedAt,
+      districtId,
+      // A bed's rent says nothing of what a square metre costs.
+      ...(areaM2 === undefined || right.capacityUnits !== undefined ? {} : { areaM2 }),
+      priceCents: right.priceCents,
+      rentPeriodDays: (right.to - right.from) / DAY_MS,
+      sourceId: `let:${right.grantId}`,
     });
   }
 

@@ -177,16 +177,7 @@ export function addressedRequests(
             id: c.order.id,
             to: [...new Set([c.order.buyerId, ...sellerSide])],
           });
-        } else if (
-          c.type === 'PaymentRequestChanged' &&
-          !c.request.closed &&
-          state.world.residentCommerce?.requests[c.request.id] === undefined
-        )
-          out.push({
-            kind: 'payment-request',
-            id: c.request.id,
-            to: c.request.payers.filter((id) => !c.request.paidBy.includes(id)),
-          });
+        }
       }
     // town-logistics-v1: a parcel sent to someone else is theirs to collect once it arrives.
     else if (e.type === 'ResidentLogisticsCommitted')

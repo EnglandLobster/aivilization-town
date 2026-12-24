@@ -190,17 +190,5 @@ export function closeCommerceOfDeceased(
       deposit: { ...d, held: 0, status: 'returned', revision: d.revision + 1 },
     });
   }
-  for (const r of byId(s.requests)) {
-    if (r.closed) continue;
-    const pending = r.payers.filter((id) => !r.paidBy.includes(id));
-    const involved = r.requesterId === residentId || pending.includes(residentId);
-    if (!involved) continue;
-    if (r.requesterId !== residentId && pending.some((id) => id !== residentId && alive(id)))
-      continue;
-    events.push({
-      type: 'PaymentRequestChanged',
-      request: { ...r, closed: true, revision: r.revision + 1 },
-    });
-  }
   return { events, cash, goods };
 }

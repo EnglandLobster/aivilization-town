@@ -136,14 +136,6 @@ export function applyW1StateEvent(
   } else if (event.type === 'OutsideSupportReviewed') {
     const { at, support, rescue } = event.payload;
     next = { ...next, port: { ...next.port, reviewedAt: at, support, rescue } };
-  } else if (event.type === 'ResidentMaterialsCommitted') {
-    const checkpoint = event.payload.events.reduce(
-      (latest, fact) =>
-        fact.type === 'ProcessCheckpointReached' ? Math.max(latest, fact.at) : latest,
-      next.lastSpoilageCheckpointAt,
-    );
-    if (checkpoint !== next.lastSpoilageCheckpointAt)
-      next = { ...next, lastSpoilageCheckpointAt: checkpoint };
   }
   const trades = portTradesOf(event);
   return trades.length === 0

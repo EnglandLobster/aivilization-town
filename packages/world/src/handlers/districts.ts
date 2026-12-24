@@ -25,7 +25,6 @@ import type { CrossDistrictLine, PublishedCrossDistrictLine } from '@aivilizatio
 import type { WorldProjection } from '../projection';
 import type { NewcomerRecord } from './townArrival';
 import { cowSet } from '../projectionDraft';
-import type { DistrictDistanceRequest, DistrictMapPort } from '../w3Ports';
 import type { FunctionalDistrictsTerms } from '../w3Terms';
 
 /** A vehicle as the city sidecar holds it. */
@@ -220,39 +219,6 @@ export function foundW3CityWorld(
       },
     };
   return writeW3CityProjection(next, city);
-}
-
-const distanceKey = (from: string, to: string) => `${from}/${to}`;
-
-/**
- * The real district-map port: the district a place belongs to (by the adopted plan) and the
- * committed gateway distance between two places' districts (a place inside one district is at the
- * district's internal distance 0 to its own gateway; no route is invented).
- */
-export function createDistrictMapPort(
-  projection: WorldProjection,
-  terms: FunctionalDistrictsTerms | undefined,
-): DistrictMapPort {
-  const plan = readW3CityProjection(projection)?.districts;
-  const distances = new Map<string, number>();
-  for (const entry of terms?.distances ?? []) {
-    distances.set(distanceKey(entry.fromDistrictId, entry.toDistrictId), entry.distanceM);
-    distances.set(distanceKey(entry.toDistrictId, entry.fromDistrictId), entry.distanceM);
-  }
-  const districtOf = (id: string): string | undefined =>
-    plan?.placeDistricts[id] ??
-    plan?.areaDistricts[id] ??
-    (plan?.districtIds.includes(id) ? id : undefined);
-  return {
-    districtOfPlace: (request) => plan?.placeDistricts[request.placeId],
-    distanceM: (request: DistrictDistanceRequest) => {
-      const from = districtOf(request.fromLocationId);
-      const to = districtOf(request.toLocationId);
-      if (from === undefined || to === undefined) return undefined;
-      if (from === to) return 0;
-      return distances.get(distanceKey(from, to));
-    },
-  };
 }
 
 const nonEmpty = (value: string): boolean => value.trim().length > 0;

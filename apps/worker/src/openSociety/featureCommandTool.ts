@@ -1,7 +1,7 @@
 import { FIRM_DECISION } from './enterprise/firmDecision';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
-import { SERVICE_FEATURE_OPERATIONS } from './serviceOperationCatalog';
+import { RENTING_OPERATIONS } from './housing/renting';
 import { INTER_TOWN_FEATURE_OPERATIONS } from './featureOperations/catalog';
 
 export type FeatureOperation = {
@@ -66,7 +66,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   // W3 (W3.F): the three block tables, listed only where the manifest enabled their keys.
   ...W3_FEATURE_OPERATIONS,
   ...INDUSTRY_FEATURE_OPERATIONS,
-  ...SERVICE_FEATURE_OPERATIONS,
+  ...RENTING_OPERATIONS,
   // W5 (Wave 0 seam): the 13 domain-registry names, listed only where the manifest enabled their keys.
   ...INTER_TOWN_FEATURE_OPERATIONS,
 ];
@@ -122,9 +122,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
     if (w2b.statistics !== undefined) keys.push('public-statistics-v1');
     if (w2b.hazard !== undefined) keys.push('hazard-physics-v1');
     if (w2b.loss !== undefined) keys.push('loss-facts-v1');
-    if (w2b.regeneratingStock !== undefined && w2b.naturalStock !== undefined)
-      keys.push('regenerating-stock-v1');
-    if (w2b.meteredAccess !== undefined) keys.push('metered-access-v1');
     for (const key of W2B_INFORMATION_CLAUSE_KEYS)
       if (w2b.information?.[key] !== undefined) keys.push(key);
     if (w2b.commerce?.customVenue !== undefined) keys.push('custom-venue-v1');

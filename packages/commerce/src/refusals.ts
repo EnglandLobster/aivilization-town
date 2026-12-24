@@ -18,8 +18,6 @@ declare module '@aivilization/sim-core' {
     'invalid-deposit': null;
     'invalid-stay': null;
     'offer-unavailable-or-revised': null;
-    'only-the-buyer-of-this-order-may-review-it': null;
-    'order-not-completed-in-the-register': null;
     'refund-above-paid': { readonly leftCents: number };
     'own-goods-at-place': { readonly placeId: string };
     'own-goods-short': { readonly held: number };

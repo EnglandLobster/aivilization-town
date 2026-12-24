@@ -74,7 +74,6 @@ export function foundingManifest(
     // Absent keeps the manifest's own default seed: a town founded without --seed is
     // byte-identical to one founded before the option existed.
     ...townSeedOption(values.seed),
-    ...(values['open-residence'] ? { openResidence: true } : {}),
     // tiered-history-v1 (small-model contexts): off unless given, in every profile.
     ...(values['tiered-history'] ? { tieredHistory: true } : {}),
     // W5 founding-time policies (RFC W5 §3): off unless given.
@@ -94,8 +93,6 @@ export function foundingManifest(
     vitality: true,
     residentMemory: true,
     ...(values['addressed-wake'] ? { addressedWake: true } : {}),
-    ...(values['town-facilities'] ? { townFacilities: true } : {}),
-    ...(values['skilled-work'] ? { skilledWork: true } : {}),
     ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
     // Phase A safeguards: each its own versioned opt-in.
     ...(Object.fromEntries(

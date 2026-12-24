@@ -14,7 +14,6 @@ import {
   type ResidentPopulationDeparture,
 } from './residentExitCapture';
 import { stopUnavailableResidentLabor } from './residentLabor';
-import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
 import { publicLaborCommit } from './publicLabor';
 import { stopPublicLabor } from '@aivilization/society';
 
@@ -97,7 +96,6 @@ export function prepareResidentEmploymentDeparture(input: {
       requestId: `${d.id}:stop:${events.length}`,
       nextSequence: d.sequence + events.length,
     });
-    append(stopUnavailableProductiveWork(context()));
     append(stopUnavailableResidentLabor(context()));
     const publicWorkId = w.publicLabor?.process.activeByActor[id];
     if (publicWorkId) {
@@ -140,9 +138,7 @@ export function prepareResidentEmploymentDeparture(input: {
       w.residentStudy?.process.activeByActor[id] ||
       w.residentLabor?.process.activeByActor[id] ||
       w.publicLabor?.process.activeByActor[id] ||
-      (!died && (w.activityTimeByAgent[id]?.availableAt ?? 0) > at) ||
-      Object.values(w.materials?.productions ?? {}).some((j) => j.session?.actorId === id) ||
-      Object.values(w.premises?.projects ?? {}).some((j) => j.session?.actorId === id)
+      (!died && (w.activityTimeByAgent[id]?.availableAt ?? 0) > at)
     )
       throw Error('employment-departure-other-active-participation-unresolved');
     const terminal = { ...d, sequence: d.sequence + events.length };

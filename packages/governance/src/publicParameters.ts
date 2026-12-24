@@ -13,7 +13,6 @@ import type { PublicAction, PublicProposal } from './model';
 
 export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax' as const;
 export const PUBLIC_LAND_TENURE_PARAMETER_VERSION = 'public-land-tenure-v1' as const;
-export const PUBLIC_COMMONS_RULE_PARAMETER_VERSION = 'public-commons-rule-v1' as const;
 export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
 
 /** The code bounds every sector-tax term is checked against. */
@@ -63,21 +62,6 @@ export type PublicLandTenureTerms = {
   readonly zoneId?: string;
 };
 
-/**
- * The public commons access rule for one natural-resource parcel: open access or metered access
- * with a quota, licence fee (in cents, into the treasury), deposit (in cents, in custody) and
- * validity period in days.
- */
-export type PublicCommonsRuleTerms = {
-  readonly version: typeof PUBLIC_COMMONS_RULE_PARAMETER_VERSION;
-  readonly parcelId: string;
-  readonly mode: 'open' | 'metered';
-  readonly quota: number;
-  readonly fee: number;
-  readonly deposit: number;
-  readonly periodDays: number;
-};
-
 /** The code bounds every state-owned enterprise governance term is checked against. */
 export const PUBLIC_STATE_OWNED_BOUNDS = {
   version: 'public-state-owned-bounds-v1',
@@ -105,7 +89,6 @@ export type PublicStateOwnedTerms = {
 export type PublicParameterKind =
   | 'set-sector-tax'
   | 'set-land-tenure'
-  | 'set-commons-rules'
   | 'set-town-rule'
   | 'set-state-owned';
 
@@ -203,24 +186,6 @@ export function assertPublicLandTenureTerms(terms: PublicLandTenureTerms): void 
     throw new Error('invalid-public-land-tenure:zone');
 }
 
-/** Throws `invalid-public-commons-rule:<detail>`. */
-export function assertPublicCommonsRuleTerms(terms: PublicCommonsRuleTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-public-commons-rule:shape');
-  if (terms.version !== PUBLIC_COMMONS_RULE_PARAMETER_VERSION)
-    throw new Error(`invalid-public-commons-rule:version:${String(terms.version)}`);
-  if (!isName(terms.parcelId)) throw new Error('invalid-public-commons-rule:parcel');
-  if (terms.mode !== 'open' && terms.mode !== 'metered')
-    throw new Error('invalid-public-commons-rule:mode');
-  if (typeof terms.quota !== 'number' || !Number.isFinite(terms.quota) || terms.quota <= 0)
-    throw new Error('invalid-public-commons-rule:quota');
-  if (!isWhole(terms.fee) || terms.fee < 0 || terms.fee > 1_000_000_000)
-    throw new Error('invalid-public-commons-rule:fee');
-  if (!isWhole(terms.deposit) || terms.deposit < 0 || terms.deposit > 1_000_000_000)
-    throw new Error('invalid-public-commons-rule:deposit');
-  if (!isWhole(terms.periodDays) || terms.periodDays <= 0 || terms.periodDays > 3650)
-    throw new Error('invalid-public-commons-rule:period');
-}
-
 /** Throws `invalid-public-state-owned:<detail>`. */
 export function assertPublicStateOwnedTerms(terms: PublicStateOwnedTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-public-state-owned:shape');
@@ -259,7 +224,6 @@ export function isPublicParameterKind(value: unknown): value is PublicParameterK
   return (
     value === 'set-sector-tax' ||
     value === 'set-land-tenure' ||
-    value === 'set-commons-rules' ||
     value === 'set-town-rule' ||
     value === 'set-state-owned'
   );

@@ -5,7 +5,6 @@ import {
   RESIDENT_REST_POLICY,
   type PublishedCrossDistrictLine,
 } from '@aivilization/society';
-import { PUBLIC_LAND_USE_POLICY, emptyPremisesState } from '@aivilization/premises';
 import { describe, expect, test } from 'vitest';
 import {
   RESIDENT_ACTIVITY_PROGRESS_VERSION,
@@ -20,7 +19,6 @@ import {
   type WorldCommandPolicies,
   type WorldProjection,
 } from './index';
-import { FIXTURE_PREMISES_POLICY } from './testFixtures/premisesPolicy';
 
 const rider = asAgentId('rider-1');
 const gate = asLocationId('county-gate');
@@ -154,7 +152,7 @@ function cityProjection(
   return {
     ...withCity,
     physicalHousingRest: { ...PHYSICAL_HOUSING_REST_POLICY },
-    premises: emptyPremisesState(FIXTURE_PREMISES_POLICY, PUBLIC_LAND_USE_POLICY),
+    premises: { areaPerOccupant: 4 },
     housingOccupancy: { policy: HOUSING_OCCUPANCY_POLICY, revisions: {} },
     residentRest: {
       policy: RESIDENT_REST_POLICY,

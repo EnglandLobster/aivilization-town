@@ -121,7 +121,6 @@ const FACT_LABELS: Record<string, string> = {
   'orders.confirm': '确认收货',
   'offers.publish': '发布报价',
   'reviews.attach': '留下评价',
-  'reviews.reply': '回复评价',
   'governance.propose': '提出议案',
   'governance.vote': '投票',
   'governance.close': '议案关票',
@@ -144,6 +143,5 @@ export function factTone(label: string): FactTone {
     return 'trade';
   }
   if (label.startsWith('governance.')) return 'civic';
-  if (label === 'reviews.reply') return 'trade';
   return 'fact';
 }

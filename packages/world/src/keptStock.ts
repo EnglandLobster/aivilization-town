@@ -88,7 +88,7 @@ export function batchesToKept(w: WorldProjection, firm: EnterpriseState, perBatc
 /** Whether a firm's line, or any recipe of its trade, makes this good. */
 export const makesInItsTrade = (w: WorldProjection, firm: EnterpriseState, good: string): boolean =>
   industryStateOf(w).goods[good]?.definitionId === (firm.productionRecipeId ?? '') ||
-  (w.materials?.process?.policy.recipes.recipes ?? []).some(
+  (w.recipes ?? []).some(
     (recipe) =>
       recipe.industryTag === firm.industryTag &&
       Object.hasOwn(recipe.outputs, good) &&

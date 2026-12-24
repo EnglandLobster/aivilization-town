@@ -32,7 +32,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     Object.values(state.agreements?.agreements ?? {}).find(
       (one) =>
         one.proposerId === stays &&
-        one.legs.some((leg) => leg.kind === 'act' && leg.operation === 'service.order'),
+        one.legs.some((leg) => leg.kind === 'act' && leg.operation === 'place.rent'),
     );
   const arrives = (who: string): Step => ({
     who,

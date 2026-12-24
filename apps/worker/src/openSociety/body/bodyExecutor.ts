@@ -376,11 +376,8 @@ const STOPS: Partial<Record<RefusalCode, BodyStopReason>> = {
   'insufficient-stock': 'out-of-stock',
   'counter-shelf-empty': 'out-of-stock',
   'no-stock-here-holds-these': 'out-of-stock',
-  'material-stock-unavailable': 'out-of-stock',
   'price-limit-missed': 'price-out-of-bounds',
   'revision-conflict': 'terms-changed',
-  'material-stock-revision-conflict': 'terms-changed',
-  'production-revision-conflict': 'terms-changed',
 };
 const stopReason = (code: string): BodyStopReason =>
   (STOPS as Partial<Record<string, BodyStopReason>>)[code] ?? `refused:${code}`;

@@ -38,10 +38,6 @@ const WORKSPACE_LAYERS = {
   'packages/premises': ['sim-core', 'authority', 'economy', 'materials', 'industry'],
   'packages/governance': ['authority', 'credit', 'society', 'sim-core'],
   'packages/memory': ['sim-core', 'llm'],
-  // W2b: a new language (non-rival, copyable, secretable knowledge) that depends only on the two
-  // dependency-free foundation packages. The edges world -> knowledge and apps/worker -> knowledge
-  // point down into a leaf, so they cannot form a cycle (RFC W2b §3).
-  'packages/knowledge': ['sim-core', 'authority'],
   'packages/observability': ['sim-core'],
   // Integration boundary over the domains.
   'packages/world': [
@@ -56,7 +52,6 @@ const WORKSPACE_LAYERS = {
     'premises',
     'governance',
     'memory',
-    'knowledge',
     'industry',
     'services',
   ],
@@ -93,7 +88,6 @@ const WORKSPACE_LAYERS = {
     'world',
     'content',
     'agent-runtime',
-    'knowledge',
     'industry',
     'services',
     'api',
@@ -185,7 +179,6 @@ const PURE_LAYER = [
   'packages/memory',
   'packages/world',
   'packages/content',
-  'packages/knowledge',
   'packages/industry',
   'packages/services',
 ];

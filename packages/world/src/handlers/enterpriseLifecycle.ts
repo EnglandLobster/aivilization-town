@@ -1,4 +1,3 @@
-import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { firmHasWorkUnderWay } from '../making';
 import { enterpriseCapitalDistributions } from '@aivilization/enterprise';
 import {
@@ -148,9 +147,8 @@ export function appendEnterpriseLifecycleEvents(input: {
       }
       if (
         enterprise.status === 'bankrupt' &&
-        !hasEnterprisePrincipalAssets(input.projection, enterpriseId) &&
         !firmHasWorkUnderWay(input.projection, enterpriseId) &&
-        ((!enterprise.control && !heldBySeveral(enterprise)) ||
+        (!heldBySeveral(enterprise) ||
           enterpriseCapitalDistributions(enterprise).every(
             (d) => !!input.projection.agents[d.agentId],
           )) &&
@@ -158,7 +156,7 @@ export function appendEnterpriseLifecycleEvents(input: {
       ) {
         input.events.push(
           makeEvent(input, input.events.length, 'EnterpriseClosed', {
-            ...(enterprise.control || heldBySeveral(enterprise)
+            ...(heldBySeveral(enterprise)
               ? { capitalDistributions: enterpriseCapitalDistributions(enterprise) }
               : {}),
             enterpriseId,

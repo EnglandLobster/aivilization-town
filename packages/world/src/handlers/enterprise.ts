@@ -1,6 +1,5 @@
 import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
-import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { firmHasWorkUnderWay } from '../making';
 import {
   activePayrollReserveCents,
@@ -9,7 +8,6 @@ import {
   decisionProblem,
   decideSetEnterpriseOperatingPolicy,
   earnedPayrollArrears,
-  enterpriseRequiresManagement,
   heldBySeveral,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
@@ -30,12 +28,11 @@ import { planPlace, type EnterprisePlacedPayload, type PlacePlan } from '../shop
 import type { ShopfrontTerms } from '@aivilization/premises';
 import { readStateOwnedState } from '../stateOwned';
 import { cowSet } from '../projectionDraft';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
   applyEnterpriseDomainEvent,
   assessEnterpriseClosureDividendTax,
   enterpriseClosureTaxEvents,
-  enterpriseManagementAuthority,
+  ownsAlone,
   enterpriseCapitalDistributions,
 } from '@aivilization/enterprise';
 import { asAgentId, type AgentId, type CommandEnvelope } from '@aivilization/sim-core';
@@ -132,7 +129,6 @@ export function postEnterpriseJobRefusal(input: {
   readonly actorId: string;
   readonly wageOffer?: number;
   readonly openSlots: number;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return 'enterprise is missing';
@@ -148,7 +144,6 @@ export function postEnterpriseJobRefusal(input: {
   const decision = decideSetEnterpriseJobPosting({
     enterprise,
     actorAgentId: asAgentId(input.actorId),
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
     wageOffer: input.wageOffer ?? 100,
     openSlots: input.openSlots,
     ...holdsOf(input.projection, enterprise),
@@ -199,7 +194,6 @@ export function payDividendRefusal(input: {
     })
   )
     return 'charter-grant-suspended';
-  if (enterpriseRequiresManagement(enterprise)) return refusal('enterprise-owner-only');
   const total = input.amount === undefined ? 1 : Math.round(input.amount);
   const problem = decisionProblem({
     enterprise,
@@ -230,7 +224,6 @@ export function closeEnterpriseRefusal(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly signedBy?: readonly string[];
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed')
@@ -272,13 +265,10 @@ export function closeEnterpriseRefusal(input: {
     });
   if (firmHasWorkUnderWay(input.projection, enterprise.enterpriseId))
     return refusal('enterprise-work-under-way');
-  if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
-    return 'enterprise-resource-estate-unsettled';
   const decision = decideCloseEnterprise({
     enterprise,
     actorAgentId: asAgentId(input.actorId),
     ...(input.signedBy === undefined ? {} : { signedBy: input.signedBy }),
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
     closedAt: input.projection.clock.now,
   });
   return decision.status === 'rejected' ? decision.reason : undefined;
@@ -564,7 +554,6 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
   readonly projection: WorldProjection;
   readonly policy: EnterprisePolicy;
   readonly nextSequence: number;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): WorldEvent[] {
   const owner = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() =>
@@ -580,20 +569,12 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
     actorId: owner.agentId,
     wageOffer: payload.wageOffer,
     openSlots: payload.openSlots,
-    ...(input.enterpriseAuthorization
-      ? { enterpriseAuthorization: input.enterpriseAuthorization }
-      : {}),
   });
   if (refusal !== undefined) {
     return rejectCommand(input, 'AgentSetEnterpriseJobPosting', refusal);
   }
   const enterprise = input.projection.enterprises[payload.enterpriseId]!;
-  const managementAuthority = enterpriseManagementAuthority(
-    enterprise,
-    owner.agentId,
-    'post-job',
-    input.enterpriseAuthorization,
-  );
+  const managementAuthority = ownsAlone(enterprise, owner.agentId);
   // A public post's name is the town's: whoever held it would be paid as its holder.
   if (
     payload.occupationName !== undefined &&
@@ -614,9 +595,6 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       : Math.max(0, payload.openSlots - enterprise.employeeAgentIds.length);
   return [
     makeEvent(input, 0, 'EnterpriseJobPostingUpdated', {
-      ...(enterpriseRequiresManagement(enterprise) && managementAuthority
-        ? { managementAuthority }
-        : {}),
       enterpriseId: enterprise.enterpriseId,
       ownerAgentId: enterprise.ownerAgentId,
       wageOffer: payload.wageOffer,
@@ -643,7 +621,6 @@ export function handleAgentSetProductionLineCommand(input: {
   readonly firmRecipes: readonly FirmRecipe[];
   readonly useSpace?: UseSpaceConfig;
   readonly nextSequence: number;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): WorldEvent[] {
   const actor = resolveCommandAgent(input.projection, input.command);
   const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentSetProductionLine', reason);
@@ -701,15 +678,11 @@ export function handleAgentSetProductionLineCommand(input: {
     enterprise,
     actorAgentId: actor.agentId,
     recipeId: payload.recipeId,
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
   });
   if (decision.status === 'rejected') return reject(decision.reason);
   const set = decision.events[0]!;
   return [
     makeEvent(input, 0, 'EnterpriseProductionLineSet', {
-      ...(set.type === 'EnterpriseProductionLineSet' && set.authority
-        ? { managementAuthority: set.authority }
-        : {}),
       enterpriseId: enterprise.enterpriseId,
       actorId: actor.agentId,
       recipeId: payload.recipeId,
@@ -794,7 +767,6 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
   readonly projection: WorldProjection;
   readonly policy: EnterprisePolicy;
   readonly nextSequence: number;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
 }): WorldEvent[] {
   const owner = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() =>
@@ -825,23 +797,14 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
   const decision = decideLayoffEmployee({
     enterprise,
     actorAgentId: owner.agentId,
-    ...(input.enterpriseAuthorization ? { authorize: input.enterpriseAuthorization } : {}),
     employeeAgentId: employee.agentId,
   });
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentLayoffEnterpriseEmployee', decision.reason);
   }
-  const managementAuthority = enterpriseManagementAuthority(
-    enterprise,
-    owner.agentId,
-    'layoff',
-    input.enterpriseAuthorization,
-  );
+  const managementAuthority = ownsAlone(enterprise, owner.agentId);
   return [
     makeEvent(input, 0, 'EnterpriseEmployeeLaidOff', {
-      ...(enterpriseRequiresManagement(enterprise) && managementAuthority
-        ? { managementAuthority }
-        : {}),
       enterpriseId: enterprise.enterpriseId,
       agentId: employee.agentId,
       // The job the employee held here (an opening hand may hold another trade than the firm's
@@ -969,7 +932,6 @@ export function handleAgentCloseEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentCloseEnterprise', unknown>;
   readonly projection: WorldProjection;
   readonly nextSequence: number;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   /** The town's tax policy: its dividend rate taxes returned profit under the closure tax. */
   readonly tax?: TaxPolicy;
 }): WorldEvent[] {
@@ -985,20 +947,12 @@ export function handleAgentCloseEnterpriseCommand(input: {
     enterpriseId: payloadResult.payload.enterpriseId,
     actorId: owner.agentId,
     ...signaturesIn(input.command.payload),
-    ...(input.enterpriseAuthorization
-      ? { enterpriseAuthorization: input.enterpriseAuthorization }
-      : {}),
   });
   if (refusal !== undefined) {
     return rejectCommand(input, 'AgentCloseEnterprise', refusal);
   }
   const enterprise = input.projection.enterprises[payloadResult.payload.enterpriseId]!;
-  const managementAuthority = enterpriseManagementAuthority(
-    enterprise,
-    owner.agentId,
-    'close',
-    input.enterpriseAuthorization,
-  );
+  const managementAuthority = ownsAlone(enterprise, owner.agentId);
   // enterprise-closure-dividend-tax-v1 (E-08): the profit a closure returns pays dividend tax
   // into the treasury first, so closing is never a cheaper way to take profit out.
   const closureTaxPolicy = input.projection.townSafeguards?.policy.enterpriseClosureTax;
@@ -1020,10 +974,9 @@ export function handleAgentCloseEnterpriseCommand(input: {
       : undefined;
   const taxEvents = closureTax ? enterpriseClosureTaxEvents(closureTax) : [];
   const closing = taxEvents.reduce(applyEnterpriseDomainEvent, enterprise);
-  const capitalDistributions =
-    closing.control !== undefined || heldBySeveral(closing)
-      ? enterpriseCapitalDistributions(closing)
-      : undefined;
+  const capitalDistributions = heldBySeveral(closing)
+    ? enterpriseCapitalDistributions(closing)
+    : undefined;
   if (capitalDistributions?.some((d) => !input.projection.agents[d.agentId]))
     return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise-capital-successor-required');
   const taxed = closureTax !== undefined && closureTax.tax > 0 && input.tax !== undefined;
@@ -1050,9 +1003,6 @@ export function handleAgentCloseEnterpriseCommand(input: {
         ]
       : []),
     makeEvent(input, offset, 'EnterpriseClosed', {
-      ...(enterpriseRequiresManagement(enterprise) && managementAuthority
-        ? { managementAuthority }
-        : {}),
       ...(capitalDistributions ? { capitalDistributions } : {}),
       enterpriseId: enterprise.enterpriseId,
       ownerAgentId: enterprise.ownerAgentId,
@@ -1150,7 +1100,6 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
   readonly requestId: string;
   readonly nextSequence: number;
   readonly at: number;
-  readonly authorize?: ControlAuthorizationPort;
 }): SetEnterpriseOperatingPolicyResult {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return { accepted: false, reason: 'enterprise is missing' };
@@ -1204,7 +1153,6 @@ export function handleSetEnterpriseOperatingPolicyCommand(input: {
     enterprise,
     actorAgentId: asAgentId(input.actorId),
     policy: normalized,
-    ...(input.authorize === undefined ? {} : { authorize: input.authorize }),
   });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
   // Delegated managers appointed by the owner must be active employees of the enterprise.
@@ -1249,7 +1197,6 @@ export function planEnterpriseMove(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly placeId: string;
-  readonly authorize?: ControlAuthorizationPort;
 }):
   | { readonly accepted: false; readonly reason: RefusalReason }
   | {
@@ -1264,7 +1211,6 @@ export function planEnterpriseMove(input: {
     enterprise,
     actorAgentId: asAgentId(input.actorId),
     placeId,
-    ...(input.authorize === undefined ? {} : { authorize: input.authorize }),
   });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
   const { sessions = {}, activeByActor = {} } = w.residentLabor?.process ?? {};

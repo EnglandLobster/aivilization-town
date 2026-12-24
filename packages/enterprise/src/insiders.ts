@@ -15,12 +15,5 @@ export function enterpriseInsider(
   if (String(e.ownerAgentId) === agentId) return true;
   if ((e.ownershipShares?.[agentId] ?? 0) > 0) return true;
   if (e.employeeAgentIds.some((id) => String(id) === agentId)) return true;
-  const controller = e.control?.controller;
-  if (controller?.kind === 'resident' && controller.id === agentId) return true;
-  if (
-    controller?.kind === 'collective' &&
-    memberCollectives.some((collectiveId) => collectiveId === controller.id)
-  )
-    return true;
   return false;
 }

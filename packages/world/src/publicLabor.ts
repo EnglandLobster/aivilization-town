@@ -27,7 +27,6 @@ import type { PublicLaborConfiguration } from './publicLaborModel';
 import { publicLaborTransactions } from './publicLaborAccounting';
 import { publicLaborQuotedWage, publicServiceBalance } from './publicServices';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
-import { mayEnterWorldPremises, premisesAtLocation, worldPremisesUseUntil } from './premisesAccess';
 import { assertAgentWorkPayload } from './commands';
 import {
   parsePayload,
@@ -83,9 +82,7 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
     c.sourceId !== 'initial-public-employment-v1' ||
     !c.locationIds.length ||
     new Set(c.locationIds).size !== c.locationIds.length ||
-    c.locationIds.some(
-      (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
-    ) ||
+    c.locationIds.some((id) => !w.locations[id]?.activityAffinities.includes('work')) ||
     !c.occupationWages ||
     typeof c.occupationWages !== 'object' ||
     Array.isArray(c.occupationWages) ||
@@ -172,9 +169,7 @@ export function enablePublicLaborEvent(
   const locationIds = occupationPlaces
     ? [...new Set(Object.values(occupationPlaces).flat())].sort()
     : Object.values(w.locations)
-        .filter(
-          (l) => l.activityAffinities.includes('work') && !premisesAtLocation(w, l.locationId),
-        )
+        .filter((l) => l.activityAffinities.includes('work'))
         .map((l) => String(l.locationId))
         .sort();
   const configuration: PublicLaborConfiguration = {
@@ -299,13 +294,7 @@ export function publicLaborAvailability(w: WorldProjection, id: string, through:
   )
     return 'employment-ended' as const;
   const at = { ...w, clock: { ...w.clock, now: through } };
-  if (
-    a.locationId !== s.locationId ||
-    w.transitByAgent?.[s.actorId] ||
-    !mayEnterWorldPremises(at, s.actorId, s.locationId) ||
-    worldPremisesUseUntil(at, s.actorId, s.locationId, 'entry', s.settledAt) <
-      Math.min(through, s.until)
-  )
+  if (a.locationId !== s.locationId || w.transitByAgent?.[s.actorId])
     return 'permission-ended' as const;
   return undefined;
 }
@@ -363,12 +352,7 @@ export function handlePublicLabor(input: {
       if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
         throw Error(refusal('public-labor-enterprise-owner'));
       const workplaceIds = c.occupationPlaces?.[p.occupationName] ?? c.locationIds;
-      if (
-        !a.locationId ||
-        !workplaceIds.includes(a.locationId) ||
-        w.transitByAgent?.[a.agentId] ||
-        !mayEnterWorldPremises(w, a.agentId, a.locationId)
-      )
+      if (!a.locationId || !workplaceIds.includes(a.locationId) || w.transitByAgent?.[a.agentId])
         throw Error(
           c.occupationPlaces
             ? `actual-public-workplace-required:${workplaceIds.join(',')}`
@@ -381,11 +365,6 @@ export function handlePublicLabor(input: {
         a.physiology.health <= c.body.critical.health
       )
         throw Error(refusal('public-worker-physically-unavailable'));
-      if (
-        worldPremisesUseUntil(w, a.agentId, a.locationId, 'entry') <
-        w.clock.now + p.laborSeconds * 1000
-      )
-        throw Error('public-labor-entry-window-exceeded');
       const quotedWage = publicLaborQuotedWage(w, p.occupationName)!;
       const d = startPublicLabor({
         state: state.process,

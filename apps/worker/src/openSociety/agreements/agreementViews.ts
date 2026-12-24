@@ -1,3 +1,4 @@
+import { RENT_A_PLACE, type RentRequest } from '../housing/renting';
 /**
  * What a resident reads of the agreements context: the brief's "waiting for you" lines (the
  * addressed-request read model, `pendingRequestsFor`) and an agreement's terms in words. Lines are
@@ -20,7 +21,6 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
-import type { UseRightEffect } from '@aivilization/services';
 import {
   enterpriseWorkRoom,
   parseEnterprisePartyId,
@@ -73,14 +73,13 @@ function rentLine(
   day: number,
   place: (id: string) => string,
 ): string | undefined {
-  const effect = leg.payload['effect'] as Partial<UseRightEffect> | undefined;
-  if (leg.operation !== 'service.order' || effect?.kind !== 'use-right') return undefined;
-  const { asset, from, to, capacityUnits } = effect as UseRightEffect;
+  if (leg.operation !== RENT_A_PLACE) return undefined;
+  const { asset, from, to, beds } = leg.payload as unknown as RentRequest;
   const what =
     asset.kind === 'space'
       ? place(asset.id)
       : `${asset.kind === 'property' ? '房产' : ''} ${asset.id}`;
-  return `租用${what}${capacityUnits === undefined ? '（整处，租期内不能再租给别人）' : `的 ${capacityUnits} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
+  return `租用${what}${beds === undefined ? '（整处，租期内不能再租给别人）' : `的 ${beds} 张床`}，${timeText(from, day)} 到 ${timeText(to, day)}`;
 }
 
 /** What the habit is, its place by name: an ID cut short is no place at all. */

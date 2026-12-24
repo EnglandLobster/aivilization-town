@@ -81,7 +81,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/sim-core`: event stores, snapshots, deterministic random numbers, replay, refusals.
 - Domain packages (pure decisions and appliers): `authority`, `economy`, `enterprise`, `credit`,
   `agreements`, `society`, `commerce`, `information`, `governance`, `industry`,
-  `services`, `materials`, `premises`, `knowledge`.
+  `services`, `materials`, `premises`.
 - `packages/world`: commands → events → projection; orchestration in `handlers/`.
 - `packages/content`: town definitions, data only. The current town is `countyTown2024G2`.
 - `packages/agent-runtime`, `memory`, `llm`: planning, memory, model clients and gateway.

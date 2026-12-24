@@ -2,7 +2,6 @@ import type {
   OpenAgentAttestedReviewsPolicy,
   OpenAgentBodyPolicy,
   OpenAgentCityLedgersPolicy,
-  OpenAgentFollowPolicy,
   OpenAgentHouseholdPolicy,
   OpenAgentInterruptsPolicy,
   OpenAgentMoodPolicy,
@@ -24,7 +23,7 @@ const HOUR = 60 * MINUTE;
 
 /**
  * Stage 2 defaults for the resident life layer (resident-nearby-v1, resident-mood-v1,
- * city-apps-v2, attested-reviews-v1, resident-follow-v1 and household-registry-v1).
+ * city-apps-v2, attested-reviews-v1 and household-registry-v1).
  *
  * These are repository choices, not measurements. A town definition's own values win when it has
  * them; the values a town was founded with are recorded in its manifest policy. Keeping them here
@@ -58,9 +57,6 @@ export const TOWN_LIFE_TERMS = {
   attestedReviews: {
     version: 'attested-reviews-v1',
   } satisfies OpenAgentAttestedReviewsPolicy,
-  follow: {
-    version: 'resident-follow-v1',
-  } satisfies OpenAgentFollowPolicy,
   /** One valid partner at a time; own arrangement, then partner, then kin equally, then custody. */
   household: {
     version: 'household-registry-v1',

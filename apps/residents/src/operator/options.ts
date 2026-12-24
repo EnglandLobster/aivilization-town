@@ -54,7 +54,6 @@ export const OPERATOR_OPTIONS = {
   json: { type: 'boolean' },
   districts: { type: 'string' },
   'residence-capacity': { type: 'string' },
-  'open-residence': { type: 'boolean' },
   'addressed-wake': { type: 'boolean' },
   'tiered-history': { type: 'boolean' },
   // W5 founding-time policies (init only), each default-off and never a profile default.
@@ -89,8 +88,6 @@ export const OPERATOR_OPTIONS = {
   'town-count': { type: 'string' },
   'residents-per-town': { type: 'string' },
   scorecard: { type: 'boolean' },
-  'town-facilities': { type: 'boolean' },
-  'skilled-work': { type: 'boolean' },
   'balance-of-payments': { type: 'boolean' },
   'price-index-winsor': { type: 'boolean' },
   initialization: { type: 'string' },

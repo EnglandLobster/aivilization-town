@@ -14,10 +14,7 @@ import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { StatisticsPublication } from '@aivilization/economy';
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
-import type { NaturalStockSurvey } from '@aivilization/economy';
-import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
 import type { LossFact } from '@aivilization/materials';
-import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
 
 export type InsuranceBopFlow = {
   readonly version: 'balance-of-payments-v3';
@@ -53,48 +50,6 @@ export type LossRecordedPayload = {
   readonly loss: LossFact;
   /** True when paired `PhysiologyChanged` events apply `loss.injuries` health deltas (new commits); absent in legacy events. */
   readonly physiologyEventEmitted?: true;
-};
-
-/** An artifact registration, or its refusal with a stable reason. */
-export type InventionRegisteredPayload = {
-  readonly record: InventionRecord;
-  /**
-   * W2b-2 additive field: the registration fee, as a balanced transfer from the registrant to the
-   * treasury. Absent means no fee was charged (a refused review never reaches this payload).
-   */
-  readonly transaction?: AccountingTransaction;
-};
-
-/** A copy fixed by a transfer; its technique values are the committed facts replay reads. */
-export type KnowledgeTransferredPayload = {
-  readonly copy: KnowledgeCopy;
-  /** The teaching fee, a balanced transfer; absent means the teaching was unpaid. */
-  readonly transaction?: AccountingTransaction;
-};
-
-export type KnowledgeLicenseGrantedPayload = {
-  readonly licenseId: string;
-  readonly artifactId: string;
-  readonly holderId: string;
-  readonly fee: number;
-  readonly at: number;
-  /** The licence fee, a balanced transfer; absent means the licence was free. */
-  readonly transaction?: AccountingTransaction;
-};
-
-/** Natural stock settles only by law and committed harvests; a survey is the reading fact. */
-export type NaturalStockSettledPayload = {
-  readonly parcelId: string;
-  readonly commodity: string;
-  readonly stock: number;
-  readonly at: number;
-};
-
-/** A metered-access licence, and one measurement that may exceed the quota (never a sanction). */
-export type MeteredAccessLicensedPayload = {
-  readonly license: MeteredAccessLicense;
-  /** Optional balanced fee transfer from the licence holder to the treasury. */
-  readonly transaction?: AccountingTransaction;
 };
 
 /** The information-side contact facts, as ordinary data. */
@@ -135,11 +90,6 @@ export const W2B_EVENT_TYPES = [
   'StatisticsPublished',
   'HazardSettled',
   'LossRecorded',
-  'InventionRegistered',
-  'KnowledgeTransferred',
-  'KnowledgeLicenseGranted',
-  'NaturalStockSettled',
-  'MeteredAccessLicensed',
   'ContactAdded',
   'PlaceNoticePosted',
   'PlaceNoticeWithdrawn',
@@ -151,11 +101,6 @@ export type W2BEventPayloadByType = {
   readonly StatisticsPublished: StatisticsPublishedPayload;
   readonly HazardSettled: HazardSettledPayload;
   readonly LossRecorded: LossRecordedPayload;
-  readonly InventionRegistered: InventionRegisteredPayload;
-  readonly KnowledgeTransferred: KnowledgeTransferredPayload;
-  readonly KnowledgeLicenseGranted: KnowledgeLicenseGrantedPayload;
-  readonly NaturalStockSettled: NaturalStockSettledPayload;
-  readonly MeteredAccessLicensed: MeteredAccessLicensedPayload;
   readonly ContactAdded: ContactAddedPayload;
   readonly PlaceNoticePosted: PlaceNoticePostedPayload;
   readonly PlaceNoticeWithdrawn: PlaceNoticeWithdrawnPayload;

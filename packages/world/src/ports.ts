@@ -38,62 +38,6 @@ export interface LienPort {
   mayMove(assetId: string, remainingValue?: number): LienDecision;
 }
 
-/**
- * The lien question an asset's owning context asks when it only knows quantities. The register
- * holds a money value; the owning context holds a quantity (units, durability). The only
- * verifiable valuation of the part the asset keeps is the registered value in proportion to the
- * quantity it keeps, so the port is asked with money, never with a raw quantity. A move that keeps
- * the whole quantity is always allowed; any other move of a pledged asset keeps less than the
- * pledged value and is refused, a full move included.
- */
-export function lienAllowsQuantityMove(
-  lien: Pick<LienPort, 'activeLien' | 'mayMove'>,
-  assetId: string,
-  remainingQuantity: number,
-  wholeQuantity: number,
-): boolean {
-  const active = lien.activeLien(assetId);
-  if (active === undefined) return lien.mayMove(assetId, Number.POSITIVE_INFINITY).allowed;
-  if (
-    !Number.isFinite(remainingQuantity) ||
-    !Number.isFinite(wholeQuantity) ||
-    wholeQuantity <= 0 ||
-    remainingQuantity <= 0
-  )
-    return lien.mayMove(assetId).allowed;
-  const kept = Math.min(1, remainingQuantity / wholeQuantity);
-  return lien.mayMove(assetId, active.value * kept).allowed;
-}
-
-/** A process session's capacity request: site slot, worker and optional tools. */
-export type ProcessSessionRequest = {
-  readonly sessionId: string;
-  readonly processId: string;
-  readonly stationId: string;
-  readonly actorId: string;
-  readonly slot: number;
-  readonly from: number;
-  readonly to: number;
-  readonly toolBatchIds?: readonly string[];
-};
-
-export type ProcessSessionDecision =
-  | { readonly accepted: true }
-  | {
-      readonly accepted: false;
-      readonly reason: 'station-slot-taken' | 'actor-busy' | 'tool-busy';
-    };
-
-/**
- * Asked by a process (and by dining, which is a process with a customer present) before a session
- * occupies a site slot, a person and a tool. The owning context supplies the real implementation.
- */
-export interface ProcessSessionPort {
-  request(request: ProcessSessionRequest): ProcessSessionDecision;
-  release(sessionId: string): void;
-  activeSessions(): readonly ProcessSessionRequest[];
-}
-
 /** A deterministic in-memory lien register, for tests and for a context without a real asset store. */
 export function createInMemoryLienPort(initial: readonly ActiveLien[] = []): LienPort & {
   register(lien: ActiveLien): void;

@@ -6,5 +6,5 @@
  *
  * Evidence level: `脚本`.
  */
-export { emptyReviewStore, isReviewStarBand, reviewById } from '@aivilization/information';
+export { emptyReviewStore, isReviewStarBand } from '@aivilization/information';
 export type { ReviewEvent, ReviewStoreState } from '@aivilization/information';

@@ -65,16 +65,13 @@ export function residencePermitPort(
   return (agentId, locationId): ResidencePermitBasis | undefined => {
     const w = state.world;
     const now = w.clock.now;
-    const dayLengthMs =
-      (policies as unknown as { readonly calendar?: { readonly dayLengthMs?: number } }).calendar
-        ?.dayLengthMs ?? 86_400_000;
     for (const grant of Object.values(serviceStateOf(w).useRights)
       .filter(
         (entry) =>
           entry.status === 'active' &&
           entry.customerId === agentId &&
           entry.locationId === locationId &&
-          useRightCoversInstant(entry, now, dayLengthMs),
+          useRightCoversInstant(entry, now),
       )
       .sort((left, right) => left.grantId.localeCompare(right.grantId, 'en'))) {
       return { basis: 'tenancy', ref: grant.grantId, through: grant.providerId };

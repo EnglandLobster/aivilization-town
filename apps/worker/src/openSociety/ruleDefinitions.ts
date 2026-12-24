@@ -367,7 +367,6 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
     // Stage 2 T1: presence is a body-time fact; following reads the information rules. These map
     // to existing reviewed rules, so the rulebook itself and its version do not change.
     nearby: ['information', 'body-time-space'],
-    follow: ['information'],
     // attested-reviews-v1: original statements under the information rule; no reputation score.
     reviews: ['information'],
     // household-registry-v1: the household agreements are consent facts under the existing

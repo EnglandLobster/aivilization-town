@@ -14,7 +14,6 @@ import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
 import type { TownRuleSetTerms } from './townRules';
 import type {
-  PublicCommonsRuleTerms,
   PublicLandTenureTerms,
   PublicSectorTaxTerms,
   PublicStateOwnedTerms,
@@ -100,16 +99,6 @@ export type PublicAction =
       readonly purpose: string;
     }
   | {
-      readonly kind: 'manage-resource';
-      readonly expectedRevision: number;
-      readonly request: PrincipalOperationRequest;
-    }
-  | {
-      readonly kind: 'control-resource';
-      readonly expectedRevision: number;
-      readonly request: PrincipalControlRequest;
-    }
-  | {
       readonly kind: 'set-housing';
       readonly expectedRevision: number;
       readonly terms: PublicHousingTerms;
@@ -154,15 +143,6 @@ export type PublicAction =
     }
   | {
       /**
-       * `metered-access-v1`: town-enacted commons access rules (open vs metered quota, fee and
-       * deposit) for one public natural-resource parcel.
-       */
-      readonly kind: 'set-commons-rules';
-      readonly expectedRevision: number;
-      readonly terms: PublicCommonsRuleTerms;
-    }
-  | {
-      /**
        * `state-owned-v1`: town-enacted governance terms for a state-owned public-utility
        * enterprise (appointed manager, daily fiscal loss-coverage ceiling, cash floor, and
        * regulated retail price band).
@@ -202,8 +182,6 @@ export type PublicJurisdictionGrant = {
   readonly actions: readonly PublicAction['kind'][];
   readonly employment?: typeof PUBLIC_EMPLOYMENT_GRANT;
   readonly housing?: typeof PUBLIC_HOUSING_GRANT;
-  readonly construction?: typeof PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT;
-  readonly resourceCustody?: typeof PUBLIC_RESOURCE_CUSTODY_GRANT;
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: PublicOfficesGrant;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
@@ -270,12 +248,6 @@ export const PUBLIC_PAYMENTS_GRANT = {
   source: 'explicit-scenario-extension',
   scope: 'existing-public-money-to-named-recipient',
   effect: 'one-whole-transfer-at-execution',
-} as const;
-export const PUBLIC_RESOURCE_CUSTODY_GRANT = {
-  version: 'public-resource-custody-v2',
-  source: 'explicit-scenario-extension',
-  resourceKinds: ['stock', 'premises'],
-  scope: 'exact-control-or-operation-not-personal-participation',
 } as const;
 export const PUBLIC_HOUSING_GRANT = {
   version: 'resident-public-housing-v1',
@@ -425,10 +397,4 @@ export type PublicDecision =
   | { readonly accepted: true; readonly events: readonly PublicGovernanceEvent[] }
   | { readonly accepted: false; readonly reason: string };
 
-export const PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT = {
-  version: 'public-construction-principals-v1',
-  source: 'explicit-scenario-extension',
-  resourceKinds: ['construction-site', 'construction-project'],
-  scope: 'exact-project-authority-not-personal-labor',
-} as const;
 import type { PublicOfficeEvent, PublicOfficesState } from './offices';

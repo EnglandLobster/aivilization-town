@@ -1,4 +1,3 @@
-export * from './resourcePrincipal';
 export * from './housing';
 export * from './electorate';
 export * from './officeNotice';

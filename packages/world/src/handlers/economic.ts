@@ -1,10 +1,7 @@
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
-import { outsideMarketRefusal } from '../townFacilities';
 import { publicHousingSource } from '../publicHousing';
-import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import { hasActiveFormalEmployment } from './enterprise';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
+import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
 import {
   buyFromPool,
   buyWithCurrency,
@@ -189,7 +186,6 @@ export function handleAgentGiveResourceCommand(input: {
 
 export function handleAgentTradeCommand(input: {
   readonly command: CommandEnvelope<'AgentTrade', unknown>;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly projection: WorldProjection;
   readonly activityDurationSeconds?: number;
   readonly regionalMarketsEnabled?: boolean;
@@ -202,8 +198,6 @@ export function handleAgentTradeCommand(input: {
     return rejectCommand(input, 'AgentTrade', payloadResult.reason);
   }
 
-  const awayFromMarket = outsideMarketRefusal(input.projection, agent.agentId);
-  if (awayFromMarket) return rejectCommand(input, 'AgentTrade', awayFromMarket);
   const payload = payloadResult.payload;
   const enterprise =
     payload.enterpriseId === undefined
@@ -213,7 +207,7 @@ export function handleAgentTradeCommand(input: {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
       return rejectCommand(input, 'AgentTrade', refusal('enterprise-closed'));
     }
-    if (!enterpriseMayOperate(enterprise, agent.agentId, 'trade', input.enterpriseAuthorization)) {
+    if (!enterpriseMayOperate(enterprise, agent.agentId, 'trade')) {
       return rejectCommand(input, 'AgentTrade', refusal('enterprise-not-yours-to-trade'));
     }
   }
@@ -407,28 +401,12 @@ export function handleAgentTradeCommand(input: {
  * much it holds, and the command that takes the goods out. Empty when there is none. Reads only.
  */
 function heldStockHint(w: WorldProjection, agentId: string, commodity: string): string {
-  const stocks = Object.values(w.materials?.stocks ?? {})
-    .filter(
-      (stock) =>
-        stock.ownerId === agentId &&
-        stock.status === 'open' &&
-        (stock.inventory[commodity] ?? 0) > 0,
-    )
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .slice(0, 3);
-  if (stocks.length === 0) return '';
-  return `; you hold ${commodity} in ${stocks
-    .map(
-      (stock) =>
-        `stock ${stock.id} at ${stock.locationId} (${stock.inventory[commodity]} available: town stocks withdraw --id ${stock.id} --items '${JSON.stringify({ [commodity]: stock.inventory[commodity] })}')`,
-    )
-    .join(', ')}; goods sell from your own inventory, so withdraw them there first`;
+  return '';
 }
 
 function createTradeEvents(
   input: {
     readonly command: CommandEnvelope<'AgentTrade', unknown>;
-    readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly projection: WorldProjection;
     readonly nextSequence: number;
   },
@@ -453,16 +431,6 @@ function createTradeEvents(
 
   const events: WorldEvent[] = [
     makeEvent(input, 0, 'TradeExecuted', {
-      ...(enterprise && enterpriseRequiresManagement(enterprise)
-        ? {
-            managementAuthority: enterpriseManagementAuthority(
-              enterprise,
-              agent.agentId,
-              'trade',
-              input.enterpriseAuthorization,
-            )!,
-          }
-        : {}),
       agentId: agent.agentId,
       side,
       commodityName,

@@ -27,7 +27,7 @@ const survival = aivilizationSurvivalTimePolicyDefaults;
 
 export type CountyBaseDefaults = Pick<
   TownDefinition,
-  'economy' | 'enterprise' | 'credit' | 'society' | 'materials' | 'features'
+  'economy' | 'enterprise' | 'credit' | 'society' | 'features'
 >;
 
 export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
@@ -106,11 +106,6 @@ export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
       ],
     },
     openLabor: { version: 'open-labor-v1', publicApplicationsPerCycle: 3 },
-  },
-  materials: {
-    recipeTiming: { workMsPerRecipeSecond: 60_000, minimumWorkMs: 60_000 },
-    processing: { minResidentialTier: 1 },
-    sources: { rule: 'per-raw-recipe-per-settlement', initialQuantity: 100, capacity: 2 },
   },
   features: {
     townBulletin: aivilizationTownBulletinPolicyDefaults,

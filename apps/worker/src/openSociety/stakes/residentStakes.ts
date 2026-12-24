@@ -80,34 +80,6 @@ function allPublicSpeech(state: OpenSocietyState): readonly PublicSpeechItem[] {
       text: review.text,
       summary: firstSpeechLine(review.text),
     });
-  for (const reply of Object.values(state.reviews?.replies ?? {}))
-    add({
-      kind: 'reply',
-      id: `reply:${reply.reviewId}`,
-      authorId: reply.authorId,
-      at: reply.at,
-      text: reply.text,
-      summary: firstSpeechLine(reply.text),
-    });
-  for (const review of Object.values(state.world.residentCommerce?.market?.reviews ?? {})) {
-    add({
-      kind: 'review',
-      id: review.id,
-      authorId: review.reviewerId,
-      at: review.at,
-      text: review.content,
-      summary: firstSpeechLine(review.content),
-    });
-    if (review.reply)
-      add({
-        kind: 'reply',
-        id: `${review.id}:reply`,
-        authorId: review.sellerId,
-        at: review.reply.at,
-        text: review.reply.content,
-        summary: firstSpeechLine(review.reply.content),
-      });
-  }
   return [...found.values()].sort(
     (a, b) => b.at - a.at || a.kind.localeCompare(b.kind, 'en') || a.id.localeCompare(b.id, 'en'),
   );
@@ -222,26 +194,6 @@ export function residentStakes(
   };
   const commerce = state.world.residentCommerce;
   if (commerce !== undefined) {
-    for (const request of Object.values(commerce.requests).sort(byAtThenId)) {
-      if (request.closed) continue;
-      if (request.payers.includes(actorId) && !request.paidBy.includes(actorId)) {
-        party(request.requesterId);
-        lines.push({
-          relation: 'i-owe',
-          at: request.at,
-          text: `你欠 ${name(request.requesterId)} ${amount(request.amountEach)} 元：${request.description}（收款请求 ${request.id}）`,
-        });
-      } else if (request.requesterId === actorId) {
-        const unpaid = request.payers.filter((id) => !request.paidBy.includes(id));
-        unpaid.forEach(party);
-        if (unpaid.length > 0)
-          lines.push({
-            relation: 'owes-me',
-            at: request.at,
-            text: `${unpaid.map(name).join('、')} 各欠你 ${amount(request.amountEach)} 元：${request.description}（收款请求 ${request.id}）`,
-          });
-      }
-    }
     for (const order of Object.values(commerce.orders).sort(byAtThenId)) {
       if (OPEN_ORDER.has(order.status)) continue;
       const buyer = order.buyerId === actorId;

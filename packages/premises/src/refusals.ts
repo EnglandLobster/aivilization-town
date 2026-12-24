@@ -3,8 +3,6 @@ import type {} from '@aivilization/sim-core';
 
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
-    'construction-revision-conflict': null;
-    'construction-site-revision-conflict': null;
     'land-grant:already-granted': null;
     'land-grant:unknown-parcel': null;
     'permit:floor-area-above-ratio': { readonly ceilingSqm: number };
@@ -17,8 +15,6 @@ declare module '@aivilization/sim-core' {
     'permit:refusal-needs-reason': null;
     'permit:self-decision': null;
     'permit:unknown-permit': null;
-    'premises-revision-conflict': null;
-    'principal-premises-revision-conflict': null;
     'property:lien-blocks-transfer': null;
     'property:not-held-in-shares': null;
     'property:seller-not-holder': null;

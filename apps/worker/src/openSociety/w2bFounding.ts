@@ -1,43 +1,9 @@
-/**
- * What a W2b town's founding writes besides its manifest (W2b integration).
- *
- * World side: the regenerating stock's opening ledger from the definition's natural-stock binding,
- * as the projection's optional W2b sidecar, so the first harvest or settlement reads a real stock.
- * Worker side: the information-side state (`state.w2b`) with the opening contact book: everyone's
- * founding household as `family`, the definition's opening relations (colleagues of the same
- * employer, newcomers excluded) as `opening-relation`, and whoever works for, owes or rents from
- * whom at the opening. A town without these clauses gets neither,
- * so its bytes do not move.
- */
-import { EMPTY_METERED_ACCESS_LEDGER, openNaturalStockLedger } from '@aivilization/premises';
-import {
-  readW2bProjection,
-  writeW2bProjection,
-  type TownDefinition,
-  type WorldProjection,
-} from '@aivilization/world';
+import { type TownDefinition, type WorldProjection } from '@aivilization/world';
 import { openingContactsState } from './contacts/contactsState';
 import { withOpeningTies } from './contacts/relations';
 import { foundingAgreementsState } from './gen2/openingObligations';
 import type { OpenSocietyManifest } from './types';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
-
-export function foundW2bWorldSlices(
-  world: WorldProjection,
-  definition: TownDefinition,
-): WorldProjection {
-  const natural = definition.w2b?.naturalStock;
-  if (definition.w2b?.regeneratingStock === undefined || natural === undefined) return world;
-  const sidecar = readW2bProjection(world) ?? {};
-  return writeW2bProjection(world, {
-    ...sidecar,
-    commons: {
-      stock: openNaturalStockLedger(natural),
-      access: EMPTY_METERED_ACCESS_LEDGER,
-      surveys: {},
-    },
-  });
-}
 
 type OpeningRelation = { readonly a: string; readonly b: string; readonly employerId: string };
 

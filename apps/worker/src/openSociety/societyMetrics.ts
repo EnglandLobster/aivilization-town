@@ -370,47 +370,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
             parcelSender.set(str(parcel.id) ?? '', str(parcel.senderId) ?? '');
         }
         return;
-      case 'ResidentMaterialsCommitted':
-        for (const inner of Array.isArray(p.events) ? p.events : []) {
-          const receipt = record(record(inner)?.receipt);
-          for (const transfer of Array.isArray(receipt?.transfers) ? receipt.transfers : []) {
-            const to = record(record(transfer)?.to);
-            if (to?.kind === 'resident')
-              interact(str(receipt?.actorId), str(to.id), 'goodsHandover', at);
-          }
-          const production = record(record(inner)?.production);
-          if (production?.status !== 'completed') continue;
-          const id = str(production.id);
-          if (id === undefined || completedBatches.has(id)) continue;
-          completedBatches.add(id);
-          const listed = Array.isArray(production.workers)
-            ? production.workers.flatMap((w) =>
-                typeof w === 'string' && residents.has(w) ? [w] : [],
-              )
-            : [];
-          const creator = str(production.createdBy);
-          const workers =
-            listed.length > 0
-              ? listed
-              : creator !== undefined && residents.has(creator)
-                ? [creator]
-                : [];
-          // Specialization is about what the recipe actually makes, not the resident-chosen label.
-          const product =
-            Object.keys(record(record(production.recipe)?.outputs) ?? {})
-              .sort()
-              .join('+') || 'unknown';
-          const units = num(production.completed);
-          for (const worker of workers)
-            add((produced[worker] ??= {}), product, units / workers.length);
-          if (workers.length > 1) {
-            jointBatches++;
-            for (let i = 0; i < workers.length; i++)
-              for (let j = i + 1; j < workers.length; j++)
-                interact(workers[i], workers[j], 'jointProduction', at);
-          }
-        }
-        return;
       default:
         // Events whose only effect on money is their accounting transactions are interpreted.
         if (!transactions.length) add(unclassifiedWorldEvents, type);

@@ -294,18 +294,15 @@ function offerToRent(
     );
   const beds = args.quantity;
   return wrapResult(
-    featureCall(call, 'service.order', {
+    featureCall(call, 'place.rent', {
       counterpartyId: to.id,
       note: args.text,
-      effect: {
-        kind: 'use-right',
-        asset:
-          place === undefined ? { kind: 'property', id: wanted } : { kind: 'space', id: place.id },
-        from,
-        to: until,
-        ...(beds === undefined ? {} : { capacityUnits: beds }),
-      },
+      asset:
+        place === undefined ? { kind: 'property', id: wanted } : { kind: 'space', id: place.id },
+      from,
+      to: until,
       price: args.amount_yuan,
+      ...(beds === undefined ? {} : { beds }),
     }),
     `向 ${to.name} 提出租用 ${place === undefined ? wanted : placeNameOf(state, place.id)}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}，租金共 ${args.amount_yuan} 元`,
   );
@@ -318,7 +315,7 @@ export function execRespondAgreement(
   const { ref_id: ref, answer, due_time: due, to_person: toRef } = input.args;
   const order = input.state.world.residentCommerce?.orders[ref];
   if (order !== undefined) {
-    if (answer !== 'confirm' && answer !== 'accept' && answer !== 'complete')
+    if (answer !== 'confirm' && answer !== 'accept')
       return aiErr(
         'order-not-agreement',
         `${ref} 是买卖订单，不是约定。`,
@@ -398,10 +395,6 @@ export function execRespondAgreement(
         }[answer],
       );
     }
-    case 'start':
-    case 'complete':
-    case 'dispute':
-      return workOnServiceOrder(input, call, answer);
   }
 }
 
@@ -410,82 +403,4 @@ function performance(result: ReturnType<AiNativeCallFn>, summary: string): AiToo
   if (!result.ok) return wrapResult(result);
   const { did, ...data } = (result.data ?? {}) as { readonly did?: string };
   return { ok: true, data, effects: [did === undefined ? summary : `${summary}：${did}`] };
-}
-
-/** `start`, `complete` and `dispute` belong to service orders; anything else is pointed right. */
-function workOnServiceOrder(
-  input: ToolInput<'respond_agreement'>,
-  call: AiNativeCallFn,
-  answer: 'start' | 'complete' | 'dispute',
-): AiToolResult {
-  const ref = input.args.ref_id;
-  const ob = input.state.agreements?.obligations[ref];
-  if (ob !== undefined) {
-    const isCreditor = ob.creditorId === input.actorId;
-    const isDebtor = ob.debtorId === input.actorId;
-    if (ob.content.kind === 'deed') {
-      if (answer === 'complete' && isCreditor) {
-        return performance(
-          call('obligations.release', { ref, act: 'confirm' }),
-          `确认对方已完成 ${ref}`,
-        );
-      }
-      if (answer === 'dispute') {
-        return aiErr(
-          'agreement-dispute-uses-case',
-          `「${ref}」是私人约定行为义务（「${ob.content.text}」），有争议要去法院起诉。`,
-          `请调用 court_case(action="file", against="${ref}", text="<争议事实与诉求>") 立案处理。`,
-        );
-      }
-      const payNote =
-        ob.priceCents === undefined ? '' : `确认时 ${centsToYuan(ob.priceCents)} 元当场付。`;
-      return aiErr(
-        'agreement-deed-requires-creditor-confirm',
-        `「${ref}」是私人约定 ${ob.source.id} 的行为义务（「${ob.content.text}」），不是服务订单，不能用 answer="${answer}"。`,
-        isDebtor
-          ? `你作为承诺人完成约定事项后，跟对方说一声：（${ob.creditorId}）调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
-          : isCreditor
-            ? `你作为对方验收人，若对方（${ob.debtorId}）已完成事项，请调用 respond_agreement(ref_id="${ref}", answer="confirm") 确认完工。${payNote}`
-            : `该行为义务仅由约定双方（${ob.debtorId} / ${ob.creditorId}）协同履行与确认。`,
-      );
-    }
-    if (answer === 'dispute') {
-      return aiErr(
-        'agreement-dispute-uses-case',
-        `「${ref}」是私人约定债务义务，有争议要去法院起诉。`,
-        `请调用 court_case(action="file", against="${ref}", text="<争议事实与诉求>") 立案处理。`,
-      );
-    }
-    return aiErr(
-      'agreement-obligation-uses-pay-or-confirm',
-      `「${ref}」是私人约定 ${ob.source.id} 的${ob.content.kind === 'money' ? '金钱' : '货物/工资'}义务，不是服务订单。`,
-      isDebtor
-        ? `请调用 respond_agreement(ref_id="${ref}", answer="pay") 主动履约支付。`
-        : `请等待到期自动结算，或提醒对方（${ob.debtorId}）调用 respond_agreement(ref_id="${ref}", answer="pay")；若逾期未付可调用 court_case(action="file", against="${ref}", text="逾期未付")。`,
-    );
-  }
-  const ag = input.state.agreements?.agreements[ref];
-  if (ag !== undefined) {
-    const openObs = Object.values(input.state.agreements?.obligations ?? {})
-      .filter((o) => o.source.id === ag.id && o.status === 'open')
-      .sort((a, b) => a.id.localeCompare(b.id, 'en'));
-    const summary = openObs
-      .map((o) =>
-        o.content.kind === 'deed'
-          ? `${o.id}（行为义务：${o.content.text}，做完由 ${o.creditorId} 用 answer="confirm" 确认）`
-          : o.content.kind === 'money'
-            ? `${o.id}（金钱义务：${o.debtorId} 到期自动支付）`
-            : `${o.id}（${o.content.kind} 义务）`,
-      )
-      .join('；');
-    return aiErr(
-      'agreement-ref-is-not-service-order',
-      `「${ref}」是私人约定（状态：${ag.status}），不是服务订单，请针对其中的义务编号操作。`,
-      openObs.length > 0 ? `当前待履约义务：${summary}。` : '当前该约定下没有待履约的义务。',
-    );
-  }
-  return wrapResult(
-    featureCall(call, `service.${answer}`, { orderId: ref }),
-    `服务订单 ${ref}：${{ start: '开始', complete: '完成', dispute: '提出争议' }[answer]}`,
-  );
 }

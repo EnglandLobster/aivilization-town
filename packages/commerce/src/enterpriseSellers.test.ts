@@ -134,7 +134,6 @@ test('C-T1: old states stay byte-for-byte; disabled strategies refuse enterprise
       },
       offers: {},
       orders: {},
-      requests: {},
       deposits: {},
     }),
   );

@@ -9,7 +9,6 @@ import {
   assertProductDefinition,
   evaluateTransformation,
   productDefinitionIdFor,
-  withProductHolding,
   withProductLabel,
   withRegisteredProduct,
   type MethodEvaluationSuccess,
@@ -330,24 +329,6 @@ export function applyIndustryEvent(
     });
   }
   return undefined;
-}
-
-export function withIndustryProductHolding(
-  projection: WorldProjection,
-  input: {
-    readonly holderId: string;
-    readonly definitionId: string;
-    readonly acquiredVia: 'transfer' | 'grant';
-    readonly acquiredAt: number;
-    readonly sourceFactId: string;
-  },
-): WorldProjection {
-  const current = industryStateOf(projection);
-  if (current.products.definitions[input.definitionId] === undefined) return projection;
-  return writeIndustryProjection(projection, {
-    ...current,
-    products: withProductHolding(current.products, input),
-  });
 }
 
 registerWorldEventApplier(applyIndustryEvent);

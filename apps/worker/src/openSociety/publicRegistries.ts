@@ -241,16 +241,9 @@ function placeTotal(
 ) {
   switch (place) {
     case 'reviews':
-      // attested-reviews-v1: one merged count over the legacy street reviews and the unified store.
-      return (
-        (state.world.residentCommerce?.market?.totalReviews ?? 0) +
-        (state.reviews === undefined ? 0 : Object.keys(state.reviews.reviews).length)
-      );
+      return state.reviews === undefined ? 0 : Object.keys(state.reviews.reviews).length;
     case 'reviews-of-me':
-      return (
-        (state.world.residentCommerce?.market?.bySeller[actorId]?.reviews.length ?? 0) +
-        (state.reviews === undefined ? 0 : reviewsOfSubject(state.reviews, actorId).length)
-      );
+      return state.reviews === undefined ? 0 : reviewsOfSubject(state.reviews, actorId).length;
     case 'posts':
       return r.posts;
     case 'commerce':
@@ -276,16 +269,6 @@ export function placeReadEffects(
   return (r.cursors[actorId]?.[place] ?? 0) === through
     ? {}
     : { placeReads: [{ ownerId: actorId, place, through }] };
-}
-
-/** One commerce register line by its public id (`commerce-N`). O(1). */
-export function commerceLineById(r: PublicRegistriesState, id: string): CommerceFact | undefined {
-  const match = /^commerce-([1-9][0-9]{0,15})$/.exec(id);
-  const n = match ? Number(match[1]) : 0;
-  if (!Number.isSafeInteger(n) || n < 1 || n > r.commerce.total) return undefined;
-  return r.commerce.pages[String(Math.floor((n - 1) / r.policy.linesPerPage))]?.[
-    (n - 1) % r.policy.linesPerPage
-  ];
 }
 
 function commerceLines(r: PublicRegistriesState, numbers: readonly number[] | undefined) {

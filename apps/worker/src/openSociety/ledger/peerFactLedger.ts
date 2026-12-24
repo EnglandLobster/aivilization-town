@@ -47,7 +47,6 @@ export const PEER_FACT_CHANNELS = [
   'inPerson',
   'encounterRecall',
   'household',
-  'follow',
   'contact-book',
 ] as const;
 export type PeerFactChannel = (typeof PEER_FACT_CHANNELS)[number];
@@ -143,7 +142,6 @@ const DEFAULT_RECORD_KIND: Readonly<Record<PeerFactChannel, string>> = {
   inPerson: 'in-person-statement',
   encounterRecall: 'encounter',
   household: 'household-link',
-  follow: 'follow',
   'contact-book': 'contact',
 };
 
@@ -951,37 +949,6 @@ function addReviewChannel(
       },
     );
   }
-  for (const review of Object.values(state.world.residentCommerce?.market?.reviews ?? {})) {
-    const viewerIsReviewer = review.reviewerId === viewerId;
-    const viewerIsSeller = partyIsViewer(state, viewerId, review.sellerId);
-    if (!viewerIsReviewer && !viewerIsSeller) continue;
-    const peerId = viewerIsReviewer
-      ? residentPeerOf(state, manifest, viewerId, review.sellerId)
-      : residentPeerOf(state, manifest, viewerId, review.reviewerId);
-    if (peerId === undefined) continue;
-    const peerName = displayNameOf(state, manifest, peerId);
-    const subject = review.kind === 'service' ? '服务' : '商品';
-    addFact(
-      peerId,
-      {
-        sourceId: review.id,
-        channel: 'review',
-        occurredAt: review.at,
-        learnedAt: review.at,
-        summary: viewerIsReviewer
-          ? `你评价了${peerName}的${subject}：${clip(review.content, 80)}`
-          : `${peerName}评价了你的${subject}：${clip(review.content, 80)}`,
-      },
-      {
-        role: viewerIsReviewer ? 'author' : 'subject',
-        recordKind: 'market-review',
-        fullSummary: viewerIsReviewer
-          ? `你评价了${peerName}的${subject}：${review.content}`
-          : `${peerName}评价了你的${subject}：${review.content}`,
-        originalText: review.content,
-      },
-    );
-  }
 }
 
 function addMessageChannel(
@@ -1151,18 +1118,6 @@ function addEncounterChannel(
   }
 }
 
-function addFollowChannel(
-  state: OpenSocietyState,
-  viewerId: string,
-  manifest: OpenSocietyManifest,
-  addFact: FactAdder,
-): void {
-  void state;
-  void viewerId;
-  void manifest;
-  void addFact;
-}
-
 function addContactChannel(
   state: OpenSocietyState,
   viewerId: string,
@@ -1244,7 +1199,6 @@ function collectPeerFactState(
   addMessageChannel(state, viewerId, manifest, addFact);
   addInPersonChannel(state, viewerId, manifest, addFact);
   addEncounterChannel(state, viewerId, manifest, addFact);
-  addFollowChannel(state, viewerId, manifest, addFact);
   addContactChannel(state, viewerId, manifest, addFact, addTag);
 
   return { factsByPeer, tagsByPeer };

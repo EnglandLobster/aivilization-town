@@ -1,5 +1,4 @@
 import { refusal } from '@aivilization/sim-core';
-import { mayResideWorldPremises, premisesAtLocation } from '../premisesAccess';
 import { residencePermitBasis, type ResidencePermitPort } from '../residencePermit';
 import {
   evaluateHousingConstruction,
@@ -44,8 +43,6 @@ export function handleAgentChooseResidenceCommand(input: {
   if (residence === undefined || residence.kind !== 'residence') {
     return rejectCommand(input, 'AgentChooseResidence', refusal('not-a-home'));
   }
-  if (!mayResideWorldPremises(input.projection, agent.agentId, residence.locationId))
-    return rejectCommand(input, 'AgentChooseResidence', 'premises-residence-not-authorized');
   // residence-permit-v1: a home needs a right to live there, on every path that asks for one.
   if (
     input.policy.permit !== undefined &&
@@ -125,8 +122,6 @@ export function handleAgentBuildHousingCommand(input: {
       `unknown housing location ${payloadResult.payload.locationId}`,
     );
   }
-  if (premisesAtLocation(input.projection, location.locationId))
-    return rejectCommand(input, 'AgentBuildHousing', 'use-material-backed-construction');
   if (location.kind !== 'residence') {
     return rejectCommand(input, 'AgentBuildHousing', refusal('not-a-home'));
   }

@@ -234,14 +234,12 @@ export const OFFICE_ACTION_KINDS = [
   'set-subsidy',
   'set-housing',
   'set-employment',
-  'control-resource',
   'pay',
   'set-bank',
   'set-relief',
   'set-logistics',
   'set-sector-tax',
   'set-land-tenure',
-  'set-commons-rules',
   'set-town-rule',
   'set-state-owned',
   /** The judge's: whoever holds it rules the town's cases (agreements-v1). It is no public action. */
@@ -549,9 +547,6 @@ export function enablePublicOfficesAuthority(
   const added: PublicAction['kind'][] = [
     'remove-officer',
     'set-bank',
-    ...(held.has('set-commons-rules') && !s.grant.actions.includes('set-commons-rules')
-      ? (['set-commons-rules'] as const)
-      : []),
     ...(held.has('set-town-rule') && !s.grant.actions.includes('set-town-rule')
       ? (['set-town-rule'] as const)
       : []),
@@ -599,10 +594,6 @@ export function enablePublicOfficesAuthority(
 
 export function publicOffice(s: PublicOfficesState, id: string): PublicOffice | undefined {
   return s.offices.find((o) => o.id === id);
-}
-/** The office a resident holds now, if any. O(offices). */
-export function officeHeldBy(s: PublicOfficesState, residentId: string): string | undefined {
-  return s.offices.find((o) => s.seats[o.id]?.holder?.residentId === residentId)?.id;
 }
 
 /** Stand, withdraw or cast a ballot. Any living resident may; `alive` is the world's fact. */
@@ -854,12 +845,6 @@ export function preparePublicOfficeAct(
     );
     if (pending) return no(`office-act-pending-on-setting:${pending.id}`);
   }
-  // As for a voted decision, the act names the exact resource revision it controls.
-  if (
-    action.kind === 'control-resource' &&
-    action.expectedRevision !== action.request.resourceRevision
-  )
-    return no('public-resource-operation-mismatch');
   const id = `office-act-${o.actCount + 1}`;
   if (Object.hasOwn(s.proposals, id)) return no('public-office-act-id-taken');
   return {

@@ -191,9 +191,7 @@ function verifyRecipeEvaluation(
   source: Extract<FactorySessionRecord['source'], { readonly kind: 'recipe' }>,
   projection: WorldProjection,
 ): void {
-  const recipe = projection.materials?.process?.policy.recipes.recipes.find(
-    (candidate) => candidate.id === source.recipeId,
-  );
+  const recipe = projection.recipes?.find((candidate) => candidate.id === source.recipeId);
   if (recipe === undefined) invalid(`unknown-recipe:${source.recipeId}`);
   if (
     !closeRecord(recipe.inputs, source.inputs) ||
@@ -272,27 +270,6 @@ function validateCalendar(projection: WorldProjection, session: FactorySessionRe
       if (toolWearOf(session.evaluation).some((wear) => used.has(wear.batchId)))
         invalid('tool-busy');
     }
-  const processState = projection.materials?.process;
-  if (processState !== undefined)
-    for (const active of Object.values(processState.sessions))
-      if (
-        active.status === 'active' &&
-        factoryIntervalOverlaps(
-          { from: active.startedAt, to: active.endsAt },
-          { from: session.startedAt, to: session.endsAt },
-        )
-      ) {
-        if (active.actorId === session.workerId) invalid('actor-busy');
-        if (
-          active.stationId === session.stationId &&
-          factoryLanesOverlap(active.siteSlot, active.slots, session.siteSlot, session.slots)
-        )
-          invalid('station-slot-taken');
-        if (
-          toolWearOf(session.evaluation).some((wear) => active.toolBatchIds.includes(wear.batchId))
-        )
-          invalid('tool-busy');
-      }
 }
 
 function addInventoryTable(

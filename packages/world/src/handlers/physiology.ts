@@ -1,6 +1,4 @@
-import { enterpriseRequiresManagement } from '@aivilization/enterprise';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
+import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
 import { calculateLaborPay, type LaborPayPolicy } from '@aivilization/society';
 import {
   formatYuan,
@@ -53,7 +51,6 @@ import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
-import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
 import { agentMoodEfficiency } from '../mood';
 import { readOutworkByAgent } from '../outwork';
 import {
@@ -652,24 +649,11 @@ export function handleAgentSeeDoctorCommand(input: {
   if (maxHealth.status === 'rejected') {
     return rejectCommand(input, 'AgentSeeDoctor', maxHealth.reason);
   }
-  // town-facilities-v1: treatment happens at a free care station, at its posted price.
-  const station = townFacilitiesOn(input.projection)
-    ? serviceStationUse(
-        input.projection,
-        agent.agentId,
-        'careStations',
-        payloadResult.payload.durationSeconds,
-      )
-    : { accepted: true as const };
-  if (!station.accepted) return rejectCommand(input, 'AgentSeeDoctor', station.reason);
-  const stationCharge = station.charge && facilityChargeEvent(input, 0, station.charge);
-  if (stationCharge && !stationCharge.accepted)
-    return rejectCommand(input, 'AgentSeeDoctor', stationCharge.reason);
   const treatmentCost =
     input.treatmentCost === undefined
       ? { status: 'uncharged' as const, reason: 'zero-cost' as const }
       : evaluateMedicalTreatmentCost({
-          balance: agent.balance - (station.charge?.amount ?? 0),
+          balance: agent.balance,
           durationSeconds: payloadResult.payload.durationSeconds,
           policy: input.treatmentCost,
         });
@@ -692,7 +676,7 @@ export function handleAgentSeeDoctorCommand(input: {
     return rejectCommand(input, 'AgentSeeDoctor', physiologyResult.reason);
   }
 
-  const events: WorldEvent[] = stationCharge ? [stationCharge.event] : [];
+  const events: WorldEvent[] = [];
   if (treatmentCost.status === 'charged' && input.clinic !== undefined) {
     // town-clinic-v1: the fee is the public clinic's income, into the treasury.
     const here = agent.locationId!;
@@ -975,7 +959,6 @@ export function handleAgentWorkCommand(input: {
 
 export function handleAgentProduceCommand(input: {
   readonly command: CommandEnvelope<'AgentProduce', unknown>;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly projection: WorldProjection;
   readonly randomSeed?: string;
   /** The town's goods catalog; without one nothing is producible. */
@@ -990,12 +973,6 @@ export function handleAgentProduceCommand(input: {
   };
   readonly nextSequence: number;
 }): WorldEvent[] {
-  if (input.projection.materials?.extraction)
-    return rejectCommand(
-      input,
-      'AgentProduce',
-      'physical-production-required: use town production recipes; town sources list; town production create or gather, then start',
-    );
   const agent = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() => assertAgentProducePayload(input.command.payload));
   if (payloadResult.status === 'invalid') {
@@ -1011,9 +988,7 @@ export function handleAgentProduceCommand(input: {
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
       return rejectCommand(input, 'AgentProduce', refusal('enterprise-closed'));
     }
-    if (
-      !enterpriseMayOperate(enterprise, agent.agentId, 'produce', input.enterpriseAuthorization)
-    ) {
+    if (!enterpriseMayOperate(enterprise, agent.agentId, 'produce')) {
       return rejectCommand(input, 'AgentProduce', refusal('enterprise-not-yours-to-trade'));
     }
   }
@@ -1127,16 +1102,6 @@ export function handleAgentProduceCommand(input: {
   }
   events.push(
     makeEvent(input, events.length, 'CommodityProduced', {
-      ...(enterprise && enterpriseRequiresManagement(enterprise)
-        ? {
-            managementAuthority: enterpriseManagementAuthority(
-              enterprise,
-              agent.agentId,
-              'produce',
-              input.enterpriseAuthorization,
-            )!,
-          }
-        : {}),
       agentId: agent.agentId,
       produced: productionPlan.produced,
       consumedInputs: productionPlan.consumedInputs,

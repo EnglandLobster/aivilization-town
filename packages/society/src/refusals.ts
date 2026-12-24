@@ -18,20 +18,12 @@ declare module '@aivilization/sim-core' {
     'parcel-already-collected': null;
     'parcel-not-found': null;
     'residence-full': null;
-    'gathering:cancelled': null;
-    'gathering:full': null;
-    'gathering:not-attending': null;
-    'gathering:not-here': null;
-    'housing-choice-revision-conflict': null;
     'housing-occupancy-revision-conflict': null;
     'insufficient-balance': null;
     'labor-revision-conflict': null;
     'public-labor-revision-conflict': null;
     'rest-revision-conflict': null;
-    'service:cannot-pay': null;
-    'service:patient-not-present': null;
     'study-revision-conflict': null;
-    'transit-riding': null;
     'exam-level-unsupported': null;
     'exam-level-mismatch': { readonly exam: number; readonly current: number };
     'exam-score-short': {
@@ -49,7 +41,6 @@ declare module '@aivilization/sim-core' {
     'transit-no-route': null;
     'transit-unknown-stop': null;
     'transit-not-at-a-stop': null;
-    'transit-already-at-this-stop': null;
     'transit-departures-full': null;
     'transit-fare-unaffordable': null;
     'transit:rider-not-at-line-end': null;

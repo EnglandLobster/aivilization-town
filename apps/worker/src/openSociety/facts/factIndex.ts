@@ -47,21 +47,12 @@ type ReviewFactHint = {
 /**
  * The medical fact one patient's own visit recorded in a commit, read from the same event
  * precedence the index uses, so the returned `sourceId` is exactly the one `reviews.attach`
- * accepts. A facility care charge already describes the visit; the older charge events are only a
- * fallback when it is absent.
+ * accepts.
  */
 export function medicalReviewFact(
   events: readonly WorldEvent[],
   patientId: string,
 ): ReviewFactHint | undefined {
-  const careCharges = events.filter(
-    (event): event is Extract<WorldEvent, { type: 'PremisesFacilityUsePaid' }> =>
-      event.type === 'PremisesFacilityUsePaid' && event.payload.station === 'careStations',
-  );
-  const ownCare = careCharges.find((event) => event.payload.userId === patientId);
-  if (ownCare !== undefined)
-    return { kind: 'medical', sourceId: ownCare.id, attachWith: 'reviews.attach' };
-  if (careCharges.length > 0) return undefined;
   const treated = events.find(
     (event): event is Extract<WorldEvent, { type: 'MedicalTreatmentCharged' }> =>
       event.type === 'MedicalTreatmentCharged' &&
@@ -175,9 +166,8 @@ function factsOfCommit(
 ): Map<string, ReviewFactRecord> {
   const records = new Map<string, ReviewFactRecord>();
   const careCharges: WorldEvent[] = [];
-  for (const event of commit.worldEvents ?? [])
-    if (event.type === 'PremisesFacilityUsePaid' && event.payload.station === 'careStations')
-      careCharges.push(event);
+  for (const event of commit.worldEvents ?? []) {
+  }
 
   for (const event of commit.worldEvents ?? []) {
     switch (event.type) {
@@ -221,16 +211,6 @@ function factsOfCommit(
         if (fact) add(records, fact);
         break;
       }
-      case 'PremisesFacilityUsePaid':
-        if (event.payload.station === 'careStations') {
-          const payee = event.payload.payee;
-          const providerId = payee.kind === 'resident' ? payee.id : `${payee.kind}:${payee.id}`;
-          add(
-            records,
-            medicalFact(event.id, event.payload.userId, providerId, payee.kind, event.occurredAt),
-          );
-        }
-        break;
       case 'MedicalTreatmentCharged':
         // A household care advance is a third-party payment, not a consultation by the payer; it
         // never becomes the payer's reviewable medical fact. A facility care charge already

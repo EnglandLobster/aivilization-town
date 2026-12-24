@@ -38,7 +38,6 @@ type Feature =
   | 'resident-mood'
   | 'city-ledgers'
   | 'attested-reviews'
-  | 'resident-follow'
   | 'household'
   | 'agreements';
 type Boundary = {
@@ -345,14 +344,9 @@ export function assertCapabilityEffects(tool: OpenToolDefinition, effects: OpenS
     )
   )
     throw new Error(`capability-letters-only:${tool.name}`);
-  if (
-    tool.name.startsWith('resources.') &&
-    effects.worldEvents?.some((e) => e.type !== 'ResidentEnterpriseControlCommitted')
-  )
-    throw new Error(`capability-resource-authority-only:${tool.name}`);
   if (boundary.receiptOnly) {
     const events = effects.informationEvents ?? [];
-    const allowed = new Set(['MessageRead', 'PublicationRead']);
+    const allowed = new Set(['PublicationRead']);
     for (const event of events)
       if (!allowed.has(event.type))
         throw new Error(`capability-receipt-boundary-violation:${tool.name}:${event.type}`);

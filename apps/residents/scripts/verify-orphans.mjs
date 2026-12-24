@@ -6,7 +6,8 @@
 // Every kind of event the code declares has to be committed, and every part of the state has to
 // hold something, in at least one of the offline towns (`.local/seen`). What cannot be there is in
 // never-offline.mjs with its reason. What is said there never to happen and does is a fault as
-// well: the list tells the truth or it is of no use.
+// well: the list tells the truth or it is of no use. A refusal with words that no code gives is a
+// fault too.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +62,28 @@ function declared() {
   return found;
 }
 
+/** The refusals declared in a `RefusalCatalog` whose code stands in no source but their words. */
+function unsaid() {
+  const paths = [
+    ...readdirSync(join(ROOT, 'packages')).map((name) => join('packages', name, 'src')),
+    'apps/worker/src',
+  ].flatMap((dir) => sources(join(ROOT, dir)));
+  const wordsOnly = (path) => path.endsWith('refusals.ts');
+  const said = paths
+    .filter((path) => !wordsOnly(path))
+    .map((path) => readFileSync(path, 'utf8'))
+    .join('\n');
+  const codes = [];
+  const visit = (node) => {
+    if (ts.isInterfaceDeclaration(node) && node.name.text === 'RefusalCatalog')
+      for (const one of node.members) codes.push(one.name.text);
+    else ts.forEachChild(node, (child) => void visit(child));
+  };
+  for (const path of paths.filter(wordsOnly))
+    visit(ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest));
+  return codes.filter((code) => !["'", '"', '`'].some((q) => said.includes(`${q}${code}${q}`)));
+}
+
 const seen = new Set();
 for (const name of readdirSync(SEEN_DIR)) {
   const { events, slots } = JSON.parse(readFileSync(join(SEEN_DIR, name), 'utf8'));
@@ -80,6 +103,7 @@ const faults = [
   ...[...excused]
     .filter(([one, { sometimes }]) => !sometimes && known.has(one) && seen.has(one))
     .map(([one, { why }]) => `${one} did happen; never-offline.mjs says: ${why}`),
+  ...unsaid().map((one) => `refusal '${one}' has words and nothing says it`),
 ];
 for (const fault of faults.sort()) process.stdout.write(`${fault}\n`);
 process.stdout.write(

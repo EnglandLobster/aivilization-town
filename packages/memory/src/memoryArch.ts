@@ -23,7 +23,6 @@ export const PEER_FACT_CHANNELS = [
   'inPerson',
   'encounterRecall',
   'household',
-  'follow',
   'contact-book',
 ] as const;
 export type PeerFactChannel = (typeof PEER_FACT_CHANNELS)[number];

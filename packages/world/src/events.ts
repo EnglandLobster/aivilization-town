@@ -30,7 +30,6 @@ import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
 import type { ResidentMoodState } from '@aivilization/society';
 import type { OpenLaborPolicy } from '@aivilization/society';
-import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aivilization/authority';
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState } from '@aivilization/society';
@@ -38,27 +37,15 @@ import type { ResidentVitalityPolicy } from '@aivilization/society';
 import type { ResidentEstateSettledPayload } from './residentEstate';
 import type { TownSafeguardsEnabledPayload } from './townSafeguards';
 import type { ResidentOrdersAutoConfirmedPayload } from './residentCommerce';
-import type {
-  EnterpriseControlEvent,
-  EnterpriseManagementAuthority,
-  EnterpriseCapitalDistribution,
-} from '@aivilization/enterprise';
+import type { EnterpriseCapitalDistribution } from '@aivilization/enterprise';
 import type { PublicEmploymentState, PublicEmploymentChanged } from '@aivilization/society';
 import type { PublicLaborConfiguration, PublicLaborCommittedPayload } from './publicLaborModel';
 import type { ResidentTimeSettledPayload } from './residentTimeSettlement';
 import type { EducationAuthorityEnabledPayload } from './educationAuthority';
 import type { QualificationOrigin } from '@aivilization/society';
-import type { ResidentExtractionPayload } from './residentExtraction';
 import type { ResidentStudyConfiguration, ResidentStudyPayload } from './residentStudyModel';
 import type { ResidentLaborEnabledPayload, ResidentLaborPayload } from './residentLaborModel';
-import type {
-  ProductiveEmploymentState,
-  ProductiveWagePaidPayload,
-} from './productiveEmploymentModel';
 import type { ResidentRestEvent, ResidentRestPolicy } from '@aivilization/society';
-import type { ResidentPremisesPayload } from './residentPremises';
-import type { PremisesFacilityUsePaidPayload } from './townFacilities';
-import type { ResidentMaterialsPayload } from './residentMaterials';
 import type { LaborPayPolicy } from '@aivilization/society';
 import type { ResidentCommercePayload } from './residentCommerce';
 import type {
@@ -578,7 +565,6 @@ export type EnterpriseMemberJoinedPayload = {
 };
 
 export type EnterpriseJobPostingUpdatedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly enterpriseId: string;
   readonly ownerAgentId: AgentId;
   readonly wageOffer: number;
@@ -643,7 +629,6 @@ export type EnterpriseEquipmentValuedPayload = {
 
 /** firm-production-v1: the owner sets what the firm's work makes (its line). */
 export type EnterpriseProductionLineSetPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly enterpriseId: string;
   readonly actorId: AgentId;
   readonly recipeId: string;
@@ -664,7 +649,6 @@ export type PublicJobLeftPayload = {
 };
 
 export type EnterpriseEmployeeLaidOffPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly enterpriseId: string;
   readonly agentId: AgentId;
   readonly occupationName: string;
@@ -742,7 +726,6 @@ export type EnterpriseDividendPaidPayload = {
 
 export type EnterpriseClosedPayload = {
   readonly capitalDistributions?: readonly EnterpriseCapitalDistribution[];
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly enterpriseId: string;
   readonly ownerAgentId: AgentId;
   readonly returnedBalance: number;
@@ -1058,7 +1041,6 @@ export type TownBankSnapshotRecordedPayload = {
 };
 
 export type CommodityProducedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly agentId: AgentId;
   readonly produced: Inventory;
   readonly consumedInputs: Inventory;
@@ -1096,7 +1078,6 @@ export type RenewableResourceExtractedPayload = {
 };
 
 export type TradeExecutedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly quantityResolution?: InventoryQuantityResolution;
   readonly agentId: AgentId;
   readonly side: 'buy' | 'sell';
@@ -1240,7 +1221,6 @@ export type ExternalTradeActor = { readonly agentId: AgentId } | { readonly ente
  * per-commodity net-export balance (positive = net exports) around the trade.
  */
 export type ExternalTradeExecutedPayload = {
-  readonly managementAuthority?: EnterpriseManagementAuthority;
   readonly quantityResolution?: InventoryQuantityResolution;
   readonly trader: ExternalTradeActor;
   readonly direction: 'export' | 'import';
@@ -2015,18 +1995,7 @@ export type WorldEventPayloadByType = {
     readonly procedure: PublicProcedure;
     readonly institutionPolicy: TownGovernancePolicy;
   };
-  readonly ResidentPremisesResourcePrincipalsEnabled: {
-    readonly policy: { readonly version: 'premises-resource-principals-v2' };
-  };
-  readonly ResidentResourcePrincipalsEnabled: { readonly policy: ResourcePrincipalPolicy };
-  readonly ResidentResourcePrincipalControlCommitted: {
-    readonly actorId: string;
-    readonly change: PrincipalControlChanged;
-  };
   readonly ResidentPublicGovernanceCommitted: {
-    readonly principalChange?: PrincipalControlChanged;
-    readonly materialCommit?: ResidentMaterialsPayload;
-    readonly premisesCommit?: ResidentPremisesPayload;
     readonly policyVersion: typeof PUBLIC_GOVERNANCE_POLICY.version;
     readonly events: readonly PublicGovernanceEvent[];
     readonly policyChange?: GovernancePolicyChangedPayload;
@@ -2052,22 +2021,12 @@ export type WorldEventPayloadByType = {
   };
   readonly ResidentStudyEnabled: ResidentStudyConfiguration;
   readonly ResidentStudyCommitted: ResidentStudyPayload;
-  readonly ResidentEnterpriseControlCommitted: {
-    readonly actorId: string;
-    readonly event: EnterpriseControlEvent;
-  };
   readonly PublicLaborEnabled: PublicLaborConfiguration;
   readonly PublicLaborCommitted: PublicLaborCommittedPayload;
   readonly ResidentTimeSettled: ResidentTimeSettledPayload;
   readonly ResidentLaborEnabled: ResidentLaborEnabledPayload;
   readonly ResidentEducationAuthorityEnabled: EducationAuthorityEnabledPayload;
-  readonly ResidentProductiveEmploymentEnabled: ProductiveEmploymentState;
-  readonly ResidentProductiveWagePaid: ProductiveWagePaidPayload;
   readonly ResidentLaborCommitted: ResidentLaborPayload;
-  readonly ResidentExtractionEnabled: ResidentExtractionPayload;
-  readonly ResidentMaterialsCommitted: ResidentMaterialsPayload;
-  readonly ResidentPremisesCommitted: ResidentPremisesPayload;
-  readonly PremisesFacilityUsePaid: PremisesFacilityUsePaidPayload;
   readonly ResidentCommerceCommitted: ResidentCommercePayload;
   /** town-logistics-v1: a parcel sent or collected. */
   readonly ResidentLogisticsCommitted: ResidentLogisticsPayload;

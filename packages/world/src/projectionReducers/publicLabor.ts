@@ -15,7 +15,6 @@ import {
   hasPrivateEmployment,
   publicLaborAvailability,
 } from '../publicLabor';
-import { mayEnterWorldPremises, worldPremisesUseUntil } from '../premisesAccess';
 import { publicLaborTransactions } from '../publicLaborAccounting';
 import {
   movePublicServiceBalance,
@@ -91,8 +90,6 @@ export function applyPublicLaborProjection(
       a.locationId !== first.locationId ||
       w.transitByAgent?.[a.agentId] ||
       !c.locationIds.includes(first.locationId) ||
-      !mayEnterWorldPremises(w, first.actorId, first.locationId) ||
-      worldPremisesUseUntil(w, first.actorId, first.locationId, 'entry') < first.until ||
       (reservation?.availableAt ?? 0) > w.clock.now ||
       a.physiology.energy <= c.body.critical.energy ||
       a.physiology.health <= c.body.critical.health ||

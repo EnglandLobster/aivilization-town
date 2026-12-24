@@ -124,11 +124,7 @@ export function mayMakeRecipe(
  * be where the outside has no pool for it.
  */
 export const isTownsOwnGood = (projection: WorldProjection, name: string): boolean =>
-  Object.values(projection.marketPools).some((pool) => pool.commodity === name) ||
-  (projection.materials?.policy.recipes.some(
-    ({ inputs, outputs }) => Object.hasOwn(inputs, name) || Object.hasOwn(outputs, name),
-  ) ??
-    false);
+  Object.values(projection.marketPools).some((pool) => pool.commodity === name);
 
 /** Whether there is such a good at all: the town's own, or one somebody made. */
 export const goodExists = (projection: WorldProjection, name: string): boolean =>

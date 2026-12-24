@@ -19,11 +19,6 @@ import {
   type OutsidePort,
 } from '@aivilization/economy';
 import {
-  applyProcessEvent,
-  planPerishableExport,
-  type ProcessEvent,
-} from '@aivilization/materials';
-import {
   createEventEnvelope,
   type SimulationClock,
   refusal,
@@ -31,9 +26,8 @@ import {
   reasonOfError,
 } from '@aivilization/sim-core';
 import type { W1EventOf, PortBatchMovement } from '../w1Events';
-import { lienAllowsQuantityMove, type LienPort } from '../ports';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { enterpriseManagementAuthority } from '@aivilization/enterprise';
+import { type LienPort } from '../ports';
+import { ownsAlone } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
@@ -108,20 +102,13 @@ function resolveActor(
   projection: WorldProjection,
   command: PortTradeCommand,
   payload: PortTradeCommandPayload,
-  authorize?: ControlAuthorizationPort,
 ): TradeActor | RefusalReason {
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
     if (enterprise === undefined) return `unknown enterprise ${payload.asEnterpriseId}`;
     if (enterprise.status === 'closed') return `enterprise ${payload.asEnterpriseId} is closed`;
-    // The caller must hold the enterprise's management authority for this exact operation: its
-    // resident controller, or a collective's approved decision the authenticated edge supplies.
     // An open enterprise is not an account anyone may trade from.
-    if (
-      enterpriseManagementAuthority(enterprise, command.actorId, payload.direction, authorize) ===
-      undefined
-    )
-      return refusal('enterprise-not-yours-to-trade');
+    if (!ownsAlone(enterprise, command.actorId)) return refusal('enterprise-not-yours-to-trade');
     return {
       kind: 'enterprise',
       accountSector: 'enterprise',
@@ -151,8 +138,6 @@ export function handleAgentTradePortCommand(input: {
   readonly clock?: SimulationClock;
   /** The owning context's lien verdict for tracked batches an export would remove. */
   readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
-  /** A collective controller's approved decision for the actor, when the enterprise has one. */
-  readonly authorize?: ControlAuthorizationPort;
 }): PortTradeHandlerResult {
   let payload: PortTradeCommandPayload;
   try {
@@ -184,7 +169,7 @@ export function handleAgentTradePortCommand(input: {
       remaining: decision.remaining,
     };
 
-  const actor = resolveActor(input.projection, input.command, payload, input.authorize);
+  const actor = resolveActor(input.projection, input.command, payload);
   if (typeof actor === 'string' || !('balance' in actor))
     return { status: 'rejected', reason: actor, remaining: 0 };
 
@@ -203,46 +188,6 @@ export function handleAgentTradePortCommand(input: {
         remaining: quote.remaining,
       };
   } else {
-    const processState = input.projection.materials?.process;
-    if (processState !== undefined) {
-      const plan = planPerishableExport(
-        processState,
-        ownerId,
-        payload.commodity,
-        payload.quantity,
-        at,
-        input.lien === undefined
-          ? undefined
-          : // The batch keeps a quantity; the register holds money. The adapter asks with the
-            // registered value in proportion to what the batch keeps (see lienAllowsQuantityMove).
-            (batchId, remainingQuantity, wholeQuantity) =>
-              lienAllowsQuantityMove(input.lien!, batchId, remainingQuantity, wholeQuantity),
-      );
-      if (plan.blockedBatchId !== undefined)
-        return {
-          status: 'rejected',
-          reason: `port-export-batch-pledged:${plan.blockedBatchId}`,
-          remaining: quote.remaining,
-        };
-      batchMovements = plan.events.flatMap((event) =>
-        event.type === 'PerishableBatchConsumed' || event.type === 'BatchSpoiled'
-          ? [
-              {
-                type: event.type,
-                batchId: event.batchId,
-                commodity: event.commodity,
-                quantity: event.quantity,
-                at: event.at,
-                ownerId: event.ownerId,
-              } satisfies PortBatchMovement,
-            ]
-          : [],
-      );
-      spoiled = plan.events.reduce(
-        (sum, event) => (event.type === 'BatchSpoiled' ? sum + event.quantity : sum),
-        0,
-      );
-    }
     const available = getInventoryQuantity(actor.inventory, payload.commodity);
     if (available - spoiled < payload.quantity - 1e-9)
       return {
@@ -311,59 +256,7 @@ function applyPortBatchMovements(
   ownerId: string,
   movements: readonly PortBatchMovement[],
 ): WorldProjection {
-  const materials = projection.materials;
-  const state = materials?.process;
-  if (materials === undefined || state === undefined)
-    throw new Error('port-trade-batches-without-process-state');
-  let processState = state;
-  let next = projection;
-  for (const movement of movements) {
-    if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
-      throw new Error('port-trade-batch-quantity-invalid');
-    if (movement.ownerId !== ownerId) throw new Error('port-trade-batch-owner-mismatch');
-    const event: ProcessEvent =
-      movement.type === 'PerishableBatchConsumed'
-        ? {
-            type: 'PerishableBatchConsumed',
-            batchId: movement.batchId,
-            commodity: movement.commodity,
-            quantity: movement.quantity,
-            at: movement.at,
-            ownerId: movement.ownerId,
-            inventoryDelta: false,
-          }
-        : {
-            type: 'BatchSpoiled',
-            batchId: movement.batchId,
-            commodity: movement.commodity,
-            quantity: movement.quantity,
-            at: movement.at,
-            ownerId: movement.ownerId,
-          };
-    processState = applyProcessEvent(processState, event);
-    if (movement.type === 'BatchSpoiled') {
-      const agent = next.agents[ownerId];
-      const enterprise = next.enterprises[ownerId];
-      if (agent !== undefined)
-        next = {
-          ...next,
-          agents: cowSet('agents', next.agents, ownerId, {
-            ...agent,
-            inventory: removeInventory(agent.inventory, movement.commodity, movement.quantity),
-          }),
-        };
-      else if (enterprise !== undefined)
-        next = {
-          ...next,
-          enterprises: cowSet('enterprises', next.enterprises, ownerId, {
-            ...enterprise,
-            inventory: removeInventory(enterprise.inventory, movement.commodity, movement.quantity),
-          }),
-        };
-      else throw new Error('port-trade-batch-owner-missing');
-    }
-  }
-  return { ...next, materials: { ...materials, process: processState } };
+  throw new Error('port-trade-batches-without-process-state');
 }
 
 /**

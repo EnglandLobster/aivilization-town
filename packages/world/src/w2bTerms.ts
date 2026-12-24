@@ -12,22 +12,9 @@
  * rejects that edge); their contracts live in `@aivilization/information` and the worker folds
  * their committed facts.
  */
-import {
-  assertPublicStatisticsTerms,
-  assertRegeneratingStockTerms,
-  type PublicStatisticsTerms,
-  type RegeneratingStockTerms,
-} from '@aivilization/economy';
-import { assertKnowledgeTransferTerms, type KnowledgeTransferTerms } from '@aivilization/knowledge';
+import { assertPublicStatisticsTerms, type PublicStatisticsTerms } from '@aivilization/economy';
 import { assertLossFactsTerms, type LossFactsTerms } from '@aivilization/materials';
-import {
-  assertHazardPhysicsTerms,
-  assertMeteredAccessTerms,
-  assertNaturalStockTerms,
-  type HazardPhysicsTerms,
-  type MeteredAccessTerms,
-  type NaturalStockTerms,
-} from '@aivilization/premises';
+import { assertHazardPhysicsTerms, type HazardPhysicsTerms } from '@aivilization/premises';
 import { assertCommerceFreedomTerms, type CommerceFreedomTerms } from './w2bCommerceTerms';
 
 /**
@@ -50,10 +37,6 @@ export type W2bTerms = {
   readonly statistics?: PublicStatisticsTerms;
   readonly hazard?: HazardPhysicsTerms;
   readonly loss?: LossFactsTerms;
-  readonly knowledgeTransfer?: KnowledgeTransferTerms;
-  readonly regeneratingStock?: RegeneratingStockTerms;
-  readonly naturalStock?: NaturalStockTerms;
-  readonly meteredAccess?: MeteredAccessTerms;
   /** Clauses of the information-side and read-side keys, as data (see the key list above). */
   readonly information?: W2bInformationClauses;
   /** Custom venues and bundles with prepaid cards (commercial freedom). */
@@ -64,10 +47,6 @@ const W2B_KEYS = [
   'statistics',
   'hazard',
   'loss',
-  'knowledgeTransfer',
-  'regeneratingStock',
-  'naturalStock',
-  'meteredAccess',
   'information',
   'commerce',
 ] as const satisfies readonly (keyof W2bTerms)[];
@@ -94,14 +73,6 @@ export function assertW2bTerms(terms: W2bTerms): void {
     part('statistics', () => assertPublicStatisticsTerms(terms.statistics!));
   if (terms.hazard !== undefined) part('hazard', () => assertHazardPhysicsTerms(terms.hazard!));
   if (terms.loss !== undefined) part('loss', () => assertLossFactsTerms(terms.loss!));
-  if (terms.knowledgeTransfer !== undefined)
-    part('knowledgeTransfer', () => assertKnowledgeTransferTerms(terms.knowledgeTransfer!));
-  if (terms.regeneratingStock !== undefined)
-    part('regeneratingStock', () => assertRegeneratingStockTerms(terms.regeneratingStock!));
-  if (terms.naturalStock !== undefined)
-    part('naturalStock', () => assertNaturalStockTerms(terms.naturalStock!));
-  if (terms.meteredAccess !== undefined)
-    part('meteredAccess', () => assertMeteredAccessTerms(terms.meteredAccess!));
   if (terms.information !== undefined)
     part('information', () => assertW2bInformationClauses(terms.information!));
   if (terms.commerce !== undefined)
@@ -126,7 +97,6 @@ export function w2bNamedGoods(terms: W2bTerms): string[] {
       ...(terms.statistics?.priceBasket.items.map((item) => item.commodity) ?? []),
       ...Object.keys(terms.loss?.replacementPriceByCommodity ?? {}),
       ...(terms.loss === undefined ? [] : [terms.loss.ashCommodity, terms.loss.scrapCommodity]),
-      ...(terms.naturalStock?.bindings.map((binding) => binding.commodity) ?? []),
     ]),
   ];
 }

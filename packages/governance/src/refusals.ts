@@ -11,7 +11,6 @@ declare module '@aivilization/sim-core' {
       readonly min?: number;
       readonly max?: number;
     };
-    'court-case-revision-conflict': null;
     'public-action-outside-grant-or-invalid': null;
     'public-office-action-not-held': null;
     'public-office-already-standing': null;

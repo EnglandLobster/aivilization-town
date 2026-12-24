@@ -19,7 +19,6 @@ import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import { digest } from './journal';
-import { controllerAvailable } from './resourceControlAccess';
 import { publicMoneyView } from './publicMoney';
 import { placeReadEffects } from './publicRegistries';
 import { householdVoting, officeRefusal } from './gen2/townVoice';
@@ -98,7 +97,6 @@ export function executePublicGovernanceTool(
             }
           : {}),
       },
-      ...(a.offices ? {} : {}),
       notes: [
         'Only an explicitly granted initial institution; not resident-created authority.',
         'Procedure changes use the current rules and invalidate unused authority under superseded procedures.',
@@ -203,7 +201,6 @@ export function executePublicGovernanceTool(
   }
   const d = residentPublicGovernanceCommand({
     projection: s.world,
-    controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
     ...(catalogs === undefined ? {} : { catalogs }),
     ...(m.townDefinition?.gen2?.townRules === undefined

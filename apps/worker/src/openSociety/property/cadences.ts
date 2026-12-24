@@ -27,12 +27,10 @@ import {
   constructionFinishEvents,
   constructionSites,
   fireLossFact,
-  handleNaturalStockSettleCommand,
   outworkCadenceFacts,
   prepaidCardExpiryFacts,
   readOutworkByAgent,
   readStandingCrops,
-  readW2bProjection,
   settleBuildingHazardWindow,
   settleWorkInjuryWindow,
   standingCropCadenceFacts,
@@ -56,7 +54,6 @@ const enabled = (manifest: OpenSocietyManifest) => {
     hazard: w2b?.hazard !== undefined,
     mastery: false,
     bundles: w2b?.commerce?.bundles !== undefined,
-    regeneratingStock: w2b?.regeneratingStock !== undefined && w2b?.naturalStock !== undefined,
     patents: false,
     franchise: false,
   };
@@ -213,52 +210,6 @@ function boundaryFacts(
       }
     }
   }
-  if (
-    on.regeneratingStock &&
-    definition.w2b?.regeneratingStock !== undefined &&
-    definition.w2b?.naturalStock !== undefined
-  ) {
-    const commons = readW2bProjection(world)?.commons;
-    if (commons !== undefined) {
-      for (const binding of definition.w2b.naturalStock.bindings) {
-        const law = definition.w2b.regeneratingStock.laws.find(
-          (candidate) => candidate.lawId === binding.lawId,
-        );
-        const key = `${binding.parcelId}/${binding.commodity}`;
-        const entry = commons.stock[key];
-        if (law === undefined || entry === undefined) continue;
-        const lastAt = commons.settledAt?.[key] ?? 0;
-        const days = Math.floor(boundary / DAY_MS) - Math.floor(lastAt / DAY_MS);
-        if (days <= 0) continue;
-        const handled = handleNaturalStockSettleCommand({
-          command: {
-            id: `cadence:commons-day-end:${dayIndex}:${binding.parcelId}:${binding.commodity}`,
-            simulationId: manifest.simulationId,
-            issuedAt: boundary,
-            actorId: asAgentId('system'),
-            nextSequence: 1,
-          },
-          ledger: commons.stock,
-          law,
-          parcelId: binding.parcelId,
-          commodity: binding.commodity,
-          days,
-        });
-        if (handled.status === 'accepted') {
-          for (const event of handled.events) {
-            if (event.type === 'NaturalStockSettled' && event.payload.stock === entry.stock)
-              continue;
-            facts.push({
-              type: event.type,
-              payload: event.payload,
-              at: boundary,
-              key: `commons-day-end:${dayIndex}:${binding.parcelId}:${binding.commodity}`,
-            });
-          }
-        }
-      }
-    }
-  }
   if (readStandingCrops(world) !== undefined)
     for (const fact of standingCropCadenceFacts(world, boundary)) facts.push(fact);
   if (on.bundles || commerceFreedomStateOf(world) !== undefined)
@@ -336,7 +287,6 @@ export function advanceBlockIICadences(input: {
       on.hazard ||
       on.mastery ||
       on.bundles ||
-      on.regeneratingStock ||
       on.patents ||
       on.franchise ||
       constructionSites(input.state.world).length > 0 ||

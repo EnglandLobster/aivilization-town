@@ -1,10 +1,8 @@
-export * from './resourcePrincipal';
 export * from './aggregate';
 export * from './lifecycle';
 export * from './model';
 export * from './policy';
 export * from './earnedPayroll';
-export * from './productionEmployment';
 
 export * from './control';
 export * from './organization';

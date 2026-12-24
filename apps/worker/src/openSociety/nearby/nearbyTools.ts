@@ -278,9 +278,8 @@ function whenHeard(state: OpenSocietyState, statement: InPersonStatement, reply:
       quantumMs: reply.quantumMs,
       duty: holdsAnyRole(state, id),
       exception:
-        interruptPreferencesOf(reply.interrupts, id, undefined)?.exceptionIds.includes(
-          statement.speakerId,
-        ) === true,
+        interruptPreferencesOf(reply.interrupts, id)?.exceptionIds.includes(statement.speakerId) ===
+        true,
     });
     return decision.action === 'wake'
       ? { id, hears: 'now' as const, canAnswerFrom: decision.deliverAt }

@@ -1,7 +1,5 @@
 import { refusal, reasonOfError } from '@aivilization/sim-core';
-import { enterpriseRequiresManagement } from '@aivilization/enterprise';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
-import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
+import { enterpriseMayOperate, ownsAlone } from '@aivilization/enterprise';
 import {
   formatYuan,
   getInventoryQuantity,
@@ -17,7 +15,6 @@ import { assertAgentExportCommodityPayload, assertAgentImportCommodityPayload } 
 import type { ExternalTradeActor, WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
-import { outsideMarketRefusal } from '../townFacilities';
 import { stateOwnedExportRefusal } from '../stateOwned';
 import { townExternalTradeAnchors } from '../townSafeguards';
 import { handleAgentTradePortCommand } from './outsidePort';
@@ -43,7 +40,6 @@ export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
   readonly policy: ExternalTradePolicy;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
@@ -61,7 +57,6 @@ export function handleAgentImportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentImportCommodity', unknown>;
   readonly projection: WorldProjection;
   readonly policy: ExternalTradePolicy;
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly outsidePort?: OutsidePort;
   readonly nextSequence: number;
@@ -76,9 +71,7 @@ export function handleAgentImportCommodityCommand(input: {
 }
 
 function settleOutsidePortTrade(
-  input: WorldCommandHandlerInput & {
-    readonly enterpriseAuthorization?: ControlAuthorizationPort;
-  },
+  input: WorldCommandHandlerInput & {},
   direction: 'export' | 'import',
   payload: {
     readonly commodityName: string;
@@ -126,9 +119,6 @@ function settleOutsidePortTrade(
       projection: input.projection,
       nextSequence: input.nextSequence,
       port: outsidePort,
-      ...(input.enterpriseAuthorization === undefined
-        ? {}
-        : { authorize: input.enterpriseAuthorization }),
     });
   } catch (error) {
     return rejectCommand(input, commandType, reasonOfError(error));
@@ -159,7 +149,6 @@ function settleOutsidePortTrade(
 function settleExternalTrade(
   input: WorldCommandHandlerInput & {
     readonly policy: ExternalTradePolicy;
-    readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
     readonly outsidePort?: OutsidePort;
   },
@@ -172,8 +161,6 @@ function settleExternalTrade(
 ): WorldEvent[] {
   const commandType = direction === 'export' ? 'AgentExportCommodity' : 'AgentImportCommodity';
   const agent = resolveCommandAgent(input.projection, input.command);
-  const awayFromMarket = outsideMarketRefusal(input.projection, agent.agentId);
-  if (awayFromMarket) return rejectCommand(input, commandType, awayFromMarket);
 
   const enterprise =
     payload.asEnterpriseId === undefined
@@ -183,9 +170,7 @@ function settleExternalTrade(
     if (enterprise === undefined || !isEnterpriseOperational(enterprise)) {
       return rejectCommand(input, commandType, refusal('enterprise-closed'));
     }
-    if (
-      !enterpriseMayOperate(enterprise, agent.agentId, direction, input.enterpriseAuthorization)
-    ) {
+    if (!enterpriseMayOperate(enterprise, agent.agentId, direction)) {
       return rejectCommand(input, commandType, refusal('enterprise-not-yours-to-trade'));
     }
   }
@@ -304,16 +289,6 @@ function settleExternalTrade(
 
   return [
     makeEvent(input, 0, 'ExternalTradeExecuted', {
-      ...(enterprise && enterpriseRequiresManagement(enterprise)
-        ? {
-            managementAuthority: enterpriseManagementAuthority(
-              enterprise,
-              agent.agentId,
-              direction,
-              input.enterpriseAuthorization,
-            )!,
-          }
-        : {}),
       trader,
       direction,
       commodityName: payload.commodityName,

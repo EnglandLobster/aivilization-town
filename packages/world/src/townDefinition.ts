@@ -49,12 +49,7 @@ import {
 } from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
 import { assertSocietyTerms, type SocietyTerms } from '@aivilization/society';
-import { assertMaterialsTerms, type MaterialsTerms } from '@aivilization/materials';
-import {
-  assertPremisesTerms,
-  premisesMaterialGoods,
-  type PremisesTerms,
-} from '@aivilization/premises';
+import { assertPremisesTerms, type PremisesTerms } from '@aivilization/premises';
 import {
   assertFoundingTerms,
   endowmentAreas,
@@ -98,7 +93,6 @@ export type TownDefinition = {
   readonly society: SocietyTerms;
   readonly spatial: SpatialTerms;
   readonly founding: FoundingTerms;
-  readonly materials: MaterialsTerms;
   readonly premises: PremisesTerms;
   readonly institutions: InstitutionTerms;
   readonly features: FeatureTerms;
@@ -166,16 +160,6 @@ export type TownDefinition = {
   readonly currencyUnit?: string;
 };
 
-const PLACE_ROLES = new Set([
-  'residence',
-  'education',
-  'healthcare',
-  'food',
-  'market',
-  'production',
-  'social',
-]);
-
 /** A unit name residents read: a short, non-blank single line. */
 export function displayUnit(unit: unknown): unit is string {
   return (
@@ -225,9 +209,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
   part('society', () => assertSocietyTerms(definition.society));
   part('spatial', () => assertSpatialTerms(definition.spatial));
   part('founding', () => assertFoundingTerms(definition.founding));
-  part('materials', () =>
-    assertMaterialsTerms(definition.materials, definition.economy.goods.recipes),
-  );
   part('premises', () => assertPremisesTerms(definition.premises));
   if (definition.scale !== undefined) {
     const scale = definition.scale;
@@ -315,7 +296,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
       'education-investment-inventory',
       Object.keys(society.education.investment.inventoryCostsPerHour),
     ],
-    ['premises-materials', premisesMaterialGoods(definition.premises)],
     ['market-reserves', endowmentGoods(definition.founding)],
     ['market-calendar', marketCalendarGoods(definition.gen2?.marketCalendar)],
     ['population', populationReferences(definition.founding.population).goods],
@@ -425,9 +405,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
   for (const name of populationReferences(definition.founding.population).occupations)
     if (!occupations.has(name)) fail(`unknown-occupation:population:${name}`);
 
-  const premises = definition.premises;
-  for (const kind of [...premises.sites.placeKinds, ...premises.facilities.map((f) => f.placeKind)])
-    if (!PLACE_ROLES.has(kind)) fail(`unknown-place-role:premises:${kind}`);
   const spatial = definition.spatial;
   const settlementAreas = new Set(
     spatial.layout === 'explicit-areas'

@@ -14,7 +14,7 @@ import {
 import { ToolRefusal } from '../arguments';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOperations';
-import { isServiceFeatureOperation, runServiceFeatureOperation } from '../serviceOperations';
+import { RENT_A_PLACE, rentPlace } from '../housing/renting';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 
@@ -51,11 +51,8 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
       counterpartyIds: input.counterpartyIds,
     },
     () =>
-      isServiceFeatureOperation(input.operation)
-        ? (runServiceFeatureOperation(input.operation, context) ?? {
-            kind: 'refused',
-            reason: `act-not-wired:${input.operation}`,
-          })
+      input.operation === RENT_A_PLACE
+        ? rentPlace(context)
         : isBatch4FeatureOperation(input.operation)
           ? runBatch4FeatureOperation(input.operation, context)
           : isW2bFeatureOperation(input.operation)

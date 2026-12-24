@@ -96,7 +96,6 @@ const PROFILES: Readonly<Record<string, ProfileRow>> = deepFreeze({
   熟食: { mass: 0.5, energy: 0.4, nutrition: 35, purity: 0.45 },
   一碗面: { mass: 0.6, energy: 0.3, nutrition: 50, purity: 0.45 },
   一桌菜: { mass: 5, energy: 0.4, nutrition: 200, purity: 0.45 },
-  鱼: { mass: 1, energy: 0.25, nutrition: 18, purity: 0.5 },
   // Timber and building materials.
   原木: { mass: 700, energy: 1, warmth: 0.2, strength: 0.65, durability: 0.7, purity: 0.55 },
   砂石: { mass: 1_000, warmth: 0.1, strength: 0.5, durability: 0.8, purity: 0.45 },

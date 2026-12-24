@@ -290,17 +290,7 @@ export type AtlasFact =
       /** One read-only service-order fact for the map timeline and the town daily paper. */
       readonly kind: 'service';
       readonly id: string;
-      readonly change:
-        | 'offer-published'
-        | 'order-changed'
-        | 'use-right-granted'
-        | 'use-right-expired'
-        | 'used'
-        | 'occupied'
-        | 'shipment-started'
-        | 'shipment-delivered'
-        | 'equipment-restored'
-        | 'equipment-worn';
+      readonly change: 'use-right-granted' | 'use-right-expired';
       readonly orderId?: string;
       readonly customerId?: string;
       readonly providerId?: string;
@@ -309,8 +299,6 @@ export type AtlasFact =
       readonly assetId?: string;
       readonly locationId?: string;
       readonly status?: string;
-      readonly orderChange?: string;
-      readonly effect?: string;
       readonly amountCents?: number;
       readonly quantity?: number;
       readonly from?: number;

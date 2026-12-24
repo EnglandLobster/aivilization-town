@@ -19,7 +19,6 @@ import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
 import { recoverJournalCommand } from './recoverJournal';
-import { registerConstructionSiteCommand } from './registerConstructionSite';
 import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
@@ -53,7 +52,6 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   verifyJournalCommand,
   replicateCommand,
   verifyCommand,
-  registerConstructionSiteCommand,
   definitionCommand,
   vitalityCommand,
   diagnosticsCommand,

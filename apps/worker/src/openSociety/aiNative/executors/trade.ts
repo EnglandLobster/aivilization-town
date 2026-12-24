@@ -367,8 +367,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
 
   const special =
     ownMoneyOnly(input, item, asEnterpriseId) ??
-    buyBundleCardOrVenue(input, item, quantity, maxPriceYuan) ??
-    bookService(input, call, item, quantity, maxPriceYuan);
+    buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
   if (special !== undefined) return special;
 
   const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
@@ -617,34 +616,7 @@ function takeFromOwnShop(
 const priceFirst = (shop: OwnShopGoods, commodity: string): string =>
   `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`;
 
-/** A service somebody offers, by the ID of the offer; its provider then takes the order or not. */
-function bookService(
-  input: ToolContext,
-  call: AiNativeCallFn,
-  offerId: string,
-  quantity: number,
-  maxPriceYuan: number | undefined,
-): AiToolResult | undefined {
-  const offer = serviceStateOf(input.state.world).offers[offerId];
-  if (offer === undefined) return undefined;
-  if (maxPriceYuan !== undefined && offer.priceCents > yuanToCents(maxPriceYuan)!)
-    return aiErr(
-      'price-above-cap',
-      `这项服务 ${centsToYuan(offer.priceCents)} 元，高于你的上限 ${maxPriceYuan} 元，没有订。`,
-      `接受现价就把 max_price_yuan 改成 ${centsToYuan(offer.priceCents)}。`,
-    );
-  return wrapResult(
-    featureCall(call, 'service.order', {
-      offerId,
-      note: offer.notes ?? '按挂出的价订',
-      // An offer is priced per unit or per hour; the town reads the one its terms use.
-      ...(quantity === 1 ? {} : { quantity, hours: quantity }),
-    }),
-    `预订服务 ${offerId}`,
-  );
-}
-
-/** A bundle, a card, a visit and a service are bought by a person: no firm's money pays for them. */
+/** A bundle, a card and a visit are bought by a person: no firm's money pays for them. */
 function ownMoneyOnly(
   input: ToolContext,
   item: string,
@@ -658,12 +630,11 @@ function ownMoneyOnly(
     freedom?.cardOffers[id] !== undefined ||
     freedom?.bundles.bundles[id] !== undefined ||
     freedom?.venues.venues[id] !== undefined ||
-    Object.values(freedom?.venues.venues ?? {}).some((v) => v.active && v.serviceLabel === item) ||
-    serviceStateOf(world).offers[item] !== undefined;
+    Object.values(freedom?.venues.venues ?? {}).some((v) => v.active && v.serviceLabel === item);
   return isOne
     ? aiErr(
         'firm-cannot-buy-this',
-        '套餐、次卡和服务只能自己掏钱买，不能用店里的钱；没有买。',
+        '套餐、次卡和按次的服务只能自己掏钱买，不能用店里的钱；没有买。',
         '自己付就去掉 as_enterprise_id；要店里出钱，和对方说好，用 transfer_pay(to_account="<对方>", amount_yuan=<元>, as_enterprise_id="<店>") 付。',
       )
     : undefined;

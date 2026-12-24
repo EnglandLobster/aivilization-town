@@ -1166,14 +1166,9 @@ function scanJournal(
           scan.leaseBreached += 1;
           break;
         case 'ConstructionStarted':
-        case 'HousingConstructionStarted':
-        case 'HomeBuildStarted':
           scan.constructionStartedEvents += 1;
           break;
         case 'ConstructionCompleted':
-        case 'HousingBuilt':
-        case 'HomeBuilt':
-        case 'HousingPurchased':
           scan.constructionCompletedEvents += 1;
           break;
         case 'NetworkUsageBilled':
@@ -2322,8 +2317,10 @@ export function analyzeTown(root: string, explicitResidents?: readonly string[])
     )
     .reduce((sum, [, n]) => sum + n, 0);
   const premises = isObject(world.premises) ? world.premises : undefined;
-  const projects = isObject(premises?.projects) ? premises.projects : {};
-  const buildings = isObject(premises?.buildings) ? premises.buildings : {};
+  const property = isObject(world.w3Property) ? world.w3Property : undefined;
+  const construction = isObject(property?.construction) ? property.construction : undefined;
+  const projects = isObject(construction?.open) ? construction.open : {};
+  const buildings = isObject(construction?.completed) ? construction.completed : {};
   const onlineTrade = isObject(world.onlineTrade) ? world.onlineTrade : undefined;
   const onlineOrders = isObject(onlineTrade?.orders) ? onlineTrade.orders : {};
   const onlineOrderStatuses: Record<string, number> = {};

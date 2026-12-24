@@ -7,7 +7,6 @@ import {
   contactsOf,
   decideAttachReview,
   decideDirectMessage,
-  decideReplyReview,
   emptyContactBook,
   emptyReviewStore,
   knowsContact,
@@ -124,21 +123,5 @@ describe('reviews', () => {
       5: 1,
       total: 1,
     });
-
-    const reviewId = posted.event.type === 'AttestedReviewPosted' ? posted.event.review.id : '';
-    expect(
-      decideReplyReview(store1, { reviewId, authorId: 'bystander', text: 'nope', at: 80 }),
-    ).toEqual({ accepted: false, reason: 'only-the-reviewed-party-may-reply' });
-
-    const reply = decideReplyReview(store1, {
-      reviewId,
-      authorId: 'seller-1',
-      text: 'Thank you.',
-      at: 80,
-    });
-    expect(reply.accepted).toBe(true);
-    if (!reply.accepted) return;
-    const store2 = applyReviewEvent(store1, reply.event);
-    expect(store2.replies[reviewId]?.text).toBe('Thank you.');
   });
 });

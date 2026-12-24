@@ -171,17 +171,6 @@ export function decideInformationCommand(input: {
         },
       });
     }
-    case 'message.read': {
-      const message = state.messages[command.id];
-      if (
-        message === undefined ||
-        (message.senderId !== actorId && message.recipientId !== actorId)
-      )
-        return reject(refusal('not-found'));
-      if (message.recipientId !== actorId || message.readAt !== undefined)
-        return { accepted: true, events: [] };
-      return accept({ type: 'MessageRead', message: { ...message, readAt: at } });
-    }
   }
 }
 
@@ -204,7 +193,6 @@ export function applyInformationEvent(
         },
       };
     case 'MessageSent':
-    case 'MessageRead':
       return { ...state, messages: { ...state.messages, [event.message.id]: event.message } };
   }
 }

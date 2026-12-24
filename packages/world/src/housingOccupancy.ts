@@ -6,11 +6,9 @@ import {
   applyHousingDeparture,
   recordHousingOccupancyChange,
 } from '@aivilization/society';
-import { mayResideInPremises } from '@aivilization/premises';
 import type { WorldProjection } from './projection';
 import { resolveAgentResidenceLocationId, resolveResidentialOccupancy } from './projection';
 import type { WorldEvent } from './events';
-import { premisesAtLocation } from './premisesAccess';
 type Context = {
   projection: WorldProjection;
   simulationId: string;
@@ -100,36 +98,17 @@ export function residentHousingOccupancyFacts(w: WorldProjection, actorId: strin
   const actor = w.agents[actorId];
   if (!actor) throw Error('unknown-housing-resident');
   const residenceId = resolveAgentResidenceLocationId(w, actor),
-    location = residenceId ? w.locations[residenceId] : undefined,
-    building = residenceId ? premisesAtLocation(w, residenceId) : undefined;
-  const physicallyAvailable =
-    !!location &&
-    (!building ||
-      (building.status === 'operational' &&
-        building.condition > 0 &&
-        building.blueprint.primaryUse === 'residence'));
-  const currentPermission = !!residenceId && (!building || mayResideInPremises(building, actorId));
+    location = residenceId ? w.locations[residenceId] : undefined;
+  const physicallyAvailable = !!location;
+  const currentPermission = !!residenceId;
   return {
     residenceId,
     locationId: actor.locationId,
     physicallyAvailable,
     currentPermission,
-    source: !residenceId
-      ? 'none'
-      : building
-        ? 'resident-built-premises'
-        : 'initial-world-residence',
+    source: residenceId ? 'initial-world-residence' : 'none',
     capacity: location?.capacity ?? null,
     registeredOccupants: location ? resolveResidentialOccupancy(w, location.locationId) : 0,
-    building: building
-      ? {
-          id: building.id,
-          revision: building.revision,
-          condition: building.condition,
-          status: building.status,
-          primaryUse: building.blueprint.primaryUse,
-        }
-      : null,
     requiresRightsResolution: !!residenceId && (!currentPermission || !physicallyAvailable),
   };
 }

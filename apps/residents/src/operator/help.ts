@@ -18,7 +18,6 @@ import { experimentCommand } from './experiment';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
 import { recoverJournalCommand } from './recoverJournal';
-import { registerConstructionSiteCommand } from './registerConstructionSite';
 import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
@@ -66,7 +65,6 @@ export const OPERATOR_HELP =
     ...labCommand.help,
     ...experimentCommand.help,
     ...verifyCommand.help,
-    ...registerConstructionSiteCommand.help,
     ...civCommand.help,
     'init creates a town; replicate creates or resumes a read replica. Other commands open an existing town. Stop serve before using another writer command.',
     'Credentials live in DIR/credentials.json; never put them into prompts or URLs.',

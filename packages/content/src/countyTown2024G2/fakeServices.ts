@@ -199,18 +199,6 @@ export function withoutFakeServiceGoods(definition: TownDefinition): TownDefinit
   return {
     ...definition,
     economy: { ...economy, goods: { ...economy.goods, goods, recipes } },
-    materials: {
-      ...definition.materials,
-      ...(definition.materials.goodIds === undefined
-        ? {}
-        : {
-            goodIds: Object.fromEntries(
-              Object.entries(definition.materials.goodIds).filter(
-                ([good]) => !isG2FakeServiceGood(good),
-              ),
-            ),
-          }),
-    },
     ...(w1 === undefined ? {} : { w1 }),
     ...(w2 === undefined ? {} : { w2 }),
     ...(w2b === undefined ? {} : { w2b }),

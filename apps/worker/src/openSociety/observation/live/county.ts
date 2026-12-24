@@ -22,10 +22,6 @@ function worker(event: WorldEvent) {
     case 'PublicLaborCommitted':
       if ((event.payload.body?.workedMs ?? 0) > 0) return event.payload.actorId;
       break;
-    case 'ResidentMaterialsCommitted':
-      if (event.payload.elapsedBody && event.payload.elapsedBody.workedMs > 0)
-        return event.payload.elapsedBody.actorId;
-      break;
     case 'WagePaid':
       if ((event.payload.laborSeconds ?? 0) > 0) return event.payload.agentId;
   }

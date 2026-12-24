@@ -63,11 +63,7 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
  * Existing commit events that carry W1 facts inside `payload.events`. A future track may also
  * commit a W1 type at the top level; both shapes are read, never both for one event.
  */
-export const W1_WRAPPER_EVENT_TYPES = new Set([
-  'ResidentMaterialsCommitted',
-  'ResidentPremisesCommitted',
-  'ResidentCommerceCommitted',
-]);
+export const W1_WRAPPER_EVENT_TYPES = new Set(['ResidentCommerceCommitted']);
 
 /** Lease event name -> the neutral `lease.change` value. */
 const LEASE_CHANGES: Readonly<Record<string, ObservationLeaseFact['change']>> = {

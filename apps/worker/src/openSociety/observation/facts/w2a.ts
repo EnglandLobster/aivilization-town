@@ -185,33 +185,6 @@ function charter(input: W2aTranslateInput, change: 'granted' | 'suspended' | 'am
   };
 }
 
-function householdDurable(
-  input: W2aTranslateInput,
-  change: 'acquired' | 'worn' | 'repaired' | 'replacement-needed',
-): W2aTranslateResult {
-  const { payload } = input;
-  const durableId = str(payload.durableId);
-  const ownerId = str(payload.ownerId);
-  if (durableId === undefined || ownerId === undefined) return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'household-durable',
-        durableId,
-        ownerId,
-        change,
-        ...(str(payload.commodity) === undefined ? {} : { commodity: str(payload.commodity)! }),
-        ...(num(payload.wear) === undefined ? {} : { wear: num(payload.wear)! }),
-        ...(num(payload.remainingDurability) === undefined
-          ? {}
-          : { remainingDurability: num(payload.remainingDurability)! }),
-        ...(num(payload.threshold) === undefined ? {} : { threshold: num(payload.threshold)! }),
-      },
-    ],
-  };
-}
-
 function transferSchedule(input: W2aTranslateInput): W2aTranslateResult {
   const { payload } = input;
   const scheduleId = str(payload.scheduleId);
@@ -517,8 +490,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return pregnancyStarted(input);
     case 'CharterGrantIssued':
       return charter(input, 'granted');
-    case 'HouseholdDurableRepaired':
-      return householdDurable(input, 'repaired');
     case 'TransferSchedulePosted':
       return transferSchedule(input);
     case 'SectorSubsidyRefused':
@@ -533,8 +504,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return network(input, 'period-settled');
     case 'NetworkOutsidePurchased':
       return network(input, 'outside-purchased');
-    case 'NetworkAssetChanged':
-      return network(input, 'asset-changed');
     case 'MeterReadingRecorded':
       return network(input, 'meter-reading');
     case 'WasteCollected':

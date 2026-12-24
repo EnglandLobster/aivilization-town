@@ -1,6 +1,5 @@
 import { homeBedsOf } from './housing/homeBeds';
 import { residencePermitPort } from './housing/residencePermit';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext } from './laborContext';
 import { experiencePeople } from './experiencePeople';
@@ -31,7 +30,6 @@ import { appendEnvironmentalByproducts } from './fiscal/environmentalByproducts'
 import { outsidePortOf } from './outside';
 
 export function dispatchOpenWorldCommand(input: {
-  enterpriseAuthorization?: ControlAuthorizationPort;
   state: OpenSocietyState;
   manifest: OpenSocietyManifest;
   policies: WorldCommandPolicies;
@@ -55,9 +53,6 @@ export function dispatchOpenWorldCommand(input: {
       ? {}
       : { residencePermit, bedFor: homeBedsOf(input.state, input.manifest.townDefinition).bedFor }),
     ...(outsidePort === undefined ? {} : { outsidePort }),
-    ...(input.enterpriseAuthorization
-      ? { enterpriseAuthorization: input.enterpriseAuthorization }
-      : {}),
     ...(input.moodSocialByAgent === undefined
       ? {}
       : { moodSocialByAgent: input.moodSocialByAgent }),
@@ -89,7 +84,6 @@ export function dispatchOpenWorldCommand(input: {
   });
 }
 export function executeOpenWorldTool(input: {
-  enterpriseAuthorization?: ControlAuthorizationPort;
   state: OpenSocietyState;
   manifest: OpenSocietyManifest;
   policies: WorldCommandPolicies;
@@ -318,25 +312,13 @@ export function worldExperiences(
       continue;
     const payload: unknown = event.payload;
     const participants = new Set<string>(
-      event.type === 'ResidentPremisesCommitted'
-        ? event.payload.efforts
-            .map((e) => e.actorId)
-            .filter((id) => Object.hasOwn(state.residents, id))
-        : event.type === 'ResidentMaterialsCommitted'
-          ? event.payload.events
-              .flatMap((e) =>
-                e.type === 'MaterialReceiptRecorded'
-                  ? [e.receipt.actorId, ...e.receipt.efforts.map((v) => v.actorId)]
-                  : [],
-              )
-              .filter((id) => Object.hasOwn(state.residents, id))
-          : event.type === 'ResidentCommerceCommitted'
-            ? experiencePeople(state, event.payload.events)
-            : event.type === 'ResidentEstateSettled'
-              ? estatePeople(state, event.payload)
-              : event.type === 'ResidentLogisticsCommitted'
-                ? logisticsPeople(state, event.payload)
-                : [],
+      event.type === 'ResidentCommerceCommitted'
+        ? experiencePeople(state, event.payload.events)
+        : event.type === 'ResidentEstateSettled'
+          ? estatePeople(state, event.payload)
+          : event.type === 'ResidentLogisticsCommitted'
+            ? logisticsPeople(state, event.payload)
+            : [],
     );
     if (actorId !== undefined && state.residents[actorId] !== undefined) participants.add(actorId);
     if (payload !== null && typeof payload === 'object') {
@@ -444,9 +426,7 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           ? [{ order: e.order.id, status: e.order.status }]
           : e.type === 'DepositChanged'
             ? [{ deposit: e.deposit.id, status: e.deposit.status }]
-            : e.type === 'PaymentRequestChanged'
-              ? [{ request: e.request.id, closed: e.request.closed }]
-              : [],
+            : [],
       ),
       rule: 'resident-vitality-v1: what was open with the dead closes by a public rule; the rest of the estate passes to the public',
     };
@@ -464,54 +444,6 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
         }
       : {};
   }
-  if (event.type === 'ResidentPremisesCommitted')
-    return {
-      efforts: event.payload.efforts.filter((e) => e.actorId === ownerId),
-      projects: event.payload.events.flatMap((e) =>
-        e.type === 'ConstructionProjectChanged' &&
-        (e.project.createdBy === ownerId ||
-          e.project.session?.actorId === ownerId ||
-          event.payload.efforts.some((v) => v.projectId === e.project.id && v.actorId === ownerId))
-          ? [
-              {
-                id: e.project.id,
-                status: e.project.status,
-                revision: e.project.revision,
-                progressMs: e.project.progressMs,
-                lastStop: e.project.lastStop ?? null,
-                settlementBlock: e.project.settlementBlock ?? null,
-              },
-            ]
-          : [],
-      ),
-      salvage: event.payload.events.filter(
-        (e) => e.type === 'PremisesSalvageCollected' && e.actorId === ownerId,
-      ),
-      buildings: event.payload.events.flatMap((e) =>
-        e.type === 'PremisesBuildingChanged' &&
-        (e.building.control.policyVersion === 'resource-principals-v2'
-          ? e.building.control.authorization.actorId === ownerId
-          : e.building.control.changedBy === ownerId)
-          ? [
-              {
-                id: e.building.id,
-                revision: e.building.revision,
-                status: e.building.status,
-                condition: e.building.condition,
-              },
-            ]
-          : [],
-      ),
-    };
-  if (event.type === 'ResidentMaterialsCommitted')
-    return {
-      receipts: event.payload.events.flatMap((e) =>
-        e.type === 'MaterialReceiptRecorded' &&
-        (e.receipt.actorId === ownerId || e.receipt.efforts.some((v) => v.actorId === ownerId))
-          ? [e.receipt]
-          : [],
-      ),
-    };
   if (event.type === 'ResidentCommerceCommitted')
     return {
       events: event.payload.events.filter((e) => {

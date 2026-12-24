@@ -88,8 +88,3 @@ export function resolveReviewFact(
 ): FactRefResolution | undefined {
   return resolveFactRef(createFactRefRegistry(state), fact, viewerId);
 }
-
-/** The office's current holder, for an office act's additional reply right. */
-export function currentOfficeHolder(state: OpenSocietyState, officeId: string): string | undefined {
-  return state.world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
-}

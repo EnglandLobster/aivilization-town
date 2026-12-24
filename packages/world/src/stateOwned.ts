@@ -682,9 +682,6 @@ export function withOpeningEnterpriseOperatingPolicies(
       readonly outputs: Readonly<Record<string, number>>;
     }
   >();
-  for (const recipe of projection.materials?.policy.recipes ?? []) {
-    recipeById.set(recipe.id, recipe);
-  }
   for (const recipe of options.recipes ?? []) {
     recipeById.set(recipe.id, recipe);
   }

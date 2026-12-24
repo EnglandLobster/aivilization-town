@@ -34,7 +34,6 @@ const RELATIONSHIP_LABELS: Record<SocietyRelationshipView['kind'], string> = {
   counterparty: '交易对方',
   message: '私信往来',
   review: '评价',
-  follow: '关注',
   other: '其他',
 };
 

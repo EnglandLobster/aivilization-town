@@ -110,7 +110,6 @@ const RAW_COOKING_STAPLES = new Set([
   '猪肉',
   '鸡蛋',
   '豆腐',
-  '鱼',
 ]);
 
 function isAtOwnHome(
@@ -127,7 +126,7 @@ function isCookedDishAlias(target: string): boolean {
   return (
     /^(煮面条|面条|热面|米饭|白米饭|蛋炒饭|炒饭|炒菜|煮粥|稀饭|热汤|家常菜|做饭|煮饭|熟饭)$/u.test(
       target,
-    ) || /(煮|炒|炖|蒸|做|热).*(面|饭|粥|菜|粉|蛋|肉|豆腐|鱼)/u.test(target)
+    ) || /(煮|炒|炖|蒸|做|热).*(面|饭|粥|菜|粉|蛋|肉|豆腐)/u.test(target)
   );
 }
 
@@ -137,7 +136,7 @@ function pickHomeCookingIngredient(input: ToolContext, dish: string): string | u
     ? ['挂面', '面粉', '大米']
     : dish.includes('饭') || dish.includes('粥')
       ? ['大米', '面粉', '挂面']
-      : ['面粉', '大米', '挂面', '蔬菜', '鸡蛋', '豆腐', '猪肉', '鱼'];
+      : ['面粉', '大米', '挂面', '蔬菜', '鸡蛋', '豆腐', '猪肉'];
   for (const name of preferenceOrder) {
     if ((inv[name] ?? 0) > 0) {
       const sat = commoditySatietyRecovery(

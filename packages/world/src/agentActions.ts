@@ -3,7 +3,6 @@ import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
 import { publicHousingWorldPolicies } from './publicHousing';
 import { publicEmploymentWorldPolicies } from './publicEmployment';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { handleAgentLeavePublicJobCommand, handlePublicLabor } from './publicLabor';
 import { educationAuthorityFactsEqual, assertEducationAuthorityState } from './educationAuthority';
 import type {
@@ -443,7 +442,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
 };
 
 export type DispatchWorldCommandInput = {
-  readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly command: CommandEnvelope<CoreCommandType, unknown>;
   readonly projection: WorldProjection;
   readonly policies: WorldCommandPolicies;
@@ -521,17 +519,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
     activeActivityForActor !== undefined &&
     input.projection.clock.now < activeActivityForActor.availableAt &&
     activeActivityForActor.activity === 'labor';
-  const nonPhysicalEnterpriseAction =
-    input.projection.productiveEmployment &&
-    (input.command.type === 'AgentLeaveEnterprise' ||
-      input.command.type === 'AgentJoinEnterprise' ||
-      input.command.type === 'AgentSetEnterpriseJobPosting' ||
-      input.command.type === 'AgentSetProductionLine' ||
-      input.command.type === 'AgentFundEnterprise' ||
-      input.command.type === 'AgentPayDividend' ||
-      input.command.type === 'AgentLayoffEnterpriseEmployee' ||
-      input.command.type === 'AgentOnlineTrade' ||
-      (isExternalTrade && commandEnterpriseId !== undefined && !isDuringLabor));
   const onShiftQuickConsumption =
     isDuringLabor && (input.command.type === 'AgentEat' || input.command.type === 'AgentConsume');
   const activeLaborId =
@@ -573,7 +560,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
     workingAtTargetEnterprise;
   if (
     input.command.type.startsWith('Agent') &&
-    !nonPhysicalEnterpriseAction &&
     !onShiftQuickConsumption &&
     !onShiftOwnerTrade &&
     !['AgentStopRest', 'AgentStopStudy', 'AgentStopWork', 'AgentClaimWage'].includes(
@@ -1058,9 +1044,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       });
     case 'AgentSetProductionLine':
       return handleAgentSetProductionLineCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentSetProductionLine', unknown>,
         projection: input.projection,
         firmRecipes: input.policies.firmRecipes ?? [],
@@ -1084,9 +1067,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       });
     case 'AgentCloseEnterprise':
       return handleAgentCloseEnterpriseCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentCloseEnterprise', unknown>,
         projection: input.projection,
         nextSequence: input.nextSequence,
@@ -1097,9 +1077,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         return rejectCommand(input, 'AgentSetEnterpriseJobPosting', 'missing enterprise policy');
       }
       return handleAgentSetEnterpriseJobPostingCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentSetEnterpriseJobPosting', unknown>,
         projection: input.projection,
         policy: input.policies.enterprise,
@@ -1131,9 +1108,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       return withEndedEmploymentLabor(
         input,
         handleAgentLayoffEnterpriseEmployeeCommand({
-          ...(input.enterpriseAuthorization
-            ? { enterpriseAuthorization: input.enterpriseAuthorization }
-            : {}),
           command: input.command as CommandEnvelope<'AgentLayoffEnterpriseEmployee', unknown>,
           projection: input.projection,
           policy: input.policies.enterprise,
@@ -1181,9 +1155,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         return rejectCommand(input, 'AgentExportCommodity', 'missing external trade policy');
       }
       return handleAgentExportCommodityCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentExportCommodity', unknown>,
         projection: input.projection,
         policy: input.policies.externalTrade,
@@ -1198,9 +1169,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         return rejectCommand(input, 'AgentImportCommodity', 'missing external trade policy');
       }
       return handleAgentImportCommodityCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentImportCommodity', unknown>,
         projection: input.projection,
         policy: input.policies.externalTrade,
@@ -1212,9 +1180,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       });
     case 'AgentProduce':
       return handleAgentProduceCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentProduce', unknown>,
         projection: input.projection,
         ...(input.policies.randomSeed === undefined
@@ -1238,9 +1203,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
       });
     case 'AgentTrade':
       return handleAgentTradeCommand({
-        ...(input.enterpriseAuthorization
-          ? { enterpriseAuthorization: input.enterpriseAuthorization }
-          : {}),
         command: input.command as CommandEnvelope<'AgentTrade', unknown>,
         projection: input.projection,
         ...(input.policies.tradeActivity === undefined

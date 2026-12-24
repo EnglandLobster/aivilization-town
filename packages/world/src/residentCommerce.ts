@@ -21,7 +21,6 @@ import {
   isEnterpriseOperational,
 } from '@aivilization/enterprise';
 import { economicAccount, type AccountingTransaction } from '@aivilization/economy';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
   canonicalJsonDigest,
   createEventEnvelope,
@@ -33,7 +32,6 @@ import type { WorldEvent } from './events';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import { commoditySatietyRecovery } from './handlers/physiology';
 import { goodExists } from './industryProjection';
-import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { stateOwnedRecordOf } from './stateOwned';
 import { isAgentOnOutwork } from './outwork';
@@ -83,7 +81,6 @@ export type ResidentCommercePayload = {
  */
 function enterpriseSellerPort(
   w: WorldProjection,
-  authorize?: ControlAuthorizationPort,
   memberCollectives?: (agentId: string) => readonly string[],
 ): NonNullable<CommercePorts['enterprise']> {
   return {
@@ -94,7 +91,7 @@ function enterpriseSellerPort(
     },
     mayAct: (actorId, id) => {
       const e = w.enterprises[id];
-      return e !== undefined && enterpriseMayOperate(e, actorId, 'trade', authorize);
+      return e !== undefined && enterpriseMayOperate(e, actorId, 'trade');
     },
     insider: (actorId, id) => {
       const e = w.enterprises[id];
@@ -107,13 +104,6 @@ function enterpriseSellerPort(
       if (!enterpriseInsider(e, actorId, collectives)) return false;
       if (String(e.ownerAgentId) === actorId) return true;
       if ((e.ownershipShares?.[actorId] ?? 0) > 0) return true;
-      const controller = e.control?.controller;
-      if (controller?.kind === 'resident' && controller.id === actorId) return true;
-      if (
-        controller?.kind === 'collective' &&
-        collectives.some((collectiveId) => collectiveId === controller.id)
-      )
-        return true;
       return false;
     },
     balance: (id) => w.enterprises[id]?.balance ?? 0,
@@ -153,10 +143,6 @@ export function residentCommerceEvent(input: {
   satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
   /** use-space-v1: the seed profiles that decide food/use when present. */
   useSpace?: UseSpaceConfig;
-  /** market-street-v1: the public commerce register, read by line id. */
-  registerLine?: CommercePorts['registerLine'];
-  /** enterprise-enterprise-sellers-v1: how the application authorizes an actor for an enterprise. */
-  enterpriseAuthorization?: ControlAuthorizationPort;
   /** commerce-enterprise-sellers-v1: the collectives a resident belongs to (insider checks). */
   memberCollectives?: (agentId: string) => readonly string[];
   /**
@@ -225,13 +211,7 @@ export function residentCommerceEvent(input: {
             // A place of sale is one the seller may operate (a building they control or hold an
             // operator grant in, or a place without a building), or their registered home.
             placeOfSale: (actorId: string, placeId: string) =>
-              !Object.hasOwn(w.locations, placeId)
-                ? ('unknown-place' as const)
-                : mayOperateWorldPremises(w, actorId, placeId) ||
-                    w.agents[actorId]?.residenceLocationId === placeId ||
-                    hasActiveMarketStall(w, actorId, placeId, w.clock.now)
-                  ? undefined
-                  : ('may-not-sell-here' as const),
+              !Object.hasOwn(w.locations, placeId) ? ('unknown-place' as const) : undefined,
             isAt: (id: string, placeId: string) =>
               (allowTownWideGrid
                 ? w.agents[id]?.locationId !== null &&
@@ -245,7 +225,6 @@ export function residentCommerceEvent(input: {
                 commodity,
                 input.useSpace,
               ) ?? 0) > 0,
-            ...(input.registerLine ? { registerLine: input.registerLine } : {}),
           }
         : {}),
       // town-logistics-v1: shipped delivery goes by parcel to a pickup point.
@@ -257,11 +236,7 @@ export function residentCommerceEvent(input: {
         : {}),
       ...(s.enterpriseSellers
         ? {
-            enterprise: enterpriseSellerPort(
-              w,
-              input.enterpriseAuthorization,
-              input.memberCollectives,
-            ),
+            enterprise: enterpriseSellerPort(w, input.memberCollectives),
           }
         : {}),
       // Generic payment parties: residents, enterprises (`enterprise:<id>`) and the town public
@@ -307,7 +282,7 @@ export function residentCommerceEvent(input: {
           return (
             enterprise !== undefined &&
             enterprise.status === 'active' &&
-            enterpriseMayOperate(enterprise, actorId, 'trade', input.enterpriseAuthorization)
+            enterpriseMayOperate(enterprise, actorId, 'trade')
           );
         },
       },

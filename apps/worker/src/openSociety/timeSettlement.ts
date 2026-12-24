@@ -35,7 +35,7 @@ export function applyTimeStep(
   const draft = beginProjectionDraft();
   try {
     return withWritableTables(owned, () => {
-      const world = new WorldEventBatch(state.world, undefined, owned).apply(worldEvents).done();
+      const world = new WorldEventBatch(state.world, owned).apply(worldEvents).done();
       return { ...state, world, worldSequence };
     });
   } finally {
@@ -153,7 +153,7 @@ function settleBeforeDependents(
   // The per-cadence state, advanced one event at a time; settlements read it only at their moment.
   // `truth` is read only through `done`, so its draft may last until then (one copy per table).
   const truthBatch = (world: WorldProjection) =>
-    new WorldEventBatch(world, undefined, undefined, { draftUntilDone: true });
+    new WorldEventBatch(world, undefined, { draftUntilDone: true });
   let truth = truthBatch(input.state.world),
     stale = input.state.world;
   // The recorded chain is one linear lineage: one draft copies each table once for all its

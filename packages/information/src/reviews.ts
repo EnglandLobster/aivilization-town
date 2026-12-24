@@ -57,25 +57,14 @@ export type AttestedReview = {
   readonly stars?: ReviewStarBand;
 };
 
-export type AttestedReviewReply = {
-  readonly reviewId: string;
-  /** The reviewed party (or the holder in office at the time) and nobody else. */
-  readonly authorId: string;
-  readonly at: number;
-  readonly revision: number;
-  readonly text: string;
-};
-
 export type ReviewStoreState = {
   readonly version: typeof ATTESTED_REVIEWS_POLICY_VERSION;
   readonly reviews: Readonly<Record<string, AttestedReview>>;
-  readonly replies: Readonly<Record<string, AttestedReviewReply>>;
 };
 
 export const emptyReviewStore = (): ReviewStoreState => ({
   version: ATTESTED_REVIEWS_POLICY_VERSION,
   reviews: {},
-  replies: {},
 });
 
 /** One record per (fact, author): the domain's primary key. */
@@ -136,17 +125,6 @@ export function reviewsOfAuthor(
     .sort(compareReviews);
 }
 
-export function reviewById(state: ReviewStoreState, id: string): AttestedReview | undefined {
-  return Object.values(state.reviews).find((review) => review.id === id);
-}
-
-export function replyOf(
-  state: ReviewStoreState,
-  reviewId: string,
-): AttestedReviewReply | undefined {
-  return state.replies[reviewId];
-}
-
 /** What the application adapter has already verified about one fact. */
 export type ResolvedReviewFact = {
   readonly fact: ReviewedFact;
@@ -165,22 +143,10 @@ export type AttachReviewInput = {
   readonly resolution: ResolvedReviewFact;
 };
 
-export type ReplyReviewInput = {
-  readonly reviewId: string;
-  readonly authorId: string;
-  readonly text: string;
-  readonly at: number;
-  /**
-   * Additional repliers the owning fact authorizes besides the subject (for an office act, the
-   * office's current holder). The adapter computes this from the world; the domain still refuses
-   * everyone else.
-   */
-  readonly additionalReplierIds?: readonly string[];
+export type ReviewEvent = {
+  readonly type: 'AttestedReviewPosted';
+  readonly review: AttestedReview;
 };
-
-export type ReviewEvent =
-  | { readonly type: 'AttestedReviewPosted'; readonly review: AttestedReview }
-  | { readonly type: 'AttestedReviewReplied'; readonly reply: AttestedReviewReply };
 
 export type ReviewDecision =
   | { readonly accepted: true; readonly event: ReviewEvent }
@@ -233,67 +199,22 @@ export function decideAttachReview(
   return { accepted: true, event: { type: 'AttestedReviewPosted', review } };
 }
 
-/** The reviewed party, or an explicitly authorized replier, answers once. */
-export function decideReplyReview(
-  state: ReviewStoreState,
-  input: ReplyReviewInput,
-): ReviewDecision {
-  const review = reviewById(state, input.reviewId);
-  if (!review) return { accepted: false, reason: 'review-not-found' };
-  const allowed =
-    input.authorId === review.subjectId ||
-    (input.additionalReplierIds?.includes(input.authorId) ?? false);
-  if (!allowed) return { accepted: false, reason: 'only-the-reviewed-party-may-reply' };
-  if (input.authorId === review.authorId)
-    return { accepted: false, reason: 'only-the-reviewed-party-may-reply' };
-  if (Object.hasOwn(state.replies, review.id))
-    return { accepted: false, reason: 'review-already-replied' };
-  if (!validAt(input.at)) return { accepted: false, reason: 'invalid-review-time' };
-  if (!validText(input.text, ATTESTED_REVIEW_LIMITS.maxReplyChars))
-    return { accepted: false, reason: 'reply-text-required-within-limit' };
-  return {
-    accepted: true,
-    event: {
-      type: 'AttestedReviewReplied',
-      reply: {
-        reviewId: review.id,
-        authorId: input.authorId,
-        at: input.at,
-        revision: 1,
-        text: input.text,
-      },
-    },
-  };
-}
-
 /** Structural event application; every business decision is already recorded in the event. */
 export function applyReviewEvent(state: ReviewStoreState, event: ReviewEvent): ReviewStoreState {
   if (state.version !== ATTESTED_REVIEWS_POLICY_VERSION)
     throw new Error('invalid-review-store-version');
-  if (event.type === 'AttestedReviewPosted') {
-    const review = event.review;
-    if (
-      review.revision !== 1 ||
-      review.id !== nextReviewId(state) ||
-      review.authorId === review.subjectId ||
-      (review.stars !== undefined && !isReviewStarBand(review.stars)) ||
-      !validText(review.text, ATTESTED_REVIEW_LIMITS.maxReviewChars) ||
-      Object.hasOwn(state.reviews, reviewKey(review.fact, review.authorId))
-    )
-      throw new Error('invalid-attested-review');
-    return {
-      ...state,
-      reviews: { ...state.reviews, [reviewKey(review.fact, review.authorId)]: review },
-    };
-  }
-  const reply = event.reply;
-  const review = reviewById(state, reply.reviewId);
+  const review = event.review;
   if (
-    !review ||
-    reply.revision !== 1 ||
-    Object.hasOwn(state.replies, reply.reviewId) ||
-    !validText(reply.text, ATTESTED_REVIEW_LIMITS.maxReplyChars)
+    review.revision !== 1 ||
+    review.id !== nextReviewId(state) ||
+    review.authorId === review.subjectId ||
+    (review.stars !== undefined && !isReviewStarBand(review.stars)) ||
+    !validText(review.text, ATTESTED_REVIEW_LIMITS.maxReviewChars) ||
+    Object.hasOwn(state.reviews, reviewKey(review.fact, review.authorId))
   )
-    throw new Error('invalid-attested-review-reply');
-  return { ...state, replies: { ...state.replies, [reply.reviewId]: reply } };
+    throw new Error('invalid-attested-review');
+  return {
+    ...state,
+    reviews: { ...state.reviews, [reviewKey(review.fact, review.authorId)]: review },
+  };
 }

@@ -233,11 +233,9 @@ export function withInterruptSignals(
         quantumMs: clock.wakeGridQuantumMs,
         duty: holdsAnyRole(state, signal.residentId),
         exception:
-          interruptPreferencesOf(
-            policy.interrupts,
-            signal.residentId,
-            undefined,
-          )?.exceptionIds.includes(speakerId) === true,
+          interruptPreferencesOf(policy.interrupts, signal.residentId)?.exceptionIds.includes(
+            speakerId,
+          ) === true,
       });
       const persisted: InterruptSignal = {
         type: signal.type,
@@ -280,7 +278,7 @@ export function withInterruptSignals(
       const sleepEnd = sleepEndAt(after ?? state, signal.residentId, base);
       if (sleepEnd !== undefined) {
         sleepFilter = decideSleepFilter({
-          preferences: interruptPreferencesOf(policy.interrupts, signal.residentId, undefined),
+          preferences: interruptPreferencesOf(policy.interrupts, signal.residentId),
           senderId: interruptSenderOf(state, signal, effects),
           category: interruptCategoryOf(policy.interrupts, signal),
           asleep: true,

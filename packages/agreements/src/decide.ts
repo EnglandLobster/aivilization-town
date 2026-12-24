@@ -830,7 +830,11 @@ export function creditorActs(input: {
     o.content.kind === 'deed' &&
     o.dueAt <= input.at;
   if (o.creditorId !== input.actorId && !givesUpPay)
-    return refuse(refusal('obligation:not-your-claim'));
+    return refuse(
+      act.kind === 'confirm' && o.debtorId === input.actorId && o.content.kind === 'deed'
+        ? refusal('obligation:a-deed-is-confirmed-by-the-creditor')
+        : refusal('obligation:not-your-claim'),
+    );
   if (o.status !== 'open' && o.status !== 'defaulted')
     return refuse(refusal('obligation:already-closed'));
   // The caller pays the price of what was confirmed and records it (`obligationPerformed`).

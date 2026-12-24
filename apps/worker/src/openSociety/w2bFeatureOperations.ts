@@ -11,12 +11,7 @@
  * second matching call performs the act.
  */
 import type { BundleItem, BundleParty, VenuePremisesHolding } from '@aivilization/commerce';
-import {
-  createAccountingTransaction,
-  roundCents,
-  settleRegeneratingStock,
-  type RegeneratingStockLaw,
-} from '@aivilization/economy';
+import { createAccountingTransaction, roundCents } from '@aivilization/economy';
 import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   decidePostNotice,
@@ -38,7 +33,6 @@ import {
   handlePublishBundle,
   handleRedeemPrepaidCard,
   handleRefundPrepaidCard,
-  readW2bProjection,
   type WorldEvent,
 } from '@aivilization/world';
 import {

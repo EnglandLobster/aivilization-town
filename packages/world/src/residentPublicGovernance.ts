@@ -1,12 +1,5 @@
 import { floorCents } from '@aivilization/economy';
 import { mayVote } from './handlers/townArrival';
-import { publicPremisesOperation } from './publicPremisesOperation';
-import type { ResidentPremisesPayload, PremisesAuthorization } from './residentPremises';
-import type { PrincipalCollectivePort } from './principalCollectivePort';
-import { publicMaterialOperation } from './publicMaterialOperation';
-import type { ResidentMaterialsPayload } from './residentMaterials';
-import { decideWorldPrincipalControl } from './resourcePrincipals';
-import type { PrincipalControlChanged } from '@aivilization/authority';
 import {
   createEventEnvelope,
   refusal,
@@ -72,16 +65,12 @@ import {
 import { decideReliefAction } from './publicRelief';
 import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import { decideLandTenureAction } from './handlers/landTenure';
-import { decideCommonsRuleAction } from './handlers/commons';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideTownRuleAction, type TownRulesTerms } from './townRules';
 import { decideLogisticsAction } from './residentLogistics';
 
 type Context = {
-  readonly collective?: PrincipalCollectivePort;
-  readonly premisesAuthorization?: PremisesAuthorization;
-  readonly controllerAvailable?: (controller: Controller) => boolean;
   readonly projection: WorldProjection;
   readonly actorId: string;
   readonly requestId: string;
@@ -129,8 +118,7 @@ export function publicOfficeActContext(
         e.status !== 'closed' &&
         (e.ownerAgentId === holderId ||
           (e.ownershipShares?.[holderId] ?? 0) > 0 ||
-          e.employeeAgentIds.some((id) => id === holderId) ||
-          controls(e.control?.controller)),
+          e.employeeAgentIds.some((id) => id === holderId)),
     )
     .map((e) => e.enterpriseId)
     .sort();
@@ -154,9 +142,6 @@ function checkActionForTown(
 }
 /** World effects of one public action, decided on current facts; shared by decisions and office acts. */
 type PublicEffects = {
-  principalChange?: PrincipalControlChanged;
-  materialCommit?: ResidentMaterialsPayload;
-  premisesCommit?: ResidentPremisesPayload;
   policyChange?: GovernancePolicyChangedPayload;
   housingChange?: PublicHousingChanged;
   employmentChange?: PublicEmploymentChanged;
@@ -176,31 +161,6 @@ function decidePublicEffects(
     effects: PublicEffects = {};
   const catalogs = input.catalogs;
   if (publicActionNeedsCatalogs(action) && !catalogs) return no('town-catalogs-required');
-  if (action.kind === 'manage-resource') {
-    if (action.request.resourceKind === 'stock') {
-      const d = publicMaterialOperation({ ...input, proposal });
-      if (!d.accepted) return d;
-      effects.materialCommit = d.commit;
-    } else {
-      const d = publicPremisesOperation({ ...input, proposal });
-      if (!d.accepted) return d;
-      effects.premisesCommit = d.commit;
-    }
-  }
-  if (action.kind === 'control-resource') {
-    const d = decideWorldPrincipalControl({
-      ...input,
-      request: action.request,
-      publicExecution: { proposalId: proposal.id, proposalRevision: proposal.revision },
-    });
-    if (!d.accepted) return d;
-    if (
-      d.change.control.authorization.source.kind !== 'public' ||
-      d.change.control.authorization.source.proposalId !== proposal.id
-    )
-      return no('public-principal-source-required');
-    effects.principalChange = d.change;
-  }
   const source = {
     kind: 'public-decision' as const,
     proposalId: proposal.id,
@@ -270,10 +230,6 @@ function decidePublicEffects(
     const d = decideLandTenureAction(input.projection, proposal);
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
-  if (action.kind === 'set-commons-rules') {
-    const d = decideCommonsRuleAction(input.projection, proposal);
-    if (!d.accepted) return { accepted: false, reason: d.reason };
-  }
   if (action.kind === 'set-town-rule') {
     const d = decideTownRuleAction(input.projection, proposal, input.townRules);
     if (!d.accepted) return { accepted: false, reason: d.reason };
@@ -298,9 +254,6 @@ function decidePublicEffects(
 }
 function effectsPayload(effects: PublicEffects) {
   return {
-    ...(effects.principalChange ? { principalChange: effects.principalChange } : {}),
-    ...(effects.materialCommit ? { materialCommit: effects.materialCommit } : {}),
-    ...(effects.premisesCommit ? { premisesCommit: effects.premisesCommit } : {}),
     ...(effects.policyChange ? { policyChange: effects.policyChange } : {}),
     ...(effects.housingChange ? { housingChange: effects.housingChange } : {}),
     ...(effects.employmentChange ? { employmentChange: effects.employmentChange } : {}),

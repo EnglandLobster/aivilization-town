@@ -27,7 +27,6 @@ test('a live town is, field order included, the town a replay of its journal bui
     profile: 'county-g2',
     count: 40,
     initialization: 'settled',
-    materialGrowth: true,
   });
   const r = new OpenSocietyRuntime(root, m);
   clean.push(() => r.close());
@@ -69,7 +68,6 @@ test('a town reopened from a snapshot stays the town its genesis replay builds',
     profile: 'county-g2',
     count: 40,
     initialization: 'settled',
-    materialGrowth: true,
   });
   const r = new OpenSocietyRuntime(root, m, { snapshotBytes: 1 });
   clean.push(() => r.close());

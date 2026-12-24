@@ -110,13 +110,6 @@ export function withG2EbikeGoods(definition: TownDefinition): TownDefinition {
   return {
     ...definition,
     economy: { ...definition.economy, goods: { ...definition.economy.goods, goods } },
-    materials: {
-      ...definition.materials,
-      goodIds: {
-        ...definition.materials.goodIds,
-        [COUNTY_G2_EBIKE_GOOD_NAME]: 'county-g2-ebike',
-      },
-    },
     ...(w1 === undefined ? {} : { w1 }),
     founding: {
       ...definition.founding,

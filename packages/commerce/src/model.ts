@@ -4,7 +4,6 @@ import { economicAccount } from '@aivilization/economy';
 import {
   emptyMarketStreet,
   indexMarketOffer,
-  type MarketReview,
   type MarketStreetPolicy,
   type MarketStreetState,
 } from './marketStreet';
@@ -220,17 +219,6 @@ export type Order = {
   ruledBy?: string;
   statements: readonly { authorId: string; kind: string; content: string; at: number }[];
 };
-export type PaymentRequest = {
-  id: string;
-  requesterId: string;
-  payers: readonly string[];
-  amountEach: number;
-  paidBy: readonly string[];
-  description: string;
-  closed: boolean;
-  revision: number;
-  at: number;
-};
 export type Deposit = {
   id: string;
   payerId: string;
@@ -248,7 +236,6 @@ export type CommerceState = {
   policy: CommercePolicy;
   offers: Readonly<Record<string, Offer>>;
   orders: Readonly<Record<string, Order>>;
-  requests: Readonly<Record<string, PaymentRequest>>;
   deposits: Readonly<Record<string, Deposit>>;
   /** Direct resident payments and payment-request shares, readable by both parties. */
   receipts?: Readonly<Record<string, PaymentReceipt>>;
@@ -345,7 +332,6 @@ export type CommerceEvent =
     }
   | { type: 'OfferChanged'; offer: Offer }
   | { type: 'OrderChanged'; order: Order }
-  | { type: 'PaymentRequestChanged'; request: PaymentRequest }
   | { type: 'PaymentReceiptRecorded'; receipt: PaymentReceipt }
   | { type: 'DepositChanged'; deposit: Deposit };
 export type StockTransfer = {
@@ -439,32 +425,8 @@ export type CommerceCommand =
       /** Pay from this enterprise's account instead of the actor's personal account. */
       asEnterpriseId?: string;
     }
-  | {
-      type: 'payments.request';
-      id: string;
-      payers: readonly string[];
-      amountEach: number;
-      description: string;
-    }
-  | { type: 'payments.pay' | 'payments.cancel'; id: string; expectedRevision: number }
   | { type: 'deposits.lock'; id: string; beneficiaryId: string; amount: number; purpose: string }
-  | { type: 'deposits.release' | 'deposits.settle'; id: string; expectedRevision: number }
-  | {
-      type: 'reviews.post';
-      orderId: string;
-      registerLineId: string;
-      stars?: number;
-      content: string;
-    }
-  | { type: 'reviews.reply'; reviewId: string; content: string };
-/** A public commerce register line, as the application reads it (public-registries-v1). */
-export type CommerceRegisterLine = {
-  readonly id: string;
-  readonly kind: string;
-  readonly orderId?: string;
-  readonly buyerId?: string;
-  readonly sellerId?: string;
-};
+  | { type: 'deposits.release' | 'deposits.settle'; id: string; expectedRevision: number };
 export type CommercePorts = {
   exists: (id: string) => boolean;
   balance: (id: string) => number;
@@ -481,7 +443,6 @@ export type CommercePorts = {
   isAt?: (id: string, placeId: string) => boolean;
   /** Eating one unit restores satiety. */
   edible?: (commodity: string) => boolean;
-  registerLine?: (id: string) => CommerceRegisterLine | undefined;
   /** town-logistics-v1 ports; absent, shipped delivery is refused. Is this a pickup point? */
   pickupPoint?: (placeId: string) => boolean;
   /** The shipped order's parcel can no longer reach the buyer (its holding period ended). */
@@ -535,7 +496,6 @@ export function emptyCommerceState(
     policy,
     offers: {},
     orders: {},
-    requests: {},
     deposits: {},
     ...(marketStreet ? { market: emptyMarketStreet(marketStreet) } : {}),
     ...(orderSettlement ? { orderSettlement: { ...orderSettlement } } : {}),
@@ -870,9 +830,6 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
       }
       return { ...s, orders: { ...s.orders, [e.order.id]: e.order } };
     }
-    case 'PaymentRequestChanged':
-      check(s.requests[e.request.id]?.revision, e.request.revision);
-      return { ...s, requests: { ...s.requests, [e.request.id]: e.request } };
     case 'PaymentReceiptRecorded': {
       const r = e.receipt;
       if (

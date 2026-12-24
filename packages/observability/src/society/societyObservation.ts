@@ -318,7 +318,6 @@ export type SocietyRelationshipKind =
   | 'counterparty'
   | 'message'
   | 'review'
-  | 'follow'
   | 'other';
 export const SOCIETY_RELATIONSHIP_KINDS = [
   'partner',
@@ -329,7 +328,6 @@ export const SOCIETY_RELATIONSHIP_KINDS = [
   'counterparty',
   'message',
   'review',
-  'follow',
   'other',
 ] as const;
 

@@ -1,3 +1,4 @@
+import { isEnterpriseWorkplace } from '../townFacilities';
 import {
   applyResidentLaborEvent,
   retireResidentLaborSessions,
@@ -15,7 +16,6 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import { applyEarnedCompensationProof } from '../earnedCompensation';
 import { assertResidentLaborConfiguration } from '../residentLabor';
 import { applyEarnedWageEstatePayment } from '../earnedWageEstate';
-import { enterpriseWorkplace } from '../townFacilities';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { ownsFirmWithoutPayroll } from '../residentLabor';
 import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
@@ -136,7 +136,7 @@ export function applyResidentLaborProjection(
       (terms.wageSource === 'owner-own-firm'
         ? (a.job ?? initialEnterprise.occupationName)
         : a.job) !== s.occupation ||
-      !enterpriseWorkplace(w, s.enterpriseId, s.locationId) ||
+      !isEnterpriseWorkplace(w, s.enterpriseId, s.locationId) ||
       (reservation?.availableAt ?? 0) > w.clock.now ||
       s.energyCostPerHour !== state.configuration.effort.energyCostPerHour ||
       s.satietyCostPerHour !== state.configuration.effort.satietyCostPerHour

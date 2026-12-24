@@ -122,23 +122,6 @@ export type ResidentLaborCapacityChangedPayload = {
   readonly at: number;
 };
 
-/** A household durable was acquired, wore by real use, was repaired, or needs replacing. */
-export type HouseholdDurableEventPayload = {
-  readonly durableId: string;
-  readonly ownerId: string;
-  readonly at: number;
-  readonly commodity?: string;
-  readonly attributes?: Readonly<Record<string, number>>;
-  readonly qualityTier?: number;
-  readonly initialDurability?: number;
-  readonly uses?: number;
-  readonly elapsedMs?: number;
-  readonly wear?: number;
-  readonly remainingDurability?: number;
-  readonly repaired?: number;
-  readonly threshold?: number;
-};
-
 /** A scheduled external transfer (a pension benefit) paid to a town account. */
 export type TransferSchedulePostedEventPayload = {
   readonly scheduleId: string;
@@ -216,17 +199,6 @@ export type NetworkOutsidePurchasedPayload = {
   readonly amount: number;
   readonly counterpartyId: string;
   readonly period: string;
-};
-
-/** Track U: a network asset was maintained or expanded through a process fact. */
-export type NetworkAssetChangedPayload = {
-  readonly assetId: string;
-  readonly at: number;
-  readonly change: 'maintained' | 'expanded';
-  readonly condition?: number;
-  readonly capacity?: number;
-  readonly connectionPoints?: number;
-  readonly processId?: string;
 };
 
 /** Track U: a meter was read by a worker; the reading is the fact, not a guess from the clock. */
@@ -316,14 +288,12 @@ export const W2A_EVENT_TYPES = [
   'GuardianshipEstablished',
   'PregnancyStarted',
   'ResidentLaborCapacityChanged',
-  'HouseholdDurableRepaired',
   'TransferSchedulePosted',
   'NetworkConnectionOpened',
   'NetworkUsageBilled',
   'NetworkRationed',
   'NetworkPeriodSettled',
   'NetworkOutsidePurchased',
-  'NetworkAssetChanged',
   'MeterReadingRecorded',
   'WasteGenerated',
   'WasteCollected',
@@ -348,14 +318,12 @@ export type W2AEventPayloadByType = {
   readonly GuardianshipEstablished: LifeCourseEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly ResidentLaborCapacityChanged: ResidentLaborCapacityChangedPayload;
-  readonly HouseholdDurableRepaired: HouseholdDurableEventPayload;
   readonly TransferSchedulePosted: TransferSchedulePostedEventPayload;
   readonly NetworkConnectionOpened: NetworkEventPayload;
   readonly NetworkUsageBilled: NetworkEventPayload;
   readonly NetworkRationed: NetworkEventPayload;
   readonly NetworkPeriodSettled: NetworkPeriodSettledPayload;
   readonly NetworkOutsidePurchased: NetworkOutsidePurchasedPayload;
-  readonly NetworkAssetChanged: NetworkAssetChangedPayload;
   readonly MeterReadingRecorded: MeterReadingRecordedPayload;
   readonly WasteGenerated: WasteGeneratedPayload;
   readonly WasteCollected: WasteEventPayload;

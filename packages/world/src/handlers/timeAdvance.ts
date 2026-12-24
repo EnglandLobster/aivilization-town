@@ -24,8 +24,6 @@ import type { WorkProficiencyTerms } from '../gen2Terms';
 import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
 import { hasActiveFormalEmployment } from './enterprise';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
-import { settleProductiveMaterialInterval } from '../productiveMaterialTime';
-import { stopUnavailableProductiveWork } from '../productiveEmploymentLifecycle';
 import {
   assertResidentRestTimeCompatibility,
   splitRestIntervals,
@@ -372,7 +370,7 @@ function handleAdvanceSimulationTimeInterval(
     repair.events.length === 0 ? commandInput : { ...commandInput, projection: repair.projection };
   const previous = input.projection.clock;
   const next = advanceClock(previous, payload.deltaMs);
-  assertPhysicalHousingTimeInterval(input.projection, previous.now, next.now);
+  assertPhysicalHousingTimeInterval(input.projection);
   const events: WorldEvent[] = [...repair.events];
   events.push(
     makeEvent(input, events.length, 'SimulationTimeAdvanced', {
@@ -555,9 +553,6 @@ function handleAdvanceSimulationTimeInterval(
           ...(input.recruitmentCycle ? [input.recruitmentCycle.cycleDurationMs] : []),
         ]
       : []),
-    ...(input.projection.productiveEmployment && input.projection.materials
-      ? [input.projection.materials.policy.settlementIntervalMs]
-      : []),
     ...(input.projection.residentLabor
       ? [
           input.projection.residentLabor.configuration.policy.cadenceMs,
@@ -623,18 +618,6 @@ function handleAdvanceSimulationTimeInterval(
       const end = makingEndsAt(making);
       if (end > previous.now && end < next.now) workEndsByMaker.set(making.actorId, [end]);
     }
-    const productionBoundaries = input.projection.productiveEmployment
-      ? [
-          ...new Set(
-            Object.values(input.projection.materials?.productions ?? {}).flatMap((job) => [
-              job.session?.until,
-              job.sourceExpiresAt,
-            ]),
-          ),
-        ].filter(
-          (boundary) => boundary !== undefined && boundary > previous.now && boundary < next.now,
-        )
-      : [];
     for (const [actorId, intervals] of settlementIntervalsByAgent) {
       const id = input.projection.residentRest?.activeByActor[actorId];
       const session = id ? input.projection.residentRest?.sessions[id] : undefined;
@@ -660,11 +643,6 @@ function handleAdvanceSimulationTimeInterval(
         splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, publicWork?.until),
       );
       for (const boundary of workEndsByMaker.get(actorId) ?? [])
-        settlementIntervalsByAgent.set(
-          actorId,
-          splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
-        );
-      for (const boundary of productionBoundaries)
         settlementIntervalsByAgent.set(
           actorId,
           splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
@@ -796,32 +774,6 @@ function handleAdvanceSimulationTimeInterval(
     };
 
     const composedBodyActors = new Set<string>();
-    if (settlementProjection.productiveEmployment) {
-      for (const agent of agents) {
-        const interval = currentInterval(agent);
-        const materialEvents = settleProductiveMaterialInterval({
-          projection: settlementProjection,
-          actorId: agent.agentId,
-          from: interval.previousSimulationTime,
-          until: interval.currentSimulationTime,
-          policies: input,
-          simulationId: input.command.simulationId,
-          requestId: `${input.command.id}:productive:${agent.agentId}:${currentSettlementTime}`,
-          nextSequence: input.nextSequence + events.length,
-        });
-        if (!materialEvents.length) continue;
-        composedBodyActors.add(agent.agentId);
-        events.push(...materialEvents);
-        fold(materialEvents);
-        physiologyByAgent.set(
-          agent.agentId,
-          settlementProjection.agents[agent.agentId]!.physiology,
-        );
-        balanceByAgent.set(agent.agentId, settlementProjection.agents[agent.agentId]!.balance);
-      }
-      // Early composites are already folded; later physical/household events must not apply them twice.
-      eventStart = events.length;
-    }
 
     if (settlementProjection.publicLabor) {
       for (const agent of agents) {
@@ -1442,14 +1394,6 @@ function handleAdvanceSimulationTimeInterval(
       });
       events.push(...stopped);
       fold(stopped);
-      const productiveStops = stopUnavailableProductiveWork({
-        projection: settlementProjection,
-        at: currentSettlementTime,
-        simulationId: input.command.simulationId,
-        nextSequence: input.nextSequence + events.length,
-      });
-      events.push(...productiveStops);
-      fold(productiveStops);
       if (events.length !== laborStart)
         for (const agent of agents)
           balanceByAgent.set(agent.agentId, settlementProjection.agents[agent.agentId]!.balance);
@@ -2866,16 +2810,12 @@ function appendMoodEvents(input: {
 }): void {
   const terms = residentMoodTerms(input.policy);
   const cadenceMs = terms.checkCadenceMs;
-  // One pass over the rest sessions and production jobs for the whole settlement instead of one
+  // One pass over the rest sessions for the whole settlement instead of one
   // per resident (O(N²) per advance in a large town). Each resident's list keeps table order, so
   // the sums below add the same numbers in the same order.
   const sessionsOf = byActor(
     Object.values(input.projection.residentRest?.sessions ?? {}),
     (session) => session.actorId,
-  );
-  const jobsOf = byActor(
-    Object.values(input.projection.materials?.productions ?? {}),
-    (job) => job.session?.actorId,
   );
   for (const agent of input.agents) {
     const interval = input.intervalFor(agent);
@@ -2918,7 +2858,6 @@ function appendMoodEvents(input: {
         agent.agentId,
         interval.previousSimulationTime,
         at,
-        jobsOf.get(agent.agentId) ?? [],
       ),
     });
     const recentLaborMs = sumMoodLaborBuckets(laborBuckets);
@@ -3102,8 +3041,6 @@ function moodIntervalLaborMs(
   agentId: string,
   from: number,
   until: number,
-  /** The agent's production jobs, in table order. */
-  jobs: readonly NonNullable<WorldProjection['materials']>['productions'][string][],
 ): number {
   if (until <= from) return 0;
   const covers = (session: { readonly startedAt: number; readonly until: number } | undefined) =>
@@ -3116,11 +3053,10 @@ function moodIntervalLaborMs(
   if (publicLaborId !== undefined) {
     if (covers(projection.publicLabor?.process.sessions[publicLaborId])) return until - from;
   }
-  for (const job of jobs) if (covers(job.session)) return until - from;
   const activity = projection.activityTimeByAgent[agentId];
   if (
     activity !== undefined &&
-    (activity.commandType === 'AgentWork' || activity.commandType === 'ResidentMaterialWork') &&
+    activity.commandType === 'AgentWork' &&
     activity.startedAt <= from &&
     activity.availableAt >= until
   ) {

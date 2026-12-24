@@ -20,7 +20,6 @@ const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   // Block Ⅱ's additive vocabulary (`w3PropertyEvents.ts`).
   'CompositeProduced',
   'PatentRoyaltyPaid',
-  'FranchiseRoyaltyPaid',
   'ConstructionStarted',
   'ConstructionCompleted',
   'PropertyInherited',
@@ -70,16 +69,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           change: 'royalty-paid',
           quantity: num(p['units']),
           amount: num(p['amount']),
-        }),
-      ];
-    case 'FranchiseRoyaltyPaid':
-      return [
-        fact({
-          kind: 'franchise',
-          origin,
-          entityId: str(p['agreementId']),
-          change: 'royalty-paid',
-          amount: num(p['royalty']),
         }),
       ];
     case 'DevelopmentPermitApplied':

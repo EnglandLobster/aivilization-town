@@ -36,22 +36,17 @@ import {
   resolveCommandAgent,
 } from './handlers/shared';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
-import { mayEnterWorldPremises, worldPremisesUseUntil, premisesAtLocation } from './premisesAccess';
 import {
   RESIDENT_STUDY_SOURCE,
   type ResidentStudyConfiguration,
   type ResidentStudyPayload,
 } from './residentStudyModel';
 import { studyAccountingTransactions } from './residentStudyAccounting';
-import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from './townFacilities';
-import { premisesServiceFacilityCapacity } from '@aivilization/premises';
 import { publicServiceBalance } from './publicServices';
 
 /** Where a course can be followed: the seeded school, or under town-facilities-v1 any teaching station. */
 export function residentStudyPlace(w: WorldProjection, locationId: string) {
-  return w.premises?.townFacilities
-    ? premisesServiceFacilityCapacity(w.premises, locationId, 'teachingStations') > 0
-    : !!w.residentStudy?.configuration.locationIds.includes(locationId);
+  return !!w.residentStudy?.configuration.locationIds.includes(locationId);
 }
 
 export function assertResidentStudyConfiguration(
@@ -65,9 +60,7 @@ export function assertResidentStudyConfiguration(
     c.education.scorePerStudyHour === undefined ||
     !c.locationIds.length ||
     new Set(c.locationIds).size !== c.locationIds.length ||
-    c.locationIds.some(
-      (id) => w.locations[id]?.kind !== 'education' || premisesAtLocation(w, id),
-    ) ||
+    c.locationIds.some((id) => w.locations[id]?.kind !== 'education') ||
     Object.keys(c.source).length !== Object.keys(RESIDENT_STUDY_SOURCE).length ||
     Object.entries(RESIDENT_STUDY_SOURCE).some(
       ([k, v]) => c.source[k as keyof typeof RESIDENT_STUDY_SOURCE] !== v,
@@ -98,7 +91,7 @@ export function enableResidentStudyEvent(input: {
     source: RESIDENT_STUDY_SOURCE,
     education: structuredClone(education),
     locationIds: Object.values(w.locations)
-      .filter((l) => l.kind === 'education' && !premisesAtLocation(w, String(l.locationId)))
+      .filter((l) => l.kind === 'education')
       .map((l) => String(l.locationId))
       .sort(),
   };
@@ -235,24 +228,13 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
     const parsed = parsePayload(() => assertAgentStudyPayload(input.command.payload));
     if (parsed.status === 'invalid') return reject(parsed.reason);
     const duration = parsed.payload.durationSeconds;
-    if (townFacilitiesOn(w)) {
-      const station = serviceStationUse(w, a.agentId, 'teachingStations', duration);
-      if (!station.accepted) return reject(station.reason);
-      if (station.charge) {
-        const charge = facilityChargeEvent(input, 0, station.charge);
-        if (!charge.accepted) return reject(charge.reason);
-        paid = charge.event;
-      }
-    } else if (
+    if (
       !a.locationId ||
       !state.configuration.locationIds.includes(a.locationId) ||
-      w.transitByAgent?.[a.agentId] ||
-      !mayEnterWorldPremises(w, a.agentId, a.locationId)
+      w.transitByAgent?.[a.agentId]
     )
       return reject(refusal('study-place-required'));
     if (a.physiology.health <= 0) return reject('study-physical-unavailable');
-    if (worldPremisesUseUntil(w, a.agentId, a.locationId!, 'entry') < w.clock.now + duration * 1000)
-      return reject('study-entry-window-exceeded');
     const quote = quoteResidentStudy(
       paid ? applyWorldEvent(w, paid) : w,
       a.agentId,
@@ -338,12 +320,7 @@ export function progressResidentStudyEvents(input: Context & { settledAt: number
   const after = events.reduce(applyWorldEvent, input.projection);
   const current = after.residentStudy!.process.sessions[id]!;
   const body = after.agents[current.actorId]!;
-  const reason =
-    body.physiology.health <= 0
-      ? ('physical-unavailable' as const)
-      : !mayEnterWorldPremises(after, current.actorId, current.locationId)
-        ? ('permission-ended' as const)
-        : undefined;
+  const reason = body.physiology.health <= 0 ? ('physical-unavailable' as const) : undefined;
   if (current.status === 'active' && reason) {
     const stopped = stopElapsedStudy({
       state: after.residentStudy!.process,

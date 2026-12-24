@@ -53,36 +53,3 @@ function normalize(value: unknown, depth = 0): PrincipalValue {
   }
   throw Error('invalid-principal-operation-value');
 }
-export function principalOperationKey(value: PrincipalValue): string {
-  const result = JSON.stringify(normalize(value));
-  if (result.length > 32768) throw Error('principal-operation-size-limit');
-  return result;
-}
-export function assertPrincipalOperationRequest(r: PrincipalOperationRequest) {
-  if (
-    !exact(r, ['resourceKind', 'resourceId', 'resourceRevision', 'controlVersion', 'operation']) ||
-    !id(r.resourceKind) ||
-    !id(r.resourceId) ||
-    !Number.isSafeInteger(r.resourceRevision) ||
-    r.resourceRevision < 1 ||
-    !Number.isSafeInteger(r.controlVersion) ||
-    r.controlVersion < 1 ||
-    !exact(r.operation, ['capability', 'arguments']) ||
-    !id(r.operation.capability) ||
-    !r.operation.arguments ||
-    typeof r.operation.arguments !== 'object' ||
-    Array.isArray(r.operation.arguments)
-  )
-    throw Error('invalid-principal-operation-request');
-  principalOperationKey(r.operation.arguments);
-}
-export function samePrincipalOperation(a: PrincipalOperationRequest, b: PrincipalOperationRequest) {
-  return (
-    a.resourceKind === b.resourceKind &&
-    a.resourceId === b.resourceId &&
-    a.resourceRevision === b.resourceRevision &&
-    a.controlVersion === b.controlVersion &&
-    a.operation.capability === b.operation.capability &&
-    principalOperationKey(a.operation.arguments) === principalOperationKey(b.operation.arguments)
-  );
-}

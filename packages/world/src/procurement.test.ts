@@ -176,7 +176,7 @@ function makeBaseWorld(): WorldProjection {
       },
       enterpriseSellers: ENTERPRISE_SELLERS_POLICY,
       counter: { version: 'commerce-counter-v1', maxShelf: 500 },
-      marketStreet: { version: 'market-street-v1', maxReviewChars: 500, maxReplyChars: 500 },
+      marketStreet: { version: 'market-street-v1' },
     }),
   );
 

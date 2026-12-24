@@ -51,7 +51,6 @@ export type InformationMessage = {
   readonly recipientId: string;
   readonly content: string;
   readonly sentAt: number;
-  readonly readAt?: number;
   /** Said in this group chat; every other member got the same words. */
   readonly groupId?: string;
 };
@@ -104,15 +103,14 @@ export type InformationCommand =
       readonly recipientId: string;
       readonly content: string;
       readonly groupId?: string;
-    }
-  | { readonly type: 'message.read'; readonly id: string };
+    };
 export type InformationEvent =
   | { readonly type: 'SpaceCreated'; readonly space: InformationSpace }
   | {
       readonly type: 'DocumentCreated' | 'DocumentUpdated' | 'DocumentDeleted';
       readonly document: InformationDocument;
     }
-  | { readonly type: 'MessageSent' | 'MessageRead'; readonly message: InformationMessage };
+  | { readonly type: 'MessageSent'; readonly message: InformationMessage };
 export type InformationDecision =
   | { readonly accepted: true; readonly events: readonly InformationEvent[] }
   | { readonly accepted: false; readonly reason: string };

@@ -513,16 +513,6 @@ export class ObservationHistory {
           quote(seq, review.at, review.authorId, 'review', review.text, factId),
         );
         this.pushInteraction(seq, review.at, 'review', review.authorId, review.subjectId, factId);
-      } else {
-        const reply = event.reply;
-        const factId = `f-${seq}-review-reply-${index}-${reply.reviewId}`;
-        this.pushQuote(
-          reply.authorId,
-          quote(seq, reply.at, reply.authorId, 'review', reply.text, factId),
-        );
-        const authorId = this.reviewAuthors.get(reply.reviewId);
-        if (authorId !== undefined)
-          this.pushInteraction(seq, reply.at, 'review', reply.authorId, authorId, factId);
       }
     }
   }

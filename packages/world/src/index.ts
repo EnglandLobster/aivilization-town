@@ -37,13 +37,10 @@ export * from './residentRest';
 export * from './residentTimeSettlement';
 export * from './worldEventBatch';
 export * from './w1Events';
-export * from './w1Ports';
 export * from './w1Applier';
 export * from './w1Terms';
 export * from './useSpace';
 export * from './ports';
-export * from './processSessionPort';
-export * from './handlers/productionProcess';
 export * from './projectionDraft';
 export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
@@ -58,11 +55,6 @@ export * from './residentLabor';
 export * from './residentLaborModel';
 export * from './workPractice';
 export * from './making';
-
-export * from './residentMaterials';
-
-export * from './residentPremises';
-export * from './premisesAccess';
 export * from './townFacilities';
 export * from './handlers/builtStock';
 export * from './handlers/utilityNetwork';
@@ -75,33 +67,12 @@ export * from './handlers/pensionTransfers';
 export * from './handlers/sectorSubsidy';
 
 export * from './residentPublicGovernance';
-
-export {
-  enableResidentExtractionEvent,
-  assertResidentExtractionCompatibility,
-} from './residentExtraction';
-export * from './productiveEmployment';
-export * from './productiveEmploymentModel';
-export { productionEmployer } from './productiveCompensation';
 export * from './educationAuthority';
-
-export * from './productiveWages';
 
 export * from './townCatalogs';
 export * from './publicLabor';
 export * from './publicLaborModel';
-
-export * from './enterpriseControl';
 export { enablePublicEmploymentEvent, publicEmploymentWorldPolicies } from './publicEmployment';
-
-export * from './resourcePrincipals';
-export * from './materialCommandCodec';
-export * from './principalCollectivePort';
-
-export * from './premisesPrincipals';
-export * from './premisesPrincipalCommandCodec';
-
-export { hasEnterprisePrincipalAssets } from './principalResourceObligations';
 
 export * from './residentExitPreservation';
 
@@ -143,7 +114,6 @@ export * from './w2bCommerceTerms';
 export * from './w2bCommerceEvents';
 export * from './w2bCommerceApplier';
 export * from './handlers/commerceFreedom';
-export * from './w2bProjection';
 export * from './applierRegistry';
 export * from './worldAppliers';
 export * from './gApplier';
@@ -153,15 +123,9 @@ export * from './hApplier';
 export * from './handlers/lowCashReminder';
 export { publicPostApplications } from './handlers/economic';
 
-// W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
-export * from './handlers/commons';
-export * from './w2bSidecar';
-export { applyW2bCommonsEvent } from './w2bCommonsApplier';
-
 // W3 Wave 0 contracts and the three block applier seams.
 export * from './w3Events';
 export * from './w3Terms';
-export * from './w3Ports';
 export * from './handlers/custody';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
 // W3 block Ⅱ: its slice, additive events, handlers and port bindings.

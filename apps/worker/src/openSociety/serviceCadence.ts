@@ -1,11 +1,5 @@
-/**
- * `service-orders-v1` clock boundary: use rights that reach their end become expired facts, and an
- * accepted/in-progress order past its deadline becomes expired (payment breach stays with the
- * agreement's obligations and cases). The cadence only enumerates the next boundary and commits the
- * closed state-machine transitions; it decides nothing else.
- */
+/** A right to use a place runs out at its end, and a firm that was in on it is out. */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { decideServiceOrderTransition } from '@aivilization/services';
 import { firmsOutOfTheirPlace, serviceStateOf, type WorldEvent } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
@@ -20,12 +14,6 @@ export function nextServiceBoundary(state: OpenSocietyState): number | undefined
   };
   for (const grant of Object.values(services.useRights))
     if (grant.status === 'active') consider(grant.to);
-  for (const order of Object.values(services.orders))
-    if (
-      (order.status === 'accepted' || order.status === 'in-progress') &&
-      order.deadline !== undefined
-    )
-      consider(order.deadline);
   return next;
 }
 
@@ -48,26 +36,6 @@ export function serviceCadenceEffects(input: {
   if (facts.length > 0)
     for (const placed of firmsOutOfTheirPlace(world, at))
       facts.push({ type: 'EnterprisePlaced', payload: placed });
-  for (const order of Object.values(services.orders)
-    .filter(
-      (entry) =>
-        (entry.status === 'accepted' || entry.status === 'in-progress') &&
-        entry.deadline !== undefined &&
-        entry.deadline <= at,
-    )
-    .sort((left, right) => left.orderId.localeCompare(right.orderId, 'en'))) {
-    const decided = decideServiceOrderTransition({
-      order,
-      transition: 'expire',
-      actorId: 'system',
-      at,
-    });
-    if (!decided.ok) continue;
-    facts.push({
-      type: 'ServiceOrderChanged',
-      payload: { order: decided.order, change: 'expired' },
-    });
-  }
   if (facts.length === 0) return undefined;
   const worldEvents = facts.map(
     (fact, index) =>

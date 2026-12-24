@@ -86,29 +86,6 @@ const empty = (recognized: boolean): W2bTranslateResult => ({ recognized, facts:
 
 const one = (fact: W2bFactInput): W2bTranslateResult => ({ recognized: true, facts: [fact] });
 
-function serviceAssetFields(effect: Record<string, unknown> | undefined): {
-  readonly assetKind?: string;
-  readonly assetId?: string;
-  readonly placeId?: string;
-} {
-  if (effect === undefined) return {};
-  if (effect['kind'] === 'relocate') {
-    const to = str(effect['toLocationId']);
-    return to === undefined ? {} : { placeId: to };
-  }
-  const asset = record(effect['asset']) ?? record(effect['target']);
-  const assetKind = str(asset?.['kind']);
-  const assetId = str(asset?.['id']);
-  if (assetKind === undefined || assetId === undefined) return {};
-  return {
-    assetKind,
-    assetId,
-    ...(assetKind === 'room' || assetKind === 'space' || assetKind === 'building'
-      ? { placeId: assetId }
-      : {}),
-  };
-}
-
 export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult {
   const { payload, type } = input;
   const origin = { eventIndex: input.eventIndex, eventType: type };
@@ -178,50 +155,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'InventionRegistered': {
-      const invention = record(payload.record);
-      const artifactId = str(invention?.artifactId);
-      if (artifactId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'invention',
-          artifactId,
-          subjectId: artifactId,
-          ...optionalField('residentId', invention?.registrantId),
-          change: 'registered',
-          ...optionalField('status', invention?.secrecy),
-        }),
-      );
-    }
-    case 'KnowledgeTransferred': {
-      const copy = record(payload.copy);
-      const artifactId = str(copy?.artifactId);
-      if (artifactId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'knowledge-transfer',
-          artifactId,
-          change: 'transferred',
-          ...optionalField('residentId', copy?.holderId),
-          ...optionalField('subjectId', copy?.copyId),
-          ...optionalField('status', copy?.channel),
-        }),
-      );
-    }
-    case 'KnowledgeLicenseGranted': {
-      const artifactId = str(payload.artifactId);
-      if (artifactId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'knowledge-transfer',
-          artifactId,
-          change: 'licensed',
-          ...optionalNumber('amount', payload.fee),
-          ...optionalField('residentId', payload.holderId),
-          ...optionalField('subjectId', payload.licenseId),
-        }),
-      );
-    }
     case 'RecipeMakingStarted':
       // Work in progress is an activity stage; its end carries what came of it.
       return { recognized: true, facts: [] };
@@ -279,29 +212,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'ServiceOrderChanged': {
-      const order = record(payload.order);
-      const orderId = str(order?.orderId);
-      if (order === undefined || orderId === undefined) return missing(true);
-      const effect = record(order.effect);
-      const assetFields = serviceAssetFields(effect);
-      const priceTerms = record(order.priceTerms);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: orderId,
-          orderId,
-          change: str(payload.change) ?? 'changed',
-          ...optionalField('residentId', order.customerId),
-          ...optionalField('entityId', order.providerId),
-          ...optionalField('status', order.status ?? effect?.kind),
-          ...optionalNumber('amount', priceTerms?.priceCents),
-          ...(assetFields.assetKind === undefined ? {} : { assetKind: assetFields.assetKind }),
-          ...(assetFields.assetId === undefined ? {} : { assetId: assetFields.assetId }),
-          ...(assetFields.placeId === undefined ? {} : { placeId: assetFields.placeId }),
-        }),
-      );
-    }
     case 'ServiceUseRightGranted': {
       const grant = record(payload.grant);
       const grantId = str(grant?.grantId);
@@ -311,7 +221,8 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         emit({
           kind: 'service-order',
           subjectId: grantId,
-          ...optionalField('orderId', grant.orderId),
+          ...optionalField('orderId', grant.agreementId),
+          ...optionalNumber('amount', grant.priceCents),
           change: 'use-right-granted',
           ...optionalField('residentId', grant.customerId),
           ...optionalField('entityId', grant.providerId),
@@ -331,98 +242,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           subjectId: grantId,
           change: 'use-right-expired',
           status: 'expired',
-        }),
-      );
-    }
-    case 'ServiceOccupancyRecorded': {
-      const occupancy = record(payload.occupancy);
-      const occupancyId = str(occupancy?.occupancyId);
-      if (occupancy === undefined || occupancyId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: occupancyId,
-          ...optionalField('orderId', occupancy.orderId),
-          change: 'occupied',
-          ...optionalField('residentId', occupancy.providerId),
-          ...optionalField('placeId', occupancy.venueId),
-          status: 'occupied',
-        }),
-      );
-    }
-    case 'ServiceShipmentStarted': {
-      const shipment = record(payload.shipment);
-      const shipmentId = str(shipment?.shipmentId);
-      if (shipment === undefined || shipmentId === undefined) return missing(true);
-      const quantity = array(shipment.goods).reduce<number>(
-        (sum, entry) => sum + (num(record(entry)?.quantity) ?? 0),
-        0,
-      );
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: shipmentId,
-          ...optionalField('orderId', shipment.orderId),
-          change: 'shipment-started',
-          ...optionalField('residentId', shipment.customerId),
-          ...optionalField('entityId', shipment.carrierId),
-          ...optionalField('placeId', shipment.fromLocationId),
-          ...optionalField('status', shipment.status),
-          quantity,
-        }),
-      );
-    }
-    case 'ServiceShipmentDelivered': {
-      const shipmentId = str(payload.shipmentId);
-      if (shipmentId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: shipmentId,
-          change: 'shipment-delivered',
-          status: 'delivered',
-        }),
-      );
-    }
-    case 'ServiceEquipmentRestored': {
-      const batchId = str(payload.batchId);
-      if (batchId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'service-order',
-          subjectId: batchId,
-          change: 'equipment-restored',
-          ...optionalNumber('amount', payload.restored),
-          status: 'restored',
-        }),
-      );
-    }
-    case 'NaturalStockSettled': {
-      const parcelId = str(payload.parcelId);
-      if (parcelId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'natural-stock',
-          parcelId,
-          change: 'settled',
-          ...optionalNumber('quantity', payload.stock),
-          ...optionalField('status', payload.commodity),
-        }),
-      );
-    }
-    case 'MeteredAccessLicensed': {
-      const license = record(payload.license);
-      const parcelId = str(license?.parcelId);
-      if (parcelId === undefined) return missing(true);
-      return one(
-        emit({
-          kind: 'metered-access',
-          parcelId,
-          change: 'licensed',
-          ...optionalNumber('quantity', license?.quota),
-          ...optionalNumber('amount', license?.fee),
-          ...optionalField('residentId', license?.holderId),
-          ...optionalField('subjectId', license?.licenseId),
         }),
       );
     }

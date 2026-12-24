@@ -14,7 +14,7 @@ import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
 import { COUNTY_CATALOG_GOODS, COUNTY_CATALOG_GOOD_SPECS } from './catalog';
 import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } from './housing';
-import { COUNTY_CAPACITY_TERMS, COUNTY_PREMISES_TERMS } from './premises';
+import { COUNTY_CAPACITY_TERMS } from './premises';
 import { COUNTY_LEGACY_RECIPES, COUNTY_PROCESS_RECIPES } from './recipes';
 import { COUNTY_PORT } from './port';
 import {
@@ -200,20 +200,7 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         households: [],
       },
     },
-    materials: {
-      ...v0.materials,
-      recipeTiming: { workMsPerRecipeSecond: 1_000, minimumWorkMs: 1_000 },
-      goodIds: Object.fromEntries(
-        COUNTY_CATALOG_GOOD_SPECS.map((good, index) => [
-          good.name,
-          `county-v2-g${String(index + 1).padStart(2, '0')}`,
-        ]),
-      ),
-    },
-    premises: {
-      ...COUNTY_PREMISES_TERMS,
-      facilities: COUNTY_PREMISES_TERMS.facilities,
-    },
+    premises: { areaPerOccupant: 4 },
     institutions: institutions(),
     features: features(v0),
     scale: { capacity: { districtMaxResidents: 300, townMaxResidents: 300 } },

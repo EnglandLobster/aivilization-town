@@ -101,21 +101,3 @@ export function applyEarnedWageEstatePayment(
     ? applyResidentEstateCashBatch(w, f.source, f.transactions, proof.cash).residentExits
     : w.residentExits!;
 }
-
-/** An ended original claim is required; cash routing cannot terminate unfinished body work. */
-export function assertEndedEstateWageCreditor(
-  w: WorldProjection,
-  actorId: string,
-  claim: EarnedWageClaim | undefined,
-): void {
-  const exit = w.residentExits?.records[actorId];
-  if (
-    !claim ||
-    claim.actorId !== actorId ||
-    claim.status !== 'ended' ||
-    w.agents[actorId] ||
-    !exit ||
-    claim.settledAt > exit.at
-  )
-    throw Error('ended-preserved-wage-required');
-}

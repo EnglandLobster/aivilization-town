@@ -4,14 +4,12 @@ import {
   ESTATE_CASH_BANK_POLICY as BANK_POLICY,
   type EstateCashPolicy,
   ESTATE_CASH_SETTLEMENT_SOURCES as SOURCES,
-  ESTATE_RESPONSIBILITY_DOMAINS as DOMAINS,
   type EstateCashState,
   type EstateCashAccount,
   type EstateCashCaptureSource,
   type EstateCashSourceReference,
   type EstateCashDecision,
   type EstateCashEvent,
-  type EstateResponsibilityRead,
 } from './estateCashModel';
 /** Reject unrepresentable deltas rather than silently rounding one side away. */
 const nextBalance = (balance: number, delta: number): number | undefined => {
@@ -157,30 +155,6 @@ export function assertEstateCashState(s: EstateCashState) {
     events.add(a.capture.populationEventId);
   }
 }
-export function assertEstateResponsibilitiesClear(reads: readonly EstateResponsibilityRead[]) {
-  check(Array.isArray(reads), 'estate-responsibility-coverage-incomplete');
-  check(
-    reads.length === DOMAINS.length &&
-      new Set(reads.map((r) => r.domain)).size === DOMAINS.length &&
-      DOMAINS.every((d) => reads.some((r) => r.domain === d)),
-    'estate-responsibility-coverage-incomplete',
-  );
-  for (const r of reads) {
-    check(
-      exact(r, ['domain', 'status', 'references']) &&
-        r.status === 'observed' &&
-        Array.isArray(r.references),
-      'estate-responsibility-observation-unavailable',
-    );
-    check(
-      r.references.every(
-        (v) => exact(v, ['id', 'revision']) && validId(v.id) && positive(v.revision),
-      ),
-      'invalid-estate-responsibility-reference',
-    );
-    check(r.references.length === 0, 'estate-has-unsettled-responsibilities');
-  }
-}
 export function applyEstateCashEvent(
   s: EstateCashState | undefined,
   e: EstateCashEvent,
@@ -234,10 +208,6 @@ export function applyEstateCashEvent(
         'estate-cash-distribution-must-empty-the-estate',
       );
       a = { ...a, balance: 0, status: 'closed' };
-    } else if (e.type === 'EstateCashClosed') {
-      check(old.balance === 0, 'estate-cash-must-be-disposed-before-close');
-      assertEstateResponsibilitiesClear(e.responsibilityReads);
-      a = { ...a, status: 'closed' };
     } else {
       assertEstateCashSourceReference(e.source);
       check(

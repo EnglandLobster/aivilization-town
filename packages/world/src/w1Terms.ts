@@ -212,28 +212,3 @@ export function w1NamedGoods(terms: W1Terms): string[] {
     ]),
   ];
 }
-
-/**
- * The time-slot lane count a W1 definition gives one process station. A station names either a
- * facility kind directly, or a place whose type is a facility kind (`spatial.places[].type`); the
- * relation is the definition's own data, so no facility or place is named in code. `undefined`
- * means the definition gives the station no time-slot bound.
- */
-export function w1StationSlotsOf(
-  definition: Pick<TownDefinition, 'w1' | 'spatial'>,
-): (stationId: string) => number | undefined {
-  const facilities = definition.w1?.capacity.facilities ?? [];
-  const placeType = new Map<string, string>(
-    definition.spatial.layout === 'explicit-areas'
-      ? definition.spatial.places.map((place) => [place.locationId, place.type])
-      : [],
-  );
-  return (stationId) => {
-    const kind = facilities.some((facility) => facility.kind === stationId)
-      ? stationId
-      : placeType.get(stationId);
-    const facility =
-      kind === undefined ? undefined : facilities.find((entry) => entry.kind === kind);
-    return facility?.capacity.semantics === 'time-slot' ? facility.capacity.slots : undefined;
-  };
-}

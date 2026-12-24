@@ -1,4 +1,3 @@
-import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
@@ -90,9 +89,6 @@ export function applyEnterpriseProjectionEvent(
       return updateEnterprise(projection, event.payload.enterpriseId, (enterprise) =>
         applyEnterpriseDomainEvent(enterprise, {
           type: 'EnterpriseJobPostingUpdated',
-          ...(event.payload.managementAuthority
-            ? { authority: event.payload.managementAuthority }
-            : {}),
           wageOffer: event.payload.wageOffer,
           openSlots: event.payload.openSlots,
           ...(event.payload.occupationName === undefined
@@ -108,9 +104,6 @@ export function applyEnterpriseProjectionEvent(
           ...(event.payload.industryTag === undefined
             ? {}
             : { industryTag: event.payload.industryTag }),
-          ...(event.payload.managementAuthority
-            ? { authority: event.payload.managementAuthority }
-            : {}),
         }),
       );
     case 'PublicJobLeft':
@@ -131,9 +124,6 @@ export function applyEnterpriseProjectionEvent(
                 ? 'EnterpriseEmployeeLeft'
                 : 'EnterpriseEmployeeLaidOff',
             agentId: event.payload.agentId,
-            ...(event.type === 'EnterpriseEmployeeLaidOff' && event.payload.managementAuthority
-              ? { authority: event.payload.managementAuthority }
-              : {}),
           }),
         ),
         event.payload.agentId,
@@ -258,8 +248,6 @@ export function applyEnterpriseProjectionEvent(
       return next;
     }
     case 'EnterpriseClosed': {
-      if (hasEnterprisePrincipalAssets(projection, event.payload.enterpriseId))
-        throw Error('enterprise-resource-estate-unsettled');
       if (event.payload.capitalDistributions !== undefined)
         return applyClosureByShares(projection, event);
       if (event.payload.reason === 'owner-departed') {
@@ -414,7 +402,6 @@ function applyClosureByShares(
   const closed = applyEnterpriseDomainEvent(e, {
     type: 'EnterpriseClosed',
     closedAt: event.occurredAt,
-    ...(p.managementAuthority ? { authority: p.managementAuthority } : {}),
   });
   let next: WorldProjection = {
     ...w,

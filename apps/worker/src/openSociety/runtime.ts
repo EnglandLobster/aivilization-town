@@ -20,7 +20,7 @@ import {
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
 import { inPeoplesWords } from './industry/goodNames';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
-import { isServiceFeatureOperation, runServiceFeatureOperation } from './serviceOperations';
+import { RENT_A_PLACE, rentPlace } from './housing/renting';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
 import {
   healthDeclinePerDay,
@@ -105,13 +105,11 @@ import { ResidentDueIndex } from './scaleEngine/residentDue';
 import { withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
 import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
-import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilization/premises';
 import {
   applyWorldEvent,
   prepareResidentDeath,
   prepareResidentEstateSettlement,
   residentsDueToDie,
-  registerConstructionSiteEvent,
   transferScheduleProjectionOf,
   handleLowCashReminderScanCommand,
   handleCharterIssueGrantCommand,
@@ -119,7 +117,6 @@ import {
   residentCommerceEvent,
   planPensionTransfer,
 } from '@aivilization/world';
-import { nextMaterialBoundary } from '@aivilization/materials';
 import { decideInformationCommand } from '@aivilization/information';
 import { mergeEffectsInOrder } from './mergeEffects';
 import { assertCapabilityEffects, validateCapabilityBoundaries } from './capabilityBoundaries';
@@ -131,15 +128,10 @@ import type {
   WorldProjection,
 } from '@aivilization/world';
 import {
-  handleAgentStartProcessCommand,
   planDefinitionTransferEvents,
-  w1RealPorts,
-  w1StationSlotsOf,
   withOverlayDrafts,
   withPreciseBatchNarrowing,
 } from '@aivilization/world';
-import { decideProcess, type ProcessCommand } from '@aivilization/materials';
-import { productionProcessPolicyOf } from './productionProcess/policy';
 import {
   createEventEnvelope,
   createSeededRandom,
@@ -214,7 +206,7 @@ import {
   activePayrollReserveCents,
   earnedPayrollArrears,
   ENTERPRISE_OPERATING_POLICY_VERSION,
-  enterpriseManagementAuthority,
+  ownsAlone,
   isDelegatedManager,
   unpaidEarnedCents,
   type EnterpriseOperatingPolicy,
@@ -491,7 +483,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'goods-short',
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
-            enterpriseManagementAuthority(ent, actorId, 'import') !== undefined
+            ownsAlone(ent, actorId)
               ? `不用经你手，直接给店里进货：${restockHint(this.queryContext(actorId), ent, commodity, quantity)}。`
               : '你手里有多少就先送多少。',
           );
@@ -1300,7 +1292,6 @@ export class OpenSocietyRuntime {
           throw new Error('unsupported-city-apps-version');
         this.installCityApps();
       }
-      this.ensureW1ProcessProduction();
     } catch (error) {
       this.journal.close();
       throw error;
@@ -1321,151 +1312,6 @@ export class OpenSocietyRuntime {
   /** Whether this town explicitly enabled any W1 feature in its manifest/definition. */
   get w1Enabled(): boolean {
     return this.manifest.townDefinition?.w1 !== undefined;
-  }
-  /**
-   * A town founded on a W1 definition starts with process-v2 enabled. This is a normal journaled
-   * fact (`ResidentMaterialsCommitted`), not a runtime-only field, so a reopen replays it.
-   */
-  private ensureW1ProcessProduction(): void {
-    if (this.manifest.townDefinition?.w1 === undefined) return;
-    if (this.state.world.materials === undefined) return;
-    if (this.state.world.materials.process !== undefined) return;
-    const policy = productionProcessPolicyOf(this.townDefinition);
-    if (policy === undefined) return;
-    const requestId = 'w1-initial-process';
-    if (this.journal.lookup('system', requestId) !== undefined) return;
-    const event = createEventEnvelope({
-      id: `${requestId}:event`,
-      simulationId: this.manifest.simulationId,
-      type: 'ResidentMaterialsCommitted',
-      occurredAt: this.state.world.clock.now,
-      sequence: this.state.worldSequence + 1,
-      payload: {
-        policyVersion: 'resident-materials-v2' as const,
-        events: [{ type: 'MaterialProcessEnabled' as const, policy }],
-      },
-    });
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.w1-process',
-      { worldEvents: [event] },
-      { enabled: true, policy: policy.version },
-    );
-  }
-  /**
-   * The real W1 resident command entry. It dispatches the same handler family the W1 agent-action
-   * slot names and commits its facts through the ordinary journal, so a resident turn, an operator
-   * script and a replay take one path.
-   *
-   * `actorId` is the authenticated caller; every command acts as that caller and nobody else. A
-   * payload naming another person (a process worker) is refused, never obeyed,
-   * and an enterprise account is used only with the caller's management authority over it.
-   */
-  w1Command(input: {
-    readonly actorId: string;
-    readonly requestId: string;
-    readonly command: 'start-process';
-    readonly payload: unknown;
-    /**
-     * The fingerprint of the request as its entry received it. `feature.invoke` passes its own
-     * (`invoke` looks a retry up by it); a direct caller's request is the command and payload.
-     */
-    readonly fingerprint?: string;
-  }): OpenToolResult {
-    const w1 = this.state.w1;
-    if (w1 === undefined) return this.failure('w1-not-enabled');
-    if (this.journal.isHistoricalRequest(input.requestId))
-      return this.failure('historical-request-id');
-    // One request fingerprint for the lookup and the commit: an identical retry returns the
-    // committed result, the same request id with other arguments is a conflict.
-    const fingerprint =
-      input.fingerprint ?? digest({ command: input.command, payload: input.payload });
-    const cached = this.journal.lookup(input.actorId, input.requestId);
-    if (cached !== undefined)
-      return cached.fingerprint === fingerprint
-        ? cached.result
-        : this.failure('request-id-conflict');
-    const commit = (capability: string, effects: OpenSocietyEffects, data: unknown) =>
-      this.systemCommit(input.actorId, input.requestId, capability, effects, data, fingerprint);
-    try {
-      const at = this.state.world.clock.now;
-      const ports = w1RealPorts({ skills: w1.skills, world: this.state.world });
-      if (input.command === 'start-process') {
-        const request = input.payload as ProcessCommand;
-        if (request === null || typeof request !== 'object' || request.type !== 'start-process')
-          return this.failure('w1-invalid-process-command');
-        if (request.actorId !== input.actorId) return this.failure('w1-actor-mismatch');
-        const result = handleAgentStartProcessCommand({
-          projection: this.state.world,
-          request,
-          requestId: `${input.requestId}:process`,
-          simulationId: this.manifest.simulationId,
-          nextSequence: this.state.worldSequence + 1,
-          at,
-          qualifications: ports.qualifications,
-          stationSlots: w1StationSlotsOf(this.townDefinition),
-          ...(ports.processSessions === undefined
-            ? {}
-            : { processSessions: ports.processSessions }),
-        });
-        if (!result.accepted) return this.failure(result.reason);
-        return commit(
-          'w1.start-process',
-          { worldEvents: result.events },
-          { events: result.events.map((event) => event.type) },
-        );
-      }
-      return this.failure('w1-unknown-command');
-    } catch (error) {
-      return this.failure(reasonOfError(error));
-    }
-  }
-  /**
-   * The W1 process checkpoint due at the step's end: process completion and the daily spoilage
-   * checkpoint. Committed first, so the order checkpoint after it reads the batches and stock it
-   * left (the advance loop applies each batch before building the next).
-   */
-  private w1ProcessEffects(
-    working: OpenSocietyState,
-    requestId: string,
-    ordinal: number,
-  ): OpenSocietyEffects {
-    const w1 = working.w1;
-    const processState = working.world.materials?.process;
-    if (w1 === undefined || processState === undefined) return {};
-    const at = working.world.clock.now;
-    if (at <= w1.lastSpoilageCheckpointAt) return {};
-    const ports = w1RealPorts({ skills: w1.skills, world: working.world });
-    const decision = decideProcess(processState, { type: 'advance-processes', at }, at, {
-      inventoryOf: (actorId) => working.world.agents[actorId]?.inventory ?? {},
-      present: (actorId, stationId) => working.world.agents[actorId]?.locationId === stationId,
-      skillTier: (actorId, industryTag) => ports.qualifications.tierFor(actorId, industryTag),
-      toolInPlace: (batchId, stationId, actorId) => {
-        const batch = processState.durableBatches[batchId];
-        return (
-          batch !== undefined &&
-          (batch.stationId === undefined || batch.stationId === stationId) &&
-          (batch.ownerId === actorId || (batch.leasedTo ?? []).includes(actorId))
-        );
-      },
-    });
-    if (!decision.accepted || decision.events.length === 0) return {};
-    return {
-      worldEvents: [
-        createEventEnvelope({
-          id: `${requestId}:process-checkpoint-${ordinal}`,
-          simulationId: this.manifest.simulationId,
-          type: 'ResidentMaterialsCommitted',
-          occurredAt: at,
-          sequence: working.worldSequence + 1,
-          payload: {
-            policyVersion: 'resident-materials-v2' as const,
-            events: [...decision.events],
-          },
-        }),
-      ],
-    };
   }
   /** Every definition-transfer boundary in `(from, now]`, each paid once, in order. */
   private w1TransferEffects(
@@ -1548,42 +1394,6 @@ export class OpenSocietyRuntime {
       this.residentDue?.touch(input.effects);
     }
     return committed;
-  }
-  registerConstructionSite(site: {
-    id: string;
-    parentLocationId: string;
-    usableFloorArea: number;
-    accessTravelMs: number;
-    sourceId: string;
-  }): OpenToolResult {
-    const requestId = `register-site-${digest(site).slice(0, 32)}`;
-    const cached = this.journal.lookup('system', requestId);
-    if (cached) return cached.result;
-    try {
-      const d = registerConstructionSiteEvent({
-        projection: this.state.world,
-        simulationId: this.manifest.simulationId,
-        requestId,
-        nextSequence: this.state.worldSequence + 1,
-        site: {
-          ...site,
-          source: 'authorized-extension',
-          revision: 1,
-          occupiedFloorArea: 0,
-          reservedFloorArea: 0,
-        },
-      });
-      if (!d.accepted) return this.failure(d.reason);
-      return this.systemCommit(
-        'system',
-        requestId,
-        'system.register-construction-site',
-        { worldEvents: d.events },
-        { siteId: site.id, sourceId: site.sourceId },
-      );
-    } catch (e) {
-      return this.failure(reasonOfError(e));
-    }
   }
   installCityApps(): OpenToolResult {
     const requestId = `install-${CITY_CHANNELS_VERSION}`;
@@ -2827,15 +2637,6 @@ export class OpenSocietyRuntime {
         target = handBack;
       let until = Math.min(
         target,
-        (working.world.materials
-          ? nextMaterialBoundary(working.world.materials, working.world.clock.now)
-          : undefined) ?? target,
-        (working.world.premises
-          ? nextConstructionBoundary(working.world.premises, working.world.clock.now)
-          : undefined) ?? target,
-        (working.world.premises
-          ? nextPremisesWearBoundary(working.world.premises, working.world.clock.now)
-          : undefined) ?? target,
         // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
         // (for example when a session starts part-way), so re-read it at every boundary.
         nextBodyBoundary(
@@ -2903,9 +2704,6 @@ export class OpenSocietyRuntime {
         }
         appendEffects({ worldEvents: stepped.step }, () => stepped.after);
       }
-      // W1 cadences, each built on the state the previous one committed: process completion and
-      // spoilage first, then the standing-order checkpoints, then the definition transfers.
-      appendEffects(this.w1ProcessEffects(working, requestId, events.length));
       appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
       // gen2 loan-due-settlement-v1: every bilateral loan settles at its due instants.
       // W3 cadences: one call point. Wave 0 returns nothing; a block fills its own entry.
@@ -4655,7 +4453,7 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (isServiceFeatureOperation(operation)) {
+    if (operation === RENT_A_PLACE) {
       const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
       if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
         return this.failure(refusal('feature-not-enabled'));
@@ -4663,7 +4461,7 @@ export class OpenSocietyRuntime {
         actorId,
         request.requestId,
         () =>
-          runServiceFeatureOperation(operation, {
+          rentPlace({
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,
@@ -4671,7 +4469,7 @@ export class OpenSocietyRuntime {
             actorId,
             requestId: request.requestId,
             payload,
-          }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
+          }),
         fingerprint,
       );
     }

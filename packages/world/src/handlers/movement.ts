@@ -1,4 +1,3 @@
-import { mayEnterWorldPremises } from '../premisesAccess';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import { assertAgentMoveToPayload, assertAgentObserveLocationPayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -74,8 +73,6 @@ export function handleAgentMoveToCommand(input: {
       `unknown target location ${payload.targetLocationId}`,
     );
   }
-  if (!mayEnterWorldPremises(input.projection, agent.agentId, payload.targetLocationId))
-    return rejectCommand(input, 'AgentMoveTo', 'premises-entry-not-authorized');
   if (agent.locationId === payload.targetLocationId) {
     return rejectCommand(input, 'AgentMoveTo', `agent already at ${payload.targetLocationId}`);
   }

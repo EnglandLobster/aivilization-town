@@ -1,6 +1,5 @@
 import type { WorldEvent } from './events';
-import type { PrincipalCollectivePort } from './principalCollectivePort';
-import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './projection';
+import { applyWorldEvent, type WorldProjection } from './projection';
 import {
   cowRecord,
   tableWrittenInPlace,
@@ -237,7 +236,6 @@ export class WorldEventBatch {
   #current: WorldProjection;
   #owned: WeakSet<object>;
   readonly #sharedOwned: boolean;
-  readonly #collective: PrincipalCollectivePort | undefined;
   readonly #draftUntilDone: boolean;
   /** This batch's own draft while one is in use (no commit draft was open when `apply` began). */
   #draft: ProjectionDraft | undefined;
@@ -249,12 +247,10 @@ export class WorldEventBatch {
    */
   constructor(
     projection: WorldProjection,
-    collective?: PrincipalCollectivePort,
     owned?: WeakSet<object>,
     options: { readonly draftUntilDone?: boolean; readonly declaredOnly?: boolean } = {},
   ) {
     this.#current = projection;
-    this.#collective = collective;
     this.#owned = owned ?? new WeakSet<object>();
     this.#sharedOwned = owned !== undefined;
     this.#draftUntilDone = options.draftUntilDone === true;
@@ -269,11 +265,7 @@ export class WorldEventBatch {
     const run = () => {
       for (const event of events)
         if (!(narrowable(event) && this.#applyNarrowed(event)))
-          this.#current = applyWorldEventWithPrincipalAuthority(
-            this.#current,
-            event,
-            this.#collective,
-          );
+          this.#current = applyWorldEvent(this.#current, event);
     };
     // An open commit draft already serves every event (and the narrowed writes below).
     if (this.#draft === undefined && hasProjectionDraft()) {
@@ -304,15 +296,13 @@ export class WorldEventBatch {
     try {
       // The view holds one resident's entries. A commit's full-table draft must not answer for
       // them, or the reducer would update the wrong object.
-      next = withoutProjectionDraft(() =>
-        applyWorldEventWithPrincipalAuthority(view, event, this.#collective),
-      );
+      next = withoutProjectionDraft(() => applyWorldEvent(view, event));
     } catch {
       return false;
     }
     if (!mergeable(passive.tables, view, next)) return false;
     // The full application, computed before the write-back may write owned tables in place.
-    const expected = shadow ? fullJson(this.#current, event, this.#collective) : undefined;
+    const expected = shadow ? fullJson(this.#current, event) : undefined;
     this.#current = this.#restore(passive.tables, this.#current, view, next) as WorldProjection;
     if (expected !== undefined && expected !== JSON.stringify(this.#current))
       throw new Error(`engine-shadow-diverged:${event.type}`);
@@ -363,30 +353,22 @@ export class WorldEventBatch {
  * applied twice.
  */
 const shadow = false;
-const fullJson = (
-  before: WorldProjection,
-  event: WorldEvent,
-  collective: PrincipalCollectivePort | undefined,
-) =>
-  JSON.stringify(
-    withoutProjectionDraft(() => applyWorldEventWithPrincipalAuthority(before, event, collective)),
-  );
+const fullJson = (before: WorldProjection, event: WorldEvent) =>
+  JSON.stringify(withoutProjectionDraft(() => applyWorldEvent(before, event)));
 
 /**
- * One event applied as `applyWorldEventWithPrincipalAuthority`, narrowed when E4 is in force and
+ * One event applied as `applyWorldEvent`, narrowed when E4 is in force and
  * the type is declared (inside an open commit draft, whose tables take the write-back).
  */
 export function applyWorldEventPrecisely(
   projection: WorldProjection,
   event: WorldEvent,
-  collective?: PrincipalCollectivePort,
 ): WorldProjection {
   // Only the declared types: a passive time event is narrowable inside a time step only (a sleep
   // a command starts also writes the activity reservations the time-step view leaves out).
   return precise.at(-1) === true && Object.hasOwn(RESIDENT_KEYED_EVENTS, event.type)
-    ? new WorldEventBatch(projection, collective, undefined, { declaredOnly: true }).apply([event])
-        .projection
-    : applyWorldEventWithPrincipalAuthority(projection, event, collective);
+    ? new WorldEventBatch(projection, undefined, { declaredOnly: true }).apply([event]).projection
+    : applyWorldEvent(projection, event);
 }
 
 /**

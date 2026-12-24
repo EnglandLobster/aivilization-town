@@ -1,10 +1,5 @@
 import { refusal } from '@aivilization/sim-core';
-import {
-  controlVersion,
-  personallyControls,
-  type ResourcePrincipal,
-} from '@aivilization/authority';
-import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
+import { personallyControls, type ResourcePrincipal } from '@aivilization/authority';
 import { documentKey } from '@aivilization/information';
 import { housingChoiceRevision, housingOccupancyRevision } from '@aivilization/society';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
@@ -24,8 +19,7 @@ type Args = Readonly<Record<string, unknown>>;
 /**
  * The current revision; false when the resource exists but is not the caller's own (the revision
  * stays theirs to give); undefined when it is missing or its feature is off, so the capability
- * reports that itself. A missing material resource reads as revision 0, so that the materials
- * domain names what is missing (as `stocks withdraw` always did).
+ * reports that itself.
  */
 type Lookup = (
   s: OpenSocietyState,
@@ -47,44 +41,9 @@ type CurrentRevision = {
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const has = <T>(record: Readonly<Record<string, T>> | undefined, id: string) =>
   record && Object.hasOwn(record, id) ? record[id] : undefined;
-/** Controlled by the caller in person (not through a collective, enterprise or public grant). */
-const mine = (controller: ResourcePrincipal | undefined, actorId: string) =>
-  controller?.kind === 'resident' && controller.id === actorId;
 const when = (yes: boolean | undefined, revision: number | undefined) =>
   revision === undefined ? undefined : yes ? revision : false;
 
-const ownStock: Lookup = (s, id, actorId) => {
-  const stock = has(s.world.materials?.stocks, id);
-  return stock ? when(personallyControls(stock, actorId), stock.revision) : 0;
-};
-const ownStockControl: Lookup = (s, id, actorId) => {
-  const stock = has(s.world.materials?.stocks, id);
-  return stock ? when(personallyControls(stock, actorId), stock.control.version) : 0;
-};
-/** A finite source is nobody's offer: its revision only tracks what is left. */
-const source: Lookup = (s, id) => {
-  const found = has(s.world.materials?.extraction?.sources, id);
-  if (!found) throw new ToolRefusal('material-source-not-found');
-  return found.revision;
-};
-const project = (s: OpenSocietyState, id: string) => has(s.world.premises?.projects, id);
-const listedConstruction: Lookup = (s, id, actorId) => {
-  const p = project(s, id);
-  return when(p?.workers.includes(actorId), p?.revision);
-};
-const ownConstruction: Lookup = (s, id, actorId) => {
-  const p = project(s, id);
-  return when(mine(p?.controller, actorId), p?.revision);
-};
-const building = (s: OpenSocietyState, id: string) => has(s.world.premises?.buildings, id);
-const ownBuilding: Lookup = (s, id, actorId) => {
-  const b = building(s, id);
-  return when(mine(b?.control.controller, actorId), b?.revision);
-};
-const ownBuildingControl: Lookup = (s, id, actorId) => {
-  const b = building(s, id);
-  return when(mine(b?.control.controller, actorId), b?.control.version);
-};
 const ownDocument: Lookup = (s, path, actorId, args) => {
   const d = has(s.information.documents, documentKey(str(args.spaceId), path));
   return when(d?.authorId === actorId, d?.revision);
@@ -92,10 +51,6 @@ const ownDocument: Lookup = (s, path, actorId, args) => {
 const ownOffer: Lookup = (s, id, actorId) => {
   const o = has(s.world.residentCommerce?.offers, id);
   return when(o?.sellerId === actorId, o?.revision);
-};
-const ownPaymentRequest: Lookup = (s, id, actorId) => {
-  const r = has(s.world.residentCommerce?.requests, id);
-  return when(r?.requesterId === actorId, r?.revision);
 };
 const ownSession = <T extends { readonly actorId: string; readonly revision: number }>(
   sessions: Readonly<Record<string, T>> | undefined,
@@ -127,15 +82,6 @@ const entry = (by: string | undefined, own: string, lookup: Lookup): CurrentRevi
   own,
   lookup,
 });
-const stock = (by: string) => entry(by, 'stock', ownStock);
-const stockHandover = {
-  expectedRevision: stock('id'),
-  expectedControlVersion: entry('id', 'stock', ownStockControl),
-};
-const buildingHandover = {
-  expectedRevision: entry('id', 'building', ownBuilding),
-  expectedControlVersion: entry('id', 'building', ownBuildingControl),
-};
 const revision = (by: string, own: string, lookup: Lookup) => ({
   expectedRevision: entry(by, own, lookup),
 });
@@ -152,24 +98,10 @@ const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, Current
         : undefined,
     ),
   },
-  'stocks.settle': { expectedRevision: stock('id') },
-  'stocks.close': { expectedRevision: stock('id') },
-  'stocks.cancel-offer': stockHandover,
-  'construction.leave': revision(
-    'id',
-    'work on construction you are listed on',
-    listedConstruction,
-  ),
-  'construction.cancel': revision('id', 'construction', ownConstruction),
-  'construction.finish': revision('id', 'construction', ownConstruction),
-  'premises.close': revision('id', 'building', ownBuilding),
-  'premises.reopen': revision('id', 'building', ownBuilding),
-  'premises.cancel-offer': buildingHandover,
   'files.update': revision('path', 'document', ownDocument),
   'files.delete': revision('path', 'document', ownDocument),
   'offers.withdraw': revision('id', 'offer', ownOffer),
   'offers.reprice': revision('id', 'offer', ownOffer),
-  'payments.cancel': revision('id', 'payment request', ownPaymentRequest),
   'world.stop_rest': revision('id', 'rest', ownRest),
   'world.stop_study': revision('id', 'study session', ownStudy),
   'world.stop_work': revision('id', 'work session', ownLabor),

@@ -140,7 +140,6 @@ const G2_OFFICES = [
       'set-relief',
       'set-subsidy',
       'set-sector-tax',
-      'set-commons-rules',
       'set-town-rule',
       'set-state-owned',
       'set-bank',

@@ -11,7 +11,6 @@
  */
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { PropertySharesChangedPayload } from './w3PropertyEvents';
-import { emptyFormatLedger, withFranchiseRoyalty } from '@aivilization/knowledge';
 import { constructionLedgerConserves } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
@@ -31,20 +30,17 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
-  adjustAgentInventory,
   applyW3PropertyTransfer,
   w3PropertyStateOf,
   writeW3PropertyProjection,
   type W3PropertyState,
 } from './w3PropertyApplierState';
 import type {
-  CompositeProducedPayload,
   ConstructionCompletedPayload,
   ConstructionSite,
   ConstructionStalledPayload,
   ConstructionStartedPayload,
   ConstructionTakenOverPayload,
-  FranchiseRoyaltyPaidPayload,
   W3DevelopmentPermitDecidedPayload,
   W3LandGrantedPayload,
   W3PropertyRegisteredPayload,
@@ -65,11 +61,6 @@ const withTransaction = (
   transaction === undefined
     ? projection
     : applyW3PropertyTransfer(projection, transaction, eventType);
-
-const sumGoods = (goods: Readonly<Record<string, number>>, sign: 1 | -1) =>
-  Object.fromEntries(
-    Object.entries(goods).map(([commodity, quantity]) => [commodity, sign * quantity]),
-  );
 
 function applyConstructionCompleted(
   projection: WorldProjection,
@@ -188,31 +179,8 @@ export function applyW3PropertyEvent(
   const type = event.type as string;
   const payload = event.payload as unknown;
   switch (type) {
-    case 'CompositeProduced': {
-      const p = payload as CompositeProducedPayload;
-      let next = adjustAgentInventory(projection, p.producerId, sumGoods(p.inputs, -1), type);
-      next = adjustAgentInventory(next, p.producerId, { [p.outputCommodity]: p.quantity }, type);
-      return update(next, (state) => {
-        const runs = state.production?.runs ?? {};
-        if (runs[p.runId] !== undefined) throw new Error(`composite-run-duplicate:${p.runId}`);
-        return { ...state, production: { runs: { ...runs, [p.runId]: p } } };
-      });
-    }
     case 'PatentRoyaltyPaid':
       return projection;
-    case 'FranchiseRoyaltyPaid': {
-      const p = payload as FranchiseRoyaltyPaidPayload;
-      const next = update(projection, (state) => ({
-        ...state,
-        formats: withFranchiseRoyalty(
-          state.formats ?? emptyFormatLedger(),
-          p.agreementId,
-          p.sales,
-          p.royalty,
-        ),
-      }));
-      return withTransaction(next, p.transaction, type);
-    }
     // --- permits and construction ----------------------------------------------------------------
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {

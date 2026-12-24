@@ -178,9 +178,6 @@ importers:
       '@aivilization/information':
         specifier: workspace:*
         version: link:../../packages/information
-      '@aivilization/knowledge':
-        specifier: workspace:*
-        version: link:../../packages/knowledge
       '@aivilization/materials':
         specifier: workspace:*
         version: link:../../packages/materials
@@ -332,15 +329,6 @@ importers:
         specifier: workspace:*
         version: link:../sim-core
 
-  packages/knowledge:
-    dependencies:
-      '@aivilization/authority':
-        specifier: workspace:*
-        version: link:../authority
-      '@aivilization/sim-core':
-        specifier: workspace:*
-        version: link:../sim-core
-
   packages/llm:
     dependencies:
       '@aivilization/sim-core':
@@ -438,9 +426,6 @@ importers:
       '@aivilization/industry':
         specifier: workspace:*
         version: link:../industry
-      '@aivilization/knowledge':
-        specifier: workspace:*
-        version: link:../knowledge
       '@aivilization/materials':
         specifier: workspace:*
         version: link:../materials

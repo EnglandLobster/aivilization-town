@@ -1,8 +1,6 @@
 import { pageItems, ToolRefusal } from './arguments';
-import { ownProductiveLaborRecords, productiveLaborDetails } from './productiveLaborContext';
 import { publicLaborDetails, activePublicLaborContext } from './publicLaborContext';
 import type { WorldProjection } from '@aivilization/world';
-import { activeProductiveLaborContext } from './productiveLaborContext';
 /** Own work/creditor facts only; the employer's other employees and their finances stay out of this preview. */
 export function ownLaborContext(world: WorldProjection, actorId: string) {
   const state = world.residentLabor;
@@ -32,9 +30,7 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
           earned: claim?.earnedCents ?? 0,
           paidGross: claim?.paidCents ?? 0,
         }
-      : (activePublicLaborContext(world, actorId) ??
-        activeProductiveLaborContext(world, actorId) ??
-        null),
+      : (activePublicLaborContext(world, actorId) ?? null),
     ownUnpaid: unpaidCents,
   };
 }
@@ -58,8 +54,6 @@ export function readOwnLabor(
       };
     const publicWork = publicLaborDetails(world, id);
     if (publicWork?.session.actorId === actorId) return publicWork;
-    const productive = productiveLaborDetails(world, id);
-    if (productive?.source.actorId === actorId) return productive;
     throw new ToolRefusal('own-labor-not-found');
   }
   const entries = [
@@ -74,18 +68,6 @@ export function readOwnLabor(
         enterpriseId: s.enterpriseId,
         sourceKind: 'enterprise-work',
       })),
-    ...ownProductiveLaborRecords(world, actorId).map((c) => {
-      const claim = world.enterprises[c.enterpriseId]!.earnedPayroll!.claims[c.id]!;
-      return {
-        id: c.id,
-        revision: claim.revision,
-        startedAt: c.startedAt,
-        status: claim.status,
-        elapsedMs: claim.elapsedMs,
-        enterpriseId: c.enterpriseId,
-        sourceKind: 'source-work',
-      };
-    }),
     ...Object.values(world.publicLabor?.process.sessions ?? {})
       .filter((s) => s.actorId === actorId)
       .map((s) => ({

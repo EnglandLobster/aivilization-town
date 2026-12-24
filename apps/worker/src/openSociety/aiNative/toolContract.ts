@@ -836,13 +836,13 @@ export const TOWN_TOOLS = [
   {
     name: 'respond_agreement',
     description:
-      'Answer an agreement offered to you (A12), or act on one obligation in it (A12.2) or on a service order.',
+      'Answer an agreement offered to you (A12), or act on one obligation in it (A12.2).',
     parameters: {
       type: 'object',
       properties: {
         ref_id: {
           type: 'string',
-          description: 'A12, A12.2 or a service order ID',
+          description: 'A12 or A12.2',
         },
         answer: {
           type: 'string',
@@ -856,12 +856,9 @@ export const TOWN_TOOLS = [
             'extend',
             'assign',
             'enforce',
-            'start',
-            'complete',
-            'dispute',
           ],
           description:
-            'accept/decline an offer; withdraw your own; pay (or hand over) what you owe; confirm they did it, which pays them; forgive, extend, assign or enforce what they owe you; start, complete or dispute a service order',
+            'accept/decline an offer; withdraw your own; pay (or hand over) what you owe; confirm they did it, which pays them; forgive, extend, assign or enforce what they owe you',
         },
         due_time: { type: 'string', description: 'New due time (extend)' },
         to_person: { ...PERSON, description: 'Who takes the claim over (assign)' },
@@ -1337,9 +1334,6 @@ export const TOOL_ACTIONS: ActionTable = {
       extend: { required: ['ref_id', 'due_time'] },
       assign: { required: ['ref_id', 'to_person'] },
       enforce: { required: ['ref_id'] },
-      start: { required: ['ref_id'] },
-      complete: { required: ['ref_id'] },
-      dispute: { required: ['ref_id'] },
     },
   },
   build_on_land: {

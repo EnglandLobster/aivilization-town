@@ -11,11 +11,6 @@
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction, DistrictSeriesPublication } from '@aivilization/economy';
 import type {
-  CompositeInventionSpec,
-  FormatTemplate,
-  FranchiseAgreement,
-} from '@aivilization/knowledge';
-import type {
   DevelopmentPermit,
   FieldDiffusionTerms,
   LandGrant,

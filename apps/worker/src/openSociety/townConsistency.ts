@@ -6,15 +6,12 @@ import {
   publicOfficesGrant,
   publicOfficesPolicy,
 } from '@aivilization/governance';
-import { materialsPolicyOf } from './materialPolicy';
-import { assertResourcePrincipalPolicy } from '@aivilization/authority';
 import {
   PUBLIC_GOVERNANCE_POLICY,
   assertPublicGrant,
   assertPublicProcedure,
   publicEqual,
 } from '@aivilization/governance';
-import { MATERIAL_EXTRACTION_POLICY } from '@aivilization/materials';
 import { TOWN_LOGISTICS_POLICY } from '@aivilization/society';
 import {
   assertHousingChoiceState,
@@ -33,7 +30,6 @@ import {
 } from '@aivilization/society';
 import {
   assertEducationAuthorityState,
-  assertResidentExtractionCompatibility,
   assertResidentLaborConfiguration,
   assertResidentRestTimeCompatibility,
   assertResidentStudyConfiguration,
@@ -94,11 +90,6 @@ export function assertTownConsistency(
     residentCommerce: !!world.residentCommerce,
   }))
     requireFeatureTerms(definition, key);
-  if (world.materials?.extraction) {
-    assertResidentExtractionCompatibility(world, policies);
-    if (!publicEqual(world.materials.extraction.policy, MATERIAL_EXTRACTION_POLICY))
-      throw Error('unsupported-material-extraction-policy');
-  }
   const grant = world.publicGovernance?.authority.grant;
   if (!!world.publicEmployment !== !!grant?.employment)
     throw Error('inconsistent-public-employment-state');
@@ -116,8 +107,6 @@ export function assertTownConsistency(
     const goods = requireGoodsCatalog(policies);
     for (const r of world.publicHousing.revisions) assertPublicHousingTermsForTown(r.terms, goods);
   }
-  if (!!world.materials?.resourcePrincipals !== !!grant?.resourceCustody)
-    throw Error('inconsistent-resource-principals-state');
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
   // Scaled institutions (scale track S3): the recorded policy and grant are the ones the town's
   // definition gives (v1 without its scale entry), and the terms in force are within them.
@@ -147,20 +136,6 @@ export function assertTownConsistency(
       throw Error('inconsistent-public-offices-grant');
     assertPublicOffices(offices.offices, policy);
   }
-  if (world.materials) {
-    const caps = materialsPolicyOf(definition);
-    if (
-      world.materials.policy.maxStocks !== caps.maxStocks ||
-      world.materials.policy.maxJobs !== caps.maxJobs
-    )
-      throw Error('inconsistent-materials-caps');
-  }
-  if (!!world.premises?.resourcePrincipals !== !!grant?.construction)
-    throw Error('inconsistent-premises-principals-state');
-  if (world.premises?.resourcePrincipals && !world.materials?.resourcePrincipals)
-    throw Error('premises-principals-require-material-principals');
-  if (world.materials?.resourcePrincipals)
-    assertResourcePrincipalPolicy(world.materials.resourcePrincipals);
   if (world.physicalHousingRest) assertPhysicalHousingRestPolicy(world.physicalHousingRest);
   if (world.openLabor) assertOpenLaborPolicy(world.openLabor);
   if (world.housingOccupancy) assertHousingOccupancyState(world.housingOccupancy);

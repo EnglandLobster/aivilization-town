@@ -1,12 +1,10 @@
 import {
   compareReviews,
   factKey,
-  replyOf,
   type AttestedReview,
   type ReviewBandCounts,
   type ReviewStarBand,
 } from '@aivilization/information';
-import type { MarketReview } from '@aivilization/commerce';
 import { numberArg, stringArg, ToolRefusal } from '../arguments';
 import {
   FACT_REF_KINDS,
@@ -17,16 +15,11 @@ import {
 import { resolveReviewFact } from '../facts/factResolvers';
 import type { OpenSocietyState } from '../types';
 
-/**
- * The read-only bridge between `attested-reviews-v1` and the older `market-street-v1` reviews.
- * Legacy reviews stay exactly where commerce put them; they are never copied into the unified
- * store. Both families are rendered in one deterministic list (newest first, then review number),
- * and only the counts at each star level are ever aggregated.
- */
+/** Reviews as they are read: newest first, and how many gave each number of stars. */
 
 export type ReviewEntry = {
   readonly id: string;
-  readonly source: 'attested-reviews-v1' | 'market-street-v1';
+  readonly source: 'attested-reviews-v1';
   readonly fact: FactRefPublicProjection;
   readonly authorId: string;
   readonly subjectId: string;
@@ -34,13 +27,6 @@ export type ReviewEntry = {
   readonly revision: number;
   readonly content: string;
   readonly stars?: ReviewStarBand;
-  readonly reply: {
-    readonly authorId: string;
-    readonly at: number;
-    readonly revision: number;
-    readonly content: string;
-  } | null;
-  readonly legacy?: true;
 };
 
 function emptyFact(fact: FactRef, at: number): FactRefPublicProjection {
@@ -53,7 +39,6 @@ function attestedEntry(
   viewerId: string,
 ): ReviewEntry {
   const resolution = resolveReviewFact(state, review.fact, viewerId);
-  const reply = state.reviews ? replyOf(state.reviews, review.id) : undefined;
   return {
     id: review.id,
     source: 'attested-reviews-v1',
@@ -64,54 +49,6 @@ function attestedEntry(
     revision: review.revision,
     content: review.text,
     ...(review.stars === undefined ? {} : { stars: review.stars }),
-    reply: reply
-      ? {
-          authorId: reply.authorId,
-          at: reply.at,
-          revision: reply.revision,
-          content: reply.text,
-        }
-      : null,
-  };
-}
-
-function legacyEntry(state: OpenSocietyState, review: MarketReview, viewerId: string): ReviewEntry {
-  const fact: FactRef = { kind: 'order', sourceId: review.orderId };
-  const resolution = resolveReviewFact(state, fact, viewerId);
-  const parties = [
-    { role: 'buyer', residentId: review.reviewerId },
-    { role: 'seller', residentId: review.sellerId },
-  ];
-  return {
-    id: review.id,
-    source: 'market-street-v1',
-    fact: resolution
-      ? projectFactRef(resolution, viewerId)
-      : {
-          kind: 'order',
-          sourceId: review.orderId,
-          parties,
-          occurredAt: review.at,
-          fields:
-            viewerId === review.reviewerId || viewerId === review.sellerId
-              ? { status: 'completed' }
-              : {},
-        },
-    authorId: review.reviewerId,
-    subjectId: review.sellerId,
-    at: review.at,
-    revision: 1,
-    content: review.content,
-    ...(review.stars === undefined ? {} : { stars: review.stars }),
-    reply: review.reply
-      ? {
-          authorId: review.sellerId,
-          at: review.reply.at,
-          revision: 1,
-          content: review.reply.content,
-        }
-      : null,
-    legacy: true,
   };
 }
 
@@ -119,10 +56,7 @@ export function reviewEntries(state: OpenSocietyState, viewerId: string): readon
   const attested = Object.values(state.reviews?.reviews ?? {}).map((review) =>
     attestedEntry(state, review, viewerId),
   );
-  const legacy = Object.values(state.world.residentCommerce?.market?.reviews ?? {}).map((review) =>
-    legacyEntry(state, review, viewerId),
-  );
-  return [...attested, ...legacy].sort(compareReviews);
+  return [...attested].sort(compareReviews);
 }
 
 export function bandCountsOf(entries: readonly ReviewEntry[]): ReviewBandCounts {
@@ -187,8 +121,8 @@ export function reviewList(
   return {
     ...pageResult,
     bandCounts: bandCountsOf(entries),
-    source: 'attested-reviews-v1-and-legacy-market-street-v1-read-only',
-    note: 'One record per fact and author; the same record appears in every app with the same id and revision. Legacy market-street-v1 reviews are shown as they were recorded and are not copied. Stars are the authors’ own; only per-level counts are shown. Nothing is averaged, scored, ranked or recommended. A non-party’s fact projection carries no amount, price, wage, illness or private text.',
+    source: 'attested-reviews-v1',
+    note: 'One record per fact and author; the same record appears in every app with the same id and revision. Stars are the authors’ own; only per-level counts are shown. Nothing is averaged, scored, ranked or recommended. A non-party’s fact projection carries no amount, price, wage, illness or private text.',
   };
 }
 

@@ -1,13 +1,8 @@
 import { estateTitleFacts } from './residentEstateTitles';
 import {
   effectiveController,
-  inheritPrincipalControl,
-  initialResourceControl,
-  resourcePrincipalSnapshot,
-  sameResourceControl,
   ESTATE_SETTLEMENT_SOURCE_VERSION,
   type EstateSettlementSource,
-  type PrincipalControlChanged,
   type ResourcePrincipal,
 } from '@aivilization/authority';
 import {
@@ -45,12 +40,7 @@ import {
   type EnterpriseDomainEvent,
   type EnterpriseState,
 } from '@aivilization/enterprise';
-import {
-  applyEstateMaterialEvent,
-  applyMaterialCommit,
-  type MaterialEvent,
-  type MaterialStock,
-} from '@aivilization/materials';
+import { applyEstateMaterialEvent } from '@aivilization/materials';
 import {
   asAgentId,
   asLoanId,
@@ -60,8 +50,7 @@ import {
 } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, type WorldProjection } from './projection';
-import { settleDepartedProductiveWageEvent } from './productiveWages';
-import { applyPrincipalResourceControlEffects } from './resourcePrincipalControlEffects';
+import { readStateOwnedState } from './stateOwned';
 import { residentLaborCommit } from './residentLabor';
 import {
   planHouseholdEstateCash,
@@ -71,9 +60,9 @@ import {
 /**
  * resident-vitality-v1: what a resident who has just died, or left for good (`townDeparture.ts`),
  * had is settled in the same commit by one public rule, so nothing they owned, controlled or were
- * party to is locked. Whoever left takes the rest along; the dead leave it to the public. First what has a counterparty closes; then everything left passes to the public: cash to
- * the treasury, goods into one public stock at the place they were, and control of the stocks and
- * buildings they controlled to the public controller that public governance manages.
+ * party to is locked. Whoever left takes the rest along; the dead leave
+ * it to their heirs, and what has no heir to the public: cash to the treasury, goods to a firm the
+ * town runs, whose manager uses or sells them (a town without one clears them away).
  */
 const VERSION = 'resident-vitality-v1' as const;
 type Context = {
@@ -86,10 +75,10 @@ type Context = {
 /** Where money or goods are held. `estate` is the settling resident's estate custody. */
 export type EstateHolder =
   | {
-      readonly kind: 'resident' | 'estate' | 'enterprise' | 'stock' | 'parcel';
+      readonly kind: 'resident' | 'estate' | 'enterprise' | 'parcel';
       readonly id: string;
     }
-  /** `outside`: with somebody who left, and took what was theirs along. */
+  /** `outside`: gone from the town, with somebody who left or cleared away. */
   | { readonly kind: 'escrow' | 'bank' | 'treasury' | 'outside' };
 export type EstateCashMove = {
   readonly from: EstateHolder;
@@ -118,8 +107,6 @@ export type ResidentEstateSettledPayload = {
   readonly policyVersion: typeof VERSION;
   readonly residentId: string;
   readonly populationEventId: string;
-  /** The public principal that receives control (public governance's jurisdiction). */
-  readonly publicId: string;
   readonly commerce: readonly CommerceEvent[];
   readonly bank: readonly CreditEvent[];
   readonly wageWriteOffs: readonly {
@@ -128,10 +115,6 @@ export type ResidentEstateSettledPayload = {
   }[];
   /** Enterprises the dead resident founded and wholly owned, closed with their estate. */
   readonly closedEnterprises: readonly string[];
-  /** The public stock made for the estate's goods at the place they were (none without goods). */
-  readonly stocks: readonly MaterialStock[];
-  /** Control of stocks and buildings passing to the public. */
-  readonly control: readonly PrincipalControlChanged[];
   readonly cash: readonly EstateCashMove[];
   readonly goods: readonly EstateGoodsMove[];
   /** The money somebody who left took out of the town. */
@@ -174,7 +157,7 @@ const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind
  *    creditor's recorded loss;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
  *    its cash and goods join the estate (any other enterprise is kept, and reported);
- * 4. the rest passes to the public, or leaves with whoever left.
+ * 4. the rest passes to the heirs, else to the public, or leaves with whoever left.
  *
  * Money and goods are only moved; the totals and the money supply are asserted unchanged.
  */
@@ -216,14 +199,6 @@ export function prepareResidentEstateSettlement(
       };
       if (w.residentLabor?.process.sessions[c.id])
         append(residentLaborCommit({ ...context, actorId: 'system', sessionId: c.id, pay: true }));
-      else if (w.productiveEmployment?.claims[c.id])
-        append(
-          settleDepartedProductiveWageEvent({
-            ...context,
-            id: c.id,
-            expectedRevision: enterprise.earnedPayroll!.claims[c.id]!.revision,
-          }),
-        );
     }
   const settled = settlementPayload(w, id, exit.populationEventId, input.householdSuccession);
   append(
@@ -601,127 +576,27 @@ function settlementPayload(
     estateCash = 0;
   } else if (estateCash > 0)
     cash.push({ from: estate, to: { kind: 'treasury' }, amount: estateCash, reason: 'escheat' });
-  const publicId = w.publicGovernance?.authority.grant.id ?? 'town';
-  const publicPrincipal: ResourcePrincipal = { kind: 'public', id: publicId };
-  const publicCanControl =
-    !!w.publicGovernance?.authority.grant.resourceCustody &&
-    w.publicGovernance.authority.grant.id === publicId;
-  const source: EstateSettlementSource = {
-    kind: 'estate',
-    policyVersion: ESTATE_SETTLEMENT_SOURCE_VERSION,
-    residentId: id,
-    populationEventId,
-    settledAt: at,
-  };
-  const stocks: MaterialStock[] = [];
-  const control: PrincipalControlChanged[] = [];
-  const left = Object.fromEntries(Object.entries(estateGoods).filter(([, q]) => q > 0));
-  const location = custody.locationId ?? Object.keys(w.locations).sort(cmp)[0];
-  if (Object.keys(left).length) {
-    if (!w.materials || !location) throw Error('resident-estate-goods-need-materials');
-    {
-      // Made in the dead resident's name (the only way a stock begins) and passed with the rest.
-      const stock: MaterialStock = {
-        id: `estate-${record.cashAccountId.slice('estate-'.length)}`,
-        ownerId: id,
-        control: initialResourceControl(id, at, w.materials.policy.control),
-        title: `Estate of ${id}`,
-        locationId: location,
-        contributors: [id],
-        readers: [id],
-        inventory: left,
-        status: 'open',
-        revision: 1,
-        at,
-      };
-      stocks.push(stock);
-      for (const [commodity, quantity] of Object.entries(left).sort(([a], [b]) => cmp(a, b)))
-        goods.push({
-          from: estate,
-          to: { kind: 'stock', id: stock.id },
-          commodity,
-          quantity,
-          reason: 'escheat',
-        });
-      if (!w.materials.resourcePrincipals || !publicCanControl)
-        kept.push({ kind: 'stock', id: stock.id, reason: 'public-cannot-control-stocks' });
-      else
-        control.push(
-          inheritPrincipalControl({
-            snapshot: resourcePrincipalSnapshot(stock),
-            resourceKind: 'stock',
-            resourceId: stock.id,
-            resourceRevision: 1,
-            target: publicPrincipal,
-            source,
-          }),
-        );
-    }
-  }
-  // Control of what the dead resident (or an enterprise closing with them) controlled.
-  const from = (p: ResourcePrincipal) =>
-    (p.kind === 'resident' && p.id === id) || (p.kind === 'enterprise' && closing.includes(p.id));
-  for (const s of Object.values(w.materials?.stocks ?? {}).sort((a, b) => cmp(a.id, b.id))) {
-    if (s.status === 'closed' || !from(effectiveController(s))) continue;
-    const reason =
-      !w.materials?.resourcePrincipals || !publicCanControl
-        ? 'public-cannot-control-stocks'
-        : undefined;
-    if (reason) kept.push({ kind: 'stock', id: s.id, reason });
-    else
-      control.push(
-        inheritPrincipalControl({
-          snapshot: resourcePrincipalSnapshot(s),
-          resourceKind: 'stock',
-          resourceId: s.id,
-          resourceRevision: s.revision,
-          target: publicPrincipal,
-          source,
-        }),
-      );
-  }
-  for (const b of Object.values(w.premises?.buildings ?? {}).sort((x, y) => cmp(x.id, y.id))) {
-    if ((b.status === 'demolished' && b.footprintReleased) || !from(effectiveController(b)))
-      continue;
-    const reason =
-      !w.premises?.resourcePrincipals || !publicCanControl
-        ? 'public-cannot-control-buildings'
-        : Object.values(w.premises.projects).some(
-              (p) => p.buildingId === b.id && p.status === 'open',
-            )
-          ? 'premises-construction-in-progress'
-          : undefined;
-    if (reason) kept.push({ kind: 'premises', id: b.id, reason });
-    else
-      control.push(
-        inheritPrincipalControl({
-          snapshot: resourcePrincipalSnapshot(b),
-          resourceKind: 'premises',
-          resourceId: b.id,
-          resourceRevision: b.revision,
-          target: publicPrincipal,
-          source,
-        }),
-      );
-  }
-  for (const p of Object.values(w.premises?.projects ?? {}).sort((a, b) => cmp(a.id, b.id)))
-    if (p.status === 'open' && from(p.controller))
-      kept.push({
-        kind: 'construction-project',
-        id: p.id,
-        reason: 'open-project-keeps-its-controller',
+  // Goods nobody inherits.
+  const townFirm = Object.keys(readStateOwnedState(w)?.enterprises ?? {})
+    .sort(cmp)
+    .find((firmId) => w.enterprises[firmId]?.status === 'active');
+  for (const [commodity, quantity] of Object.entries(estateGoods).sort(([a], [b]) => cmp(a, b)))
+    if (quantity > 0)
+      goods.push({
+        from: estate,
+        to: townFirm === undefined ? { kind: 'outside' } : { kind: 'enterprise', id: townFirm },
+        commodity,
+        quantity,
+        reason: 'escheat',
       });
   return {
     policyVersion: VERSION,
     residentId: id,
     populationEventId,
-    publicId,
     commerce: [...commerce.events, ...enterpriseCommerceEvents],
     bank,
     wageWriteOffs,
     closedEnterprises: closing,
-    stocks,
-    control,
     cash,
     goods,
     ...(takenOut === undefined ? {} : { takenOut }),
@@ -735,29 +610,9 @@ function enterpriseClosureBlocker(
   w: WorldProjection,
   enterprise: EnterpriseState,
 ): string | undefined {
-  if (enterprise.control) return 'enterprise-under-explicit-management';
   if (enterprise.employeeAgentIds.length) return 'enterprise-has-employees';
   if (hasProtectedEarnedLabor(enterprise)) return 'enterprise-earned-wages-unpaid';
-  if (hasOpenEnterpriseObligations(w, enterprise.enterpriseId))
-    return 'enterprise-resource-obligations-open';
   return undefined;
-}
-function hasOpenEnterpriseObligations(w: WorldProjection, enterpriseId: string) {
-  return (
-    Object.values(w.materials?.reservations?.records ?? {}).some(
-      (r) =>
-        r.principalVersion === 'resource-principals-v2' &&
-        r.status !== 'settled' &&
-        r.beneficiary.kind === 'enterprise' &&
-        r.beneficiary.id === enterpriseId,
-    ) ||
-    Object.values(w.premises?.projects ?? {}).some(
-      (p) =>
-        p.status === 'open' &&
-        p.controller.kind === 'enterprise' &&
-        p.controller.id === enterpriseId,
-    )
-  );
 }
 
 // ------------------------------------------------------------------------------------- replay
@@ -948,9 +803,7 @@ export function applyResidentEstateProjection(
             ? [ev.offer.sellerId]
             : ev.type === 'DepositChanged'
               ? [ev.deposit.payerId, ev.deposit.beneficiaryId]
-              : ev.type === 'PaymentRequestChanged'
-                ? [ev.request.requesterId, ...ev.request.payers]
-                : [];
+              : [];
       const sellerEnterprise =
         ev.type === 'OrderChanged'
           ? ev.order.sellerAccount?.id
@@ -1071,13 +924,7 @@ export function applyResidentEstateProjection(
   // 3. Enterprises closing with the estate: everything they hold leaves with the recorded moves.
   for (const enterpriseId of expectedClosedEnterpriseIds) {
     const e = next.enterprises[enterpriseId];
-    if (
-      !e ||
-      e.ownerAgentId !== id ||
-      e.control ||
-      e.status === 'closed' ||
-      e.employeeAgentIds.length
-    )
+    if (!e || e.ownerAgentId !== id || e.status === 'closed' || e.employeeAgentIds.length)
       fail('estate-enterprise-closure-source-mismatch');
     const expectedParcels = Object.values(w.residentLogistics?.parcels ?? {})
       .filter(
@@ -1115,7 +962,7 @@ export function applyResidentEstateProjection(
   let treasury = next.treasury;
   const takenAlong = cashDelta.get('outside') ?? 0;
   if (
-    ((takenAlong !== 0 || goodsDelta.has('outside')) && record.cause !== 'emigration') ||
+    (takenAlong !== 0 && record.cause !== 'emigration') ||
     !near(-takenAlong, p.takenOut === undefined ? 0 : calculateCirculatingMoneyDelta(p.takenOut))
   )
     fail('estate-taken-out-mismatch');
@@ -1162,7 +1009,6 @@ export function applyResidentEstateProjection(
     received: p.cash.filter((m) => m.to.kind === 'estate').reduce((n, m) => n + m.amount, 0),
     paid: p.cash.filter((m) => m.from.kind === 'estate').reduce((n, m) => n + m.amount, 0),
   });
-  const created = new Map(p.stocks.map((s) => [s.id, s]));
   for (const [key, delta] of goodsDelta) {
     const [kind, ...rest] = key.split(':');
     const hid = rest.join(':');
@@ -1192,9 +1038,6 @@ export function applyResidentEstateProjection(
         inventory[k] = (inventory[k] ?? 0) + q;
       }
       agents[hid] = { ...a, inventory };
-    } else if (kind === 'stock') {
-      const s = created.get(hid) ?? fail('estate-goods-stock-not-made-by-the-estate');
-      if (!sameBag(delta, s.inventory)) fail('estate-stock-goods-mismatch');
     } else fail('estate-goods-holder-unsupported');
   }
   const bag = (to: boolean) =>
@@ -1218,62 +1061,12 @@ export function applyResidentEstateProjection(
     moneySupply: next.moneySupply - takenAlong,
     residentExits: { ...exits, cash, materials },
   };
-  // 4. The public stock for the goods, made in the dead resident's name; then control passes.
-  for (const s of p.stocks) {
-    if (
-      !next.materials ||
-      next.materials.stocks[s.id] ||
-      s.ownerId !== id ||
-      s.revision !== 1 ||
-      s.at !== at ||
-      s.status !== 'open' ||
-      s.control.policyVersion === 'resource-principals-v2' ||
-      !sameResourceControl(s.control, initialResourceControl(id, at, next.materials.policy.control))
-    )
-      fail('estate-stock-source-mismatch');
-    const events: MaterialEvent[] = [
-      { type: 'MaterialStockChanged', stock: s },
-      {
-        type: 'MaterialReceiptRecorded',
-        receipt: {
-          id: `${s.id}:estate`,
-          actorId: 'system',
-          at,
-          operation: 'estate-settlement',
-          stockId: s.id,
-          transfers: [
-            { from: { kind: 'resident', id }, to: { kind: 'stock', id: s.id }, items: s.inventory },
-          ],
-          conversions: [],
-          efforts: [],
-        },
-      },
-    ];
-    next = { ...next, materials: applyMaterialCommit(next.materials, events).state };
-  }
-  for (const change of p.control) {
-    const auth = change.control.authorization;
-    if (
-      change.request.command.type !== 'inherit' ||
-      change.request.command.target.kind !== 'public' ||
-      change.request.command.target.id !== p.publicId ||
-      auth.source.kind !== 'estate' ||
-      auth.source.residentId !== id ||
-      auth.source.populationEventId !== p.populationEventId ||
-      !(
-        (auth.principal.kind === 'resident' && auth.principal.id === id) ||
-        (auth.principal.kind === 'enterprise' && closing.has(auth.principal.id))
-      )
-    )
-      fail('estate-control-source-mismatch');
-    next = applyPrincipalResourceControlEffects(next, change);
-  }
   return next;
 }
 
 /**
- * Money and goods held anywhere (residents, enterprises, treasury, bank, commerce escrow, common
- * accounts, estate custody, stocks) add up to the same totals, and so does the money supply, but
+ * Money and goods held anywhere (residents, enterprises, treasury, bank, commerce escrow, estate
+ * custody) add up to the same totals, and so does the money supply, but
  * for exactly what somebody who left took along.
  */
 export function assertEstateConserves(
@@ -1295,7 +1088,6 @@ export function assertEstateConserves(
     };
     for (const a of Object.values(w.agents)) add(a.inventory);
     for (const e of Object.values(w.enterprises)) add(e.inventory);
-    for (const s of Object.values(w.materials?.stocks ?? {})) add(s.inventory);
     for (const o of Object.values(w.residentCommerce?.orders ?? {}))
       if (o.stockHeld > 0) add({ [o.commodity]: o.stockHeld });
     for (const o of Object.values(w.residentCommerce?.offers ?? {}))

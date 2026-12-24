@@ -70,18 +70,13 @@ export function interruptFilterPolicyForTown(
   };
 }
 
-/**
- * The person's current list: their own committed edit (`edited`, the state's
- * `interruptPreferences`) when they made one, otherwise the town's seeded list.
- */
+/** The person's list, as the town was founded with it. */
 export function interruptPreferencesOf(
   policy: OpenAgentInterruptsPolicy | undefined,
   residentId: string,
-  edited?: Readonly<Record<string, InterruptFilterPreferences>>,
 ): InterruptFilterPreferences | undefined {
-  return (
-    edited?.[residentId] ??
-    policy?.interruptFilter?.preferences.find((preference) => preference.residentId === residentId)
+  return policy?.interruptFilter?.preferences.find(
+    (preference) => preference.residentId === residentId,
   );
 }
 

@@ -147,7 +147,7 @@ export function homesWithRoom(
       lettableBy.set(firm.placeId, [String(firm.ownerAgentId)]);
       inns.add(firm.placeId);
     }
-  const { useRights, orders } = serviceStateOf(world);
+  const { useRights } = serviceStateOf(world);
   return [...lettableBy]
     .flatMap(([placeId, holderIds]): HomeWithRoom[] => {
       const beds = homes.free(placeId, { from: world.clock.now, to: Infinity });
@@ -160,10 +160,7 @@ export function homesWithRoom(
           .filter((right) => right.locationId === placeId)
           .map((right) => ({
             at: right.grantedAt,
-            cents: Math.round(
-              ((orders[right.orderId]?.priceTerms.priceCents ?? 0) * MONTH_MS) /
-                (right.to - right.from),
-            ),
+            cents: Math.round((right.priceCents * MONTH_MS) / (right.to - right.from)),
             what: right.capacityUnits === undefined ? '整处' : `${right.capacityUnits} 张床`,
           })),
       ].sort((a, b) => b.at - a.at)[0];

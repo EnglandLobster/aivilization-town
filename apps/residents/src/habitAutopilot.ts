@@ -720,17 +720,13 @@ export function evaluateCalmHabitAutopilot(
           if (item === undefined || item.status !== 'open') return false;
           return [item.proposerId, ...item.counterpartyIds].includes(actorId);
         }).length;
-  const unpaidRequests = Object.values(state.world.residentCommerce?.requests ?? {}).filter(
-    (req) => !req.closed && req.payers.includes(actorId) && !req.paidBy.includes(actorId),
-  ).length;
   if (
     pendingAgreements > 0 ||
-    unpaidRequests > 0 ||
     (input.pendingAgreementCount !== undefined && input.pendingAgreementCount > 0)
   ) {
     add(
       'pending-agreement',
-      `agreements=${pendingAgreements} requests=${unpaidRequests} extra=${input.pendingAgreementCount ?? 0}`,
+      `agreements=${pendingAgreements} extra=${input.pendingAgreementCount ?? 0}`,
     );
   }
 

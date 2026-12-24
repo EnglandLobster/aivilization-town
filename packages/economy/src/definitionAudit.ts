@@ -48,14 +48,6 @@ export type EconomyAuditInput = {
   /** The outside trader's half spread: buys at spot × (1 − s), sells at spot × (1 + s). */
   /** Reference wage per hour from the effective terms; `null` means recipe time is not costed. */
   readonly referenceWagePerHour: number | null;
-  /** Premises maintenance per second of work time, from the definition's premises calibration. */
-  readonly premisesCostPerSecond: number;
-  /**
-   * Simulated work seconds per recipe second (`materials.recipeTiming.workMsPerRecipeSecond / 1000`).
-   * Absent means one recipe second is one work second; the application layer passes the town's own
-   * conversion so "recipe time" is costed in the same time unit as the reference wage.
-   */
-  readonly workSecondsPerRecipeSecond?: number;
 };
 
 const EPSILON = 1e-9;
@@ -78,18 +70,7 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
     input.referenceWagePerHour !== null && Number.isFinite(input.referenceWagePerHour)
       ? Math.max(0, input.referenceWagePerHour) / 3600
       : 0;
-  const premisesPerSecond =
-    Number.isFinite(input.premisesCostPerSecond) && input.premisesCostPerSecond > 0
-      ? input.premisesCostPerSecond
-      : 0;
-  const workSecondsPerRecipeSecond =
-    input.workSecondsPerRecipeSecond !== undefined &&
-    Number.isFinite(input.workSecondsPerRecipeSecond) &&
-    input.workSecondsPerRecipeSecond > 0
-      ? input.workSecondsPerRecipeSecond
-      : 1;
-  const workSeconds = (recipe: ProductionRecipe): number =>
-    recipe.timeCostSeconds * workSecondsPerRecipeSecond;
+  const workSeconds = (recipe: ProductionRecipe): number => recipe.timeCostSeconds;
 
   const referencePrice = (good: string): number | undefined => {
     if (!marketed.has(good)) return undefined;
@@ -106,8 +87,6 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
   };
   const laborCost = (recipe: ProductionRecipe): number =>
     workSeconds(recipe) * referenceWagePerSecond;
-  const premisesCost = (recipe: ProductionRecipe): number =>
-    workSeconds(recipe) * premisesPerSecond;
 
   auditUnits(input.goods, goodByName, findings);
   auditCycles(recipeByOutput, findings);
@@ -116,7 +95,6 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
     importPrice,
     exportPrice,
     laborCost,
-    premisesCost,
     workSeconds,
     findings,
   });
@@ -125,7 +103,6 @@ export function auditEconomyTerms(input: EconomyAuditInput): DefinitionAuditFind
     importPrice,
     exportPrice,
     laborCost,
-    premisesCost,
     hasReferenceWage: input.referenceWagePerHour !== null,
     findings,
   });
@@ -176,7 +153,6 @@ function auditRecipeArbitrage(input: {
   readonly importPrice: (good: string) => number | undefined;
   readonly exportPrice: (good: string) => number | undefined;
   readonly laborCost: (recipe: ProductionRecipe) => number;
-  readonly premisesCost: (recipe: ProductionRecipe) => number;
   readonly workSeconds: (recipe: ProductionRecipe) => number;
   readonly findings: DefinitionAuditFinding[];
 }): void {
@@ -198,14 +174,14 @@ function auditRecipeArbitrage(input: {
       });
       continue;
     }
-    const cost = priced.inputCost + input.laborCost(recipe) + input.premisesCost(recipe);
+    const cost = priced.inputCost + input.laborCost(recipe);
     const profit = revenue - cost;
     if (profit > EPSILON) {
       input.findings.push({
         rule: 'economy.single-recipe-arbitrage',
         severity,
         path: `economy.goods.recipes[${recipe.output}]`,
-        witness: `produce ${recipe.output}: buy inputs at the outside ask for ${formatNumber(priced.inputCost)} (${priced.inputs}) + ${formatNumber(input.laborCost(recipe))} labour (${input.workSeconds(recipe)} work-seconds, ${laborNote}) + ${formatNumber(input.premisesCost(recipe))} premises = ${formatNumber(cost)}; export at the outside bid for ${formatNumber(revenue)}; profit ${formatNumber(profit)} per unit`,
+        witness: `produce ${recipe.output}: buy inputs at the outside ask for ${formatNumber(priced.inputCost)} (${priced.inputs}) + ${formatNumber(input.laborCost(recipe))} labour (${input.workSeconds(recipe)} work-seconds, ${laborNote}) = ${formatNumber(cost)}; export at the outside bid for ${formatNumber(revenue)}; profit ${formatNumber(profit)} per unit`,
       });
     }
   }
@@ -216,7 +192,6 @@ function auditCycleArbitrage(input: {
   readonly importPrice: (good: string) => number | undefined;
   readonly exportPrice: (good: string) => number | undefined;
   readonly laborCost: (recipe: ProductionRecipe) => number;
-  readonly premisesCost: (recipe: ProductionRecipe) => number;
   readonly hasReferenceWage: boolean;
   readonly findings: DefinitionAuditFinding[];
 }): void {
@@ -236,7 +211,7 @@ function auditCycleArbitrage(input: {
           `cycle ${[...evaluated.cycle, evaluated.cycle[0]].join(' -> ')} anchored at ${evaluated.anchor}: ` +
           `material product ${formatNumber(evaluated.materialProduct)} (${evaluated.runs.join(' × ')}) ` +
           `seed at the outside ask ${formatNumber(evaluated.seedCost)} + other inputs ${formatNumber(evaluated.inputCost)} ` +
-          `+ labour ${formatNumber(evaluated.laborCost)} (${laborNote}) + premises ${formatNumber(evaluated.premisesCost)} ` +
+          `+ labour ${formatNumber(evaluated.laborCost)} (${laborNote}) ` +
           `= ${formatNumber(evaluated.cost)}; export ${formatNumber(evaluated.revenue)}; profit ${formatNumber(evaluated.profit)}`,
       });
     }
@@ -272,7 +247,6 @@ type CycleEvaluation = {
   readonly seedCost: number;
   readonly inputCost: number;
   readonly laborCost: number;
-  readonly premisesCost: number;
   readonly cost: number;
   readonly revenue: number;
   readonly profit: number;
@@ -285,7 +259,6 @@ function evaluateCycle(
     readonly importPrice: (good: string) => number | undefined;
     readonly exportPrice: (good: string) => number | undefined;
     readonly laborCost: (recipe: ProductionRecipe) => number;
-    readonly premisesCost: (recipe: ProductionRecipe) => number;
   },
 ): CycleEvaluation | undefined {
   const count = cycle.length;
@@ -321,7 +294,6 @@ function evaluateCycle(
 
     let otherInputCost = 0;
     let laborCost = 0;
-    let premisesCost = 0;
     let priced = true;
     for (let index = 0; index < count; index += 1) {
       const recipe = input.recipeByOutput.get(rotated[index]!);
@@ -341,12 +313,11 @@ function evaluateCycle(
       }
       if (!priced) break;
       laborCost += runs[index]! * input.laborCost(recipe);
-      premisesCost += runs[index]! * input.premisesCost(recipe);
     }
     if (!priced) continue;
 
     const seedCost = materialProduct * seedPrice;
-    const cost = seedCost + otherInputCost + laborCost + premisesCost;
+    const cost = seedCost + otherInputCost + laborCost;
     const profit = revenue - cost;
     const candidate = {
       anchor,
@@ -356,7 +327,6 @@ function evaluateCycle(
       seedCost,
       inputCost: otherInputCost,
       laborCost,
-      premisesCost,
       cost,
       revenue,
       profit,

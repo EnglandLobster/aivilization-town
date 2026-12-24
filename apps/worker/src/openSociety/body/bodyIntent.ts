@@ -867,19 +867,13 @@ function driftedCandidates(
   facts: Readonly<Record<string, unknown>>,
 ): { readonly candidates?: readonly string[] } {
   if (reason !== 'state-drifted' && reason !== 'out-of-stock') return {};
-  const materials = state.world.materials;
   if (typeof facts.sourceId === 'string')
     return {
-      candidates: nearIds(facts.sourceId, Object.keys(materials?.extraction?.sources ?? {})),
+      candidates: nearIds(facts.sourceId, []),
     };
   if (typeof facts.stockId === 'string')
     return {
-      candidates: nearIds(
-        facts.stockId,
-        Object.values(materials?.stocks ?? {})
-          .filter((stock) => stock.status !== 'closed' && personallyControls(stock, actorId))
-          .map((stock) => stock.id),
-      ),
+      candidates: nearIds(facts.stockId, []),
     };
   return {};
 }

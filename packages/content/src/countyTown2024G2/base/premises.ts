@@ -21,57 +21,6 @@ const source =
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
 
-export const COUNTY_PREMISES_TERMS: CountyV2PremisesTerms = deepFreeze({
-  policy: {
-    maxSites: 400,
-    maxProjects: 800,
-    maxProjectsPerController: 40,
-    maxFloorArea: 3_000,
-    maxWorkers: 60,
-    maxReservations: 40,
-    maxShiftMs: 8 * 3_600_000,
-    settlementIntervalMs: 60_000,
-    areaPerOccupant: 4,
-    maxStoragePerArea: 120,
-    // A brick-and-timber county building: bricks, cement, boards and steel by floor area.
-    baseMaterialsPerArea: { 砖: 4, 水泥: 0.2, 板材: 0.3, 钢材: 0.05 },
-    fixtureMaterials: {
-      workstations: { 工具: 0.1, 板材: 0.05, 五金件: 0.02 },
-      careStations: { 药品: 0.01, 工具: 0.02 },
-      teachingStations: { 日用品: 0.01, 板材: 0.02 },
-      storageUnits: { 板材: 0.01 },
-    },
-    workMsPerArea: 120_000,
-    fixtureWorkMs: {
-      workstations: 120_000,
-      careStations: 180_000,
-      teachingStations: 120_000,
-      storageUnits: 1_000,
-    },
-    energyPerWorkHour: 10,
-    satietyPerWorkHour: 5,
-    maintenanceFraction: 0.2,
-    refitFraction: 0.1,
-    demolitionWorkFraction: 0.5,
-    salvageFraction: 0.5,
-    wearIntervalMs: 30 * DAY_MS,
-    wearPerInterval: 1,
-  },
-  sites: {
-    placeKinds: ['production', 'market', 'food', 'residence', 'social', 'education', 'healthcare'],
-    usableFloorArea: 900,
-    accessTravelMs: 240_000,
-  },
-  facilities: [
-    { placeKind: 'production', workstations: 40, careStations: 0, teachingStations: 0 },
-    { placeKind: 'market', workstations: 16, careStations: 0, teachingStations: 0 },
-    { placeKind: 'food', workstations: 20, careStations: 0, teachingStations: 0 },
-    { placeKind: 'healthcare', workstations: 0, careStations: 6, teachingStations: 0 },
-    { placeKind: 'education', workstations: 0, careStations: 0, teachingStations: 20 },
-    { placeKind: 'social', workstations: 6, careStations: 0, teachingStations: 0 },
-  ],
-});
-
 export const COUNTY_CAPACITY_TERMS: CountyV2CapacityTerms = deepFreeze({
   version: 'premises-capacity-v2',
   facilities: [

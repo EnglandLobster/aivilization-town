@@ -20,8 +20,6 @@ import { deepFreeze } from '../../../deepFreeze';
 import { countyTownV2DefinitionOf, type CountyOpening } from '..';
 import { CONTACT_BOOK_CLAUSE } from './clauses/contactBook';
 import { ENCOUNTER_RECALL_CLAUSE } from './clauses/encounterRecall';
-import { KNOWLEDGE_TRANSFER_CLAUSE } from './clauses/knowledgeTransfer';
-import { METERED_ACCESS_CLAUSE } from './clauses/meteredAccess';
 import { PLACE_NOTICES_CLAUSE } from './clauses/placeNotices';
 import { COUNTY_V2B_W2B } from './w2b';
 
@@ -151,37 +149,6 @@ function w2bPart(
         ),
       ),
     },
-    knowledgeTransfer: KNOWLEDGE_TRANSFER_CLAUSE,
-    regeneratingStock: {
-      version: 'regenerating-stock-v1',
-      laws: [
-        {
-          version: 'regenerating-stock-v1',
-          lawId: 'woodlot-standard',
-          carryingCapacity: 400,
-          criticalStock: 80,
-          segments: [
-            { fromStock: 80, dailyRecovery: 12 },
-            { fromStock: 240, dailyRecovery: 6 },
-            { fromStock: 340, dailyRecovery: 2 },
-          ],
-          maxDailyEffortYield: 8,
-        },
-      ],
-    },
-    naturalStock: {
-      version: 'regenerating-stock-v1',
-      bindings: [
-        {
-          version: 'regenerating-stock-v1',
-          parcelId: COUNTY_V2B_WOODLOT_PARCEL,
-          commodity: '原木',
-          lawId: 'woodlot-standard',
-          openingStock: 360,
-        },
-      ],
-    },
-    meteredAccess: METERED_ACCESS_CLAUSE,
     information,
     commerce: { customVenue: COUNTY_V2B_CUSTOM_VENUE_TERMS, bundles: COUNTY_V2B_BUNDLE_TERMS },
   };
@@ -201,10 +168,6 @@ export function countyTownV2bDefinitionOf(
     ...base,
     id,
     economy: { ...base.economy, goods: { ...base.economy.goods, goods } },
-    materials: {
-      ...base.materials,
-      goodIds: { ...base.materials.goodIds, [COUNTY_V2B_SCRAP_GOOD.name]: 'county-v2b-scrap' },
-    },
     w1: {
       ...w1,
       land: {

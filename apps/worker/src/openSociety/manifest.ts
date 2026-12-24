@@ -7,8 +7,6 @@ import {
   WORLD_REJECTED_ACTION_RING_VERSION,
 } from '@aivilization/world';
 import { OPEN_LABOR_VERSION, PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
-import { enablePremisesPrincipalsEvent } from '@aivilization/world';
-import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
 import { publicHousingWorldPolicies, enablePublicHousingEvent } from '@aivilization/world';
 import { enableHousingChoiceEvent } from '@aivilization/world';
@@ -18,19 +16,13 @@ import {
   openLaborWorldPolicies,
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
-import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
 import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
 import {
-  enableResidentExtractionEvent,
-  enableResidentMaterialGrowthEvent,
-  enableResidentSkilledWorkEvent,
   enableResidentStudyEvent,
   enableResidentLaborEvent,
-  enableProductiveEmploymentEvent,
   enableEducationAuthorityEvent,
   assertEducationAuthorityState,
 } from '@aivilization/world';
-import { seedOpenMaterialSources, EXTRACTION_SEED_VERSION } from './extractionPolicy';
 
 import {
   emptyResidentRestState,
@@ -45,28 +37,12 @@ import {
   initialStandingCropsState,
   writeStandingCrops,
 } from '@aivilization/world';
-import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
-import {
-  PREMISES_POLICY_VERSION,
-  PUBLIC_LAND_USE_POLICY,
-  PREMISES_FACILITY_USE_POLICY,
-  PREMISES_OPEN_RESIDENCE_POLICY,
-  TOWN_FACILITIES_POLICY,
-} from '@aivilization/premises';
-import {
-  emptyMaterialsState,
-  MATERIAL_EXPERTISE_POLICY,
-  MATERIAL_REGROWTH_POLICY,
-  SKILLED_WORK_POLICY,
-} from '@aivilization/materials';
-import { materialsPolicyOf } from './materialPolicy';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { foundW3CityWorldSlices } from './city/founding';
 import { foundOpeningTitles } from './housing/openingTenure';
 import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundOpeningEquipment } from './equipment';
 import { foundOpeningPractice } from './workPractice';
-import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { foundFederationWorldSlice } from './federation/founding';
 import { foundMigrationWorldSlice } from './migration/founding';
@@ -116,7 +92,6 @@ import {
   type RESIDENT_MOOD_POLICY_VERSION,
   type CITY_LEDGERS_POLICY_VERSION,
   type ATTESTED_REVIEWS_POLICY_VERSION,
-  type RESIDENT_FOLLOW_POLICY_VERSION,
   type HOUSEHOLD_REGISTRY_POLICY_VERSION,
   type OpenAgentBodyPolicy,
   type OpenAgentInterruptsPolicy,
@@ -127,7 +102,6 @@ import {
   type OpenAgentMoodPolicy,
   type OpenAgentCityLedgersPolicy,
   type OpenAgentAttestedReviewsPolicy,
-  type OpenAgentFollowPolicy,
   type OpenAgentHouseholdPolicy,
   type OpenAgentOverhearingPolicy,
   type OpenAgentSocialNeedPolicy,
@@ -303,7 +277,6 @@ export function createOpenSocietyManifest(input: {
   productiveEmployment?: boolean;
   educationAuthority?: boolean;
   publicLabor?: boolean;
-  physicalProduction?: boolean;
   publicGovernance?: boolean;
   /**
    * Residents may vote to pay existing public money (treasury or a budget account) to a named
@@ -331,14 +304,9 @@ export function createOpenSocietyManifest(input: {
   housingChoice?: boolean;
   housingOccupancy?: boolean;
   physicalHousingRest?: boolean;
-  resourcePrincipals?: boolean;
-  premisesPrincipals?: boolean;
   publicHousing?: boolean;
   materials?: boolean;
   premises?: boolean;
-  facilityUse?: boolean;
-  /** Learning by doing plus natural source regrowth (versioned material growth policies). */
-  materialGrowth?: boolean;
   /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
   messagePacing?: boolean;
   /**
@@ -403,11 +371,6 @@ export function createOpenSocietyManifest(input: {
     | typeof ATTESTED_REVIEWS_POLICY_VERSION
     | OpenAgentAttestedReviewsPolicy;
   /**
-   * Follow a resident's public speech by time (resident-follow-v1). Requires publicRegistries;
-   * absent: no following.
-   */
-  follow?: boolean | typeof RESIDENT_FOLLOW_POLICY_VERSION | OpenAgentFollowPolicy;
-  /**
    * Registered partnerships, kin and their agreements, including the succession order at death
    * (household-registry-v1). No hard dependency; the succession step needs vitality to trigger.
    */
@@ -440,16 +403,6 @@ export function createOpenSocietyManifest(input: {
    */
   residenceCapacity?: number;
   /**
-   * Controllers may open a residence building to anyone (premises-open-residence-v1); its free
-   * slots then count as homes newcomers can take. Requires premises.
-   */
-  openResidence?: boolean;
-  /**
-   * Services happen only at their physical stations, which are finite; resident buildings serve
-   * as seeded places do (town-facilities-v1). Requires premises with facility use.
-   */
-  townFacilities?: boolean;
-  /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
    */
@@ -460,12 +413,6 @@ export function createOpenSocietyManifest(input: {
    * cost only their price. Requires publicEmployment; absent: the old gates.
    */
   openLabor?: boolean;
-  /**
-   * What people know shows in their work (skilled-work-v1): a worker's education shortens the time
-   * and body effort of physical production and gathering by the production-efficiency curve.
-   * Requires physicalProduction; absent: education has no effect on production.
-   */
-  skilledWork?: boolean;
   /**
    * The code stops acting for residents (resident-driven-provision-v1): no free food for a body in
    * distress; relief is a public setting residents enact (`set-relief`, the mayor's too when offices
@@ -528,7 +475,6 @@ export function createOpenSocietyManifest(input: {
     throw Error('attested-reviews-requires-public-registries-and-market-street');
   if (input.cityLedgers && (!input.publicRegistries || !input.attestedReviews))
     throw Error('city-ledgers-requires-public-registries-and-attested-reviews');
-  if (input.follow && !input.publicRegistries) throw Error('follow-requires-public-registries');
   if (input.socialNeed && !input.nearby) throw Error('social-need-requires-nearby');
   if (input.readableTime && input.continuity !== true)
     throw Error('readable-time-requires-calendar');
@@ -689,30 +635,12 @@ export function createOpenSocietyManifest(input: {
               : undefined,
           ),
         };
-  const materialsEnabled = input.societyKernel !== false && input.materials !== false;
-  const premisesEnabled = materialsEnabled && input.premises !== false;
-  if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
-  if (input.townFacilities && (!premisesEnabled || input.facilityUse === false))
-    throw Error('town-facilities-require-premises-and-facility-use');
-  const materialsPolicy = materialsPolicyOf(definition);
-  const materialsWorld = {
-    ...(materialsEnabled ? { materials: emptyMaterialsState(materialsPolicy) } : {}),
-    ...lifeWorld,
-  };
   const premisesWorld = {
-    ...materialsWorld,
-    ...(premisesEnabled
-      ? seedOpenPremises(
-          materialsWorld,
-          {
-            facilityUse: input.facilityUse !== false,
-            openResidence: input.openResidence === true,
-            townFacilities: input.townFacilities === true,
-          },
-          layout.settlements,
-          definition.premises,
-        )
-      : {}),
+    ...lifeWorld,
+    premises: definition.premises,
+    ...(definition.w1?.production === undefined
+      ? {}
+      : { recipes: definition.w1.production.recipes }),
   };
   let world: WorldProjection = {
     ...premisesWorld,
@@ -803,10 +731,7 @@ export function createOpenSocietyManifest(input: {
       const price = Math.round(good.path.referencePrice);
       if (price > 0) portRefPrices[good.commodity] = price;
     }
-    const openingRecipes = [
-      ...(definition.w1?.production?.recipes ?? []),
-      ...materialsPolicy.recipes,
-    ];
+    const openingRecipes = definition.w1?.production?.recipes ?? [];
     if (openingRecipes.length > 0) {
       world = withOpeningEnterpriseOperatingPolicies(world, world.clock.now, {
         recipes: openingRecipes,
@@ -1048,44 +973,6 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  if (input.physicalProduction)
-    world = applyWorldEvent(
-      world,
-      enableResidentExtractionEvent({
-        projection: world,
-        policies: policiesOf(world),
-        sources: seedOpenMaterialSources(world, layout, definition),
-        requestId: 'seed-physical-production-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.materialGrowth) {
-    if (!input.physicalProduction) throw Error('material-growth-requires-physical-production');
-    world = applyWorldEvent(
-      world,
-      enableResidentMaterialGrowthEvent({
-        simulationId: 'manifest-seed',
-        requestId: 'seed-material-growth-v1',
-        nextSequence: 1,
-        at: world.clock.now,
-        expertise: true,
-        regrowth: true,
-      }),
-    );
-  }
-  if (input.skilledWork) {
-    if (!input.physicalProduction) throw Error('skilled-work-requires-physical-production');
-    world = applyWorldEvent(
-      world,
-      enableResidentSkilledWorkEvent({
-        simulationId: 'manifest-seed',
-        requestId: 'seed-skilled-work-v1',
-        nextSequence: 1,
-        at: world.clock.now,
-      }),
-    );
-  }
   if (input.elapsedStudy)
     world = applyWorldEvent(
       world,
@@ -1116,26 +1003,6 @@ export function createOpenSocietyManifest(input: {
         projection: world,
         policies: policiesOf(world),
         requestId: 'seed-elapsed-labor-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.resourcePrincipals)
-    world = applyWorldEvent(
-      world,
-      enableResourcePrincipalsEvent({
-        projection: world,
-        requestId: 'seed-resource-principals-v2',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.premisesPrincipals)
-    world = applyWorldEvent(
-      world,
-      enablePremisesPrincipalsEvent({
-        projection: world,
-        requestId: 'seed-premises-principals-v2',
         simulationId: 'manifest-seed',
         nextSequence: 1,
       }),
@@ -1213,16 +1080,6 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  if (input.productiveEmployment)
-    world = applyWorldEvent(
-      world,
-      enableProductiveEmploymentEvent({
-        projection: world,
-        requestId: 'seed-productive-employment-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
   if (input.elapsedRest) assertResidentRestTimeCompatibility(policiesOf(world));
   if (world.bank) {
     world = applyWorldEvent(
@@ -1254,7 +1111,6 @@ export function createOpenSocietyManifest(input: {
       ? []
       : ['charter-kernel-v1', 'built-stock-v1', 'environment-field-v1'],
   );
-  world = foundW2bWorldSlices(world, definition);
   world = foundW3CityWorldSlices(
     world,
     definition,
@@ -1336,7 +1192,6 @@ export function createOpenSocietyManifest(input: {
     input.attestedReviews,
     TOWN_LIFE_TERMS.attestedReviews,
   );
-  const followPolicy = enabledPolicy(input.follow, TOWN_LIFE_TERMS.follow);
   const householdPolicy = enabledPolicy(input.household, TOWN_LIFE_TERMS.household);
   const socialNeedPolicy = enabledPolicy(input.socialNeed, TOWN_SOCIAL_NEED);
   const tieredHistoryPolicy = enabledPolicy(input.tieredHistory, TOWN_TIERED_HISTORY);
@@ -1413,7 +1268,6 @@ export function createOpenSocietyManifest(input: {
       ...(moodPolicy ? { mood: moodPolicy } : {}),
       ...(cityLedgersPolicy ? { cityLedgers: cityLedgersPolicy } : {}),
       ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
-      ...(followPolicy ? { follow: followPolicy } : {}),
       ...(householdPolicy ? { household: householdPolicy } : {}),
       ...(socialNeedPolicy ? { socialNeed: socialNeedPolicy } : {}),
       ...(tieredHistoryPolicy ? { tieredHistory: tieredHistoryPolicy } : {}),
@@ -1463,12 +1317,6 @@ export function createOpenSocietyManifest(input: {
       // money-cents-v1: every amount this town records is whole cents.
       money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
-      ...(input.materialGrowth
-        ? {
-            materialExpertise: MATERIAL_EXPERTISE_POLICY.version,
-            materialRegrowth: MATERIAL_REGROWTH_POLICY.version,
-          }
-        : {}),
       ...(input.economy
         ? {
             economyShape: OPEN_SOCIETY_ECONOMY_SHAPE_VERSION,
@@ -1484,28 +1332,11 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       inventoryRequestPrecision: INVENTORY_REQUEST_PRECISION.version,
-      ...(premisesEnabled && input.facilityUse !== false
-        ? { facilityUse: PREMISES_FACILITY_USE_POLICY.version }
-        : {}),
-      ...(premisesEnabled
-        ? {
-            premises: PREMISES_POLICY_VERSION,
-            publicConstructionUse: PUBLIC_LAND_USE_POLICY.version,
-            constructionSites: CONSTRUCTION_SITE_SEED_VERSION,
-          }
-        : {}),
-      ...(materialsEnabled
-        ? { materials: materialsPolicy.version, processing: 'resident-processing-v1' }
-        : {}),
       ...(input.publicHousing ? { publicHousing: 'resident-public-housing-v1' } : {}),
       ...(input.housingOccupancy ? { housingOccupancy: 'resident-housing-occupancy-v1' } : {}),
       ...(input.physicalHousingRest
         ? { physicalHousingRest: PHYSICAL_HOUSING_REST_POLICY.version }
         : {}),
-      ...(input.premisesPrincipals
-        ? { premisesPrincipals: 'premises-resource-principals-v2' }
-        : {}),
-      ...(input.resourcePrincipals ? { resourcePrincipals: 'resource-principals-v2' } : {}),
       ...(input.housingChoice ? { housingChoice: 'resident-housing-choice-v1' } : {}),
       ...(input.publicEmployment
         ? { publicEmployment: 'resident-public-employment-rules-v1' }
@@ -1531,12 +1362,6 @@ export function createOpenSocietyManifest(input: {
             ...(input.liveElectorate ? { liveElectorate: LIVE_ELECTORATE_VERSION } : {}),
           }
         : {}),
-      ...(input.physicalProduction
-        ? {
-            physicalProduction: 'resident-extraction-v1',
-            materialSourceSeed: EXTRACTION_SEED_VERSION,
-          }
-        : {}),
       ...(input.elapsedRest
         ? {
             elapsedRest: RESIDENT_REST_POLICY.version,
@@ -1558,7 +1383,6 @@ export function createOpenSocietyManifest(input: {
         ? {
             productiveEmployment: 'resident-productive-employment-v1',
             productivePhysiology: 'resident-productive-physiology-v1',
-            productionEmployment: 'enterprise-production-employment-v1',
           }
         : {}),
       ...(input.elapsedStudy
@@ -1567,7 +1391,6 @@ export function createOpenSocietyManifest(input: {
             studySource: 'scenario-education-course-v1',
           }
         : {}),
-      enterpriseControl: ENTERPRISE_CONTROL_VERSION,
       rulebook: SOCIETY_RULEBOOK_VERSION,
       ...(world.bank ? { credit: CREDIT_RISK_POLICY.version } : {}),
       ...(safeguards
@@ -1594,10 +1417,7 @@ export function createOpenSocietyManifest(input: {
             exitPreservation: RESIDENT_EXIT_PRESERVATION_POLICY.version,
           }
         : {}),
-      ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
-      ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.openLabor ? { openLabor: OPEN_LABOR_VERSION } : {}),
-      ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
       ...(input.residentProvision

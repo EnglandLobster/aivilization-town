@@ -23,7 +23,6 @@ import type { UseSpaceConfig } from '@aivilization/industry';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
-import { mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
 import {
   parsePayload,
   rejectCommand,
@@ -32,8 +31,6 @@ import {
 } from './handlers/shared';
 import { decideEarnedCompensation, applyEarnedCompensationProof } from './earnedCompensation';
 import { prepareEarnedWageEstatePayment } from './earnedWageEstate';
-import { claimProductiveWageEvent } from './productiveWages';
-import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
 import type {
   FirmRecipe,
   ResidentLaborConfiguration,
@@ -63,14 +60,8 @@ import {
   standingCropIdFromRecipe,
 } from './standingCrops';
 import { proficiencyOf } from './workPractice';
-import { decideStationUse, workStockAllows } from '@aivilization/premises';
-import {
-  enterpriseWorkplace,
-  nearestWorkplace,
-  stationRequired,
-  stationsInUse,
-  townFacilitiesOn,
-} from './townFacilities';
+import { workStockAllows } from '@aivilization/premises';
+import { isEnterpriseWorkplace, nearestWorkplace } from './townFacilities';
 
 type Context = {
   readonly projection: WorldProjection;
@@ -506,39 +497,17 @@ export function handleResidentLabor(input: {
         if (limit?.blocked === true)
           throw new RefusedError(`utility-capacity-exhausted:${limit.carrier}`);
       }
-      const workplace = actor.locationId
-        ? enterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
-        : undefined;
       if (
         !actor.locationId ||
-        !workplace ||
         w.transitByAgent?.[actor.agentId] ||
-        !mayEnterWorldPremises(w, actor.agentId, actor.locationId)
+        !isEnterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
       )
         throw new RefusedError(
           refusal(
             'workplace-required',
-            townFacilitiesOn(w) ? nearestWorkplace(w, actor.agentId, enterprise.enterpriseId) : {},
+            nearestWorkplace(w, actor.agentId, enterprise.enterpriseId),
           ),
         );
-      // town-facilities-v1: work in the enterprise's own building holds one of its workstations.
-      if (
-        workplace === 'building' &&
-        !decideStationUse({
-          state: w.premises!,
-          locationId: actor.locationId,
-          kind: 'workstations',
-          inUse: stationsInUse(w, actor.locationId, 'workstations'),
-          userId: actor.agentId,
-          durationSeconds: p.laborSeconds,
-        }).accepted
-      )
-        throw new RefusedError(stationRequired(w, actor.agentId, 'workstations'));
-      if (
-        worldPremisesUseUntil(w, actor.agentId, actor.locationId, 'entry') <
-        w.clock.now + p.laborSeconds * 1000
-      )
-        throw new RefusedError('labor-entry-window-exceeded');
       const budgetRefusal = laborEffortBudgetRefusal({
         projection: w,
         actorId: actor.agentId,
@@ -648,14 +617,6 @@ export function handleResidentLabor(input: {
       typeof p.expectedRevision !== 'number'
     )
       throw new RefusedError('invalid-labor-operation-payload');
-    if (input.command.type === 'AgentClaimWage' && w.productiveEmployment?.claims[p.id])
-      return [
-        claimProductiveWageEvent({
-          ...context,
-          id: p.id,
-          expectedRevision: p.expectedRevision,
-        }),
-      ];
     const session = state.process.sessions[p.id];
     if (!session || session.actorId !== actor.agentId) throw new RefusedError('own-labor-required');
     if (input.command.type === 'AgentClaimWage') {
@@ -873,15 +834,7 @@ export function withEndedEmploymentLabor(
       nextSequence: input.nextSequence + events.length,
     }),
   ];
-  return [
-    ...stopped,
-    ...stopUnavailableProductiveWork({
-      projection: stopped.reduce(applyWorldEvent, input.projection),
-      at: projection.clock.now,
-      simulationId: input.command.simulationId,
-      nextSequence: input.nextSequence + stopped.length,
-    }),
-  ];
+  return [...stopped];
 }
 
 export function progressResidentLaborEvents(

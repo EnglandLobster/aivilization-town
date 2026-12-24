@@ -115,7 +115,7 @@ const WORDS: Dictionary = {
       next: '核对 case_id、付款人、收款人和金额，都要是案子里的人和事；案件见 query_table(topic="gov")。',
     },
   ),
-  ...same(['agreement:unknown-or-not-yours', 'agreement:unknown'], {
+  ...same(['agreement:unknown'], {
     message: '找不到这份约定或义务。',
     next: '编号见 query_table(topic="agreements", scope="open")。',
   }),
@@ -137,11 +137,6 @@ const WORDS: Dictionary = {
       'filing-fee',
       'insufficient-funds',
       'insufficient-balance',
-      'service:insufficient-funds',
-      'custody:payer-insufficient-funds',
-      'insufficient-personal-balance',
-      'insufficient-common-account-balance',
-      'service:cannot-pay',
       'custom-venue:insufficient-funds',
       'bundle:insufficient-funds',
       'prepaid-card:insufficient-funds',
@@ -297,33 +292,15 @@ const WORDS: Dictionary = {
     message: '对方是还不会自己花钱买饭的小孩，给钱吃不上。',
     next: '走到孩子身边把吃的给孩子：transfer_pay(to_account="<孩子ID>", commodity="<食物>", quantity=1)。',
   },
+  ...same(['review-fact-not-reviewable'], { message: '只有亲身经历过、已经办完的事才能评价。' }),
   ...same(
     [
-      'only-the-buyer-of-this-order-may-review-it',
-      'order-not-completed-in-the-register',
-      'review-fact-not-reviewable',
-    ],
-    { message: '只有亲身经历过、已经办完的事才能评价。' },
-  ),
-  ...same(
-    [
-      'enterprise-control-revision-conflict',
       'revision-conflict',
       'routine-revision-conflict',
       'earned-wage-revision-conflict',
-      'court-case-revision-conflict',
       'public-procedure-revision-conflict',
       'public-proposal-revision-conflict',
-      'material-stock-revision-conflict',
-      'material-source-location-or-revision-conflict',
-      'production-revision-conflict',
-      'material-reservation-revision-conflict',
-      'premises-revision-conflict',
-      'principal-premises-revision-conflict',
-      'construction-site-revision-conflict',
-      'construction-revision-conflict',
       'study-revision-conflict',
-      'housing-choice-revision-conflict',
       'housing-occupancy-revision-conflict',
       'public-labor-revision-conflict',
       'labor-revision-conflict',
@@ -336,16 +313,9 @@ const WORDS: Dictionary = {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
   },
-  ...same(
-    [
-      'custom-venue:venue-full',
-      'venue:venue-full',
-      'seat-already-sold',
-      'venue-full',
-      'gathering:full',
-    ],
-    { message: '位子已经满了。' },
-  ),
+  ...same(['custom-venue:venue-full', 'seat-already-sold', 'venue-full'], {
+    message: '位子已经满了。',
+  }),
   ...same(['bank-unavailable', 'insufficient-bank-reserves', 'bank has insufficient liquidity'], {
     message: '银行现在没有这么多钱可以放贷或支取。',
     next: '少一些，或过几天再来。',
@@ -430,7 +400,7 @@ const WORDS: Dictionary = {
     message: '习惯太多了，最多就这些。',
     next: '先取消一个：manage_habit(action="cancel", habit_id="<习惯ID>")。',
   }),
-  ...same(['service:offer-inactive', 'offer-unavailable-or-revised'], {
+  ...same(['offer-unavailable-or-revised'], {
     message: '这笔挂单已经卖完或撤下了。',
     next: MARKET,
   }),
@@ -442,11 +412,6 @@ const WORDS: Dictionary = {
     message: '这块地还没有可用的开发许可。',
     next: '先申请：build_on_land(action="permit_apply", parcel_id="<地块ID>", area_sqm=<面积>)。',
   },
-  ...same(['gathering:not-here', 'gathering:not-at-place'], {
-    message: '你还没到那里。',
-    next: '先调用 go_to(destination="<地点ID>")。',
-  }),
-  'transit-riding': { message: '你已经在车上了，到站再下。' },
   'no-contact-from-away': {
     message: '你还没有对方的联系方式，不能发私信；你人在外地，也没法当面说。',
     next: '等回到镇上再找对方。',
@@ -459,7 +424,7 @@ const WORDS: Dictionary = {
     message: '交换联系方式要当面，对方不在你身边。',
     next: `先去找对方：go_to(destination="${residentId}")。`,
   }),
-  ...same(['notice:not-present', 'not-present', 'service:patient-not-present'], {
+  ...same(['notice:not-present', 'not-present'], {
     message: '人不在办这件事的地方。',
     next: '先调用 go_to(destination="<地点或对方ID>")，到了再办。',
   }),
@@ -724,8 +689,6 @@ const WORDS: Dictionary = {
     message: '这块地已经批给别人了。',
     next: '还能申请的见 query_table(topic="property")。',
   },
-  ...same(['gathering:cancelled', 'gathering:closed'], { message: '这一局已经散了。' }),
-  'gathering:not-attending': { message: '你没有在参加这一局。' },
   'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here':
     {
       message: '你不能登记住在那里：没有房产、租约，也没有家人住在那儿。',
@@ -788,7 +751,6 @@ const WORDS: Dictionary = {
     next: '先调用 go_to(destination="卫生院")。',
   },
   'see-doctor-no-staff-on-duty': { message: '卫生院现在没有医护值班，过一会儿再来。' },
-  'gathering:not-public-place': { message: '要在公共场所才能开局。' },
   'market:not-a-market-place': ({ placeIds }) => ({
     message: '这个地方不是集市，摆不了摊。',
     next:
@@ -866,13 +828,7 @@ const WORDS: Dictionary = {
     message: '没有这种建筑。',
     next: '能盖什么见 query_table(topic="property")。',
   },
-  'service:provider-not-at-venue': {
-    message: '提供服务的人现在不在那里。',
-    next: '换个时间再来。',
-  },
   'spouse-insufficient-balance': { message: '伴侣的钱不够付这一份。' },
-  'bank:insufficient-cash': { message: '银行现在没有这么多现金。', next: '少一些，或过几天再来。' },
-  'insufficient-stock-materials': { message: '材料不够。' },
   'loan-not-defaulted': { message: '这笔贷款没有逾期。' },
   'online-order-not-ready': { message: '包裹还在路上。', next: ONLINE },
   'online-order-not-returnable': { message: '这张网购单现在退不了。' },
@@ -970,9 +926,6 @@ const WORDS: Dictionary = {
   'invalid-time': TIME_UNREADABLE,
   'agreement:expires-unreadable': TIME_UNREADABLE,
   'obligation:due-unreadable': TIME_UNREADABLE,
-  'from-not-yours': {
-    message: '只有当事人本人、所管企业的管事人或代表镇里的镇长，才能约定用那个账户收付。',
-  },
   'recipient-not-here': {
     message: '对方不在你身边。',
     next: '先去找对方：go_to(destination="<对方ID>")，或发私信。',
@@ -980,10 +933,6 @@ const WORDS: Dictionary = {
   'recipient-in-transit': {
     message: '对方正在路上，没法当面说话。',
     next: '等对方到了再说；有联系方式的话会直接发成私信。',
-  },
-  'service:unknown-order': {
-    message: '没有这张服务单。',
-    next: '编号见 query_table(topic="agreements")。',
   },
   'loan-not-found': { message: '没有这笔贷款。', next: '你的贷款见 query_table(topic="bank")。' },
   'defaulted-debt-outstanding': {
@@ -1255,15 +1204,7 @@ const WORDS: Dictionary = {
     message: '说好的租期已经过去了，这份提议作不得数了。',
     next: '还想租就让对方按新的日期重新提。',
   },
-  'service:building-under-way': {
-    message: '楼还没完工。',
-    next: '完工时间见 query_table(topic="property", scope="mine")；到时镇上会自己完工，再来交付。',
-  },
   'service:asset-not-providers': { message: '提供的一方没有能拿来做这件事的产业或场所。' },
-  'service:unknown-offer': {
-    message: '没有这项服务。',
-    next: '谁提供什么服务，见 query_table(topic="market")。',
-  },
   'in-transit': ON_THE_ROAD,
   'agent-in-transit': ON_THE_ROAD,
   'routine-spec-incomplete': {
@@ -1322,7 +1263,6 @@ const WORDS: Dictionary = {
     message: '你不在车站。',
     next: '先走到车站，或改用 mode="walk"。',
   }),
-  'transit-already-at-this-stop': { message: '你已经在这一站了。' },
   'transit:unknown-rider': { message: '你不在镇上，坐不了车。' },
   'transit:rider-travelling': { message: '你正在路上，到了再说。' },
   'transit:rider-resting': { message: '你还在休息，醒了再坐车。' },
@@ -1348,7 +1288,6 @@ const WORDS: Dictionary = {
   'public-office-hard-condition': ({ why }) => ({ message: `你${why}，按规定不能参选。` }),
   'with-yourself': { message: '对方就是你自己，这件事要和别人办。' },
   'counter-shelf-empty': { message: '柜台上的货不够这么多。', next: MARKET },
-  'material-stock-unavailable': { message: '这处库存已经不能用了。' },
   'no-stock-here-holds-these': { message: '你在这里没有存着这些货的库存。' },
   'price-limit-missed': ({ side, limitCents, quotedCents }, { yuan }) => ({
     message:

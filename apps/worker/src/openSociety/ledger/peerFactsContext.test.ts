@@ -1,7 +1,7 @@
 /**
  * resident-memory-v2 step 4: the bounded `peerFacts` context slice is built only for v2 towns,
  * gathers candidates from every social channel (here, face-to-face, messages, agreements,
- * household, activity/gifts, contacts, follows, encounters, employment even after it ended),
+ * household, activity/gifts, contacts, encounters, employment even after it ended),
  * obeys the single-resident privacy boundary, and stays bounded per wake.
  */
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
@@ -93,7 +93,6 @@ function withChannel(
     | 'message'
     | 'gift'
     | 'household'
-    | 'follow'
     | 'contact'
     | 'encounter'
     | 'employment'
@@ -160,13 +159,6 @@ function withChannel(
         proposals: {},
         kin: {},
         agreements: {},
-      };
-      break;
-    case 'follow':
-      state['followEdges'] = {
-        version: 'resident-follow-v1',
-        followers: { [actorId]: [peerId] },
-        cursors: {},
       };
       break;
     case 'contact':

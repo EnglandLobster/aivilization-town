@@ -39,7 +39,6 @@ export * from './welfare';
 export * from './wellbeing';
 
 export * from './residentRhythm';
-export * from './productivePhysiology';
 export * from './educationAuthority';
 
 export * from './publicLabor';

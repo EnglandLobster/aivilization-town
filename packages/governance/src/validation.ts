@@ -1,7 +1,3 @@
-import {
-  assertPrincipalControlRequest,
-  assertPrincipalOperationRequest,
-} from '@aivilization/authority';
 import { assertPublicBankTerms } from '@aivilization/credit';
 import {
   assertOfficeScale,
@@ -13,7 +9,6 @@ import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import { assertTownRuleSetTerms } from './townRules';
 import {
-  assertPublicCommonsRuleTerms,
   assertPublicLandTenureTerms,
   assertPublicSectorTaxTerms,
   assertPublicStateOwnedTerms,
@@ -33,8 +28,6 @@ import {
   PUBLIC_GOVERNANCE_POLICY,
   PUBLIC_EMPLOYMENT_GRANT,
   PUBLIC_HOUSING_GRANT,
-  PUBLIC_RESOURCE_CUSTODY_GRANT,
-  PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT,
   PUBLIC_PAYMENTS_GRANT,
   PUBLIC_OFFICES_GRANT,
   PUBLIC_RELIEF_GRANT,
@@ -110,16 +103,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    [
-      'employment',
-      'housing',
-      'resourceCustody',
-      'construction',
-      'payments',
-      'offices',
-      'relief',
-      'logistics',
-    ],
+    ['employment', 'housing', 'payments', 'offices', 'relief', 'logistics'],
   );
   if (grant.logistics) require(publicEqual(grant.logistics, PUBLIC_LOGISTICS_GRANT));
   require(grant.actions.includes('set-logistics') === !!grant.logistics);
@@ -140,15 +124,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   require(grant.actions.includes('set-bank') === !!grant.offices);
   if (grant.payments) require(publicEqual(grant.payments, PUBLIC_PAYMENTS_GRANT));
   require(grant.actions.includes('pay') === !!grant.payments);
-  if (grant.construction)
-    require(
-      !!grant.resourceCustody &&
-        publicEqual(grant.construction, PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT),
-    );
-  if (grant.resourceCustody)
-    require(publicEqual(grant.resourceCustody, PUBLIC_RESOURCE_CUSTODY_GRANT));
-  require(grant.actions.includes('control-resource') === !!grant.resourceCustody);
-  require(grant.actions.includes('manage-resource') === !!grant.resourceCustody);
   if (grant.housing) require(publicEqual(grant.housing, PUBLIC_HOUSING_GRANT));
   require(grant.actions.includes('set-housing') === !!grant.housing);
   if (grant.employment) require(publicEqual(grant.employment, PUBLIC_EMPLOYMENT_GRANT));
@@ -169,8 +144,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
         [
           'set-employment',
           'set-housing',
-          'control-resource',
-          'manage-resource',
           'set-tax',
           'set-budget',
           'set-subsidy',
@@ -185,7 +158,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'fund-goods',
           'set-sector-tax',
           'set-land-tenure',
-          'set-commons-rules',
           'set-town-rule',
           'set-state-owned',
         ].includes(a),
@@ -301,19 +273,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     }
     return;
   }
-  if (a.kind === 'control-resource' || a.kind === 'manage-resource') {
-    keys(a, ['kind', 'expectedRevision', 'request']);
-    require(!!grant.resourceCustody && a.expectedRevision >= 1);
-    if (a.kind === 'control-resource') assertPrincipalControlRequest(a.request);
-    else assertPrincipalOperationRequest(a.request);
-    require(
-      a.expectedRevision === a.request.resourceRevision &&
-        (!!grant.resourceCustody?.resourceKinds.some((k) => k === a.request.resourceKind) ||
-          (a.kind === 'manage-resource' &&
-            !!grant.construction?.resourceKinds.some((k) => k === a.request.resourceKind))),
-    );
-    return;
-  }
   if (a.kind === 'invalidate-decision') {
     keys(a, ['kind', 'expectedRevision', 'proposalId', 'reason']);
     require(publicId(a.proposalId) && publicText(a.reason));
@@ -398,16 +357,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(a.expectedRevision >= 1);
     try {
       assertPublicLandTenureTerms(a.terms);
-    } catch {
-      require(false);
-    }
-    return;
-  }
-  if (a.kind === 'set-commons-rules') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
-    require(a.expectedRevision >= 1);
-    try {
-      assertPublicCommonsRuleTerms(a.terms);
     } catch {
       require(false);
     }

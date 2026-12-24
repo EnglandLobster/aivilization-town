@@ -155,17 +155,6 @@ export function withRegisteredProduct(
   };
 }
 
-export function withProductHolding(
-  state: ProductRegistryState,
-  holding: ProductHoldingRecord,
-): ProductRegistryState {
-  if (state.definitions[holding.definitionId] === undefined)
-    throw new Error(`product-holding-unknown:${holding.definitionId}`);
-  const key = productHoldingKey(holding.holderId, holding.definitionId);
-  if (state.holdings[key] !== undefined) return state;
-  return { ...state, holdings: { ...state.holdings, [key]: holding } };
-}
-
 export function withProductLabel(
   state: ProductRegistryState,
   input: {

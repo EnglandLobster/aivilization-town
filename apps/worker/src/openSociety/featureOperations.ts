@@ -187,19 +187,7 @@ function actSummary(operation: string, payload: Readonly<Record<string, unknown>
   if (operation === 'couple.marry') return '结为夫妻';
   if (operation === 'couple.child') return '要一个孩子';
   if (operation === 'couple.part') return '两人离婚';
-  if (operation === 'service.order') {
-    const effect = payload['effect'];
-    const kind =
-      effect !== null && typeof effect === 'object' && 'kind' in effect
-        ? String((effect as { kind?: unknown }).kind)
-        : '服务';
-    const note =
-      typeof payload['note'] === 'string' && payload['note'].trim() !== ''
-        ? payload['note']
-        : undefined;
-    const priceCents = typeof payload['priceCents'] === 'number' ? payload['priceCents'] : 0;
-    return note ?? `服务订单（${kind}）：${yuanText(priceCents)}`;
-  }
+  if (operation === 'place.rent') return '租用一处地方';
   if (operation === 'land.grant') {
     const parcelId = typeof payload['parcelId'] === 'string' ? payload['parcelId'] : '公地';
     const offer = typeof payload['offer'] === 'number' ? payload['offer'] : undefined;

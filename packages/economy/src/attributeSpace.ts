@@ -43,10 +43,6 @@ export type AttributeSpaceTerms = {
   readonly points: readonly NamedPoint[];
 };
 
-/** When a hidden attribute (a quality tier) becomes known to a person. */
-export const ATTRIBUTE_REVEAL_TIMINGS = ['on-use', 'on-inspection'] as const;
-export type AttributeRevealTiming = (typeof ATTRIBUTE_REVEAL_TIMINGS)[number];
-
 const isRecord = <T>(value: T): value is T =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 

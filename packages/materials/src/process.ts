@@ -75,34 +75,6 @@ export type ProcessRecipeCatalog = {
   readonly recipes: readonly ProcessRecipe[];
 };
 
-/** A durable batch (a tool or machine) with the durability it has left. */
-export type DurableBatch = {
-  readonly batchId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly durability: number;
-  readonly durabilityMax: number;
-  readonly acquiredAt: number;
-};
-
-/** A perishable batch: FIFO consumption and spoilage at touch or the daily checkpoint. */
-export type PerishableBatch = {
-  readonly batchId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly producedAt: number;
-  readonly expiresAt?: number;
-};
-
-/** One byproduct entry: where a secondary output of a process went. */
-export type ByproductLedgerEntry = {
-  readonly entryId: string;
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly at: number;
-  readonly processId?: string;
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -110,9 +82,6 @@ const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(va
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -124,17 +93,6 @@ const inventory = (value: unknown, path: string): void => {
     if (!isAmount(quantity)) throw new Error(`${path}:quantity:${name}`);
   }
 };
-
-const tierRank: Readonly<Record<ProcessSkillTier, number>> = {
-  general: 0,
-  skilled: 1,
-  professional: 2,
-};
-
-/** True when a worker holding `held` may do work the recipe requires at `required`. */
-export function coversSkillTier(held: ProcessSkillTier, required: ProcessSkillTier): boolean {
-  return tierRank[held] >= tierRank[required];
-}
 
 /** Throws `invalid-process-recipe:<detail>`. */
 export function assertProcessRecipe(recipe: ProcessRecipe): void {
@@ -224,45 +182,4 @@ export function assertProcessRecipeCatalog(catalog: ProcessRecipeCatalog): void 
     if (ids.has(recipe.id)) throw new Error(`invalid-process-catalog:duplicate-id:${recipe.id}`);
     ids.add(recipe.id);
   }
-}
-
-/** Throws `invalid-durable-batch:<detail>`. */
-export function assertDurableBatch(batch: DurableBatch): void {
-  if (!isRecord(batch)) throw new Error('invalid-durable-batch:shape');
-  if (!isName(batch.batchId)) throw new Error('invalid-durable-batch:id');
-  if (!isName(batch.commodity)) throw new Error('invalid-durable-batch:commodity');
-  if (!isAmount(batch.quantity)) throw new Error('invalid-durable-batch:quantity');
-  if (!isAmount(batch.durabilityMax)) throw new Error('invalid-durable-batch:durability-max');
-  if (
-    typeof batch.durability !== 'number' ||
-    !Number.isFinite(batch.durability) ||
-    batch.durability < 0 ||
-    batch.durability > batch.durabilityMax
-  )
-    throw new Error('invalid-durable-batch:durability');
-  if (!isTime(batch.acquiredAt)) throw new Error('invalid-durable-batch:acquired-at');
-}
-
-/** Throws `invalid-perishable-batch:<detail>`. */
-export function assertPerishableBatch(batch: PerishableBatch): void {
-  if (!isRecord(batch)) throw new Error('invalid-perishable-batch:shape');
-  if (!isName(batch.batchId)) throw new Error('invalid-perishable-batch:id');
-  if (!isName(batch.commodity)) throw new Error('invalid-perishable-batch:commodity');
-  if (!isAmount(batch.quantity)) throw new Error('invalid-perishable-batch:quantity');
-  if (!isTime(batch.producedAt)) throw new Error('invalid-perishable-batch:produced-at');
-  if (batch.expiresAt !== undefined && !isTime(batch.expiresAt))
-    throw new Error('invalid-perishable-batch:expires-at');
-  if (batch.expiresAt !== undefined && batch.expiresAt < batch.producedAt)
-    throw new Error('invalid-perishable-batch:expires-before-produced');
-}
-
-/** Throws `invalid-byproduct-entry:<detail>`. */
-export function assertByproductLedgerEntry(entry: ByproductLedgerEntry): void {
-  if (!isRecord(entry)) throw new Error('invalid-byproduct-entry:shape');
-  if (!isName(entry.entryId)) throw new Error('invalid-byproduct-entry:id');
-  if (!isName(entry.commodity)) throw new Error('invalid-byproduct-entry:commodity');
-  if (!isAmount(entry.quantity)) throw new Error('invalid-byproduct-entry:quantity');
-  if (!isTime(entry.at)) throw new Error('invalid-byproduct-entry:at');
-  if (entry.processId !== undefined && !isName(entry.processId))
-    throw new Error('invalid-byproduct-entry:process');
 }

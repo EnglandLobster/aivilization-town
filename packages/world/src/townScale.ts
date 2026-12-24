@@ -8,10 +8,7 @@
  * runs its v1 policy with the bounds in code (every existing town, v0 included, records no scale
  * and is unchanged); one whose entry is present runs the scaled version of the same mechanism
  * (public-offices-v2), which records the
- * bound in the world and checks every decision against it. The material caps keep the
- * resident-materials-v2 mechanism, whose caps were always recorded in the world: the scale only
- * says what founding records instead of the v0 numbers. Premises caps were already part of the
- * premises calibration (`premises.policy`).
+ * bound in the world and checks every decision against it.
  */
 import {
   assertOfficeChecks,
@@ -21,7 +18,6 @@ import {
   type OfficeNotice,
   type OfficeScale,
 } from '@aivilization/governance';
-import { assertMaterialsScale, type MaterialsScale } from '@aivilization/materials';
 
 /** How many residents a district and the whole town may hold (D15). */
 export type PopulationCapacity = {
@@ -35,8 +31,6 @@ export const DEFAULT_TOWN_MAX_RESIDENTS = 2_000;
 export type ScaleTerms = {
   /** The highest daily salary of an elected office (public-offices-v2). */
   readonly offices?: OfficeScale;
-  /** How many material stocks and open production jobs the town holds at once. */
-  readonly materials?: MaterialsScale;
   /**
    * The checks on an elected office (public-offices-v3): the share of the treasury one office may
    * pay out in a day and the largest step one act may move a standing setting. Used only by a town
@@ -58,7 +52,6 @@ export type ScaleTerms = {
 
 export const SCALE_ENTRIES = [
   'offices',
-  'materials',
   'officeChecks',
   'officeNotice',
   'capacity',
@@ -78,7 +71,6 @@ export function assertScaleTerms(terms: ScaleTerms): void {
     }
   };
   entry('offices', terms.offices, assertOfficeScale);
-  entry('materials', terms.materials, assertMaterialsScale);
   entry('officeChecks', terms.officeChecks, assertOfficeChecks);
   entry('officeNotice', terms.officeNotice, assertOfficeNotice);
   entry('capacity', terms.capacity, (value) => {

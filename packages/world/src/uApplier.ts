@@ -29,7 +29,6 @@ const U_EVENT_TYPES = new Set<string>([
   'NetworkRationed',
   'NetworkPeriodSettled',
   'NetworkOutsidePurchased',
-  'NetworkAssetChanged',
   'MeterReadingRecorded',
   'WasteGenerated',
   'WasteCollected',
@@ -116,7 +115,6 @@ export function applyUtilityProjectionEvent(
     case 'NetworkRationed':
     case 'NetworkPeriodSettled':
     case 'NetworkOutsidePurchased':
-    case 'NetworkAssetChanged':
     case 'MeterReadingRecorded': {
       if (premises.utilityNetwork === undefined)
         throw new Error(`utility-network-not-enabled:${event.type}`);
@@ -272,19 +270,6 @@ function utilityFactOf(event: WorldEvent): UtilityNetworkFact {
       };
     case 'NetworkOutsidePurchased':
       return { type: 'NetworkOutsidePurchased', ...event.payload };
-    case 'NetworkAssetChanged':
-      return {
-        type: 'NetworkAssetChanged',
-        assetId: event.payload.assetId,
-        at: event.payload.at,
-        change: event.payload.change,
-        ...(event.payload.condition === undefined ? {} : { condition: event.payload.condition }),
-        ...(event.payload.capacity === undefined ? {} : { capacity: event.payload.capacity }),
-        ...(event.payload.connectionPoints === undefined
-          ? {}
-          : { connectionPoints: event.payload.connectionPoints }),
-        ...(event.payload.processId === undefined ? {} : { processId: event.payload.processId }),
-      };
     case 'MeterReadingRecorded':
       return { type: 'MeterReadingRecorded', ...event.payload };
     default:

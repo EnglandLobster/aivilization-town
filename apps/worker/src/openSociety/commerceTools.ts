@@ -1,6 +1,5 @@
 import { refusal } from '@aivilization/sim-core';
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
-import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
   enterpriseMayOperate,
   isStateOwnedEnterprise,
@@ -25,7 +24,7 @@ import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { commerceLineById, executeRegistryTool } from './publicRegistries';
+import { executeRegistryTool } from './publicRegistries';
 import { dispatchOpenWorldCommand } from './worldTools';
 import { executeUnifiedOrderReview } from './reviews/reviewBridge';
 export function executeCommerceTool(
@@ -37,19 +36,11 @@ export function executeCommerceTool(
   requestId: string,
   /** The world's rules, for what is eaten on site (market-street-v1); programs pay without it. */
   policies?: WorldCommandPolicies,
-  /** commerce-enterprise-sellers-v1: a collective's exact decision for the actor, where one applies. */
-  enterpriseAuthorization?: ControlAuthorizationPort,
 ): ToolExecution {
   const s = state.world.residentCommerce;
   if (!s) throw new ToolRefusal('commerce-not-enabled');
-  // [STAGE2-T3-ANCHOR] attested-reviews-v1: the market's review commands write the one unified
-  // record; with the policy off this returns undefined and the legacy path below is byte-identical.
   const unifiedReview = executeUnifiedOrderReview(state, actorId, name, args);
   if (unifiedReview) return unifiedReview;
-  if (name === 'orders.review-reply')
-    throw new ToolRefusal(
-      state.attestedReviews ? 'review-not-found' : 'attested-reviews-not-enabled',
-    );
   const id = stringArg(args, 'id'),
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
@@ -206,16 +197,10 @@ export function executeCommerceTool(
     requestId: `commerce-${digest([actorId, requestId]).slice(0, 32)}`,
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
-    ...(enterpriseAuthorization ? { enterpriseAuthorization } : {}),
     ...(policies
       ? {
           satietyRecoveryByCommodity: policies.satietyRecoveryByCommodity,
           ...(policies.useSpace === undefined ? {} : { useSpace: policies.useSpace }),
-        }
-      : {}),
-    ...(state.publicRegistries
-      ? {
-          registerLine: (lineId: string) => commerceLineById(state.publicRegistries!, lineId),
         }
       : {}),
   });
@@ -273,7 +258,6 @@ export function executeCommerceTool(
           requestId: `${requestId}:policy-sync`,
           nextSequence: next.worldSequence + 1,
           at: next.world.clock.now,
-          ...(enterpriseAuthorization === undefined ? {} : { authorize: enterpriseAuthorization }),
         });
         if (synced.accepted) {
           worldEvents = [...worldEvents, synced.event];
@@ -326,7 +310,7 @@ export function executeCommerceTool(
                     : {}),
                   ...(paymentReceipt === undefined ? {} : { receipt: paymentReceipt }),
                 }
-              : after.requests[id];
+              : undefined;
   // attested-reviews-v1: the buyer's own completed order is a fact they may review. The receipt
   // only points at it (no rating, no advice), and a town without the policy never sees the key.
   const settledOrder = group === 'orders' ? after.orders[id] : undefined;

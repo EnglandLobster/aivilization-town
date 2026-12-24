@@ -1,7 +1,7 @@
 import type { AtlasFact, TownAtlas } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
 import { firmName, nameless, parcelName, placeName } from './labels';
-import type { Selection } from './layout';
+import type { Selection } from './selection';
 
 export const growth = ['出生', '去世', '新来', '新房', '新店'] as const;
 export type Topic =

@@ -9,8 +9,6 @@ import {
   through,
 } from '../client/society/atlas/county/model';
 import { route } from '../client/society/atlas/county/routes';
-import { buildingModel } from '../client/society/atlas/models';
-import { passengerStation, freightStation } from '../client/society/atlas/buildings/industry';
 
 const arrived: CountyVisit = {
   kind: 'sojourn',
@@ -99,17 +97,4 @@ test('flows separate directions and count freight value independently from the t
   ]);
   expect(route('lingkou', 'hewan')(0.5)).toEqual(route('hewan', 'lingkou')(0.5));
   expect(route('lingkou', 'hewan')(0.5, 12)).not.toEqual(route('hewan', 'lingkou')(0.5, 12));
-});
-test('prefixed stations receive distinct models', () => {
-  const model = (locationId: string) =>
-    buildingModel({
-      id: 'place:' + locationId,
-      locationId,
-      kind: 'social',
-      slot: 7,
-      name: '车站',
-      firms: [],
-    });
-  expect(model('lk:passenger-station')).toBe(passengerStation);
-  expect(model('hw:freight-station')).toBe(freightStation);
 });

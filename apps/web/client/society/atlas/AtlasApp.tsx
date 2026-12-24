@@ -1,5 +1,5 @@
 import { nameOf, type Member } from './county/model';
-import type { Layer } from './cartography';
+import type { Layer } from './city/overlay';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { TownAtlas } from '@aivilization/observability';
 import {
@@ -32,8 +32,8 @@ import { Details, DirectoryList, type Directory } from './Details';
 import { Bulletin } from './Bulletin';
 import { Gazette, type Edition } from './Gazette';
 import { chronicle, growth } from './chronicle';
-import { winterScene } from './scene';
-import { winterLight } from './daylight';
+import { winterScene, type Scenery } from './scene';
+import { winterLight } from './city/light';
 import { StreetNotes } from './StreetNotes';
 import { playbackDuration, playbackTime } from './playback';
 import { readAtlas, readLot, readSteps } from './source';
@@ -42,7 +42,7 @@ import { isStreet, layerTitle } from './street';
 import type { Lots } from './Details';
 import { DayStrip } from './DayStrip';
 import { dates } from './day';
-import type { Selection } from './layout';
+import type { Selection } from './selection';
 import './atlas.css';
 import { Perspectives, TownWire, type Mode } from './Perspectives';
 import './street.css';
@@ -91,13 +91,14 @@ export default function AtlasApp({ member }: { member: Member }) {
   const [labels, showLabels] = useState(false);
   const [fallback, flat] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null),
-    airCanvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof winterScene> | null>(null);
   const focusBuilding = useRef<string | undefined>(undefined);
+  const [scenery, touch] = useState<Scenery | null>(null);
   const select = useCallback(
     (s: Selection | null) => {
       focusBuilding.current = undefined;
+      touch(null);
       stop();
       if (s?.kind !== 'person') sampleTravel(undefined);
       remember(undefined);
@@ -257,8 +258,13 @@ export default function AtlasApp({ member }: { member: Member }) {
   }, [current, playing, speed, frames, data, commit, follow, resident, steps, stop]);
 
   useEffect(() => {
-    if (!ready || !canvas.current || !overlay.current || !airCanvas.current) return;
-    if (!canvas.current.getContext('webgl2', { antialias: true })) {
+    if (!ready || !canvas.current || !overlay.current) return;
+    if (
+      !canvas.current.getContext('webgl2', {
+        antialias: false,
+        powerPreference: 'high-performance',
+      })
+    ) {
       flat(true);
       publish(null);
       open('地点');
@@ -272,7 +278,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           : '';
       select(parcel ? { kind: 'parcel', id: parcel } : s);
     };
-    const view = winterScene(canvas.current, overlay.current, airCanvas.current, pick, () =>
+    const view = winterScene(canvas.current, overlay.current, member.town.id, pick, touch, () =>
       setFollow(false),
     );
     scene.current = view;
@@ -280,7 +286,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       view.dispose();
       scene.current = null;
     };
-  }, [ready, select]);
+  }, [ready, select, member]);
   useEffect(() => {
     if (data && news && (commit === null || data.commit === commit))
       scene.current?.update(data, target, follow, news, !!edition || !!street, layer);
@@ -420,9 +426,13 @@ export default function AtlasApp({ member }: { member: Member }) {
         className="at-scene"
         aria-label="三维小镇，拖动平移，滚轮缩放。可从名录选择任意居民或地点。"
       />
-      <canvas ref={airCanvas} className="at-air" aria-hidden="true" />
       <canvas ref={overlay} className="at-overlay" aria-hidden="true" />
-      <div className="at-flakes" aria-hidden="true" />
+      {scenery && (
+        <p className="at-scenery at-glass" style={{ left: scenery.x, top: scenery.y }}>
+          <b>布景</b>这{scenery.what === '楼' ? '栋楼' : scenery.what === '车' ? '辆车' : '位行人'}
+          是为了热闹加的背景，不在镇上的记录里。
+        </p>
+      )}
       <header className="at-top">
         <div className="at-brand at-glass">
           <span>
@@ -785,7 +795,9 @@ export default function AtlasApp({ member }: { member: Member }) {
           末帧
         </button>
       </section>
-      <footer>{data.map ? '镇内路网 · 行程插值' : '街景与路线插值为示意'} · 只读</footer>
+      <footer>
+        {data.map ? '居民、店铺和行程来自镇上记录 · 其余楼、车、行人是布景' : '路线为示意'} · 只读
+      </footer>
     </main>
   );
 }

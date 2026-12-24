@@ -8,9 +8,13 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { CountyAtlas } from '@aivilization/observability';
-import { Miniatures } from '../geometry';
-import { pine } from '../buildings/architecture';
-import { buildSite } from '../models';
+import { building } from '../city/buildings';
+import { spruce, type Stand } from '../city/dressing';
+import { shared } from '../city/light';
+import { Sculpt } from '../city/sculpt';
+import { stream } from '../city/shape';
+import { standIn } from '../city/standIn';
+import { clear, many } from '../city/stock';
 import { towns } from './model';
 import { route } from './routes';
 
@@ -18,94 +22,121 @@ type Point = { x: number; y: number };
 const tilt = 0.8;
 const depth = (y: number) => y / tilt;
 const river = (y: number) => 475 + 104 * Math.cos((y - 160) * 0.007) - 0.34 * y;
-const clusters = new Map([
-  ['lingkou', ['woodlot', 'brickworks', 'carpentry', 'home-1', 'home-2', 'home-5']],
-  ['hewan', ['cement', 'textile', 'warehouse', 'home-7', 'mill', 'home-3']],
-  ['chengguan', ['school', 'office', 'clinic', 'market', 'inn', 'home-4']],
+/** What each town looks like from far away: its trades and its skyline. */
+const characters = new Map([
+  ['lingkou', ['woodlot', 'chapel', 'home-1', 'home-2', 'barn', 'water-tower', 'row-a', 'villa']],
+  ['hewan', ['textile', 'cement', 'church', 'warehouse', 'row-b', 'row-c', 'home-4', 'corner-a']],
+  [
+    'chengguan',
+    ['church', 'town-hall', 'corner-a', 'apartment-a', 'office-a', 'row-a', 'row-b', 'row-c'],
+  ],
 ]);
-function hamlets(m: Miniatures) {
+
+function settlements() {
+  const stands = new Map<string, Stand[]>();
   for (const [id, t] of towns) {
-    m.at(t.x, depth(t.y));
-    m.part('post', '#91accf', 0, 1, 0, 233, 2, 192);
-    m.part('post', '#f2f5ff', 0, 2, 0, 223, 2, 182);
-    m.box('#677ca0', 0, 3.2, 0, 211, 1, 15);
-    for (const x of [-34, 34]) m.box('#677ca0', x, 3.2, 0, 12, 1, 156);
-    clusters.get(id)!.forEach((site, i) => {
-      const x = ((i % 3) - 1) * 65;
-      m.at(t.x + x, depth(t.y) + (i < 3 ? -38 : 35), '', x * 0.004, i === 1 ? 8.7 : 7, 4);
-      buildSite(m, { name: t.name, id: 'place:county-' + site, kind: '', firms: [], slot: i });
+    const rand = stream('county/' + id);
+    const kinds = characters.get(id)!;
+    const size = 1.55;
+    const placed: { x: number; z: number; r: number }[] = [];
+    kinds.forEach((kind, k) => {
+      const { w, d } = building(kind);
+      const r = (Math.max(w, d) / 2) * size;
+      const wanted = k < 3 ? 1 : 13;
+      for (let i = 0, n = 0; i < 400 && n < wanted; i++) {
+        const a = rand() * Math.PI * 2,
+          far = (k < 3 ? 34 : 98) * Math.sqrt(rand());
+        const x = Math.sin(a) * far,
+          z = Math.cos(a) * far * 0.8;
+        if (
+          Math.abs(z) < r + 5 ||
+          placed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.r + r) * 0.92)
+        )
+          continue;
+        placed.push({ x, z, r });
+        stands.set(kind, [
+          ...(stands.get(kind) ?? []),
+          { x: t.x + x, y: 3, z: depth(t.y) + z, angle: (rand() - 0.5) * 0.5, size },
+        ]);
+        n++;
+      }
     });
-    for (let j = -2; j <= 2; j++) {
-      m.at(t.x + j * 30, depth(t.y) + 73);
-      pine(m, 0, 0, j === 0 ? 35 : 20);
-    }
   }
+  return [...stands].map(([kind, list]) => many(standIn(building(kind), 0).geometry, list));
 }
 
-function valley(m: Miniatures, roads: CountyAtlas['roads']) {
-  m.at(500, depth(350));
-  m.box('#c5d5ed', 0, -13, 0, 1230, 25, 1110);
-  // A seeded tree line, with clearings for the settlements and the three rights of way.
-  let s = 732;
-  const roll = () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  const path: Point[] = [];
-  function strip(p: Point, q: Point, w: number, h: number, color: string, thickness = 1) {
+function valley(roads: CountyAtlas['roads']) {
+  const s = new Sculpt();
+  s.at(500, -26, depth(350)).box('#dbe6f5', 0, 0, 0, 1330, 26, 1210);
+  const rand = stream('valley');
+  const strip = (p: Point, q: Point, w: number, h: number, color: string) => {
     const dx = q.x - p.x,
       dz = depth(q.y - p.y);
-    const l = Math.hypot(dx, dz);
-    m.at((q.x + p.x) / 2, depth((q.y + p.y) / 2), '', Math.atan2(dx, dz));
-    m.box(color, 0, h, 0, w, thickness, l + 2);
-  }
-  for (let y = -50; y < 750; y += 8) {
+    s.at((q.x + p.x) / 2, 0, depth((q.y + p.y) / 2), Math.atan2(dx, dz));
+    s.box(color, 0, 0, 0, w, h, Math.hypot(dx, dz) + 2);
+  };
+  for (const t of towns.values())
+    s.at(t.x, 0, depth(t.y)).lathe('#eef3fb', 0, 0, 0, 122, 112, 3, 40);
+  for (let y = -60; y < 760; y += 8) {
     const p = { x: river(y), y },
       q = { x: river(y + 8), y: y + 8 };
-    strip(p, q, 83, 0, '#a3bee0');
-    strip(p, q, 75, 0.65, '#f6fbff');
-    strip(p, q, 63, 1.2, '#338dac');
-    strip(p, q, 46, 1.8, '#237a9b');
-    m.at(p.x + roll() * 36 - 18, depth(y));
-    m.box('#94d7ec', 0, 2.6, 0, 3 + roll() * 14, 0.8, 2);
+    strip(p, q, 74, 0.7, '#f4f8ff');
+    strip(p, q, 62, 1.1, '#2d6f8f');
+    strip(p, q, 44, 1.5, '#1d5676');
   }
+  const path: Point[] = [];
   for (const r of roads) {
     const point = route(r.from, r.to);
     for (let i = 0; i < 44; i++) {
       const p = point(i / 44),
         q = point((i + 1) / 44);
       path.push(p);
-      const bridge = Math.abs(river(p.y) - p.x) < 60;
-      strip(p, q, bridge ? 32 : 25, 2.7, bridge ? '#993f39' : '#f6fbff', 2);
-      strip(p, q, 19, 4, '#506180');
-      if (bridge || i % 3 === 0) {
-        const side = i % 2 ? 1 : -1;
-        const lamp = point(i / 44, side * (bridge ? 13 : 11));
-        m.at(lamp.x, depth(lamp.y));
-        m.box('#49383c', 0, 8, 0, 2, 9, 2);
-        m.bulb(0, 14, 0, 3.7);
-        m.pool(0, 0, 34, 34, 0.8, 5);
-      }
+      const bridge = Math.abs(river(p.y) - p.x) < 44;
+      strip(p, q, bridge ? 27 : 23, 2.6, bridge ? '#8f8a82' : '#eef3fb');
+      strip(p, q, 16, 3.2, '#3c475c');
+      if (i % 3) continue;
+      const lamp = point(i / 44, i % 2 ? 11 : -11);
+      s.at(lamp.x, 0, depth(lamp.y)).box('#232b33', 0, 0, 0, 1.2, 11, 1.2);
+      s.lathe('#ffd58c', 0, 11, 0, 1.9, 1.2, 3, 6, { glow: 1 });
     }
   }
-  for (let i = 0; i < 1200; i++) {
-    const x = roll() * 1080 - 40,
-      y = roll() * 790 - 30;
+  const trees: Stand[][] = [[], [], []];
+  for (let i = 0; i < 2600; i++) {
+    const x = rand() * 1200 - 100,
+      y = rand() * 860 - 70;
     if (
-      Math.abs(x - river(y)) < 46 ||
-      [...towns.values()].some((t) => Math.hypot(x - t.x, y - t.y) < 112) ||
-      path.some((p) => Math.hypot(p.x - x, p.y - y) < 30)
+      Math.abs(x - river(y)) < 44 ||
+      [...towns.values()].some((t) => Math.hypot(x - t.x, depth(y - t.y)) < 122) ||
+      path.some((p) => Math.hypot(p.x - x, p.y - y) < 19)
     )
       continue;
-    m.at(x, depth(y));
-    if ((y < 93 || x < 70 || x > 943 || y > 670) && roll() < 0.22) {
-      const size = 64 + roll() * 155;
-      m.part('cone', '#8198b9', 0, size * 0.21, 0, size, size * 0.52, size);
-      m.part('cone', '#e5efff', 0, size * 0.33, 0, size * 0.61, size * 0.34, size * 0.61);
-    } else if (Math.sin(x * 0.025) + Math.cos(y * 0.047) + roll() > 0.5)
-      pine(m, 0, 0, 13 + roll() * 36);
-    else m.part('ball', '#edf5ff', 0, -1, 0, 5 + roll() * 14, 4, 9);
+    if ((y < 60 || x < 45 || x > 960 || y > 690) && rand() < 0.16) {
+      const size = 60 + rand() * 120,
+        twist = rand() * 6;
+      // Rock below, and the same slope a hand's breadth further out for the snow above it.
+      const slope = (color: string, from: number, to: number, out: number) =>
+        s.lathe(
+          color,
+          0,
+          size * from,
+          0,
+          size * (1 - from * 1.2) + out,
+          size * (1 - to * 1.2) + out,
+          size * (to - from),
+          9,
+          {},
+          twist,
+        );
+      s.at(x, -4, depth(y));
+      slope('#7f93b3', 0, 0.34, 0);
+      slope('#e6eefa', 0.34, 0.76, 1.5);
+    } else if (Math.sin(x * 0.025) + Math.cos(y * 0.047) + rand() * 1.3 > 0.35)
+      trees[i % 3]!.push({ x, z: depth(y), angle: rand() * 6, size: 15 + rand() * 19 });
   }
+  return [
+    many(s.build(), [{ x: 0, z: 0, angle: 0 }]),
+    ...trees.map((list, i) => many(spruce(i), list)),
+  ];
 }
 
 // A fixed orthographic projection keeps the overlay aligned at every aspect ratio.
@@ -116,28 +147,25 @@ export function countyScene(canvas: HTMLCanvasElement, roads: CountyAtlas['roads
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   const scene = new Scene();
-  scene.background = new Color('#92a6c5');
+  scene.background = new Color('#8fa3c9');
   const camera = new OrthographicCamera(-500, 500, 350, -350, 1, 3300);
   camera.position.set(500, 1200, depth(350) + 900);
   camera.lookAt(500, 0, depth(350));
-  const light = new DirectionalLight('#ffe2be', 2.05);
-  light.position.set(0, 750, 820);
+  const light = new DirectionalLight('#ffb98a', 2.4);
+  light.position.set(-250, 620, 820);
   light.target.position.set(500, 0, depth(350));
   light.castShadow = true;
-  light.shadow.mapSize.set(2048, 2048);
-  Object.assign(light.shadow.camera, { left: -760, right: 760, top: 760, bottom: -760, far: 2100 });
-  light.shadow.normalBias = 0.55;
-  light.shadow.bias = -0.0002;
-  scene.add(light, light.target, new HemisphereLight('#c7daff', '#7883c1', 1.42));
-  const m = new Miniatures();
-  valley(m, roads);
-  hamlets(m);
-  scene.add(m.build());
-  m.lights.mount(m.group);
+  light.shadow.mapSize.set(4096, 4096);
+  Object.assign(light.shadow.camera, { left: -760, right: 760, top: 760, bottom: -760, far: 2300 });
+  light.shadow.normalBias = 0.9;
+  light.shadow.bias = -0.0004;
+  scene.add(light, light.target, new HemisphereLight('#a9bdf0', '#6b6a94', 1.9));
+  shared.lamps.value = 0.75;
+  for (const mesh of [...valley(roads), ...settlements()]) scene.add(mesh);
   renderer.render(scene, camera);
   return () => {
     light.shadow.dispose();
-    m.dispose();
+    clear(scene);
     renderer.dispose();
   };
 }

@@ -1,8 +1,8 @@
 import { buildingUse } from './chronicle';
 import type { TownAtlas } from '@aivilization/observability';
 import { Bus, Footprints, HousePlus, Store, UserPlus, History } from 'lucide-react';
-import type { Selection } from './layout';
-import { journeyFraction } from './travel';
+import type { Selection } from './selection';
+import { journeyFraction } from './city/residents';
 import { simClock } from '../logic/format';
 import { placeName } from './labels';
 

@@ -6,7 +6,7 @@ import { channelLabel, relationshipLabel } from '../logic/card';
 import { simClock, formatAmount } from '../logic/format';
 import { stageLabel, factLabel } from '../logic/stage';
 import { buildingUse, type Chronicle } from './chronicle';
-import type { Selection } from './layout';
+import type { Selection } from './selection';
 import { LotHistory, type LotReader } from './LotHistory';
 import { parcelName, placeName } from './labels';
 

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Newspaper, X } from 'lucide-react';
 import type { TownAtlas } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
 import type { Chronicle, Story, Topic } from './chronicle';
-import type { Selection } from './layout';
+import type { Selection } from './selection';
 
 export type Edition = '日报' | Topic;
 export function Gazette({

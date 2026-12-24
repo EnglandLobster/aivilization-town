@@ -1,9 +1,9 @@
 import type { AtlasParty, TownAtlas } from '@aivilization/observability';
-import type { Plot, Point } from './layout';
-import { rectangle } from './roads';
+import type { Labels, Project } from './city/overlay';
+import type { Plot } from './city/residents';
+import type { P as Point } from './city/shape';
 import { movedToday, type StreetLayer } from './street';
 
-type Project = (p: Point, y: number) => { x: number; y: number };
 const colors = { town: '#0f8a7e', neighbour: '#d9771b', outside: '#7b4bc4' };
 
 /** The map spot of a party: a home or shop address; offstage parties sit on the town's edge. */
@@ -36,36 +36,9 @@ export function anchorOf(
     default:
       return undefined;
   }
-  // The county gate or the map's west edge stands for everything outside the town.
+  // The county gate stands for everything outside the town.
   const gate = named(/county-gate|gate/);
-  if (gate) return plotAt(gate);
-  const bounds = data.map?.bounds;
-  return bounds ? rectangle({ x: 0, y: bounds.heightM / 2, widthM: 1, heightM: 1 }) : undefined;
-}
-
-function badge(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  text: string,
-  fill: string,
-  used: { x: number; y: number; w: number }[],
-) {
-  ctx.font = '700 12px system-ui, sans-serif';
-  const w = ctx.measureText(text).width + 16;
-  if (used.some((u) => Math.abs(u.y - y) < 22 && Math.abs(u.x - x) < (w + u.w) / 2 + 2)) return;
-  used.push({ x, y, w });
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - 10, w, 20, 6);
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(255,255,255,.85)';
-  ctx.stroke();
-  ctx.fillStyle = 'white';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x, y + 0.5);
+  return gate ? plotAt(gate) : undefined;
 }
 
 /** Draws only the open street layer. Every number is a count or a sum of committed records. */
@@ -75,15 +48,15 @@ export function streetInk(
   data: TownAtlas,
   plots: readonly Plot[],
   layer: StreetLayer,
-  scale: number,
-  height: (id: string) => number,
+  height: (lot: string) => number,
+  labels: Labels,
 ) {
   const street = data.street?.layer === layer ? data.street : undefined;
   if (!street) return;
   const plotAt = (location: string) =>
     plots.find((p) => p.site.locationId === location && !p.site.id.startsWith('firm:'));
-  const used: { x: number; y: number; w: number }[] = [];
-  const top = (p: Plot) => project(p, height(p.site.id) + 1.2);
+  const badge = (x: number, y: number, text: string, fill: string) => labels.put(text, x, y, fill);
+  const top = (p: Plot) => project(p, height(p.lot.id) + 1.2);
   ctx.save();
   if (layer === 'homes') {
     const homes = new Set<string>();
@@ -95,12 +68,10 @@ export function streetInk(
       const movedIn = home.occupants.some((o) => o.since);
       const { x, y } = top(plot);
       badge(
-        ctx,
         x,
         y,
         home.occupants.length + ' 人' + (fresh ? ' · 今搬入 ' + fresh : ''),
         fresh ? '#c46a12' : movedIn ? '#1d7f74' : '#35546aee',
-        used,
       );
     }
     for (const plot of plots) {
@@ -114,7 +85,7 @@ export function streetInk(
       )
         continue;
       const { x, y } = top(plot);
-      badge(ctx, x, y, '未见搬入', '#7b8794', used);
+      badge(x, y, '未见搬入', '#7b8794');
     }
   } else if (layer === 'shops') {
     const trades = new Map((street.trades ?? []).map((t) => [t.location, t]));
@@ -131,12 +102,10 @@ export function streetInk(
       if (!f && !t) continue;
       const { x, y } = top(plot);
       badge(
-        ctx,
         x,
         y,
         '过 ' + (f?.passers ?? '—') + ' · 进 ' + (f?.visitors ?? '—') + ' · 成 ' + (t?.orders ?? 0),
         t?.orders ? '#a1432a' : f?.visitors ? '#6d5a2b' : '#4c5a66',
-        used,
       );
     }
   } else {
@@ -192,21 +161,18 @@ export function streetInk(
     }
     for (const [name, spot] of offstage) {
       const { x, y } = project(spot, 3);
-      badge(ctx, x, y - 16, name, name === '县外' ? colors.outside : colors.neighbour, used);
+      badge(x, y - 16, name, name === '县外' ? colors.outside : colors.neighbour);
     }
-    if (scale > 1.4)
-      for (const lane of ranked.slice(-4)) {
-        const a = project(lane.a, 0.4),
-          b = project(lane.b, 0.4);
-        badge(
-          ctx,
-          (a.x + b.x) / 2,
-          (a.y + b.y) / 2 - Math.min(70, Math.hypot(b.x - a.x, b.y - a.y) * 0.14),
-          (lane.amount / 100).toFixed(0) + ' 元',
-          colors[lane.scope],
-          used,
-        );
-      }
+    for (const lane of ranked.slice(-4)) {
+      const a = project(lane.a, 0.4),
+        b = project(lane.b, 0.4);
+      badge(
+        (a.x + b.x) / 2,
+        (a.y + b.y) / 2 - Math.min(70, Math.hypot(b.x - a.x, b.y - a.y) * 0.14),
+        (lane.amount / 100).toFixed(0) + ' 元',
+        colors[lane.scope],
+      );
+    }
   }
   ctx.restore();
 }

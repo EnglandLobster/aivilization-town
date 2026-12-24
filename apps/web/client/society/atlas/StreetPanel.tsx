@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Coins, House, Store, X } from 'lucide-react'
 import type { AtlasFlow, AtlasStreet, TownAtlas } from '@aivilization/observability';
 import { simClock } from '../logic/format';
 import type { Chronicle } from './chronicle';
-import type { Selection } from './layout';
+import type { Selection } from './selection';
 import {
   layerTitle,
   money,

@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import type { TownAtlas } from '@aivilization/observability';
 import { chronicle } from '../client/society/atlas/chronicle';
-import { buildingModel } from '../client/society/atlas/models';
 
 const midnight = 86400000;
 const town: TownAtlas = {
@@ -133,7 +132,6 @@ test('pending policies remain notices and utility settlement links use the payee
   });
   expect(news.bills.get('grid')?.[0]?.unpaid).toBe(300);
   expect(news.daily[2]?.target.id).toBe('a');
-  expect(buildingModel({ ...grid, id: 'place:county-water' })).not.toBe(buildingModel(grid));
 });
 test('a quiet day can feature a real outing but never invents one', () => {
   const quiet = { ...town, keyframes: [{ at: 0, commit: 0 }] };

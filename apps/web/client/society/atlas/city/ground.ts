@@ -1,0 +1,442 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  Mesh,
+  MeshLambertMaterial,
+  ShapeUtils,
+  Vector2,
+} from 'three';
+import { dress } from './light';
+import { profile, type Street, type TownPlan } from './plan';
+import { Sculpt } from './sculpt';
+import { mix, smooth, within, type Box, type Line, type P } from './shape';
+
+const wave = (x: number, z: number) =>
+  0.5 +
+  0.25 * Math.sin(x * 0.0091 + 1.3 * Math.sin(z * 0.0063)) +
+  0.17 * Math.sin(z * 0.0132 + 1.7 * Math.sin(x * 0.0087 + 2)) +
+  0.08 * Math.sin(x * 0.031 + z * 0.027);
+
+/** Hills rise where nothing was built, streets and fields lie on the level. */
+export function relief(plan: TownPlan) {
+  const rural = plan.streets.filter((s) => s.kind === 'rural').flatMap((s) => s.line.points);
+  const water = plan.river?.line.points ?? [];
+  const cache = new Map<string, number>();
+  return (x: number, z: number) => {
+    const key = Math.round(x) + '/' + Math.round(z);
+    const had = cache.get(key);
+    if (had !== undefined) return had;
+    let away = Math.hypot(
+      Math.max(0, Math.abs(x) - plan.core.w / 2 - 55),
+      Math.max(0, Math.abs(z) - plan.core.d / 2 - 45),
+    );
+    for (const p of rural) away = Math.min(away, Math.max(0, Math.hypot(p.x - x, p.z - z) - 34));
+    for (const p of water)
+      away = Math.min(away, Math.max(0, Math.hypot(p.x - x, p.z - z) - 38) * 1.4);
+    for (const { box } of plan.lands)
+      away = Math.min(
+        away,
+        Math.hypot(
+          Math.max(0, Math.abs(x - box.x) - box.w / 2 - 8),
+          Math.max(0, Math.abs(z - box.z) - box.d / 2 - 8),
+        ),
+      );
+    const n = wave(x, z);
+    const h =
+      plan.character.hills * (smooth(0, 190, away) * 26 * n + smooth(120, 640, away) * 150 * n * n);
+    cache.set(key, h);
+    return h;
+  };
+}
+
+function mesh(geometry: BufferGeometry, material: MeshLambertMaterial, order: number) {
+  const m = new Mesh(geometry, material);
+  m.receiveShadow = true;
+  m.renderOrder = order;
+  return m;
+}
+/** Laid flat over what is below it, in order: snow, pavement, carriageway. */
+function flat(material: MeshLambertMaterial, layer: number) {
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -layer;
+  material.polygonOffsetUnits = -layer * 2;
+  material.depthWrite = false;
+  return material;
+}
+
+function terrain(plan: TownPlan, height: (x: number, z: number) => number): BufferGeometry {
+  const points: number[] = [],
+    index: number[] = [];
+  const reach = 1350,
+    columns = 190,
+    rows = 90;
+  const spread = (t: number) =>
+    Math.sign(t) * (0.45 * Math.abs(t) + 0.55 * Math.abs(t) ** 2.4) * reach;
+  const half = plan.river ? plan.river.width / 2 + 1.2 : 0;
+  // River points run west to east with the country, so a column finds the bank by its x.
+  const bank = (x: number, side: number) => {
+    const line = plan.river?.line;
+    if (!line) return 0;
+    const p = line.points;
+    let i = 1;
+    while (i < p.length - 1 && p[i]!.x < x) i++;
+    const a = p[i - 1]!,
+      b = p[i]!;
+    return mix(a.z, b.z, Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x)))) + side * half;
+  };
+  for (const side of [-1, 1]) {
+    const start = points.length / 3;
+    for (let i = 0; i <= columns; i++) {
+      const x = spread((i / columns) * 2 - 1),
+        z0 = bank(x, side);
+      for (let j = 0; j <= rows; j++) {
+        const z = z0 + side * (0.35 * (j / rows) + 0.65 * (j / rows) ** 2) * reach;
+        points.push(x, height(x, z), z);
+        if (i && j) {
+          const a = start + i * (rows + 1) + j,
+            b = a - rows - 1;
+          if (side < 0) index.push(a, b, a - 1, b, b - 1, a - 1);
+          else index.push(a, a - 1, b, b, a - 1, b - 1);
+        }
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A strip along a line between two offsets, with metres across and along for the shader. */
+class Strips {
+  readonly position: number[] = [];
+  readonly road: number[] = [];
+  readonly kind: number[] = [];
+  strip(
+    line: Line,
+    from: number,
+    to: number,
+    street: readonly [number, number, number, number],
+    half: number,
+  ) {
+    const at = line.at;
+    for (let i = 1; i < line.points.length; i++) {
+      const [s0, s1] = [at[i - 1]!, at[i]!];
+      // Neighbouring pieces share their mitred edge, so a bend has no gap.
+      const edge = (k: number, off: number): P => {
+        const p = line.points[k]!,
+          a = line.points[Math.max(0, k - 1)]!,
+          b = line.points[Math.min(line.points.length - 1, k + 1)]!,
+          l = Math.hypot(b.x - a.x, b.z - a.z);
+        return { x: p.x - ((b.z - a.z) / l) * off, z: p.z + ((b.x - a.x) / l) * off };
+      };
+      const [a, b, c, d] = [edge(i - 1, from), edge(i, from), edge(i, to), edge(i - 1, to)];
+      const put = (p: P, u: number, s: number) => {
+        this.position.push(p.x, 0, p.z);
+        this.road.push(u, s, line.length, half);
+        this.kind.push(...street);
+      };
+      put(a, from, s0);
+      put(b, from, s1);
+      put(c, to, s1);
+      put(a, from, s0);
+      put(c, to, s1);
+      put(d, to, s0);
+    }
+  }
+  polygon(points: readonly P[], kind: readonly [number, number, number, number]) {
+    const flat2 = points.map((p) => new Vector2(p.x, p.z));
+    const up = !ShapeUtils.isClockWise(flat2);
+    for (const tri of ShapeUtils.triangulateShape(flat2, []))
+      for (const i of up ? [tri[0]!, tri[2]!, tri[1]!] : tri) {
+        const p = points[i]!;
+        this.position.push(p.x, 0, p.z);
+        this.road.push(0, 50, 100, 50);
+        this.kind.push(...kind);
+      }
+  }
+  build() {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
+    const normal = new Float32Array(this.position.length);
+    for (let i = 1; i < normal.length; i += 3) normal[i] = 1;
+    // Turn whatever winding a strip came out with to face up.
+    const p = this.position;
+    for (let i = 0; i < p.length; i += 9) {
+      const up =
+        (p[i + 5]! - p[i + 2]!) * (p[i + 6]! - p[i]!) -
+        (p[i + 3]! - p[i]!) * (p[i + 8]! - p[i + 2]!);
+      if (up >= 0) continue;
+      const swap = (list: number[], size: number) => {
+        const at = (i / 9) * 3 * size;
+        for (let k = 0; k < size; k++)
+          [list[at + size + k], list[at + 2 * size + k]] = [
+            list[at + 2 * size + k]!,
+            list[at + size + k]!,
+          ];
+      };
+      swap(this.position, 3);
+      swap(this.road, 4);
+      swap(this.kind, 4);
+    }
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
+    g.setAttribute('normal', new BufferAttribute(normal, 3));
+    g.setAttribute('road', new BufferAttribute(new Float32Array(this.road), 4));
+    g.setAttribute('kind', new BufferAttribute(new Float32Array(this.kind), 4));
+    return g;
+  }
+}
+
+const passes = {
+  vertexHead: 'attribute vec4 road; attribute vec4 kind; varying vec4 vRoad; varying vec4 vKind;',
+  vertex: 'vRoad = road; vKind = kind;',
+  head: `varying vec4 vRoad; varying vec4 vKind;
+    float line(float x, float w){ float a = fwidth(x) + 1e-4; return (1.0 - smoothstep(w - a, w + a, abs(x))) * min(1.0, w * 2.2 / a); }
+    float span(float x, float a, float b){ float f = fwidth(x) + 1e-4; return smoothstep(a - f, a + f, x) * (1.0 - smoothstep(b - f, b + f, x)); }`,
+};
+// kind.x: 0 street, 1 lane, 2 path, 3 alley, 4 rural, 5 plain junction. yz: junction ends. w: parking.
+const asphalt = () =>
+  flat(
+    dress(new MeshLambertMaterial(), {
+      ...passes,
+      color: `
+        float u = vRoad.x, s = vRoad.y, len = vRoad.z, half_ = vRoad.w;
+        float grain = noise2(vSpot.xz * 3.1), wide = noise2(vSpot.xz * 0.16);
+        vec3 tar = mix(vec3(0.085, 0.093, 0.11), vec3(0.125, 0.133, 0.15), wide) * (0.86 + 0.28 * grain);
+        float edge = half_ - abs(u);
+        float marks = 0.0; float slush = 0.0;
+        if (vKind.x < 3.5) {
+          float inner = span(s, vKind.y + 5.6, len - vKind.z - 5.6);
+          float open = span(s, vKind.y, len - vKind.z);
+          float lane = half_ - vKind.w;
+          float wheel = exp(-pow((abs(abs(u) - lane * 0.5) - 0.8) * 2.2, 2.0));
+          tar *= 1.0 - 0.18 * wheel * open;
+          slush = (1.0 - smoothstep(0.0, 0.9, edge - 0.5 * noise2(vSpot.xz * 0.7))) * 0.8;
+          slush = max(slush, (1.0 - wheel) * smoothstep(0.62, 0.9, noise2(vSpot.xz * 0.5)) * 0.22); slush *= mix(0.25, 1.0, open);
+          if (vKind.x < 1.5) {
+            marks = line(u, 0.075) * step(fract(s / 6.0), 0.5) * inner;
+            marks = max(marks, line(abs(u) - lane, 0.05) * inner * step(0.1, vKind.w) * 0.75);
+            float bay = abs(fract(s / 5.6) - 0.5) * 5.6;
+            marks = max(marks, line(bay, 0.05) * step(lane, abs(u)) * step(0.1, vKind.w) * inner * 0.75);
+          }
+          for (int i = 0; i < 2; i++) {
+            float c = i == 0 ? vKind.y : vKind.z; float t = i == 0 ? s : len - s;
+            if (c < 1.0) continue;
+            float zebra = span(t, c + 1.0, c + 3.7) * span(fract(u / 1.1), 0.22, 0.72) * step(abs(u), half_ - 0.35);
+            float side = i == 0 ? 1.0 : -1.0;
+            marks = max(marks, zebra);
+            marks = max(marks, span(t, c + 4.5, c + 4.95) * step(0.12, -u * side) * step(abs(u), half_ - 0.3));
+          }
+        } else if (vKind.x < 4.5) {
+          float track = exp(-pow((abs(abs(u) - 1.6) - 0.75) * 1.9, 2.0));
+          tar = mix(vec3(0.56, 0.61, 0.7), vec3(0.17, 0.15, 0.15), clamp(track + 0.45, 0.0, 1.0));
+          slush = 1.0 - smoothstep(0.1, 1.3, edge - noise2(vSpot.xz * 0.5));
+        }
+        vec3 surface = mix(tar, vec3(0.62, 0.68, 0.78), slush * 0.75);
+        surface = mix(surface, vec3(0.78, 0.8, 0.82), marks * (0.62 + 0.38 * grain));
+        diffuseColor.rgb = surface;`,
+    }),
+    4,
+  );
+const paving = () =>
+  flat(
+    dress(new MeshLambertMaterial(), {
+      ...passes,
+      color: `
+        vec2 g = vSpot.xz * 1.15; g.x += 0.5 * mod(floor(g.y), 2.0);
+        vec2 f = abs(fract(g) - 0.5); float soft = fwidth(g.x) + 0.02;
+        float joint = smoothstep(0.46 - soft, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.15, 0.7, soft));
+        vec3 stone = mix(vec3(0.3, 0.31, 0.34), vec3(0.42, 0.42, 0.43), hash21(floor(g)) * (1.0 - smoothstep(0.2, 0.9, soft)) + 0.2);
+        stone *= 1.0 - joint * 0.45;
+        float drift = smoothstep(0.42, 0.72, noise2(vSpot.xz * 0.33) * 0.7 + noise2(vSpot.xz * 1.9) * 0.3);
+        stone = mix(stone, vec3(0.74, 0.8, 0.9), drift * (vKind.x > 5.5 ? 0.35 : 0.72));
+        float curb = vRoad.w - abs(vRoad.x);
+        stone = mix(stone, vec3(0.56, 0.57, 0.6), vKind.x < 5.5 ? span(curb, -0.32, 0.0) : 0.0);
+        diffuseColor.rgb = stone;`,
+    }),
+    2,
+  );
+const snowfield = () =>
+  dress(new MeshLambertMaterial(), {
+    color: `
+      float big = noise2(vSpot.xz * 0.021), mid = noise2(vSpot.xz * 0.12), fine = noise2(vSpot.xz * 1.7);
+      vec3 snowy = mix(vec3(0.66, 0.73, 0.85), vec3(0.86, 0.9, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
+      float steep = 1.0 - smoothstep(0.72, 0.93, normalize(vFace).y);
+      diffuseColor.rgb = mix(snowy, vec3(0.2, 0.22, 0.27), steep * 0.75);`,
+  });
+const water = () =>
+  dress(new MeshLambertMaterial(), {
+    ...passes,
+    color: `
+      float shore = vRoad.w - abs(vRoad.x);
+      vec2 q = vSpot.xz * vec2(0.13, 0.3) + vec2(time * 0.12, 0.0);
+      float ripple = noise2(q) * 0.6 + noise2(q * 3.1 + 4.0) * 0.4;
+      vec3 deep = mix(vec3(0.012, 0.05, 0.085), vec3(0.05, 0.14, 0.2), ripple);
+      float ice = smoothstep(0.5, 0.56, noise2(vSpot.xz * 0.12) * 0.62 + 0.42 * (1.0 - smoothstep(0.0, 9.0, shore)));
+      vec3 frozen = mix(vec3(0.42, 0.56, 0.68), vec3(0.78, 0.85, 0.93), noise2(vSpot.xz * 0.5));
+      diffuseColor.rgb = mix(deep, frozen, ice);
+      vec3 shine = vec3(0.0);
+      for (int i = 1; i < 6; i++) shine += texture2D(spillMap, (vSpot.xz + vec2(ripple * 2.0 - 1.0, 0.0) - vec2(0.0, float(i) * 5.0) - area.xy) * area.zw).rgb;
+      totalEmissiveRadiance += shine * lamps * (0.03 + 0.09 * smoothstep(0.55, 0.8, ripple)) * (1.0 - ice);`,
+  });
+
+/** Between two arms of a junction the kerb runs round. */
+function corners(plan: TownPlan, strips: Strips) {
+  for (const j of plan.junctions.values()) {
+    if (j.arms.length < 2) continue;
+    j.arms.forEach((a, i) => {
+      const b = j.arms[(i + 1) % j.arms.length]!;
+      let open = b.angle - a.angle;
+      if (open <= 0) open += Math.PI * 2;
+      if (open > 2.7) return;
+      const [ha, hb] = [profile[a.street.kind].road / 2, profile[b.street.kind].road / 2];
+      const da = { x: Math.sin(a.angle), z: Math.cos(a.angle) },
+        db = { x: Math.sin(b.angle), z: Math.cos(b.angle) };
+      // Where both kerbs would meet, measured along each arm.
+      const sin = Math.sin(open),
+        cos = Math.cos(open);
+      const la = (hb + ha * cos) / sin;
+      const corner = { x: j.x + da.x * la + da.z * ha, z: j.z + da.z * la - da.x * ha };
+      const r = Math.min(
+        3.4,
+        Math.max(2, Math.min(profile[a.street.kind].walk, profile[b.street.kind].walk) + 0.7),
+      );
+      const pa = { x: corner.x + da.x * r, z: corner.z + da.z * r },
+        pb = { x: corner.x + db.x * r, z: corner.z + db.z * r };
+      const arc: P[] = [corner];
+      for (let k = 0; k <= 6; k++) {
+        const t = k / 6;
+        arc.push({
+          x: (1 - t) ** 2 * pa.x + 2 * t * (1 - t) * corner.x + t * t * pb.x,
+          z: (1 - t) ** 2 * pa.z + 2 * t * (1 - t) * corner.z + t * t * pb.z,
+        });
+      }
+      strips.polygon(arc, [5, 0, 0, 0]);
+    });
+  }
+}
+
+const rect = (box: Box, m = 0): P[] =>
+  [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([i, k]) => within(box, i! * (box.w / 2 + m), k! * (box.d / 2 + m)));
+
+const kinds = ['street', 'lane', 'path', 'alley', 'rural'];
+export function groundwork(plan: TownPlan) {
+  const group = new Group();
+  const height = relief(plan);
+  const snow = mesh(terrain(plan, height), snowfield(), -10);
+  group.add(snow);
+
+  const walks = new Strips(),
+    roads = new Strips();
+  const code = (s: Street) =>
+    [
+      kinds.indexOf(s.kind),
+      // An alley or a country road meets the street without a crossing of its own.
+      plan.junctions.get(s.from)!.arms.length > 2 ? s.clear[0] : 0,
+      plan.junctions.get(s.to)!.arms.length > 2 ? s.clear[1] : 0,
+      profile[s.kind].parking,
+    ] as const;
+  for (const s of plan.streets) {
+    const { road, walk } = profile[s.kind];
+    if (walk) {
+      walks.strip(s.line, -road / 2 - walk, road / 2 + walk, code(s), road / 2);
+      for (const [p, end] of [
+        [s.line.points[0]!, 0],
+        [s.line.points.at(-1)!, 1],
+      ] as const) {
+        const q = s.line.sample(end ? s.line.length : 0),
+          reach = plan.junctions.get(end ? s.to : s.from)!.arms.length > 1 ? 4.5 : walk;
+        const box = {
+          x: p.x,
+          z: p.z,
+          w: road + walk * 2,
+          d: reach * 2,
+          angle: Math.atan2(q.tx, q.tz),
+        };
+        walks.polygon(rect(box), [5, 0, 0, 0]);
+      }
+    }
+  }
+  walks.polygon(rect(plan.square, 0.5), [6, 0, 0, 0]);
+  for (const s of plan.streets) {
+    const half = profile[s.kind].road / 2;
+    roads.strip(s.line, -half, half, code(s), half);
+  }
+  corners(plan, roads);
+  group.add(mesh(walks.build(), paving(), -8), mesh(roads.build(), asphalt(), -7));
+
+  if (plan.river) {
+    const { line, width } = plan.river;
+    const s = new Strips();
+    s.strip(line, -width / 2 - 0.5, width / 2 + 0.5, [0, 0, 0, 0], width / 2);
+    const surface = mesh(s.build(), water(), -9);
+    surface.position.y = -2.3;
+    group.add(surface);
+  }
+  return { group, height };
+}
+
+/** Quays, the bridge and its parapets: the masonry of the river. */
+export function riverworks(plan: TownPlan): BufferGeometry | undefined {
+  if (!plan.river) return undefined;
+  const { line, width } = plan.river;
+  const s = new Sculpt();
+  const crossing = plan.streets.flatMap((street) => {
+    const hit = street.line.points.findIndex((p) => line.nearest(p).distance < 6);
+    return hit < 0 ? [] : [{ street, at: street.line.at[hit]! }];
+  });
+  const town = plan.core.w / 2 + 70;
+  for (let i = 1; i < line.points.length; i++) {
+    const a = line.points[i - 1]!,
+      b = line.points[i]!,
+      l = Math.hypot(b.x - a.x, b.z - a.z),
+      yaw = Math.atan2(b.x - a.x, b.z - a.z) - Math.PI / 2;
+    const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+    for (const side of [1, -1]) {
+      const off = side * (width / 2 + 0.9);
+      const p = { x: middle.x - ((b.z - a.z) / l) * off, z: middle.z + ((b.x - a.x) / l) * off };
+      s.at(p.x, 0, p.z, yaw);
+      const built = Math.abs(p.x) < town;
+      const open = crossing.some((c) => c.street.line.nearest(p).distance < 7);
+      s.box(built ? '#7f8087' : '#8d98a8', 0, -2.6, 0, l + 0.4, built ? 2.95 : 2.7, 0.9);
+      s.box('#e9f0fa', 0, built ? 0.35 : 0.1, 0, l + 0.4, 0.14, 1);
+      if (!built || open) continue;
+      for (const x of [-l / 3, 0, l / 3]) s.box('#2b3138', x, 0.4, -side * 0.1, 0.1, 1, 0.1);
+      s.box('#2b3138', 0, 1.35, -side * 0.1, l + 0.1, 0.09, 0.09);
+      s.box('#2b3138', 0, 0.9, -side * 0.1, l + 0.1, 0.05, 0.05);
+    }
+  }
+  for (const { street, at } of crossing) {
+    const half = profile[street.kind].road / 2 + 0.5,
+      reach = width / 2 + 4;
+    for (let t = -reach; t < reach; t += 2) {
+      const p = street.line.sample(at + t + 1);
+      s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
+      // Three arches: the masonry is deep over the piers and thin over the middle of each span.
+      const phase = (((t + 1 + reach) / (reach * 2)) * 3) % 1,
+        deep = 0.7 + 2.1 * Math.pow(Math.abs(phase * 2 - 1), 2.4);
+      s.box('#8f8a82', 0, -deep, 0, half * 2 + 0.7, deep - 0.06, 2.02);
+      for (const side of [1, -1]) {
+        s.box('#a39c90', side * (half + 0.12), 0, 0, 0.42, 0.95, 2.02);
+        s.box('#eef3fb', side * (half + 0.12), 0.95, 0, 0.54, 0.13, 2.02);
+      }
+    }
+    for (let k = 0; k <= 4; k++) {
+      const p = street.line.sample(at - reach + (k * reach) / 2);
+      s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
+      for (const side of [1, -1]) {
+        s.box('#8f8a82', side * (half + 0.12), 0, 0, 0.75, 1.35, 0.75);
+        s.box('#2b3138', side * (half + 0.12), 1.35, 0, 0.13, 2, 0.13);
+        s.lathe('#ffd58c', side * (half + 0.12), 3.3, 0, 0.28, 0.2, 0.5, 6, { glow: 1 });
+      }
+    }
+  }
+  return s.build();
+}

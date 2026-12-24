@@ -2719,7 +2719,7 @@ describe('agent movement command handling', () => {
   });
 
   test('AgentMoveTo rejects full or unreachable destinations', () => {
-    const createProjection = (connected: boolean) =>
+    const createProjection = (connected: boolean, kind: 'social' | 'residence' = 'social') =>
       createWorldProjection({
         agents: [
           agentState('agent-1', { locationId: asLocationId('home') }),
@@ -2739,7 +2739,7 @@ describe('agent movement command handling', () => {
           {
             locationId: asLocationId('target'),
             name: 'Target',
-            kind: 'social',
+            kind,
             activityAffinities: ['socialize'],
             capacity: connected ? 1 : 2,
             connections: connected
@@ -2758,8 +2758,11 @@ describe('agent movement command handling', () => {
       });
 
     expect(move(createProjection(true))[0]?.payload).toMatchObject({
-      reason: 'target location target is at capacity 1',
+      reason: 'place-full',
+      refusal: { code: 'place-full', facts: { placeId: 'target', room: 1 } },
     });
+    // A home's number is its beds: who comes in is not counted.
+    expect(move(createProjection(true, 'residence'))[0]?.type).toBe('AgentTravelStarted');
     expect(move(createProjection(false))[0]?.payload).toMatchObject({
       reason: 'no route from home to target',
     });

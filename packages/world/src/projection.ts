@@ -3120,6 +3120,13 @@ export function assertResidentialCapacityNotExceeded(
   }
 }
 
+/**
+ * How many may be in a place at once; null: as many as come. What a home holds is beds, and they
+ * bound who lives there: whoever has one gets in, however many guests are in the yard.
+ */
+export const standingRoomOf = (location: WorldLocationState): number | null =>
+  location.kind === 'residence' ? null : location.capacity;
+
 export function assertPhysicalLocationCapacityNotExceeded(
   agents: Readonly<Record<string, WorldAgentState>>,
   locations: Readonly<Record<string, WorldLocationState>>,
@@ -3130,9 +3137,9 @@ export function assertPhysicalLocationCapacityNotExceeded(
     occupancyByLocationId[agent.locationId] = (occupancyByLocationId[agent.locationId] ?? 0) + 1;
   }
   for (const location of Object.values(locations)) {
-    if (location.capacity === null) continue;
+    if (standingRoomOf(location) === null) continue;
     const occupied = occupancyByLocationId[location.locationId] ?? 0;
-    if (occupied > location.capacity) {
+    if (occupied > standingRoomOf(location)!) {
       throw new Error(
         `location ${location.locationId} occupancy ${occupied} exceeds capacity ${location.capacity}`,
       );

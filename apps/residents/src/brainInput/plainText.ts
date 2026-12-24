@@ -53,6 +53,7 @@ const BODY_STOP: Readonly<Record<string, string>> = {
   'state-drifted': '：情况变了',
   'route-unavailable': '：去不了那里',
   'ebike-unavailable': '：没有电动车可用',
+  'place-full': '：那里人满了，进不去',
   interrupted: '：被别的事打断了',
 };
 

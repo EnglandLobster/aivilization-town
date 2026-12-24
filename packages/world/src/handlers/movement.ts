@@ -1,7 +1,7 @@
-import type { CommandEnvelope } from '@aivilization/sim-core';
+import { refusal, type CommandEnvelope } from '@aivilization/sim-core';
 import { assertAgentMoveToPayload, assertAgentObserveLocationPayload } from '../commands';
 import type { WorldEvent } from '../events';
-import type { WorldProjection } from '../projection';
+import { standingRoomOf, type WorldProjection } from '../projection';
 import {
   activeTransitFlows,
   countAgentsAtLocation,
@@ -86,11 +86,12 @@ export function handleAgentMoveToCommand(input: {
     payload.targetLocationId,
   );
   const destinationCapacityUsage = destinationOccupancy + destinationReservations;
-  if (targetLocation.capacity !== null && destinationCapacityUsage >= targetLocation.capacity) {
+  const room = standingRoomOf(targetLocation);
+  if (room !== null && destinationCapacityUsage >= room) {
     return rejectCommand(
       input,
       'AgentMoveTo',
-      `target location ${payload.targetLocationId} is at capacity ${targetLocation.capacity}`,
+      refusal('place-full', { placeId: payload.targetLocationId, room }),
     );
   }
   const route = resolveSpatialRoute({

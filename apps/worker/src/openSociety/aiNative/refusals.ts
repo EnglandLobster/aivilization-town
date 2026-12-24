@@ -89,9 +89,9 @@ const HIRE_REFUSED: Partial<Record<string, Words>> = {
     next: `其余应聘${DECLINE}`,
   }),
   'already-employed': { message: '对方已经有工作，这份应聘录用不了。', next: DECLINE },
-  'agent-busy': {
-    message: '对方此刻正忙，暂时办不了。',
-    next: '先做别的，过些时候再答应；这次醒来不用反复试。',
+  'outwork-away': {
+    message: '对方在外地务工，人不在镇上，录用不了。',
+    next: '等对方回来再答应。',
   },
 };
 
@@ -275,6 +275,10 @@ const WORDS: Dictionary = {
     message: '当面交货要买卖双方在同一地点，都醒着，不在路上。',
     next: '对方的位置见 query_table(topic="market", scope="mine")；去碰头或约个时间。',
   },
+  'place-full': ({ room }) => ({
+    message: `那里满了：里面和正往那边去的已经有 ${room} 人，进不去。`,
+    next: '过一阵再去，或先去别处。',
+  }),
   'outwork-away': ({ working, until, fareShortCents }, { endTime }) => ({
     message: `你人${working ? '在外地务工' : '在外出务工的路上'}${until === undefined ? '' : `，${endTime(until)} ${working ? '期满' : '到'}`}，办不了镇上的事。`,
     next: working

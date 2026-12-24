@@ -133,6 +133,19 @@ import { handleElapsedSleep, handleStopResidentRest } from './residentRest';
 import { handleElapsedStudy } from './residentStudy';
 import { handleResidentLabor, usesResidentLabor, withEndedEmploymentLabor } from './residentLabor';
 
+/**
+ * What takes nobody's body, and so can be done whatever they are at. A job somebody signed for
+ * begins when the other side signs, be they asleep, at school or on the road.
+ */
+const NOT_OF_THE_BODY: ReadonlySet<string> = new Set([
+  'AgentStopRest',
+  'AgentStopStudy',
+  'AgentStopWork',
+  'AgentClaimWage',
+  'AgentJoinEnterprise',
+  'AgentSetEnterpriseJobPosting',
+]);
+
 // The command handlers live in ./handlers by domain. They are re-exported here
 // so the public @aivilization/world API is unchanged by the split.
 export {
@@ -562,9 +575,7 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
     input.command.type.startsWith('Agent') &&
     !onShiftQuickConsumption &&
     !onShiftOwnerTrade &&
-    !['AgentStopRest', 'AgentStopStudy', 'AgentStopWork', 'AgentClaimWage'].includes(
-      input.command.type,
-    )
+    !NOT_OF_THE_BODY.has(input.command.type)
   ) {
     const busyRejection = rejectBusyAgentCommand(input);
     if (busyRejection !== undefined) {

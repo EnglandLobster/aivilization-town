@@ -360,6 +360,7 @@ const STOPS: Partial<Record<RefusalCode, BodyStopReason>> = {
   'transit:rider-not-at-line-end': 'route-unavailable',
   'transit:line-end-not-a-district': 'route-unavailable',
   'route-unavailable': 'route-unavailable',
+  'place-full': 'place-full',
   'transit-ride-already-booked': 'state-drifted',
   'transit:ride-already-booked': 'state-drifted',
   'transit:rider-not-at-stop': 'state-drifted',

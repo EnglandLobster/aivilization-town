@@ -116,6 +116,7 @@ export type BodyStopReason =
   | 'state-drifted'
   | 'route-unavailable'
   | 'ebike-unavailable'
+  | 'place-full'
   | 'interrupted'
   | `refused:${string}`;
 

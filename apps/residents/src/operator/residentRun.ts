@@ -206,6 +206,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
       abort(reason);
     },
     onStopped: (backend, reason) => print({ backend, status: 'backend-stopped', reason }),
+    onRefusal: (backend, refusal) => print({ backend, status: 'backend-refused', refusal }),
   });
   const { config } = pool.backends[0]!;
   const concurrency = plans.reduce((sum, one) => sum + one.concurrency, 0);
@@ -322,7 +323,7 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
         endpoint: server.url,
         token: (actorId) => credentials.issue(actorId),
         directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-        createDriver: (input) => residentDriverFactory(pool.of(input.actorId).config)(input),
+        createDriver: (input) => residentDriverFactory(pool.configOf(input.actorId))(input),
         placeOf: pool.of,
         concurrency,
         timeoutMs: integer(values.timeout, 1000, 600_000),

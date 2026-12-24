@@ -1,13 +1,23 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { OpenAiCompatibleFetch } from '@aivilization/llm';
+import {
+  ChatCompletionError,
+  type ChatCompletionClient,
+  type ChatCompletionRequest,
+  type OpenAiCompatibleFetch,
+} from '@aivilization/llm';
 import { replaceFileDurably } from './durableFile';
+import { sleepUnlessAborted } from './opportunityRunner';
 import type { ResidentDriverConfig } from './residentDriver';
+import { estimateRequestTokens } from './softCompaction';
 import {
   createRunGuard,
+  NO_LIMITS,
   NO_USAGE,
   tokensOf,
   type MachineModels,
+  type ProviderRefusal,
+  type RateLimits,
   type RunGuard,
   type RunUsage,
 } from './runGuard';
@@ -19,14 +29,22 @@ import {
  *   prefix cache holds their conversation. Homes are shared out by the slots each backend has.
  * - Each backend has its own guard (`runGuard.ts`): token limit, served model, refusals. One that
  *   refuses, answers as another model, reaches its limit or does not answer takes no request any
- *   more in this run; its residents think on the others from their next wake. The run ends only
- *   when none is left.
+ *   more; its residents go on on the others at once, the very request that was refused included:
+ *   nothing had come of it. The run ends only when none is left.
+ * - One that limits the rate rests a while (`runGuard.ts`). Its residents think on the others
+ *   meanwhile, or wait where there is no other, and are back home when it is.
+ * - What refused, answered as another model or kept limiting the rate stays stopped in later runs
+ *   too, until `stopped` is taken out of the file (`live-town.mjs release`).
  */
 export const BACKENDS_FILE = 'llm-backends.json';
 /** One line per answer: which backend and machine, to whose session, how long, how many tokens. */
 export const ANSWERS_FILE = 'llm-answers.jsonl';
 /** With another backend to go to, this many failures in a row are enough. */
 const SILENT_AFTER = 6;
+/** Refusals kept in the file, the last ones. */
+const REFUSALS_KEPT = 20;
+/** These are of the moment, or follow from the count: a later run finds out for itself. */
+const PASSING = /^(not-answering|token-limit)/u;
 
 /** One entry of the file `AIVILIZATION_LLM_BACKENDS` names. */
 export type BackendSettings = {
@@ -130,7 +148,12 @@ type Kept = {
   readonly backends: Readonly<
     Record<
       string,
-      { readonly usage: RunUsage; readonly stopped?: { readonly at: string; readonly why: string } }
+      {
+        readonly usage: RunUsage;
+        readonly stopped?: { readonly at: string; readonly why: string };
+        readonly limits?: RateLimits;
+        readonly refusals?: readonly ProviderRefusal[];
+      }
     >
   >;
 };
@@ -143,6 +166,10 @@ export function openBackends(input: {
   /** No backend takes a request any more. */
   readonly stop: (reason: string) => void;
   readonly onStopped?: (name: string, reason: string) => void;
+  /** Every refusal, in the server's words without the key. */
+  readonly onRefusal?: (name: string, refusal: ProviderRefusal) => void;
+  readonly now?: () => number;
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly fetch?: OpenAiCompatibleFetch;
 }) {
   const { plans } = input;
@@ -154,26 +181,50 @@ export function openBackends(input: {
     kept = { ...kept, ...change };
     replaceFileDurably(file, `${JSON.stringify(kept, null, 2)}\n`);
   };
-  const stopped = new Set<string>();
+  const now = input.now ?? Date.now;
+  const sleep = input.sleep ?? sleepUnlessAborted;
+  const why = (name: string) => kept.backends[name]?.stopped?.why;
+  const stopped = new Set(
+    plans.map(({ name }) => name).filter((name) => !PASSING.test(why(name) ?? 'token-limit')),
+  );
   const full = new Set<string>();
-  const takes = (name: string) => !stopped.has(name) && !full.has(name);
   const guards = new Map<string, RunGuard>();
+  /** It has not ended its use, whether or not it rests now. */
+  const open = (name: string) => !stopped.has(name) && !full.has(name);
+  const rests = (name: string) => guards.get(name)?.restsUntil();
+  const takes = (name: string) => open(name) && rests(name) === undefined;
   const backends = plans.map((plan): Backend => {
     const { name, concurrency, maxTotalTokens, servedModel } = plan;
     if (maxTotalTokens === undefined && servedModel === undefined)
       return { name, concurrency, config: plan.configure(input.fetch) };
     const { [name]: before } = kept.backends;
-    const record = (entry: Kept['backends'][string]) =>
-      keep({ backends: { ...kept.backends, [name]: entry } });
+    const record = (change: Partial<Kept['backends'][string]>) =>
+      keep({
+        backends: {
+          ...kept.backends,
+          [name]: { usage: NO_USAGE, ...kept.backends[name], ...change },
+        },
+      });
+    // What was only of the moment is asked again.
+    if (before?.stopped !== undefined && !stopped.has(name)) {
+      const { stopped: _passed, ...rest } = before;
+      void _passed;
+      keep({ backends: { ...kept.backends, [name]: rest } });
+    }
     const guard = createRunGuard({
       before: before?.usage ?? NO_USAGE,
-      // A new run asks again: what stopped the last one is forgotten here.
-      keep: (usage) =>
-        record({
-          usage,
-          ...(stopped.has(name) ? { stopped: kept.backends[name]!.stopped! } : {}),
-        }),
+      keep: (usage) => record({ usage }),
       concurrency,
+      ...(stopped.has(name) ? { halted: before!.stopped!.why } : {}),
+      limits: before?.limits ?? NO_LIMITS,
+      keepLimits: (limits) => record({ limits }),
+      onRefusal: (refusal) => {
+        record({
+          refusals: [...(kept.backends[name]?.refusals ?? []), refusal].slice(-REFUSALS_KEPT),
+        });
+        input.onRefusal?.(name, refusal);
+      },
+      now,
       ...(maxTotalTokens === undefined ? {} : { maxTotalTokens }),
       ...(servedModel === undefined ? {} : { servedModel }),
       onAnswer: (answer) =>
@@ -183,17 +234,14 @@ export function openBackends(input: {
         ),
       drain: (reason) => {
         full.add(name);
-        if (!plans.some((one) => takes(one.name))) input.drain(reason);
+        if (!plans.some((one) => open(one.name))) input.drain(reason);
       },
       stop: (reason) => {
         stopped.add(name);
-        record({
-          usage: kept.backends[name]?.usage ?? NO_USAGE,
-          stopped: { at: new Date().toISOString(), why: reason },
-        });
+        record({ stopped: { at: new Date(now()).toISOString(), why: reason } });
         input.onStopped?.(name, reason);
         if (plans.every((one) => stopped.has(one.name))) input.stop(reason);
-        else if (!plans.some((one) => takes(one.name))) input.drain(reason);
+        else if (!plans.some((one) => open(one.name))) input.drain(reason);
       },
       failing: (inARow) => {
         if (inARow >= SILENT_AFTER && plans.some((one) => one.name !== name && takes(one.name)))
@@ -205,7 +253,10 @@ export function openBackends(input: {
     return { name, concurrency, config: plan.configure(guard.fetch) };
   });
 
-  /** Where the residents of a backend that takes none any more think meanwhile. */
+  if (plans.every(({ name }) => stopped.has(name)))
+    input.drain(`every backend is stopped: ${why(plans[0]!.name)}`);
+
+  /** Where the residents of a backend that takes none, now or any more, think meanwhile. */
   const guests = new Map<string, string>();
   const least = (among: readonly Backend[], placed: Iterable<string>) => {
     const count = new Map<string, number>();
@@ -215,9 +266,81 @@ export function openBackends(input: {
   };
   const byName = (name: string | undefined) => backends.find((one) => one.name === name);
   const settle = (residentId: string): Backend => {
-    const home = least(backends, Object.values(kept.homes));
+    const able = backends.filter((one) => open(one.name));
+    const home = least(able.length === 0 ? backends : able, Object.values(kept.homes));
     keep({ homes: { ...kept.homes, [residentId]: home.name } });
     return home;
+  };
+
+  /** The backend a resident's next wake runs on. */
+  const of = (residentId: string): Backend => {
+    const home = byName(kept.homes[residentId]) ?? settle(residentId);
+    if (takes(home.name)) return asNow(home);
+    const guest = byName(guests.get(residentId));
+    if (guest !== undefined && takes(guest.name)) return asNow(guest);
+    const others = backends.filter((one) => takes(one.name));
+    if (others.length === 0) return asNow(home);
+    const next = least(others, [...Object.values(kept.homes), ...guests.values()]);
+    guests.set(residentId, next.name);
+    return asNow(next);
+  };
+  /** With as many wakes at once as it takes now. */
+  const asNow = (one: Backend): Backend => ({
+    ...one,
+    concurrency: guards.get(one.name)?.slots() ?? one.concurrency,
+  });
+  /**
+   * The client of one wake: it stays where it began, and goes elsewhere with the very request a
+   * backend would not answer. Where nobody else can take the request it waits for the rest to end,
+   * off the wake's time.
+   */
+  const clientFrom = (began: Backend): ChatCompletionClient => {
+    let at = began;
+    const usable = (one: Backend) => !stopped.has(one.name) && rests(one.name) === undefined;
+    /** Who can take this request instead, and when; undefined: nobody. */
+    const instead = (request: ChatCompletionRequest) => {
+      const size = estimateRequestTokens(request.messages, request.tools);
+      const able = backends.filter(
+        (one) =>
+          open(one.name) &&
+          (one.name === at.name || size < (one.config.hardLimitTokens ?? Number.POSITIVE_INFINITY)),
+      );
+      const awake = able.filter((one) => rests(one.name) === undefined);
+      if (awake.length > 0) return { one: least(awake, guests.values()), waitMs: 0 };
+      const [soonest] = able
+        .map((one) => ({ one, waitMs: rests(one.name)! - now() }))
+        .sort((a, b) => a.waitMs - b.waitMs);
+      return soonest;
+    };
+    return {
+      url: began.config.client.url,
+      complete: async (request) => {
+        for (;;) {
+          const next = usable(at) ? { one: at, waitMs: 0 } : instead(request);
+          at = next?.one ?? at;
+          if (next !== undefined && next.waitMs > 0) {
+            request.admission?.waiting?.(true);
+            try {
+              await sleep(next.waitMs, request.signal);
+            } finally {
+              request.admission?.waiting?.(false);
+            }
+            request.signal?.throwIfAborted();
+            continue;
+          }
+          const { client, model } = at.config;
+          try {
+            return await client.complete({ ...request, model });
+          } catch (error) {
+            if (request.signal?.aborted) throw error;
+            // Limited: asked again, elsewhere or here once it has rested.
+            if (error instanceof ChatCompletionError && error.status === 429) continue;
+            // Its own failure, or nobody is left to ask.
+            if (usable(at) || instead(request) === undefined) throw error;
+          }
+        }
+      },
+    };
   };
 
   return {
@@ -241,17 +364,11 @@ export function openBackends(input: {
       keep({ homes });
       for (const id of residentIds) if (homes[id] === undefined) settle(id);
     },
-    /** The backend a resident's next wake runs on. */
-    of: (residentId: string): Backend => {
-      const home = byName(kept.homes[residentId]) ?? settle(residentId);
-      if (takes(home.name)) return home;
-      const guest = byName(guests.get(residentId));
-      if (guest !== undefined && takes(guest.name)) return guest;
-      const open = backends.filter((one) => takes(one.name));
-      if (open.length === 0) return home;
-      const next = least(open, [...Object.values(kept.homes), ...guests.values()]);
-      guests.set(residentId, next.name);
-      return next;
+    of,
+    /** The settings of a resident's next wake. */
+    configOf: (residentId: string): ResidentDriverConfig => {
+      const began = of(residentId);
+      return guards.size === 0 ? began.config : { ...began.config, client: clientFrom(began) };
     },
     /** For questions no resident asks. */
     any: (): Backend => backends.find((one) => takes(one.name)) ?? backends[0]!,

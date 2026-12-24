@@ -9,6 +9,7 @@
 //                                      [--thinking on|off]   (prepares first where nothing is yet)
 //   node scripts/live-town.mjs status  --dir DIR
 //   node scripts/live-town.mjs stop    --dir DIR      (running wakes finish first; start goes on)
+//   node scripts/live-town.mjs release --dir DIR --backend NAME   (asks again one that was stopped)
 //   node scripts/live-town.mjs archive --dir DIR --to FILE.tar.zst
 //
 // The town stops at the end of each day: its books and the replay from the first commit are checked,
@@ -25,6 +26,8 @@
 //      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
 // An address with several machines behind it names them: "machines": { "header": "x-backend",
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
+// One that limits the rate rests and its residents think elsewhere meanwhile; one that refuses the key
+// or says its quota is spent is stopped, and stays so in later starts until it is released.
 // A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -54,6 +57,7 @@ const { values, positionals } = parseArgs({
     towns: { type: 'string', default: '1' },
     seed: { type: 'string' },
     backends: { type: 'string' },
+    backend: { type: 'string' },
     'until-day': { type: 'string' },
     hours: { type: 'string' },
     'until-ms': { type: 'string' },
@@ -108,6 +112,21 @@ const used = () => {
   const file = join(town, 'llm-backends.json');
   return existsSync(file) ? json(file).backends : {};
 };
+/** What keeps a backend out of later starts too (`backends.ts`): it refused, or was not itself. */
+const lastingStop = (one) =>
+  one?.stopped !== undefined && !/^(not-answering|token-limit)/u.test(one.stopped.why)
+    ? one.stopped
+    : undefined;
+const REFUSED = { access: '不认密钥', quota: '额度用尽', rate: '限流' };
+/** How a backend stands with its server: resting, limited lately, and the last refusals. */
+const refusals = ({ limits, refusals: said = [] }) => [
+  ...(limits?.restUntil > Date.now()
+    ? [`  限流，歇到 ${new Date(limits.restUntil).toISOString()}`]
+    : []),
+  ...said
+    .slice(-3)
+    .map((one) => `  ${one.at} 被拒 ${one.status}（${REFUSED[one.kind]}）：${one.text}`),
+];
 /** The last start's answers by machine, and how often a resident's next answer came from another. */
 const machines = (backend, from) => {
   const answers = lines(join(town, 'llm-answers.jsonl')).filter(
@@ -248,13 +267,19 @@ async function start() {
   if (running()) fail(`${unit} is running`);
   if (existsSync(town)) check();
   const backends = json(resolve(need('backends')));
+  const stopped = (one) => lastingStop(used()[one.name]);
+  if (backends.every(stopped))
+    fail(
+      `停用着，没有可用的后端：${backends.map((one) => `${one.name} ${stopped(one).why}`).join('；')}`,
+    );
   for (const one of backends) {
     accessSync(one.keyFile);
     if ((statSync(one.keyFile).mode & 0o077) !== 0)
       fail(`${one.name}: the key file must be readable by its owner only`);
     if (readFileSync(one.keyFile, 'utf8').trim() === '') fail(`${one.name}: the key file is empty`);
     const url = new URL(one.endpoint);
-    if (!(await reachable(url))) fail(`${one.name}: ${url.host} does not answer`);
+    // One that is stopped is not asked anything.
+    if (!stopped(one) && !(await reachable(url))) fail(`${one.name}: ${url.host} does not answer`);
     one.extraBody = {
       chat_template_kwargs: { enable_thinking: values.thinking === 'on' },
       ...one.extraBody,
@@ -313,7 +338,10 @@ async function start() {
   );
   process.stdout.write(
     `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；${backends
-      .map((one) => `${one.name} 并发 ${one.concurrency}、上限 ${one.maxTotalTokens}`)
+      .map(
+        (one) =>
+          `${one.name} ${stopped(one) ? `停用着（${stopped(one).why}）` : `并发 ${one.concurrency}、上限 ${one.maxTotalTokens}`}`,
+      )
       .join('；')}\n`,
   );
 }
@@ -406,7 +434,7 @@ function status() {
   const hours = (latest - from) / 3_600_000;
   let tokens = 0;
   let requests = 0;
-  for (const [name, { usage, stopped }] of Object.entries(now)) {
+  for (const [name, { usage, stopped, ...rest }] of Object.entries(now)) {
     const before = began?.used[name]?.usage;
     const since = (field) => usage[field] - (before?.[field] ?? 0);
     tokens += total(usage) - (before === undefined ? 0 : total(before));
@@ -419,6 +447,7 @@ function status() {
       `【${name}】${stopped === undefined ? '' : `已停用（${stopped.at}：${stopped.why}）；`}共请求 ${usage.requests}，总 token ${total(usage)}${maxTotalTokens ? `，上限 ${maxTotalTokens}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
       `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
       ...machines(name, from),
+      ...refusals(rest),
     );
   }
   if (began !== undefined && at > began.clock) {
@@ -436,6 +465,22 @@ function status() {
       `第 ${(one.clock / DAY_MS).toFixed(2)} 天末：查账、重放${several() ? '、镇间总账' : ''}${one.ok ? '都对' : '有错，见 run.log'}${one.story ? '' : '；故事没写成，见 run.log'}`,
     );
   process.stdout.write(`${told.join('\n')}\n`);
+}
+
+/** The operator says a stopped backend may be asked again. */
+function release() {
+  if (running()) fail('stop it first');
+  const name = need('backend');
+  const file = join(town, 'llm-backends.json');
+  const kept = json(file);
+  if (kept.backends[name]?.stopped === undefined) fail(`${name} is not stopped`);
+  const { stopped, limits: _limits, ...rest } = kept.backends[name];
+  writeFileSync(
+    file,
+    `${JSON.stringify({ ...kept, backends: { ...kept.backends, [name]: rest } }, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+  process.stdout.write(`${name} 放开了（停用于 ${stopped.at}：${stopped.why}）\n`);
 }
 
 function archive() {
@@ -459,6 +504,7 @@ const commands = {
   prepare,
   start,
   days,
+  release,
   status,
   stop: () => {
     systemctl('stop', '--no-block', unit);
@@ -466,4 +512,6 @@ const commands = {
   },
   archive,
 };
-await (commands[positionals[0]] ?? (() => fail('prepare | start | status | stop | archive')))();
+await (
+  commands[positionals[0]] ?? (() => fail('prepare | start | status | stop | release | archive'))
+)();

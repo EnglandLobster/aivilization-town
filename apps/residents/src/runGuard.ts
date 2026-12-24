@@ -11,12 +11,34 @@ import { estimateTokens } from './brainInput/tokens';
  *   never came counts at its worst.
  * - `servedModel`: the name the server must answer with, or behind one address with several machines
  *   the name each of them has. Another model's words never reach a resident.
- * - An answer about access, quota or rate ends its use: asking again would not help.
+ * - An answer about access or a spent quota ends its use: asking again would not help.
+ * - An answer about the rate rests it, for as long as the server says or a minute, and then it is
+ *   asked by one request at a time, by two a minute later, and so on up to its concurrency. Rested
+ *   `LIMITS_TO_STOP` times within an hour, its use ends too.
  */
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
 /** Left for the wakes that are running when the drain begins: above nine in ten whole wakes. */
 const DRAIN_TOKENS_PER_WAKE = 250_000;
+
+const REST_MS = 60_000;
+/** How long each request more at once waits after a rest. */
+const RAMP_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const LIMITS_TO_STOP = 5;
+
+/** Why a server would not answer: who asks, what is left to them, or how often they ask. */
+export type RefusalKind = 'access' | 'quota' | 'rate';
+export type ProviderRefusal = {
+  readonly at: string;
+  readonly status: number;
+  readonly kind: RefusalKind;
+  /** The server's own words, without the key. */
+  readonly text: string;
+};
+/** How a server has limited the rate: when, within the last hour, and until when it rests. */
+export type RateLimits = { readonly at: readonly number[]; readonly restUntil: number };
+export const NO_LIMITS: RateLimits = { at: [], restUntil: 0 };
 
 /** Several machines behind one address: the header that says which one answered, and its model. */
 export type MachineModels = {
@@ -62,10 +84,42 @@ export type RunGuard = {
   readonly usage: () => RunUsage;
   /** Take no request any more; the reason is what every later one fails with. */
   readonly halt: (reason: string) => Error;
+  /** Until when it is not asked, having limited the rate; undefined: it is asked. */
+  readonly restsUntil: () => number | undefined;
+  /** How many requests it takes at once now. */
+  readonly slots: () => number;
 };
 
-const REFUSED = new Set([401, 402, 403, 429]);
-const QUOTA = /quota|arrear|insufficient[_ ]balance|billing|rate[_ ]?limit/iu;
+const ACCESS = new Set([401, 402, 403]);
+const RATE = /rate[_ ]?limit|throttl|too many requests|allocated quota/iu;
+const SPENT =
+  /insufficient[_ ]?quota|quota[^.]*exhaust|exhaust[^.]*quota|current quota|arrear|insufficient[_ ]balance|billing/iu;
+/**
+ * What an answer that is no success refuses, or undefined when it is about something else. The words
+ * decide: Alibaba sends `insufficient_quota` both for a spent plan and, with "Allocated quota
+ * exceeded", for too many tokens a minute. A 429 that says neither is about the rate.
+ */
+export function refusalKind(status: number, text: string): RefusalKind | undefined {
+  if (ACCESS.has(status)) return 'access';
+  if (/allocated quota/iu.test(text)) return 'rate';
+  if (SPENT.test(text)) return 'quota';
+  return status === 429 || RATE.test(text) ? 'rate' : undefined;
+}
+/** `retry-after-ms`, or `retry-after` in seconds or as a date. */
+function statedRestMs(headers: Headers, now: number): number | undefined {
+  const ms = Number(headers.get('retry-after-ms') ?? Number.NaN);
+  if (ms > 0) return ms;
+  const after = headers.get('retry-after');
+  if (after === null) return undefined;
+  const rest = Number.isFinite(Number(after)) ? Number(after) * 1_000 : Date.parse(after) - now;
+  return rest > 0 ? rest : undefined;
+}
+const withoutKey = (text: string, headers: Headers): string => {
+  const key = headers.get('authorization')?.replace(/^Bearer /u, '');
+  return (key ? text.replaceAll(key, '[KEY]') : text)
+    .replace(/\bsk-[\w-]{6,}/gu, '[KEY]')
+    .slice(0, 500);
+};
 /** The server was never reached, so nothing was used. */
 const NOT_REACHED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH']);
 const numberOf = (value: unknown) =>
@@ -78,6 +132,13 @@ export function createRunGuard(input: {
   readonly concurrency: number;
   readonly maxTotalTokens?: number;
   readonly servedModel?: string | MachineModels;
+  /** What ended its use in an earlier run: nothing is sent. */
+  readonly halted?: string;
+  readonly limits?: RateLimits;
+  readonly keepLimits?: (limits: RateLimits) => void;
+  /** Hears of every refusal, in the server's words. */
+  readonly onRefusal?: (refusal: ProviderRefusal) => void;
+  readonly now?: () => number;
   /** Hears of every answer that counts. */
   readonly onAnswer?: (answer: ServedAnswer) => void;
   /** Start no wake any more; the running ones finish. */
@@ -97,7 +158,12 @@ export function createRunGuard(input: {
     unansweredTokens: before.unansweredTokens + before.heldTokens,
     heldTokens: 0,
   };
-  let halted: string | undefined;
+  let { halted } = input;
+  const now = input.now ?? Date.now;
+  let limits = input.limits ?? NO_LIMITS;
+  let limitedAt = 0;
+  let busy = 0;
+  const waiting: (() => void)[] = [];
   let failed = 0;
   const save = (change: Partial<RunUsage>) => {
     usage = { ...usage, ...change };
@@ -123,81 +189,155 @@ export function createRunGuard(input: {
   const near = () => {
     if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
+  const restsUntil = () => (limits.restUntil > now() ? limits.restUntil : undefined);
+  const slots = () =>
+    limits.restUntil === 0
+      ? input.concurrency
+      : Math.min(
+          input.concurrency,
+          1 + Math.max(0, Math.floor((now() - limits.restUntil) / RAMP_MS)),
+        );
+  const letIn = () => {
+    while (waiting.length > 0 && busy < slots()) {
+      busy += 1;
+      waiting.shift()!();
+    }
+  };
+  const turn = async (signal: AbortSignal | null | undefined) => {
+    if (waiting.length === 0 && busy < slots()) {
+      busy += 1;
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const enter = () => {
+        signal?.removeEventListener('abort', leave);
+        resolve();
+      };
+      const leave = () => {
+        waiting.splice(waiting.indexOf(enter), 1);
+        reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'));
+      };
+      waiting.push(enter);
+      signal?.addEventListener('abort', leave, { once: true });
+      if (signal?.aborted) leave();
+    });
+  };
+  /** Not to be asked again by whoever asked: they go elsewhere or wait for the rest to end. */
+  const resting = (text: string) =>
+    new Response(text, { status: 429, headers: { 'x-should-retry': 'false' } });
+  const limited = (sentAt: number, stated: number | undefined) => {
+    const restUntil = Math.max(limits.restUntil, now() + (stated ?? REST_MS));
+    // Those sent before the server first said so are one with it.
+    const again = sentAt > limitedAt;
+    if (again) limitedAt = now();
+    limits = {
+      restUntil,
+      at: [...limits.at, ...(again ? [now()] : [])].filter((at) => at > now() - HOUR_MS),
+    };
+    input.keepLimits?.(limits);
+    if (limits.at.length >= LIMITS_TO_STOP)
+      throw halt(`rate-limited:${LIMITS_TO_STOP}-times-in-an-hour`);
+  };
   save({});
-  near();
+  if (halted === undefined) near();
 
   return {
     usage: () => usage,
     halt,
+    restsUntil,
+    slots,
     fetch: async (url, init) => {
       if (halted !== undefined) throw new Error(halted);
-      const body = typeof init?.body === 'string' ? init.body : '';
-      const stated = /"max_tokens":(\d+)/u.exec(body)?.[1];
-      const worst =
-        Math.ceil(estimateTokens(body) * 1.1) + Number(stated ?? UNSTATED_OUTPUT_TOKENS);
-      if (tokensOf(usage) + usage.heldTokens + worst > limit) throw halt('token-limit');
-      save({ requests: usage.requests + 1, heldTokens: usage.heldTokens + worst });
-      const settle = (change: Partial<RunUsage>) => {
-        save({ ...change, heldTokens: usage.heldTokens - worst });
-        near();
-      };
-      const unanswered = () => settle({ unansweredTokens: usage.unansweredTokens + worst });
-      const sentAt = Date.now();
-      let status: number;
-      let headers: Headers;
-      let text: string;
+      if (restsUntil() !== undefined) return resting('resting after a rate limit');
+      await turn(init?.signal);
       try {
-        const response = await send(url, init);
-        ({ status, headers } = response);
-        text = await response.text();
-      } catch (error) {
-        const code = ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code;
-        if (code !== undefined && NOT_REACHED.has(code)) settle({});
-        else unanswered();
-        // A wake that was cut off says nothing of the server.
-        if (init?.signal?.aborted !== true || (error as Error).name === 'TimeoutError')
-          input.failing?.((failed += 1));
-        throw error;
+        return await ask(url, init);
+      } finally {
+        busy -= 1;
+        letIn();
       }
-      if (status < 200 || status > 299) {
-        settle({});
-        if (status >= 500) input.failing?.((failed += 1));
-        if (REFUSED.has(status) || QUOTA.test(text)) throw halt(`provider-refused:${status}`);
-        return new Response(text, { status, headers });
-      }
-      failed = 0;
-      let answer: { model?: unknown; usage?: Record<string, unknown> } | undefined;
-      try {
-        answer = JSON.parse(text) as typeof answer;
-      } catch {
-        answer = undefined;
-      }
-      const used = answer?.usage;
-      if (used === undefined) unanswered();
-      else {
-        const details = used.prompt_tokens_details as Record<string, unknown> | undefined;
-        settle({
-          answered: usage.answered + 1,
-          promptTokens: usage.promptTokens + numberOf(used.prompt_tokens),
-          cachedPromptTokens: usage.cachedPromptTokens + numberOf(details?.cached_tokens),
-          completionTokens: usage.completionTokens + numberOf(used.completion_tokens),
-        });
-      }
-      if (answer !== undefined) {
-        const by = servedBy(headers, answer.model);
-        const session = new Headers(init?.headers).get('x-session-id');
-        const details = used?.prompt_tokens_details as Record<string, unknown> | undefined;
-        input.onAnswer?.({
-          at: new Date().toISOString(),
-          ...by,
-          ...(session === null ? {} : { session }),
-          elapsedMs: Date.now() - sentAt,
-          promptTokens: numberOf(used?.prompt_tokens),
-          cachedPromptTokens: numberOf(details?.cached_tokens),
-          completionTokens: numberOf(used?.completion_tokens),
-        });
-      }
-      return new Response(text, { status, headers });
     },
   };
+
+  async function ask(
+    url: Parameters<OpenAiCompatibleFetch>[0],
+    init: Parameters<OpenAiCompatibleFetch>[1],
+  ): Promise<Response> {
+    // What it said while this one waited for its turn.
+    if (halted !== undefined) throw new Error(halted);
+    if (restsUntil() !== undefined) return resting('resting after a rate limit');
+    const body = typeof init?.body === 'string' ? init.body : '';
+    const stated = /"max_tokens":(\d+)/u.exec(body)?.[1];
+    const worst = Math.ceil(estimateTokens(body) * 1.1) + Number(stated ?? UNSTATED_OUTPUT_TOKENS);
+    if (tokensOf(usage) + usage.heldTokens + worst > limit) throw halt('token-limit');
+    save({ requests: usage.requests + 1, heldTokens: usage.heldTokens + worst });
+    const settle = (change: Partial<RunUsage>) => {
+      save({ ...change, heldTokens: usage.heldTokens - worst });
+      near();
+    };
+    const unanswered = () => settle({ unansweredTokens: usage.unansweredTokens + worst });
+    const sentAt = now();
+    let status: number;
+    let headers: Headers;
+    let text: string;
+    try {
+      const response = await send(url, init);
+      ({ status, headers } = response);
+      text = await response.text();
+    } catch (error) {
+      const code = ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== undefined && NOT_REACHED.has(code)) settle({});
+      else unanswered();
+      // A wake that was cut off says nothing of the server.
+      if (init?.signal?.aborted !== true || (error as Error).name === 'TimeoutError')
+        input.failing?.((failed += 1));
+      throw error;
+    }
+    if (status < 200 || status > 299) {
+      settle({});
+      if (status >= 500) input.failing?.((failed += 1));
+      const kind = refusalKind(status, text);
+      if (kind !== undefined) {
+        const words = withoutKey(text, new Headers(init?.headers));
+        input.onRefusal?.({ at: new Date(now()).toISOString(), status, kind, text: words });
+        if (kind !== 'rate') throw halt(`provider-refused:${status}:${kind}`);
+        limited(sentAt, statedRestMs(headers, now()));
+        return resting(words);
+      }
+      return new Response(text, { status, headers });
+    }
+    failed = 0;
+    let answer: { model?: unknown; usage?: Record<string, unknown> } | undefined;
+    try {
+      answer = JSON.parse(text) as typeof answer;
+    } catch {
+      answer = undefined;
+    }
+    const used = answer?.usage;
+    if (used === undefined) unanswered();
+    else {
+      const details = used.prompt_tokens_details as Record<string, unknown> | undefined;
+      settle({
+        answered: usage.answered + 1,
+        promptTokens: usage.promptTokens + numberOf(used.prompt_tokens),
+        cachedPromptTokens: usage.cachedPromptTokens + numberOf(details?.cached_tokens),
+        completionTokens: usage.completionTokens + numberOf(used.completion_tokens),
+      });
+    }
+    if (answer !== undefined) {
+      const by = servedBy(headers, answer.model);
+      const session = new Headers(init?.headers).get('x-session-id');
+      const details = used?.prompt_tokens_details as Record<string, unknown> | undefined;
+      input.onAnswer?.({
+        at: new Date().toISOString(),
+        ...by,
+        ...(session === null ? {} : { session }),
+        elapsedMs: now() - sentAt,
+        promptTokens: numberOf(used?.prompt_tokens),
+        cachedPromptTokens: numberOf(details?.cached_tokens),
+        completionTokens: numberOf(used?.completion_tokens),
+      });
+    }
+    return new Response(text, { status, headers });
+  }
 }

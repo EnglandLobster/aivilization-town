@@ -2,9 +2,11 @@
 // A model server without a model: the offline residents (heuristic-v2) behind the same HTTP a real
 // one speaks, to walk a real-model run through starting, stopping, going on and its limits.
 //
-//   node scripts/offline-model.mjs --port 18999 [--model NAME] [--answer-as OTHER] [--status 401] [--after N] [--delay-ms 0]
+//   node scripts/offline-model.mjs --port 18999 [--model NAME] [--answer-as OTHER] [--after N] [--delay-ms 0]
+//        [--status 429 [--says TEXT] [--times M] [--retry-after SECONDS]]
 //
-// --answer-as and --status set in after N requests; --delay-ms holds every answer.
+// --answer-as and --status set in after N requests, --status for M of them (default: from then on);
+// --delay-ms holds every answer. Each request is told on a line: when, and what it was answered.
 import { createServer } from 'node:http';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -16,6 +18,9 @@ const { values } = parseArgs({
     model: { type: 'string', default: 'offline' },
     'answer-as': { type: 'string' },
     status: { type: 'string' },
+    says: { type: 'string', default: 'refused by the offline model' },
+    times: { type: 'string', default: 'Infinity' },
+    'retry-after': { type: 'string' },
     after: { type: 'string', default: '0' },
     'delay-ms': { type: 'string', default: '0' },
   },
@@ -41,9 +46,21 @@ createServer(async (request, response) => {
   await pause(Number(values['delay-ms']));
   const changed = ++served > Number(values.after);
   const send = (status, value) =>
-    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
-  if (changed && values.status !== undefined)
-    return send(Number(values.status), { error: { message: 'refused by the offline model' } });
+    process.stdout.write(`${new Date().toISOString()} ${status}\n`) &&
+    response
+      .writeHead(status, {
+        'content-type': 'application/json',
+        ...(status !== 200 && values['retry-after'] !== undefined
+          ? { 'retry-after': values['retry-after'] }
+          : {}),
+      })
+      .end(JSON.stringify(value));
+  if (
+    changed &&
+    values.status !== undefined &&
+    served <= Number(values.after) + Number(values.times)
+  )
+    return send(Number(values.status), { error: { message: values.says } });
   const answer = await brain.complete({
     model: body.model,
     messages: body.messages.map(message),

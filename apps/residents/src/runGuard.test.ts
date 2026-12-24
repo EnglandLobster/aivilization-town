@@ -1,6 +1,13 @@
 /** A real-model run stays within its limits, across stops, and never acts on another model's words. */
 import { expect, test } from 'vitest';
-import { createRunGuard, NO_USAGE, tokensOf, type MachineModels, type RunUsage } from './runGuard';
+import {
+  createRunGuard,
+  NO_USAGE,
+  refusalKind,
+  tokensOf,
+  type MachineModels,
+  type RunUsage,
+} from './runGuard';
 
 const answer = (model: string, prompt = 900, completion = 100) =>
   new Response(
@@ -46,9 +53,12 @@ test('drains near the limit, sends nothing past it, and a later process goes on 
 test('another model, a refused key and a spent quota end the run at the first answer', async () => {
   for (const [respond, reason] of [
     [() => answer('theirs'), 'model-mismatch:theirs'],
-    [() => new Response('no', { status: 401 }), 'provider-refused:401'],
-    [() => new Response('slow down', { status: 429 }), 'provider-refused:429'],
-    [() => new Response('quota exhausted', { status: 400 }), 'provider-refused:400'],
+    [() => new Response('no', { status: 401 }), 'provider-refused:401:access'],
+    [
+      () => new Response('Your token-plan quota has been exhausted.', { status: 429 }),
+      'provider-refused:429:quota',
+    ],
+    [() => new Response('quota exhausted', { status: 400 }), 'provider-refused:400:quota'],
   ] as const) {
     const { ask, told, guard } = guarded(respond);
     await expect(ask()).rejects.toThrow(reason);
@@ -89,4 +99,69 @@ test('a request that was sent and never answered counts; one that never arrived 
   );
   await expect(away.ask()).rejects.toThrow('fetch failed');
   expect(away.tokens()).toBe(0);
+});
+
+test('a refusal is told apart by its words, not by its status alone', () => {
+  for (const [status, text, kind] of [
+    [429, 'Requests rate limit exceeded, please try again later.', 'rate'],
+    [429, '{"code":"insufficient_quota","message":"Allocated quota exceeded, …"}', 'rate'],
+    [429, '{"code":"Throttling.RateQuota"}', 'rate'],
+    [429, 'busy', 'rate'],
+    [429, '{"code":"insufficient_quota","message":"You exceeded your current quota"}', 'quota'],
+    [400, '{"code":"Arrearage"}', 'quota'],
+    [403, 'Requests rate limit exceeded', 'access'],
+    [503, 'loading model', undefined],
+    [400, 'the message is too long', undefined],
+  ] as const)
+    expect([text, refusalKind(status, text)]).toEqual([text, kind]);
+});
+
+test('one that limits the rate rests as told, then takes one at a time, then more; the fifth time ends it', async () => {
+  let at = 1_000_000;
+  let answers = () => answer('ours');
+  const told: string[] = [];
+  const guard = createRunGuard({
+    before: NO_USAGE,
+    keep: () => {},
+    concurrency: 3,
+    servedModel: 'ours',
+    drain: () => {},
+    stop: (reason) => told.push(reason),
+    onRefusal: ({ status, kind, text }) => told.push(`${status} ${kind} ${text}`),
+    now: () => at,
+    fetch: () => Promise.resolve(answers()),
+  });
+  const ask = async () =>
+    (
+      await guard.fetch('http://model.test', {
+        method: 'POST',
+        headers: { authorization: 'Bearer secret-1' },
+        body: '{"max_tokens":100}',
+      })
+    ).status;
+  const limited = (headers = {}) =>
+    new Response('rate limit for secret-1', { status: 429, headers });
+  // Two on their way together are one limit, and the key is in nobody's log.
+  answers = () => limited({ 'retry-after': '20' });
+  expect(await Promise.all([ask(), ask()])).toEqual([429, 429]);
+  expect(told).toEqual(Array(2).fill('429 rate rate limit for [KEY]'));
+  answers = () => answer('ours');
+  at += 19_000;
+  expect(await ask()).toBe(429);
+  expect(guard.usage().requests).toBe(2);
+  at += 1_000;
+  expect([guard.slots(), await ask()]).toEqual([1, 200]);
+  at += 60_000;
+  expect(guard.slots()).toBe(2);
+  at += 600_000;
+  expect(guard.slots()).toBe(3);
+  // Nothing said: a minute.
+  answers = () => limited();
+  for (let time = 2; time <= 4; time++) {
+    expect(await ask()).toBe(429);
+    expect(guard.restsUntil()).toBe(at + 60_000);
+    at += 61_000;
+  }
+  await expect(ask()).rejects.toThrow('rate-limited');
+  expect(told.at(-1)).toBe('rate-limited:5-times-in-an-hour');
 });

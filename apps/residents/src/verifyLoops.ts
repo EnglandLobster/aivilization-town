@@ -108,7 +108,12 @@ class LoopContext {
   private connectionFor(actorId: string): TownConnection {
     let conn = this.connections.get(actorId);
     if (conn === undefined) {
-      conn = { endpoint: 'in-process://verify-loops', token: actorId };
+      // Numbered, not random: how a trial of a recipe turns out hangs on the request.
+      conn = {
+        endpoint: 'in-process://verify-loops',
+        token: actorId,
+        requestId: () => `vl-${++this.reqSeq}`,
+      };
       this.connections.set(actorId, conn);
     }
     return conn;
@@ -144,10 +149,7 @@ class LoopContext {
     this.steps += 1;
     let raw: unknown;
     const invoke = (req: OpenToolRequest) => {
-      raw = this.runtime.invoke(actorId, {
-        ...req,
-        requestId: req.requestId || `vl-${++this.reqSeq}`,
-      });
+      raw = this.runtime.invoke(actorId, req);
       return Promise.resolve(raw);
     };
     const memory = options.useMemory

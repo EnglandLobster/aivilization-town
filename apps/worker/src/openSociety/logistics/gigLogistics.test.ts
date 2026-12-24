@@ -34,7 +34,7 @@ afterEach(() => {
 const freshTown = (count: 40 | 150 = 40) => {
   const root = mkdtempSync(join(tmpdir(), 'gig-logistics-'));
   roots.push(root);
-  const manifest = createTownManifest({ profile: 'county-g2', count });
+  const manifest = createTownManifest({ count });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return { root, runtime, manifest };

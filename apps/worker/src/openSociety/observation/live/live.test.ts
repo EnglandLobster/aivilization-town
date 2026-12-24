@@ -218,9 +218,7 @@ describe('read-only observation of a committed town', () => {
 });
 
 test('county atlas records trade metadata and keeps the bank separate from physical locations', () => {
-  const state = initialOpenSocietyState(
-    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures() }),
-  );
+  const state = initialOpenSocietyState(createTownManifest({ count: 40, ...townLifeFeatures() }));
   const addresses = new AtlasAddresses();
   addresses.record(state);
   const sites = addresses.sites(state);
@@ -300,7 +298,6 @@ test('the observer exports this town’s road map and reads the day pair at the 
   const root = mkdtempSync(join(tmpdir(), 'observer-street-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     ...townLifeFeatures(),
   });

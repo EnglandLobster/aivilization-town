@@ -11,7 +11,6 @@ import type {
   HabitTerms,
   IndustryCatalogFreeze,
 } from '@aivilization/world';
-import type { InterruptFilterPreferences } from '@aivilization/society';
 import type { SocietyEffectOrder } from './effectOrder';
 import type { InterruptClock } from './interrupts/interruptTypes';
 import type { ResidentDeathCause, ResidentRhythmPolicy } from '@aivilization/society';
@@ -60,12 +59,6 @@ import type { OpenSocietyW2bState } from './w2bStateAppliers';
 import type { OpenSocietyW3State } from './w3StateAppliers';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
-/**
- * The engine feature key a new town records when it enables commit groups (RFC W2a D15(d)). A town
- * without it syncs every commit, exactly as every town written before this policy did.
- */
-export const JOURNAL_GROUP_COMMIT_VERSION = 'journal-group-commit-v1' as const;
-export type JournalPolicy = { readonly version: typeof JOURNAL_GROUP_COMMIT_VERSION };
 export type ResidentIdentity = {
   readonly id: string;
   readonly displayName: string;
@@ -78,12 +71,6 @@ export type OpenSocietyManifest = {
   readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
   /** balance-of-payments-v1: the optional boundary-flow sub-projection; absent keeps old bytes. */
   readonly balanceOfPaymentsPolicy?: BalanceOfPaymentsPolicy;
-  /**
-   * journal-group-commit-v1: consecutive commits inside one time advance or one tool-call window
-   * share a single fsync; receipts and deliveries wait for the group to land. Absent (every town
-   * written before this policy) keeps one fsync per commit and its manifest bytes unchanged.
-   */
-  readonly journalPolicy?: JournalPolicy;
   /** Frozen seed goods / use-space / method catalog (`seed-catalog-v1`) for definitions with `industry`. */
   readonly industryCatalog?: IndustryCatalogFreeze;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;

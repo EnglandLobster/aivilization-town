@@ -23,7 +23,6 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { agreementRulesOf } from './agreements/agreementPolicy';
-import { withAddressedWakes } from './attention';
 import { familyOf } from './household/family';
 import { tenanciesInForce } from './housing/residencePermit';
 import { townDefinitionOf } from './townDefinition';
@@ -163,23 +162,17 @@ export function effectsOfGoing(input: {
     const resident = state.residents[id];
     return resident === undefined ? [] : [{ ...resident, gone: { at, cause } }];
   });
-  return withAddressedWakes(
-    state,
-    manifest.policy,
-    {
-      worldEvents: [...input.worldEvents, ...rooms, ...told],
-      residents,
-      turns: residents.flatMap(({ activeTurnId }) => {
-        const turn = activeTurnId === undefined ? undefined : state.turns[activeTurnId];
-        return turn?.status === 'running' ? [{ ...turn, status: 'completed' as const }] : [];
-      }),
-      reminders: Object.values(state.reminders)
-        .filter((reminder) => gone.has(reminder.ownerId) && !reminder.done)
-        .map((reminder) => ({ ...reminder, done: true })),
-      ...(groupEvents.length ? { groupEvents } : {}),
-      ...(agreementEvents.length ? { agreementEvents } : {}),
-    },
-    'system',
-    at,
-  );
+  return {
+    worldEvents: [...input.worldEvents, ...rooms, ...told],
+    residents,
+    turns: residents.flatMap(({ activeTurnId }) => {
+      const turn = activeTurnId === undefined ? undefined : state.turns[activeTurnId];
+      return turn?.status === 'running' ? [{ ...turn, status: 'completed' as const }] : [];
+    }),
+    reminders: Object.values(state.reminders)
+      .filter((reminder) => gone.has(reminder.ownerId) && !reminder.done)
+      .map((reminder) => ({ ...reminder, done: true })),
+    ...(groupEvents.length ? { groupEvents } : {}),
+    ...(agreementEvents.length ? { agreementEvents } : {}),
+  };
 }

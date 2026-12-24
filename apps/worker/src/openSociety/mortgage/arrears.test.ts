@@ -14,7 +14,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'arrears-'));
   runtime = new OpenSocietyRuntime(
     dir,
-    createTownManifest({ profile: 'county-g2', count: 40, ...townLifeFeatures(), vitality: true }),
+    createTownManifest({ count: 40, ...townLifeFeatures(), vitality: true }),
   );
 });
 afterEach(() => {

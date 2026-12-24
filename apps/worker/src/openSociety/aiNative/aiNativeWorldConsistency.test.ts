@@ -26,7 +26,7 @@ afterEach(() => {
 const freshDefaultCountyG2 = (count: 40 | 150 = 150) => {
   const root = mkdtempSync(join(tmpdir(), 'ainative-e2e-'));
   roots.push(root);
-  const manifest = createTownManifest({ profile: 'county-g2', count });
+  const manifest = createTownManifest({ count });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return { root, runtime, manifest };

@@ -16,7 +16,7 @@ import {
   openLaborWorldPolicies,
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
-import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
+import { enablePublicLaborEvent } from '@aivilization/world';
 import {
   enableResidentStudyEvent,
   enableResidentLaborEvent,
@@ -48,10 +48,8 @@ import { foundFederationWorldSlice } from './federation/founding';
 import { foundMigrationWorldSlice } from './migration/founding';
 import { countyG2FoundingSeed } from './countyG2Founding';
 import { TOWN_TOOL_CONTRACT_SHA256 } from './aiNative/toolContract';
-import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
-import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
-import { INVENTORY_REQUEST_PRECISION, MONEY_UNIT, roundCents } from '@aivilization/economy';
+import { INVENTORY_REQUEST_PRECISION, MONEY_UNIT } from '@aivilization/economy';
 import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import {
@@ -69,21 +67,16 @@ import {
   foundingAccounts,
   foundingMarketPools,
   foundTownLayout,
-  minimumTownSettlements,
   RESIDENT_INITIALIZATION_VERSION,
   townDefinitionReference,
   townMaxResidents,
 } from '@aivilization/world';
-import { processedGoods } from '@aivilization/economy';
 import { EXPLICIT_RESIDENTS_VERSION, foundingResidents, foundingWorld } from './townFounding';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_MESSAGE_PACING_POLICY,
-  RESIDENT_ADDRESSED_WAKE_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
   RESIDENT_MEMORY_POLICY,
-  SCHEDULE_ORDER_POLICY_VERSION,
-  type ScheduleOrder,
   type RESIDENT_BODY_POLICY_VERSION,
   type RESIDENT_INTERRUPTS_POLICY_VERSION,
   type RESIDENT_READABLE_TIME_POLICY_VERSION,
@@ -114,8 +107,6 @@ import {
   LIFE_SCHEDULER_POLICY_VERSION,
   RESIDENT_TEMPERAMENT_POLICY_VERSION,
   RESIDENT_INTENTIONS_POLICY_VERSION,
-  type OpenAgentTieredHistoryPolicy,
-  BANK_DISTRIBUTION_POLICY_VERSION,
   type SCALE_ENGINE_V3_POLICY_VERSION,
   WAKE_WINDOW_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
@@ -128,34 +119,78 @@ import type {
   WorldProjection,
 } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
-import {
-  JOURNAL_GROUP_COMMIT_VERSION,
-  OPEN_SOCIETY_SCHEMA_VERSION,
-  type OpenSocietyManifest,
-} from './types';
+import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
-import { TOWN_SOCIAL_NEED, TOWN_TIERED_HISTORY, TOWN_LIFE_TERMS } from './townLifeTerms';
+import { TOWN_SOCIAL_NEED, TOWN_LIFE_TERMS } from './townLifeTerms';
 import { LIVE_ELECTORATE_VERSION, PUBLIC_OFFICES_NOTICE_VERSION } from '@aivilization/governance';
+import {
+  PUBLIC_GOVERNANCE_POLICY,
+  PUBLIC_PAYMENTS_GRANT,
+  publicOfficesPolicy,
+} from '@aivilization/governance';
+import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
+import { publicBankWorldPolicies } from '@aivilization/world';
+import { seedPublicGovernance } from './publicGovernancePolicy';
+import { createPublicReliefState, RESIDENT_DRIVEN_PROVISION_POLICY } from '@aivilization/society';
+import {
+  createInitialTownGovernanceState,
+  foundingPublicBudget,
+  RESIDENT_PUBLIC_SPENDING_POLICY,
+} from '@aivilization/society';
+import {
+  canonicalAutoCounterOfferId,
+  createInitialStateOwnedState,
+  createInitialTownRules,
+  publicReliefWorldPolicies,
+  resolveEnterpriseTradingPlaceId,
+  writeStateOwnedState,
+  withOpeningEnterpriseOperatingPolicies,
+  withStateOwnedOperatingPolicies,
+  writeTownRulesState,
+  type TownRuleValue,
+} from '@aivilization/world';
+import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
+import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
+import {
+  emptyResidentExitState,
+  enableResidentVitalityEvent,
+  RESIDENT_EXIT_PRESERVATION_POLICY,
+} from '@aivilization/world';
+import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
+import {
+  foundingRecruitmentCycle,
+  type PublicEmploymentFoundingTerms,
+} from '@aivilization/society';
+import {
+  createTownLogisticsState,
+  logisticsTermsForSettlements,
+  TOWN_LOGISTICS_POLICY,
+} from '@aivilization/society';
+import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
+import { requireFeatureTerms } from '../experimentalFeatures';
+import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
+import { AMM_EXECUTION_VERSION } from '@aivilization/economy';
+import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
+import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
+import {
+  enableTownSafeguardsEvent,
+  startTimeWeightedDepositAccrualEvent,
+  TOWN_SAFEGUARDS_VERSION,
+  type TownSafeguardsPolicy,
+} from '@aivilization/world';
+import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
+import { type OfficeChecks } from '@aivilization/governance';
+import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 
-export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
 /**
  * The v0 resident bound (kept for every definition without `scale.capacity`, and as the default
  * for callers that have no definition). A definition may declare its own town and district bound;
  * `openSocietyMaxResidents` resolves it (RFC W1 D15).
  */
 export const OPEN_SOCIETY_MAX_RESIDENTS = DEFAULT_TOWN_MAX_RESIDENTS;
-/**
- * Explicit economy shape for experiments about interdependence, a founding input on top of the
- * town's definition. `raw-materials-only` keeps the outside market for extractable raw goods but
- * leaves every processed good to residents. `treasury` replaces each settlement's (district's).
- */
-export type OpenSocietyEconomyShape = {
-  readonly treasury: number;
-  readonly outsideMarket: 'all-commodities' | 'raw-materials-only';
-};
 /**
  * The world policies of an open town: assembled from its definition (`definition`), then shaped by
  * what the town has enabled in its world. `definition` has a default only as a convenience for
@@ -250,22 +285,8 @@ export function createOpenSocietyManifest(input: {
   /** Residents to generate; an explicit population founds exactly its residents. */
   count?: number;
   seed?: string;
-  policy?: OpenAgentPolicy;
-  /** The wake step guardrail for every wake class (default 40; see OpenAgentPolicy.maxCallsPerTurn). */
-  wakeStepGuardrail?: number;
-  /**
-   * Founding override for a gen2 town's wake window lookahead (ms): replaces only
-   * `policy.wakeWindow.lookaheadMs` from the definition's `gen2.scheduling`, recorded in
-   * `provenance.wakeLookaheadMs`; absent keeps the definition's terms and old manifests intact.
-   */
-  wakeLookaheadMs?: number;
   cityChannels?: boolean;
   life?: boolean;
-  /**
-   * Commit groups (`journal-group-commit-v1`): commits inside one time advance or one tool-call
-   * window share a single fsync; receipts wait for the group. Absent keeps one fsync per commit.
-   */
-  journalGroupCommit?: boolean;
   continuity?: boolean;
   societyKernel?: boolean;
   elapsedRest?: boolean;
@@ -306,18 +327,8 @@ export function createOpenSocietyManifest(input: {
   premises?: boolean;
   /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
   messagePacing?: boolean;
-  /**
-   * Personally addressed requests wake their addressees under message pacing
-   * (resident-addressed-wake-v1; requires messagePacing); absent, only direct messages do.
-   */
-  addressedWake?: boolean;
   /** Opportunities aligned to a time grid (resident-wake-grid-v1); absent keeps exact wake times. */
   wakeGrid?: boolean;
-  /**
-   * schedule-order-v1: the same-instant ordering of due residents (an experiment arm); absent keeps
-   * longest-waiting first with ties by actor id. The seed defaults to the town's founding seed.
-   */
-  scheduleOrder?: { readonly order: ScheduleOrder; readonly seed?: string };
   /**
    * The body executor (resident-body-v1): intents are compiled once and their steps are ordinary
    * own calls, each guarded by the terms fixed when the intent was submitted. Requires
@@ -374,31 +385,10 @@ export function createOpenSocietyManifest(input: {
   household?: boolean | typeof HOUSEHOLD_REGISTRY_POLICY_VERSION | OpenAgentHouseholdPolicy;
   /** Company as a body state refilled only by committed company (social-need-v1). Requires nearby. */
   socialNeed?: boolean | OpenAgentSocialNeedPolicy;
-  /** Own experiences folded by day, week and month (tiered-history-v1). Needs a town calendar. */
-  tieredHistory?: boolean | OpenAgentTieredHistoryPolicy;
-  /**
-   * W5 founding-time policies (RFC W5 §3), each default-off and never implied by a profile:
-   * `bankDistributionGuard` (bank-capital-distribution-v1: a dividend may not exceed retained
-   * earnings) and `engine` (`scale-engine-v3`: the engine's execution path only).
-   */
-  bankDistributionGuard?: boolean;
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
   /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
   residentMemory?: boolean;
-  /** Economy shape for interdependence experiments; omitted keeps the historical defaults. */
-  economy?: OpenSocietyEconomyShape;
   initialization?: 'settled' | 'newcomers';
-  /**
-   * Districts to generate (a replicated-districts layout, such as v0's town-districts-v1); at
-   * least the number the population needs, which is the default. More districts are room to grow
-   * into: their homes, places and endowments exist from the start. An explicit layout refuses it.
-   */
-  districts?: number;
-  /**
-   * Registered-residence capacity of each district's residential block; absent keeps the map's
-   * (100). Down to the residents a district starts with, so that all further housing is built.
-   */
-  residenceCapacity?: number;
   /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
@@ -440,11 +430,6 @@ export function createOpenSocietyManifest(input: {
    */
   logistics?: boolean;
   /**
-   * balance-of-payments-v1: keep an optional boundary-flow sub-projection and serve one read-only
-   * report in the government app. Off unless given; no profile enables it.
-   */
-  balanceOfPayments?: boolean | typeof BALANCE_OF_PAYMENTS_VERSION | BalanceOfPaymentsPolicy;
-  /**
    * Phase A safeguards, each its own opt-in policy version (none is enabled unless given):
    * - ammExecution (amm-execution-v1): trades round against the trader and honor price limits.
    * - priceIndexWinsor (price-index-winsorized-v1): bounded commodity ratios in the price index.
@@ -455,7 +440,6 @@ export function createOpenSocietyManifest(input: {
    *   after their window; goods default to parcel delivery where the network runs.
    */
   ammExecution?: boolean;
-  priceIndexWinsor?: boolean;
   enterpriseClosureTax?: boolean;
   liquidAssets?: boolean;
   orderSettlement?: boolean;
@@ -505,15 +489,6 @@ export function createOpenSocietyManifest(input: {
   // A definition may size its own town (scale.capacity). Every definition without it keeps the
   // v0 bound, so an old town cannot be founded or grown beyond 2,000 implicitly (RFC W1 D15).
   const maxResidents = townMaxResidents(definition);
-  const districtMaxResidents = definition.scale?.capacity?.districtMaxResidents;
-  const spatial = definition.spatial;
-  const neededDistricts = (residents: number) =>
-    districtMaxResidents === undefined
-      ? minimumTownSettlements(spatial, residents)
-      : Math.max(
-          minimumTownSettlements(spatial, residents),
-          Math.ceil(residents / districtMaxResidents),
-        );
   if (
     population.kind === 'explicit' &&
     input.count !== undefined &&
@@ -526,33 +501,8 @@ export function createOpenSocietyManifest(input: {
   const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
   if (!Number.isSafeInteger(count) || count < 1 || count > maxResidents)
     throw new Error(`open-experiment-count-must-be-1-to-${maxResidents}`);
-  if (spatial.layout === 'replicated-districts') {
-    const needed = neededDistricts(count);
-    const districts = input.districts ?? needed;
-    if (
-      !Number.isSafeInteger(districts) ||
-      districts < needed ||
-      districts > neededDistricts(maxResidents)
-    )
-      throw new Error('invalid-town-district-count');
-    const residenceCapacity = input.residenceCapacity;
-    if (
-      residenceCapacity !== undefined &&
-      (!Number.isSafeInteger(residenceCapacity) ||
-        residenceCapacity < Math.min(count, spatial.districts.residentsPerDistrict) ||
-        residenceCapacity > 9_999)
-    )
-      throw new Error('invalid-town-residence-capacity');
-  }
-  const layout = foundTownLayout(spatial, {
-    residents: count,
-    ...(input.districts === undefined ? {} : { districts: input.districts }),
-    ...(input.residenceCapacity === undefined
-      ? {}
-      : { residenceCapacity: input.residenceCapacity }),
-  });
-  // Founding units: a replicated layout's districts, or an explicit layout's settled areas. The
-  // definition's per-settlement institution terms (parcel and care capacity, hiring) scale with them.
+  const layout = foundTownLayout(definition.spatial);
+  // Founding units: the settled areas. The definition's per-settlement institution terms (parcel and care capacity, hiring) scale with them.
   const settlements = layout.settlements.length;
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
@@ -568,18 +518,12 @@ export function createOpenSocietyManifest(input: {
     initialization: continuity ? initialization : undefined,
     physiologyMaximum: rhythm?.physiologyMaximum,
   });
-  const { treasury, bankReserves } = foundingAccounts(
-    definition.founding,
-    layout.settlements,
-    input.economy?.treasury,
-  );
+  const { treasury, bankReserves } = foundingAccounts(definition.founding, layout.settlements);
   const seededPools = foundingMarketPools(
     definition.founding,
     definition.economy.goods,
     layout.settlements,
   );
-  const pools = seededPools;
-  const processed = processedGoods(definition.economy.goods);
   const countyV2 = countyG2FoundingSeed(definition);
   const lifeStageByResident =
     countyV2 === undefined
@@ -605,10 +549,7 @@ export function createOpenSocietyManifest(input: {
     ...(definition.founding.opensAt === undefined ? {} : { opensAt: definition.founding.opensAt }),
     treasury,
     bankReserves,
-    marketPools:
-      input.economy?.outsideMarket === 'raw-materials-only'
-        ? pools.filter((pool) => !processed.has(pool.commodity))
-        : pools,
+    marketPools: seededPools,
     ...(countyV2 === undefined ? {} : { enterprises: countyV2.enterprises }),
     ...(countyV2 === undefined ? {} : { enterpriseCash: countyV2.enterpriseCash }),
     ...(lifeStageByResident === undefined ? {} : { lifeStageByResident }),
@@ -1134,9 +1075,6 @@ export function createOpenSocietyManifest(input: {
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   // W5 founding-time policies.
   const w5Policy = {
-    ...(input.bankDistributionGuard === true
-      ? { bankDistribution: { version: BANK_DISTRIBUTION_POLICY_VERSION } }
-      : {}),
     ...(input.engine === undefined ? {} : { scaleEngine: { version: input.engine } }),
   };
   const enabledW5Features: readonly string[] = [
@@ -1153,12 +1091,10 @@ export function createOpenSocietyManifest(input: {
           enabledW5Features,
         )
       : world;
-  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only, with
-  // an explicit founding override of the lookahead when given.
+  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only.
   const schedulingPolicy = gen2SchedulingPolicy(
     definition.gen2?.scheduling,
     input.wakeGrid === true,
-    input.wakeLookaheadMs,
   );
   const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
@@ -1191,7 +1127,6 @@ export function createOpenSocietyManifest(input: {
   );
   const householdPolicy = enabledPolicy(input.household, TOWN_LIFE_TERMS.household);
   const socialNeedPolicy = enabledPolicy(input.socialNeed, TOWN_SOCIAL_NEED);
-  const tieredHistoryPolicy = enabledPolicy(input.tieredHistory, TOWN_TIERED_HISTORY);
   // Generation 2 (track ②): the definition's clauses are the switch. Overhearing is a property of
   // face-to-face talk, so a town without nearby has none to hear.
   const gen2 = definition?.gen2;
@@ -1209,11 +1144,6 @@ export function createOpenSocietyManifest(input: {
     gen2?.temperament === undefined ? undefined : { version: RESIDENT_TEMPERAMENT_POLICY_VERSION };
   const intentionsPolicy: OpenAgentIntentionsPolicy | undefined =
     gen2?.intentions === undefined ? undefined : { version: RESIDENT_INTENTIONS_POLICY_VERSION };
-  const balanceOfPaymentsPolicy = enabledPolicy(
-    input.balanceOfPayments,
-    BALANCE_OF_PAYMENTS_POLICY,
-  );
-  if (balanceOfPaymentsPolicy) assertBalanceOfPaymentsPolicy(balanceOfPaymentsPolicy);
   if (
     definition.spatial.layout === 'explicit-areas' &&
     definition.spatial.version === TOWN_ROAD_NETWORK_VERSION &&
@@ -1222,40 +1152,22 @@ export function createOpenSocietyManifest(input: {
     world = { ...world, streetFootfall: createStreetFootfallState() };
   return {
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
-    ...(balanceOfPaymentsPolicy ? { balanceOfPaymentsPolicy } : {}),
     ...(definition.industry === undefined
       ? {}
       : { industryCatalog: industryCatalogFreezeOf(definition)! }),
-    ...(input.journalGroupCommit === true
-      ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
-      : {}),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,
     policy: {
-      ...(input.policy ??
-        (rhythm
-          ? {
-              ...DEFAULT_OPEN_AGENT_POLICY,
-              freeActivityIntervalMs: rhythm.freeActivityIntervalMs,
-              opportunityCadenceMs: rhythm.opportunityCadenceMs,
-            }
-          : DEFAULT_OPEN_AGENT_POLICY)),
-      ...(input.wakeStepGuardrail === undefined
-        ? {}
-        : { maxCallsPerTurn: input.wakeStepGuardrail }),
+      ...DEFAULT_OPEN_AGENT_POLICY,
+      ...(rhythm
+        ? {
+            freeActivityIntervalMs: rhythm.freeActivityIntervalMs,
+            opportunityCadenceMs: rhythm.opportunityCadenceMs,
+          }
+        : {}),
       ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
-      ...(input.addressedWake ? { addressedWake: RESIDENT_ADDRESSED_WAKE_POLICY } : {}),
       ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),
-      ...(input.scheduleOrder === undefined
-        ? {}
-        : {
-            scheduleOrder: {
-              version: SCHEDULE_ORDER_POLICY_VERSION,
-              order: input.scheduleOrder.order,
-              seed: input.scheduleOrder.seed ?? seed,
-            },
-          }),
       ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
       ...(bodyPolicy ? { body: bodyPolicy } : {}),
       ...(routinesPolicy ? { routines: routinesPolicy } : {}),
@@ -1267,7 +1179,6 @@ export function createOpenSocietyManifest(input: {
       ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
       ...(householdPolicy ? { household: householdPolicy } : {}),
       ...(socialNeedPolicy ? { socialNeed: socialNeedPolicy } : {}),
-      ...(tieredHistoryPolicy ? { tieredHistory: tieredHistoryPolicy } : {}),
       ...(overhearingPolicy ? { overhearing: overhearingPolicy } : {}),
       ...(stakesFeedPolicy ? { stakesFeed: stakesFeedPolicy } : {}),
       ...(perceptionPolicy ? { perception: perceptionPolicy } : {}),
@@ -1305,21 +1216,9 @@ export function createOpenSocietyManifest(input: {
       ...(definition.w1?.port !== undefined
         ? { outsidePort: OUTSIDE_PORT_COMMANDS_PROVENANCE }
         : {}),
-      // A founding override of the definition's wake window, kept so a recorded town says why
-      // its policy differs from the definition's terms (only when given; old manifests have none).
-      ...(input.wakeLookaheadMs === undefined
-        ? {}
-        : { wakeLookaheadMs: String(input.wakeLookaheadMs) }),
       // money-cents-v1: every amount this town records is whole cents.
       money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
-      ...(input.economy
-        ? {
-            economyShape: OPEN_SOCIETY_ECONOMY_SHAPE_VERSION,
-            initialTreasury: String(treasury),
-            outsideMarket: input.economy.outsideMarket,
-          }
-        : {}),
       ...(input.publicLabor
         ? {
             publicLabor: PUBLIC_LABOR_POLICY.version,
@@ -1506,52 +1405,6 @@ function assertDefinitionCovers(
   }))
     requireFeatureTerms(definition, key);
 }
-import {
-  PUBLIC_GOVERNANCE_POLICY,
-  PUBLIC_PAYMENTS_GRANT,
-  publicOfficesPolicy,
-} from '@aivilization/governance';
-import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
-import { publicBankWorldPolicies } from '@aivilization/world';
-import { seedPublicGovernance } from './publicGovernancePolicy';
-import { createPublicReliefState, RESIDENT_DRIVEN_PROVISION_POLICY } from '@aivilization/society';
-import {
-  createInitialTownGovernanceState,
-  foundingPublicBudget,
-  RESIDENT_PUBLIC_SPENDING_POLICY,
-} from '@aivilization/society';
-import {
-  canonicalAutoCounterOfferId,
-  createInitialStateOwnedState,
-  createInitialTownRules,
-  publicReliefWorldPolicies,
-  resolveEnterpriseTradingPlaceId,
-  writeStateOwnedState,
-  withOpeningEnterpriseOperatingPolicies,
-  withStateOwnedOperatingPolicies,
-  writeTownRulesState,
-  type TownRuleValue,
-} from '@aivilization/world';
-import { OUTSIDE_PORT_COMMANDS_PROVENANCE } from '@aivilization/world';
-import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
-import {
-  emptyResidentExitState,
-  enableResidentVitalityEvent,
-  RESIDENT_EXIT_PRESERVATION_POLICY,
-} from '@aivilization/world';
-import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
-import {
-  foundingRecruitmentCycle,
-  type PublicEmploymentFoundingTerms,
-} from '@aivilization/society';
-import {
-  createTownLogisticsState,
-  logisticsTermsForSettlements,
-  TOWN_LOGISTICS_POLICY,
-} from '@aivilization/society';
-import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
-import { requireFeatureTerms } from '../experimentalFeatures';
-import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
 
 /** public-offices-v3 checks: the definition's (`scale.officeChecks`), else the baseline. */
 export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): OfficeChecks {
@@ -1565,46 +1418,20 @@ export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): Off
 export function townSafeguardsPolicy(
   input: Pick<
     Parameters<typeof createOpenSocietyManifest>[0],
-    'ammExecution' | 'priceIndexWinsor' | 'enterpriseClosureTax' | 'liquidAssets'
+    'ammExecution' | 'enterpriseClosureTax' | 'liquidAssets'
   >,
   definition: Pick<TownDefinition, 'economy'>,
 ): TownSafeguardsPolicy | undefined {
-  if (
-    !input.ammExecution &&
-    !input.priceIndexWinsor &&
-    !input.enterpriseClosureTax &&
-    !input.liquidAssets
-  )
-    return undefined;
-  const economy = definition.economy;
+  if (!input.ammExecution && !input.enterpriseClosureTax && !input.liquidAssets) return undefined;
   return {
     version: TOWN_SAFEGUARDS_VERSION,
     ...(input.ammExecution ? { ammExecution: AMM_EXECUTION_VERSION } : {}),
-    ...(input.priceIndexWinsor
-      ? {
-          priceIndex: {
-            ...(economy.priceIndexWinsor ?? TOWN_SAFEGUARD_TERMS.priceIndexWinsor),
-          },
-        }
-      : {}),
     ...(input.enterpriseClosureTax
       ? { enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } }
       : {}),
     ...(input.liquidAssets ? { liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY } } : {}),
   };
 }
-import { AMM_EXECUTION_VERSION } from '@aivilization/economy';
-import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
-import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
-import {
-  enableTownSafeguardsEvent,
-  startTimeWeightedDepositAccrualEvent,
-  TOWN_SAFEGUARDS_VERSION,
-  type TownSafeguardsPolicy,
-} from '@aivilization/world';
-import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
-import { type OfficeChecks } from '@aivilization/governance';
-import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 
 /**
  * The founding policy of gen2 scheduling (`wake-window-v1`) from the
@@ -1614,14 +1441,10 @@ import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 function gen2SchedulingPolicy(
   terms: Gen2SchedulingTerms | undefined,
   wakeGrid: boolean,
-  wakeLookaheadMs: number | undefined,
 ): Pick<OpenAgentPolicy, 'wakeWindow'> {
-  if (terms === undefined) {
-    if (wakeLookaheadMs !== undefined) throw new Error('wake-lookahead-requires-wake-window');
-    return {};
-  }
+  if (terms === undefined) return {};
   if (!wakeGrid) throw new Error('wake-window-requires-wake-grid');
-  const lookaheadMs = wakeLookaheadMs ?? terms.wakeWindow.lookaheadMs;
+  const lookaheadMs = terms.wakeWindow.lookaheadMs;
   const { quantumMs } = RESIDENT_WAKE_GRID_POLICY;
   if (
     !Number.isSafeInteger(lookaheadMs) ||

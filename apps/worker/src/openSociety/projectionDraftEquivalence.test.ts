@@ -41,7 +41,6 @@ function sampleEvents(world: WorldProjection): WorldEvent[] {
 
 test('draft and per-event application produce the same projection bytes', () => {
   const initialWorld = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     seed: 'draft-eq',
   }).initialWorld;
@@ -62,7 +61,6 @@ test('draft and per-event application produce the same projection bytes', () => 
 
 test('a rejected commit drops its draft and leaves the committed projection untouched', () => {
   const initialWorld = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     seed: 'draft-eq-reject',
   }).initialWorld;

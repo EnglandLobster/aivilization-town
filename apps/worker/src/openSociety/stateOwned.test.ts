@@ -50,7 +50,6 @@ function g2CountyTown(seed: string) {
   const root = mkdtempSync(join(tmpdir(), `state-owned-${seed}-`));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 150,
     seed,
     ...townLifeFeatures(),

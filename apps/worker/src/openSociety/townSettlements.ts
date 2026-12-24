@@ -1,18 +1,10 @@
-import type { WorldProjection } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
 
 /**
- * The number of settlements the town was founded with, from the manifest that recorded it:
- * `provenance.townDistricts` for the replicated districts layout, or the settlement areas that
- * hold places for an explicit layout. Districts are a founding input and no runtime event adds
- * one, so this is the authoritative count for an implicit-walking decision.
+ * How many settlements the town was founded with: the areas that hold places. No runtime event adds
+ * one, so this is the count for an implicit-walking decision.
  */
 export function townSettlementCount(manifest: OpenSocietyManifest): number {
-  const recorded = manifest.provenance.townDistricts;
-  if (recorded !== undefined) {
-    const count = Number(recorded);
-    if (Number.isSafeInteger(count) && count >= 1) return count;
-  }
   const areas = new Set<string>();
   for (const location of Object.values(manifest.initialWorld.locations))
     if (location.areaId !== undefined) areas.add(location.areaId);

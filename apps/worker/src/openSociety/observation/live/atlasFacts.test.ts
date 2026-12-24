@@ -12,7 +12,6 @@ import { atlasMoment, AtlasAddresses } from './atlas';
 
 function town() {
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     ...townLifeFeatures(),
   });

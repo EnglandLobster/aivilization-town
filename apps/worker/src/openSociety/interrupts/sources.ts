@@ -161,27 +161,21 @@ const addressedSource: InterruptSource = {
   type: 'addressed',
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
-    const cap = input.policy.addressedWake?.maxAddressees;
-    // Town G hotfix tier: a town with sleep deferral or a social cap routes remote private
-    // messages through this hook even without `resident-addressed-wake-v1`. Only messages are
-    // picked up here; every other addressed request keeps its historical off path.
-    const messagesOnly = cap === undefined && socialWakePolicyEnabled(input.policy);
-    if (cap === undefined && !messagesOnly) return [];
+    // A town with sleep deferral or a social cap routes remote private messages through this hook;
+    // other requests addressed to somebody wait to be seen.
+    if (!socialWakePolicyEnabled(input.policy)) return [];
     const out = [];
     for (const request of addressedRequests(input.state, input.effects)) {
-      if (messagesOnly && request.kind !== 'message') continue;
+      if (request.kind !== 'message') continue;
       const to = [...new Set(request.to)].filter(
         (id) =>
           id !== input.actorId &&
           input.state.residents[id] !== undefined &&
           input.state.world.agents[id] !== undefined,
       );
-      if (to.length === 0 || (cap !== undefined && to.length > cap)) continue;
+      if (to.length === 0) continue;
       const at = Math.max(input.at, request.notBefore ?? input.at);
-      const key =
-        request.kind === 'message'
-          ? `message:${request.id}`
-          : `addressed-${request.kind}:${request.id}`;
+      const key = `message:${request.id}`;
       for (const id of to)
         out.push(
           detected(id, at, key, `Addressed to you: ${request.kind} ${request.id}.`, [request.id]),

@@ -30,7 +30,6 @@ function town(count: number) {
   const root = mkdtempSync(join(tmpdir(), 'wake-window-'));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count,
     initialization: 'settled',
     definition: {

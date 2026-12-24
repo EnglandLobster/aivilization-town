@@ -16,7 +16,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { SocietyCommitReplica, readSocietyCommitPage } from './commitDelivery';
 import {
   OpenSocietyJournal,
   digest,
@@ -206,7 +205,7 @@ test('opening from the newest snapshot equals full replay, and retries stay exac
   expect(report.segments).toBe(sealed(t.root).length + 1);
 });
 
-test('rotation seals bounded segments that read, page, deliver and reopen across boundaries', () => {
+test('rotation seals bounded segments that read, page and reopen across boundaries', () => {
   const t = town();
   const written = records(t.root);
   expect(written.map((commit) => commit.sequence)).toEqual(written.map((_, index) => index + 1));
@@ -236,23 +235,6 @@ test('rotation seals bounded segments that read, page, deliver and reopen across
   const unlocked: OpenSocietyCommit[] = [];
   forEachCommittedRecord(t.root, (commit) => unlocked.push(commit));
   expect(unlocked).toEqual(written);
-  // A replica paged from the rotated source, itself rotating, reaches the same state.
-  const replicaRoot = directory();
-  const replica = new OpenSocietyJournal(replicaRoot, t.manifest, { replica: true, ...STORAGE });
-  handles.push(replica);
-  const source = { sequence: 0, hash: digest(t.manifest) };
-  for (let after = source; after.sequence < written.length; ) {
-    const page = readSocietyCommitPage(journal, after, 5);
-    for (const record of page.records) replica.receive(record);
-    after = page.next;
-  }
-  expect(digest(replica.state)).toBe(digest(t.live));
-  replica.close();
-  expect(sealed(replicaRoot).length).toBeGreaterThanOrEqual(3);
-  const resumed = new SocietyCommitReplica(replicaRoot);
-  handles.push(resumed);
-  expect(resumed.cursor).toEqual({ sequence: written.length, hash: written.at(-1)!.hash });
-  expect(digest(resumed.state)).toBe(digest(t.live));
   // Appending after reopening continues the current segment and the chain.
   journal.close();
   const r = new OpenSocietyRuntime(t.root, undefined, STORAGE);

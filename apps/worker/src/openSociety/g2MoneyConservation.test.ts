@@ -38,7 +38,6 @@ describe('county-g2 money conservation', () => {
       let runtime: OpenSocietyRuntime | undefined;
       try {
         const manifest = createTownManifest({
-          profile: 'county-g2',
           count: 150,
           seed: 'money-conservation-7d',
           ...townLifeFeatures(),
@@ -98,7 +97,6 @@ describe('county-g2 money conservation', () => {
     const dir = mkdtempSync(join(tmpdir(), 'g2-passers-bop-'));
     try {
       const manifest = createTownManifest({
-        profile: 'county-g2',
         count: 40,
         seed: 'passers-bop',
         ...townLifeFeatures(),

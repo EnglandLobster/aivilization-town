@@ -11,10 +11,3 @@ export type BalanceOfPaymentsPolicy = {
 export const BALANCE_OF_PAYMENTS_POLICY = {
   version: BALANCE_OF_PAYMENTS_VERSION,
 } as const satisfies BalanceOfPaymentsPolicy;
-
-export function assertBalanceOfPaymentsPolicy(policy: BalanceOfPaymentsPolicy): void {
-  if (policy === null || typeof policy !== 'object')
-    throw new Error('invalid-balance-of-payments-policy');
-  if (policy.version !== BALANCE_OF_PAYMENTS_VERSION)
-    throw new Error('invalid-balance-of-payments-policy');
-}

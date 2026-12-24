@@ -443,7 +443,6 @@ export function buildOpenResidentContext(
       ? {}
       : { intentionsVersion: 'resident-intentions-v1' as const }),
     ...(pendingRequests === undefined ? {} : { pendingRequests }),
-    ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
     ...(policy.lifeScheduler === undefined
@@ -569,16 +568,13 @@ export function buildOpenResidentContext(
             total: cognition.length,
           },
         }),
-    // tiered-history-v1 removed (dead feature).
     memories: {
-      items: memories
-        .slice(0, Math.min(policy.contextMemories, policy.tieredHistory?.recentItems ?? Infinity))
-        .map((entry) => ({
-          ...entry,
-          summary: entry.summary.slice(0, delivery.textPreviewChars),
-          truncated: entry.summary.length > delivery.textPreviewChars,
-          readWith: 'recall',
-        })),
+      items: memories.slice(0, policy.contextMemories).map((entry) => ({
+        ...entry,
+        summary: entry.summary.slice(0, delivery.textPreviewChars),
+        truncated: entry.summary.length > delivery.textPreviewChars,
+        readWith: 'recall',
+      })),
       total: own?.total ?? 0,
       ...(own?.historical ? { historicalRecords: own.historical } : {}),
       expandedBy: 'recall',
@@ -648,14 +644,6 @@ export function buildOpenResidentContext(
           messageWake: {
             ...policy.messageWake,
             note: 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, call wait with an earlier until time.',
-          },
-        }
-      : {}),
-    ...(policy.addressedWake
-      ? {
-          addressedWake: {
-            ...policy.addressedWake,
-            note: 'Requests addressed to you personally (an invitation, a proposal awaiting your consent, the next step of an order, a payment request, a register nomination) wake you like a direct message. Group, collective and public items, and requests to more than maxAddressees people, do not; you see them at your next wake. Deadlines are not watched for you.',
           },
         }
       : {}),

@@ -2,7 +2,6 @@ import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { isResidentPresent, outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
-import { sameInstantOrderOf } from './scheduleOrder';
 import { isOwnPaceWake, residentBusyUntil } from './attention';
 import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
 import { hasMindToWake } from './lifeCourse/legalCapacity';
@@ -18,7 +17,7 @@ import { hasMindToWake } from './lifeCourse/legalCapacity';
  * With `wake-window-v1` (`scheduling/wakeWindow.ts`) the clock may move while wakes run, to an
  * instant at most the lookahead past the start of the oldest running wake, and with `holdAtPlace`
  * a resident due at a place where an earlier wake still runs waits for it. Residents due at one instant are ordered
- * by the town's same-instant ordering port (`scheduleOrder.ts`, `schedule-order-v1`).
+ * longest-waiting first, ties by id.
  *
  * With `resident-wake-grid-v1`, opportunities start only at multiples of the quantum. A resident
  * whose wake falls between grid instants is due at the next one, and when nobody is due the clock
@@ -233,7 +232,9 @@ export function dueResidents(
       !isSuppressedWorkingOutworkResident(state, resident.actorId, now) &&
       (grid === undefined || !hadOpportunityNow(state, resident)),
   );
-  return sameInstantOrderOf(policy)(due, now).map((resident) => resident.actorId);
+  return [...due]
+    .sort((a, b) => a.lastTurnOrdinal - b.lastTurnOrdinal || a.actorId.localeCompare(b.actorId))
+    .map((resident) => resident.actorId);
 }
 
 export function planResidentRound(

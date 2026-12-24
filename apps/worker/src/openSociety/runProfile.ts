@@ -1,34 +1,11 @@
 import { createOpenSocietyManifest } from './manifest';
 import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
-import {
-  COUNTY_G2_VARIANTS,
-  countyTownG2DefinitionFor,
-  type CountyG2Variant,
-} from '@aivilization/content/countyTown2024G2';
-
-/** The fishbowl's experiment variants, for the operator's `--g2-variant` (re-exported). */
-export { COUNTY_G2_VARIANTS, type CountyG2Variant };
+import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 
 /**
  * `county-town-2024-g2`: the sole canonical town profile.
  */
 export const COUNTY_G2_PROFILE = 'county-g2';
-const PROFILES = [COUNTY_G2_PROFILE] as const;
-export type TownProfile = (typeof PROFILES)[number];
-export function isTownProfile(value: unknown): value is TownProfile {
-  return PROFILES.some((profile) => profile === value);
-}
-/** The g2 definition for a founding's count and seed (a seed is also the definition's). */
-function countyG2Definition(
-  count: number,
-  seed: string | undefined,
-  variant: readonly CountyG2Variant[] | undefined,
-) {
-  if (variant !== undefined) return countyTownG2DefinitionFor(count, seed ?? 's0', variant);
-  return seed === undefined
-    ? countyTownG2DefinitionFor(count)
-    : countyTownG2DefinitionFor(count, seed);
-}
 /** Everything a current town has. Optional features need a reviewed change here, never implicit enabling. */
 export const TOWN_FEATURES = {
   cityChannels: true,
@@ -116,129 +93,23 @@ export function townLifeFeatures() {
   };
 }
 export function createTownManifest(
-  input: {
-    readonly profile?: TownProfile;
-    /**
-     * What the town is; absent is v0. A profile is a founding input on top of it: the feature
-     * bundle and, for town-interdependent-v1, the economy shape.
-     */
-    readonly definition?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['definition']
-    >;
-    readonly count?: number;
-    readonly seed?: string;
-    readonly simulationId?: string;
-    readonly initialization?: 'settled' | 'newcomers';
-    /** Room to grow into: districts beyond what the initial population needs. */
-    readonly districts?: number;
-    /** Registered places in each district's residential block; absent keeps the map's. */
-    readonly residenceCapacity?: number;
-    /** Off unless given (resident-memory-v1, resident-addressed-wake-v1); no profile enables them. */
-    readonly residentMemory?: boolean;
-    readonly addressedWake?: boolean;
-    /** Off unless given (resident-vitality-v1); no profile enables it. */
-    readonly vitality?: boolean;
-    /** Off unless given (resident-public-payments-v1); no profile enables it. */
-    readonly publicPayments?: boolean;
-    /** Off unless given (public-offices-v1, needs publicPayments); no profile enables it. */
-    readonly publicOffices?: boolean;
-    /** Off unless given (open-labor-v1); no profile enables it. */
-    readonly openLabor?: boolean;
-    /** Off unless given (resident-driven-provision-v1); no profile enables it. */
-    readonly residentProvision?: boolean;
-    /** Off unless given (resident-public-spending-v1); no profile enables it. */
-    readonly residentSpending?: boolean;
-    /** Off unless given (public-registries-v1); no profile enables it. */
-    readonly publicRegistries?: boolean;
-    /** Off unless given (market-street-v1, needs publicRegistries); no profile enables it. */
-    readonly marketStreet?: boolean;
-    /** Off unless given (town-logistics-v1); no profile enables it. */
-    readonly logistics?: boolean;
-    /** Off unless given (balance-of-payments-v1); no profile enables it. */
-    readonly balanceOfPayments?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['balanceOfPayments']
-    >;
-    /**
-     * Phase A safeguards, each off unless given (the town-v2 profile gives them all): see the
-     * manifest input of the same names.
-     */
-    readonly ammExecution?: boolean;
-    readonly priceIndexWinsor?: boolean;
-    readonly enterpriseClosureTax?: boolean;
-    readonly liquidAssets?: boolean;
-    readonly orderSettlement?: boolean;
-    readonly enterpriseSellers?: boolean;
-    readonly counterSales?: boolean;
-    readonly liveElectorate?: boolean;
-    readonly officeNotice?: boolean;
-    /** Off unless given (journal-group-commit-v1); no profile enables it yet. */
-    readonly journalGroupCommit?: boolean;
-    /**
-     * W5 founding-time policies, each off unless given and never a profile default (RFC W5 §3):
-     * `init --bank-distribution-guard`, `--body-input-v2` (needs a body) and `--engine
-     * scale-engine-v3`. See the manifest input of the same names.
-     */
-    readonly bankDistributionGuard?: boolean;
-    readonly engine?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['engine']>;
-    /** Body layer bundle; all off unless given (see `TOWN_BODY_FEATURES`). */
-    readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;
-    readonly routines?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['routines']>;
-    readonly interrupts?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['interrupts']
-    >;
-    readonly readableTime?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['readableTime']
-    >;
-    /**
-     * Life layer flags; all off unless given (see `townLifeFeatures`).
-     */
-    readonly nearby?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['nearby']>;
-    readonly mood?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['mood']>;
-    readonly cityLedgers?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['cityLedgers']
-    >;
-    readonly attestedReviews?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['attestedReviews']
-    >;
-    readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
-    readonly socialNeed?: NonNullable<
-      Parameters<typeof createOpenSocietyManifest>[0]['socialNeed']
-    >;
-    /** county-v2b only: false founds the control arm without the contact book. Default on. */
-    readonly contactBook?: boolean;
-    /** county-g2 at 40 only: experiment variants of the fishbowl (`CountyG2Variant`), applied in order. */
-    readonly g2Variant?: readonly CountyG2Variant[];
-    /** The one wake step guardrail for every wake class (default 40). */
-    readonly wakeStepGuardrail?: number;
-    /**
-     * Gen2 wake window lookahead override (ms): replaces only `policy.wakeWindow.lookaheadMs`
-     * from the definition's `gen2.scheduling`; absent keeps the definition's terms.
-     */
-    readonly wakeLookaheadMs?: number;
-  } = {},
+  input: Omit<
+    Parameters<typeof createOpenSocietyManifest>[0],
+    keyof typeof COUNTY_G2_FEATURES
+  > = {},
 ) {
-  const {
-    profile = COUNTY_G2_PROFILE,
-    g2Variant,
-    wakeStepGuardrail,
-    wakeLookaheadMs,
-    ...seed
-  } = input;
-  if (
-    wakeStepGuardrail !== undefined &&
-    (!Number.isSafeInteger(wakeStepGuardrail) || wakeStepGuardrail < 1)
-  )
-    throw Error('invalid-wake-step-guardrail');
-  if (!isTownProfile(profile)) throw Error('invalid-town-profile');
   const manifest = createOpenSocietyManifest({
-    ...seed,
-    ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
-    ...(wakeLookaheadMs === undefined ? {} : { wakeLookaheadMs }),
+    ...input,
     // A town's own definition says who lives there; the county's sizes bound only the county.
-    ...(seed.definition === undefined
-      ? { definition: countyG2Definition(seed.count ?? 150, seed.seed, g2Variant) }
+    ...(input.definition === undefined
+      ? {
+          definition:
+            input.seed === undefined
+              ? countyTownG2DefinitionFor(input.count ?? 150)
+              : countyTownG2DefinitionFor(input.count ?? 150, input.seed),
+        }
       : {}),
     ...COUNTY_G2_FEATURES,
   });
-  return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };
+  return { ...manifest, provenance: { ...manifest.provenance, runProfile: COUNTY_G2_PROFILE } };
 }

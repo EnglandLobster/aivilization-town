@@ -1,12 +1,6 @@
-import type { OpenAgentBrainTiersPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
-import { effectiveController } from '@aivilization/authority';
+import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import type {
-  OpenSocietyEffects,
-  OpenSocietyManifest,
-  OpenSocietyState,
-  ResidentRuntimeState,
-} from './types';
+import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
 import { agreementAddressedRequests } from './agreements/agreementCadence';
 
@@ -110,31 +104,6 @@ export function isOwnPaceWake(reason: string | undefined): boolean {
   );
 }
 
-/**
- * The paced wake rule for one addressed event: bring the resident's wake forward to the paced
- * time, never later than it already is; during their own opportunity, only mark it so that
- * finishTurn schedules it. The first cause that sets the wake is the one recorded.
- */
-function attentionWake(
-  state: OpenSocietyState,
-  policy: OpenAgentPolicy,
-  resident: ResidentRuntimeState,
-  at: number,
-  reason: string,
-  notBefore?: number,
-): ResidentRuntimeState | undefined {
-  // Something that becomes theirs later (a parcel arriving) cannot be marked for the end of an
-  // opportunity that happens before it; they see it under way in their context.
-  if (resident.wakeReason === 'turn-active')
-    return notBefore !== undefined && notBefore > at
-      ? undefined
-      : { ...resident, wakeReason: reason };
-  const wakeAt = messageWakeAt(state, policy, resident, Math.max(at, notBefore ?? at));
-  return wakeAt < resident.nextWakeAt
-    ? { ...resident, nextWakeAt: wakeAt, wakeReason: reason }
-    : undefined;
-}
-
 type AddressedRequest = {
   readonly kind: string;
   readonly id: string;
@@ -191,50 +160,4 @@ export function addressedRequests(
           });
   }
   return out;
-}
-
-/**
- * With `resident-addressed-wake-v1`, wakes the residents a commit personally asks for a response,
- * under message pacing. Each addressee is a point update of the commit's own resident records;
- * a request to more than `maxAddressees` residents (after leaving out the actor) wakes none of
- * them. Without the policy the effects are returned unchanged.
- */
-export function withAddressedWakes(
-  state: OpenSocietyState,
-  policy: OpenAgentPolicy,
-  effects: OpenSocietyEffects,
-  actorId: string,
-  at: number,
-): OpenSocietyEffects {
-  // resident-interrupts-v1: addressed requests are signals through the one hook, not direct wakes.
-  if (policy.interrupts !== undefined) return effects;
-  const cap = policy.addressedWake?.maxAddressees;
-  if (cap === undefined) return effects;
-  // The commit's own record of a resident (the last one, as the journal applies them in order).
-  const updated = new Map<string, ResidentRuntimeState>();
-  const own = new Map((effects.residents ?? []).map((r) => [r.actorId, r]));
-  const current = (id: string) => updated.get(id) ?? own.get(id) ?? state.residents[id]!;
-  for (const request of addressedRequests(state, effects)) {
-    const to = [...new Set(request.to)].filter(
-      (id) =>
-        id !== actorId && state.residents[id] !== undefined && state.world.agents[id] !== undefined,
-    );
-    if (to.length > cap) continue;
-    const reason =
-      request.kind === 'message'
-        ? `message:${request.id}`
-        : `addressed-${request.kind}:${request.id}`;
-    for (const id of to) {
-      const next = attentionWake(state, policy, current(id), at, reason, request.notBefore);
-      if (next) updated.set(id, next);
-    }
-  }
-  if (updated.size === 0) return effects;
-  return {
-    ...effects,
-    residents: [
-      ...(effects.residents ?? []).filter((r) => !updated.has(r.actorId)),
-      ...updated.values(),
-    ],
-  };
 }

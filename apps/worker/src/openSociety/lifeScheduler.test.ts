@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
+import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { withInterruptSignals } from './interrupts/interruptDelivery';
 import { isLifeEmergencySignal, isMajorLifeSignal } from './interrupts/lifeScheduler';
 import { buildOpenResidentContext } from './context';
@@ -51,8 +52,8 @@ function town(lifeScheduler = true) {
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,
-    addressedWake: true,
-    interrupts: true,
+    // Private messages go through the hook, as in every town founded today.
+    interrupts: { ...TOWN_BODY_TERMS.interrupts, maxSocialWakesPerDay: 99 },
   });
   const manifest = {
     ...base,

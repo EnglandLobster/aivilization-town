@@ -32,10 +32,7 @@ afterEach(() => {
 const fresh = () => {
   const root = mkdtempSync(join(tmpdir(), 'restock-cadence-test-'));
   roots.push(root);
-  const runtime = new OpenSocietyRuntime(
-    root,
-    createTownManifest({ profile: 'county-g2', count: 150 }),
-  );
+  const runtime = new OpenSocietyRuntime(root, createTownManifest({ count: 150 }));
   runtimes.push(runtime);
   return runtime;
 };

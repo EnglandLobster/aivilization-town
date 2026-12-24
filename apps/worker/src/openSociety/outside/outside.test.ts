@@ -2,13 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import {
-  createMoneyTransfer,
-  economicAccount,
-  portQuote,
-  portReferencePriceAt,
-  portUnitPrice,
-} from '@aivilization/economy';
+import { createMoneyTransfer, economicAccount, portQuote } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { handleAgentTradePortCommand, type WorldEvent } from '@aivilization/world';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
@@ -30,7 +24,6 @@ function withTempTown(
   let runtime: OpenSocietyRuntime | undefined;
   try {
     const manifest = createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'outside-node-seed',
       ...townLifeFeatures(),

@@ -413,7 +413,6 @@ test('every agreement template can be proposed as its schema says', async () => 
   const runtime = new OpenSocietyRuntime(
     root,
     createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'templates',
       ...townLifeFeatures(),

@@ -25,7 +25,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'brains-'));
   runtime = new OpenSocietyRuntime(
     join(root, 'town'),
-    createTownManifest({ profile: 'county-g2', count: 40, seed: 'brains', ...townLifeFeatures() }),
+    createTownManifest({ count: 40, seed: 'brains', ...townLifeFeatures() }),
   );
   adults = Object.keys(runtime.state.world.agents)
     .sort()

@@ -82,7 +82,6 @@ import { W2B_INFORMATION_CLAUSE_KEYS, type TownDefinition } from '@aivilization/
 type FeatureKeySource = {
   readonly townDefinition?: TownDefinition | undefined;
   readonly policy?: {
-    readonly bankDistribution?: unknown;
     readonly scaleEngine?: unknown;
     readonly body?: { readonly inputTolerance?: unknown } | object | undefined;
     readonly appointments?: unknown;
@@ -142,7 +141,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
   if (civ?.trade?.trade !== undefined) keys.push('inter-town-trade-v2');
   if (civ?.migration?.migration !== undefined) keys.push('inter-town-migration-v1');
   if (civ?.migration?.gazette !== undefined) keys.push('town-gazette-v1');
-  if (manifest.policy?.bankDistribution !== undefined) keys.push('bank-capital-distribution-v1');
   if (manifest.policy?.scaleEngine !== undefined) keys.push('scale-engine-v3');
   if (def?.gen2 !== undefined) {
     const gen2 = def.gen2;

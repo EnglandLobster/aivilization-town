@@ -2,21 +2,11 @@
  * The spatial part of a town definition, and the founding logic that turns it into places, areas
  * and the founding units ("settlements") every per-place or per-district founding rule iterates.
  *
- * Two layouts, both plain data:
- * - `replicated-districts` (town-districts-v1, the v0 town): a template map copied once per
- *   district. District 1 keeps the template's IDs; district k >= 2 suffixes every ID with `-dNN`.
- *   Districts sit row by row on a grid of fixed width and their gateways link to the left and upper
- *   neighbours, so distance between districts is real travel time. District k depends only on k
- *   and the template, so a running town can later gain district k + 1. How many districts there are
- *   is a founding input (at least what the population needs), not definition data.
- * - `explicit-areas` (town-explicit-areas-v1): named areas form one tree (city → district →
- *   neighbourhood); each place has a type the definition maps onto a mechanism role
- *   (`WorldLocationKind`), a capacity, an area and explicit links with travel times. Founding writes
- *   the areas and each place's `areaId` into the world.
- *
- * A settlement is a founding unit: a district of the replicated layout, or an area of the explicit
- * layout that holds places directly. Founding rules that act "per district" (endowments, sources,
- * construction sites, transit stops) act per settlement; `localId` namespaces what they found.
+ * Named areas form one tree (city → district → neighbourhood); each place has a type the definition
+ * maps onto a mechanism role (`WorldLocationKind`), a capacity, an area and explicit links with
+ * travel times. Founding writes the areas and each place's `areaId` into the world. A settlement is an
+ * area that holds places directly: founding rules act per settlement (endowments, sources,
+ * construction sites, transit stops), and `localId` namespaces what they found.
  *
  * Founding only: nothing here runs after a town exists, and no applier reads it.
  */
@@ -29,7 +19,6 @@ import {
   type RoadNetworkPlace,
 } from './townRoadNetwork';
 
-export const TOWN_DISTRICTS_VERSION = 'town-districts-v1';
 export const TOWN_EXPLICIT_AREAS_VERSION = 'town-explicit-areas-v1';
 export { TOWN_ROAD_NETWORK_VERSION };
 
@@ -58,21 +47,6 @@ export type TownPlace = {
   readonly regionId?: string;
   readonly areaId?: AreaId;
   readonly source: string;
-};
-
-export type ReplicatedDistrictsSpatial = {
-  readonly layout: 'replicated-districts';
-  readonly districts: {
-    readonly version: typeof TOWN_DISTRICTS_VERSION;
-    /** Founding residents each district takes, so a district's places hold all of them at once. */
-    readonly residentsPerDistrict: number;
-    readonly gridWidth: number;
-    /** Template place where newcomers arrive and districts link (and transit stops). */
-    readonly gatewayLocationId: string;
-    readonly linkTravelDurationSeconds: number;
-  };
-  /** District 1's places; later districts are copies with suffixed IDs. */
-  readonly template: readonly TownPlace[];
 };
 
 export type SpatialAreasDefinition = readonly {
@@ -134,7 +108,7 @@ export type RoadNetworkSpatial = Omit<ExplicitAreasSpatial, 'version' | 'places'
     readonly places: readonly RoadNetworkPlace[];
   };
 
-export type SpatialTerms = ReplicatedDistrictsSpatial | ExplicitAreasSpatial | RoadNetworkSpatial;
+export type SpatialTerms = ExplicitAreasSpatial | RoadNetworkSpatial;
 
 /** A founding unit: a district, or an area holding places. */
 export type TownSettlement = {
@@ -168,30 +142,6 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
   const finiteCapacity = (capacity: number | null) =>
     capacity === null || (Number.isSafeInteger(capacity) && capacity > 0);
   const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
-  if (spatial.layout === 'replicated-districts') {
-    const d = spatial.districts;
-    if (d?.version !== TOWN_DISTRICTS_VERSION) fail('districts-version');
-    if (![d.residentsPerDistrict, d.gridWidth, d.linkTravelDurationSeconds].every(positive))
-      fail('districts-parameters');
-    if (!Array.isArray(spatial.template) || spatial.template.length === 0) fail('template');
-    const ids = new Set<string>();
-    for (const place of spatial.template) {
-      if (typeof place.locationId !== 'string' || place.locationId.trim() === '')
-        fail('template-place-id');
-      if (ids.has(place.locationId)) fail(`duplicate-place:${place.locationId}`);
-      ids.add(place.locationId);
-      if (!LOCATION_KINDS.includes(place.kind)) fail(`place-kind:${place.locationId}`);
-      if (!finiteCapacity(place.capacity)) fail(`place-capacity:${place.locationId}`);
-      if (place.areaId !== undefined) fail(`template-place-area:${place.locationId}`);
-    }
-    for (const place of spatial.template)
-      for (const c of place.connections ?? []) {
-        if (!ids.has(c.targetLocationId)) fail(`unknown-link-target:${c.targetLocationId}`);
-        if (!positive(c.travelDurationSeconds)) fail(`link-duration:${place.locationId}`);
-      }
-    if (!ids.has(d.gatewayLocationId)) fail(`unknown-gateway:${d.gatewayLocationId}`);
-    return;
-  }
   if (spatial.layout !== 'explicit-areas')
     fail(`layout:${String((spatial as SpatialTerms).layout)}`);
   if (
@@ -400,50 +350,8 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
   }
 }
 
-/**
- * Fewest settlements a founding population needs: districts of the replicated layout (each takes
- * `residentsPerDistrict`), or every settlement of the explicit layout (its size is fixed).
- */
-export function minimumTownSettlements(spatial: SpatialTerms, residents: number): number {
-  assertPositiveInteger(residents, 'residents');
-  if (spatial.layout === 'replicated-districts')
-    return Math.ceil(residents / spatial.districts.residentsPerDistrict);
-  return explicitSettlementAreas(spatial).length;
-}
-
-/**
- * The places, areas and settlements a town is founded with. `districts` (at least what `residents`
- * need) and `residenceCapacity` (the capacity of each district's residence) are founding inputs of
- * the replicated layout only; an explicit layout is founded exactly as declared and refuses them.
- */
-export function foundTownLayout(
-  spatial: SpatialTerms,
-  input: {
-    readonly residents: number;
-    readonly districts?: number;
-    readonly residenceCapacity?: number;
-  },
-): FoundedTownLayout {
-  if (spatial.layout === 'replicated-districts') {
-    const districts = input.districts ?? minimumTownSettlements(spatial, input.residents);
-    const settlements = Array.from({ length: districts }, (_, index) =>
-      replicatedSettlement(spatial, index + 1, input.residenceCapacity),
-    );
-    return {
-      locations: linkReplicatedDistricts(settlements),
-      settlements,
-      provenance: {
-        townWorld: spatial.districts.version,
-        townDistricts: String(districts),
-        ...(input.residenceCapacity === undefined
-          ? {}
-          : { townResidenceCapacity: String(input.residenceCapacity) }),
-      },
-    };
-  }
-  if (input.districts !== undefined) throw new Error('town-districts-require-replicated-layout');
-  if (input.residenceCapacity !== undefined)
-    throw new Error('town-residence-capacity-requires-replicated-layout');
+/** The places, areas and settlements a town is founded with, exactly as declared. */
+export function foundTownLayout(spatial: SpatialTerms): FoundedTownLayout {
   const connections = new Map<
     string,
     { targetLocationId: LocationId; travelDurationSeconds: number }[]
@@ -578,121 +486,6 @@ export function allocateResidenceLocationIds(
       slots.push(location.locationId);
   }
   return Array.from({ length: count }, (_, index) => slots[index] ?? null);
-}
-
-/** A template ID as it appears in district k of the replicated layout. */
-export function townDistrictLocationId(templateId: string, district: number): LocationId {
-  assertPositiveInteger(district, 'district');
-  return asLocationId(
-    district === 1 ? templateId : `${templateId}-d${String(district).padStart(2, '0')}`,
-  );
-}
-
-/**
- * District k of the replicated layout: its places (with `residenceCapacity`, when given, replacing
- * the template capacity of its residences) and its links to earlier districts' gateways.
- */
-export function townDistrict(
-  spatial: ReplicatedDistrictsSpatial,
-  district: number,
-  residenceCapacity?: number,
-): {
-  readonly index: number;
-  readonly locations: readonly TownPlace[];
-  readonly links: readonly {
-    readonly fromLocationId: LocationId;
-    readonly toLocationId: LocationId;
-    readonly travelDurationSeconds: number;
-  }[];
-} {
-  assertPositiveInteger(district, 'district');
-  if (residenceCapacity !== undefined)
-    assertPositiveInteger(residenceCapacity, 'residenceCapacity');
-  const { gridWidth, gatewayLocationId, linkTravelDurationSeconds, version } = spatial.districts;
-  const capacity = (template: TownPlace) =>
-    template.kind === 'residence' && residenceCapacity !== undefined
-      ? residenceCapacity
-      : template.capacity;
-  const locations = spatial.template.map(
-    (template): TownPlace =>
-      district === 1
-        ? {
-            ...template,
-            capacity: capacity(template),
-            connections: (template.connections ?? []).map((c) => ({ ...c })),
-          }
-        : {
-            locationId: townDistrictLocationId(template.locationId, district),
-            name: `${template.name} (District ${district})`,
-            kind: template.kind,
-            activityAffinities: template.activityAffinities,
-            capacity: capacity(template),
-            connections: (template.connections ?? []).map((c) => ({
-              targetLocationId: townDistrictLocationId(c.targetLocationId, district),
-              travelDurationSeconds: c.travelDurationSeconds,
-            })),
-            source: `${version} district ${district} copy of: ${template.source}`,
-          },
-  );
-  const column = (district - 1) % gridWidth;
-  const neighbours = [
-    ...(column > 0 ? [district - 1] : []),
-    ...(district > gridWidth ? [district - gridWidth] : []),
-  ];
-  return {
-    index: district,
-    locations,
-    links: neighbours.map((neighbour) => ({
-      fromLocationId: townDistrictLocationId(gatewayLocationId, district),
-      toLocationId: townDistrictLocationId(gatewayLocationId, neighbour),
-      travelDurationSeconds: linkTravelDurationSeconds,
-    })),
-  };
-}
-
-function replicatedSettlement(
-  spatial: ReplicatedDistrictsSpatial,
-  district: number,
-  residenceCapacity: number | undefined,
-): TownSettlement & { readonly links: ReturnType<typeof townDistrict>['links'] } {
-  const built = townDistrict(spatial, district, residenceCapacity);
-  return {
-    index: district,
-    places: built.locations.map((location, index) => ({
-      templateId: spatial.template[index]!.locationId,
-      location,
-    })),
-    gatewayLocationId: townDistrictLocationId(spatial.districts.gatewayLocationId, district),
-    residentCapacity: spatial.districts.residentsPerDistrict,
-    localId: (base) => townDistrictLocationId(base, district),
-    links: built.links,
-  };
-}
-
-function linkReplicatedDistricts(
-  built: readonly ReturnType<typeof replicatedSettlement>[],
-): TownPlace[] {
-  const connections = new Map(
-    built.flatMap((d) =>
-      d.places.map(({ location }) => [location.locationId, [...(location.connections ?? [])]]),
-    ),
-  );
-  for (const link of built.flatMap((d) => d.links)) {
-    connections.get(link.fromLocationId)!.push({
-      targetLocationId: link.toLocationId,
-      travelDurationSeconds: link.travelDurationSeconds,
-    });
-    connections.get(link.toLocationId)!.push({
-      targetLocationId: link.fromLocationId,
-      travelDurationSeconds: link.travelDurationSeconds,
-    });
-  }
-  return built.flatMap((d) =>
-    d.places.map(({ location }) => ({
-      ...location,
-      connections: connections.get(location.locationId)!,
-    })),
-  );
 }
 
 function explicitSettlementAreas(spatial: Pick<ExplicitAreasSpatial, 'areas'>) {

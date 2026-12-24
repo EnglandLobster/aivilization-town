@@ -33,7 +33,6 @@ export function bootTown(
   const manifest = createTownManifest(
     options.definition === undefined
       ? {
-          profile: 'county-g2',
           count: options.count ?? 150,
           ...(options.seed === undefined ? {} : { seed: options.seed }),
           ...(options.withLife === true ? townLifeFeatures() : {}),

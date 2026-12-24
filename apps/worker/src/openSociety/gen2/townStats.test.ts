@@ -31,7 +31,6 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
       const dir = mkdtempSync(join(tmpdir(), 'g2-town-stats-'));
       try {
         const manifest = createTownManifest({
-          profile: 'county-g2',
           count: 40,
           ...townLifeFeatures(),
         });

@@ -25,7 +25,6 @@ function makeTown(seed = 'habit-v3-test') {
   const root = mkdtempSync(join(tmpdir(), 'habit-v3-'));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     seed,
     ...townLifeFeatures(),

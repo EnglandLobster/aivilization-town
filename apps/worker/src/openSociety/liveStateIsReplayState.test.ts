@@ -1,4 +1,3 @@
-import { asLocationId } from '@aivilization/sim-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +23,6 @@ test('a live town is, field order included, the town a replay of its journal bui
   const root = mkdtempSync(join(tmpdir(), 'live-is-replay-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     initialization: 'settled',
   });
@@ -65,7 +63,6 @@ test('a town reopened from a snapshot stays the town its genesis replay builds',
   const root = mkdtempSync(join(tmpdir(), 'live-is-replay-snapshot-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     initialization: 'settled',
   });

@@ -163,7 +163,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
     const dir = mkdtempSync(join(tmpdir(), 'money-magnitude-pension-'));
     try {
       const manifest = createTownManifest({
-        profile: 'county-g2',
         count: 40,
         seed: 'magnitude-guard',
         ...townLifeFeatures(),

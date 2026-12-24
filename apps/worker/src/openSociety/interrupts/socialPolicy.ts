@@ -16,7 +16,7 @@ export function socialWakePolicyEnabled(policy: OpenAgentPolicy): boolean {
 
 /**
  * A remote private message must pass through the interrupt hook whenever the hotfix tier is on,
- * even without `resident-addressed-wake-v1`; otherwise sleep deferral and the social cap would be
+ * otherwise sleep deferral and the social cap would be
  * silently bypassed by the historical direct-wake path.
  */
 export function remoteMessagesUseInterruptHook(policy: OpenAgentPolicy): boolean {

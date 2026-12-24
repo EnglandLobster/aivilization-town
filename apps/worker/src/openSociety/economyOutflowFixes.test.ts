@@ -23,10 +23,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fresh(profile: 'county-g2' = 'county-g2', count = 150) {
+function fresh(count = 150) {
   const root = mkdtempSync(join(tmpdir(), 'economy-outflow-'));
   roots.push(root);
-  const manifest = createTownManifest({ profile, count });
+  const manifest = createTownManifest({ count });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return { runtime, manifest };

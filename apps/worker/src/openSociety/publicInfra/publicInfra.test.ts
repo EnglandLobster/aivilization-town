@@ -33,7 +33,6 @@ function freshTown(treasuryCents = 20_000_000, count = 40) {
   const root = mkdtempSync(join(tmpdir(), 'public-infra-test-'));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count,
     seed: 'public-infra-seed',
     ...townLifeFeatures(),

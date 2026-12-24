@@ -22,17 +22,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { TOWN_BANK_ACCOUNT_OWNER_ID } from '@aivilization/credit';
 import type { AgreementsState, Obligation } from '@aivilization/agreements';
 import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
-import { newPropertyRecord } from '@aivilization/premises';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
-import {
-  propertyRegistryOf,
-  w3PropertyStateOf,
-  writeW3PropertyProjection,
-  type WorldProjection,
-} from '@aivilization/world';
+import { type WorldProjection } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { residentIdentity } from '../residentIdentity';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
@@ -53,7 +46,6 @@ function freshCountyG2(count: 40 | 150 = 40) {
   const dir = mkdtempSync(join(tmpdir(), 'justice-credit-'));
   tempDirs.push(dir);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count,
     ...townLifeFeatures(),
   });

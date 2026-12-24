@@ -36,7 +36,6 @@ function setup() {
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,
-    addressedWake: true,
     interrupts: true,
     nearby: true,
     household: true,

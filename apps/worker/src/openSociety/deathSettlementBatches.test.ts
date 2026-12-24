@@ -23,7 +23,6 @@ describe('death settlement batches at one instant', () => {
     const dir = mkdtempSync(join(tmpdir(), 'death-batches-'));
     roots.push(dir);
     const manifest = createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'death-batch-seed',
       ...townLifeFeatures(),
@@ -71,7 +70,6 @@ describe('death settlement batches at one instant', () => {
     const dir = mkdtempSync(join(tmpdir(), 'death-old-age-'));
     roots.push(dir);
     const manifest = createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'death-old-age-seed',
       ...townLifeFeatures(),

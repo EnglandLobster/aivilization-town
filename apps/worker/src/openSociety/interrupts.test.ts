@@ -45,9 +45,11 @@ type MutableState = Omit<OpenSocietyState, 'world' | 'residents'> & {
   residents: Record<string, OpenSocietyState['residents'][string]>;
 };
 
+/** A town whose private messages go through the hook, as in every town founded today. */
+const SOCIAL_HOOK = { ...TOWN_BODY_TERMS.interrupts, maxSocialWakesPerDay: 99 };
+
 type TownOptions = {
   readonly interrupts?: boolean;
-  readonly addressedWake?: boolean;
   readonly policy?: OpenAgentInterruptsPolicy;
 };
 
@@ -62,7 +64,6 @@ function town(options: TownOptions = {}) {
     elapsedRest: true,
     messagePacing: true,
     wakeGrid: true,
-    addressedWake: options.addressedWake ?? true,
     ...(interrupts ? { interrupts: options.policy ?? true } : {}),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
@@ -271,7 +272,7 @@ describe('checkpoint rule', () => {
 
 describe('signal delivery', () => {
   test('an 8-hour sleep receives a private message at the next checkpoint, not at waking', () => {
-    const t = town();
+    const t = town({ policy: SOCIAL_HOOK });
     const started = t.now();
     t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
     t.advance(10 * MINUTE);
@@ -300,7 +301,7 @@ describe('signal delivery', () => {
   });
 
   test('a town without the hook still waits for sleep to end', () => {
-    const t = town({ interrupts: false, addressedWake: false });
+    const t = town({ interrupts: false });
     const started = t.now();
     t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
     t.advance(10 * MINUTE);
@@ -636,7 +637,6 @@ describe('body-threshold prediction', () => {
       elapsedRest: true,
       messagePacing: true,
       wakeGrid: true,
-      addressedWake: true,
       vitality: true,
       publicGovernance: true,
       residentProvision: true,
@@ -678,7 +678,7 @@ describe('body-threshold prediction', () => {
 
 describe('no-policy identity and replay', () => {
   test('without the policy the historical attention path is unchanged', () => {
-    const t = town({ interrupts: false, addressedWake: false });
+    const t = town({ interrupts: false });
     const started = t.now();
     t.turn(t.b, 'world.sleep', { durationSeconds: 4 * 3600 });
     t.advance(30 * MINUTE + MINUTE);

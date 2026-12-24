@@ -21,7 +21,6 @@ import {
   propertyRegistryOf,
   resolveSleepRecoveryMultiplier,
   w3PropertyStateOf,
-  writeW3PropertyProjection,
   type WorldProjection,
 } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
@@ -43,7 +42,6 @@ function freshCountyG2(count: 40 | 150 = 40, seed?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'household-mortgage-'));
   tempDirs.push(dir);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count,
     ...(seed === undefined ? {} : { seed }),
     ...townLifeFeatures(),

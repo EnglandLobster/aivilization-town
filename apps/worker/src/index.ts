@@ -22,7 +22,6 @@ export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
 export { TOWN_LIFE_TERMS, TOWN_REPLY_WAKE, TOWN_SOCIAL_NEED } from './openSociety/townLifeTerms';
-export * from './openSociety/commitDelivery';
 export {
   BALANCE_OF_PAYMENTS_POLICY,
   BALANCE_OF_PAYMENTS_VERSION,

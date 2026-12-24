@@ -535,7 +535,6 @@ describe('wakeLocality ready-queue ordering', () => {
       const root = mkdtempSync(join(tmpdir(), 'wake-locality-runner-'));
       roots.push(root);
       const manifest = createTownManifest({
-        profile: 'county-g2',
         count: 150,
         initialization: 'settled',
         definition: {

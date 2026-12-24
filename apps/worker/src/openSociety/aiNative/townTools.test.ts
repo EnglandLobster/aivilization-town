@@ -30,7 +30,7 @@ let runtime: OpenSocietyRuntime;
 let adults: readonly string[];
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'town-tools-'));
-  runtime = new OpenSocietyRuntime(root, createTownManifest({ profile: 'county-g2', count: 150 }));
+  runtime = new OpenSocietyRuntime(root, createTownManifest({ count: 150 }));
   adults = Object.keys(runtime.state.world.agents)
     .sort()
     .filter((id) => legalCapacityOf(runtime.state, id) === 'full');

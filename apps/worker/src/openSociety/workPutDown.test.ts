@@ -24,7 +24,6 @@ import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
 const manifest = createTownManifest({
-  profile: 'county-g2',
   count: 40,
   vitality: true,
   ...townLifeFeatures(),

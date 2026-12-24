@@ -42,7 +42,7 @@ afterEach(() => {
 function freshTown() {
   const root = mkdtempSync(join(tmpdir(), 'market-rep-'));
   roots.push(root);
-  const manifest = createTownManifest({ profile: 'county-g2', count: 40 });
+  const manifest = createTownManifest({ count: 40 });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   return runtime;

@@ -49,7 +49,6 @@ function town(
     marketStreet: true,
     nearby: true,
     residentMemory: true,
-    ...(wakeStepGuardrail === undefined ? {} : { wakeStepGuardrail }),
   });
   const world = {
     ...base.initialWorld,
@@ -67,6 +66,10 @@ function town(
   };
   const runtime = new OpenSocietyRuntime(root, {
     ...base,
+    policy: {
+      ...base.policy,
+      ...(wakeStepGuardrail === undefined ? {} : { maxCallsPerTurn: wakeStepGuardrail }),
+    },
     initialWorld: world,
     worldPolicies: serializableWorldPolicy(base.seed, world, base.rhythm),
   });
@@ -119,7 +122,7 @@ describe('reply wake', () => {
     expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(40);
   });
 
-  test('the wake guardrail comes from the town policy and can be set at founding or run', () => {
+  test('the wake guardrail comes from the town policy', () => {
     const t = town(2, false, 7);
     const [a] = t.ids as [string, string];
     const turn = t.runtime.beginTurn(a);

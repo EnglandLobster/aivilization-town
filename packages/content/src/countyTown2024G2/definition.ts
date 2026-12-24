@@ -467,102 +467,6 @@ export const countyG2Opening = (n: number, seed: string): CountyOpening =>
   openingOf(aloneOpening(n, seed));
 
 /**
- * Experiment variants of the fishbowl (the registration's arms; each a different content digest
- * under the same id). `no-circumstances`: the opening without its debts, rivals and old quarrel
- * (E2 A=off). `traits`: every adult's opening background also carries three personality
- * adjectives from the v0 generator's tables (E2 B=strong). `public-premium-K`: public posts pay K
- * times the same private tier (E3 dose; the default fishbowl pays 0.85). `no-contact-book`: anyone
- * may message anyone (E6 information ablation).
- */
-export type CountyG2Variant =
-  | 'no-circumstances'
-  | 'traits'
-  | 'no-contact-book'
-  | `public-premium-${'0.5' | '1' | '2' | '5'}`;
-export const COUNTY_G2_VARIANTS: readonly CountyG2Variant[] = [
-  'no-circumstances',
-  'traits',
-  'no-contact-book',
-  'public-premium-0.5',
-  'public-premium-1',
-  'public-premium-2',
-  'public-premium-5',
-];
-
-function withVariant(definition: TownDefinition, variant: CountyG2Variant): TownDefinition {
-  if (variant === 'no-circumstances') {
-    const { circumstances: _dropped, ...gen2 } = definition.gen2!;
-    void _dropped;
-    return { ...definition, gen2 };
-  }
-  if (variant === 'no-contact-book') {
-    const information = { ...definition.w2b?.information };
-    delete information['contact-book-v1'];
-    return { ...definition, w2b: { ...definition.w2b!, information } };
-  }
-  if (variant === 'traits') {
-    const population = definition.founding.population;
-    if (population.kind !== 'explicit') return definition;
-    const tables = [
-      [
-        '喜欢安静地阅读',
-        '喜欢做饭与分享食物',
-        '对手工和修理有兴趣',
-        '爱逛街看新鲜事',
-        '偏爱运动与户外活动',
-        '喜欢音乐和创作',
-        '喜欢研究生意与价格',
-        '珍惜独处时间',
-      ],
-      [
-        '遇到新事通常先观望',
-        '有时会先尝试再考虑',
-        '花钱时倾向谨慎',
-        '愿为自己喜欢的体验多花一点',
-        '比较在意自己的边界',
-        '在意别人如何看待自己',
-      ],
-      [
-        '不急于扩大交际圈',
-        '有时愿意主动认识人',
-        '更喜欢少数熟人的往来',
-        '是否交往取决于当时的心情和经历',
-      ],
-    ] as const;
-    const residents = population.residents.map((resident, index) =>
-      resident.background === 'dependent'
-        ? resident
-        : {
-            ...resident,
-            background: `${resident.background}；${tables
-              .map((table, column) => table[(index * (column + 3) + column) % table.length]!)
-              .join('，')}`,
-          },
-    );
-    return {
-      ...definition,
-      founding: { ...definition.founding, population: { ...population, residents } },
-    };
-  }
-  const factor = Number(variant.slice('public-premium-'.length));
-  const occupations = definition.society.occupations.occupations.map((occupation) =>
-    (FISHBOWL_PUBLIC_OCCUPATIONS as readonly string[]).includes(occupation.name)
-      ? {
-          ...occupation,
-          baseWage: Math.round((occupation.baseWage / FISHBOWL_PUBLIC_WAGE_SHARE) * factor),
-        }
-      : occupation,
-  );
-  return {
-    ...definition,
-    society: {
-      ...definition.society,
-      occupations: { ...definition.society.occupations, occupations },
-    },
-  };
-}
-
-/**
  * The county's W2b terms without the custom venues and bundles.
  */
 function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
@@ -841,15 +745,9 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
 export function countyTownG2DefinitionFor(
   n: number,
   seed: string = defaultSeed(n),
-  variant?: CountyG2Variant | readonly CountyG2Variant[],
 ): TownDefinition {
   if (!isG2TownSize(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
-  const definition = g2TownDefinition(COUNTY_G2_DEFINITION_ID, aloneOpening(n, seed));
-  if (variant === undefined) return definition;
-  const variants: readonly CountyG2Variant[] = typeof variant === 'string' ? [variant] : variant;
-  if (n !== FISHBOWL_SIZE || !variants.every((entry) => COUNTY_G2_VARIANTS.includes(entry)))
-    throw new Error(`county-g2-variant-unsupported:${variants.join(',')}`);
-  return deepFreeze(variants.reduce(withVariant, definition));
+  return g2TownDefinition(COUNTY_G2_DEFINITION_ID, aloneOpening(n, seed));
 }
 
 /** The canonical slice: N=150, default seed. */

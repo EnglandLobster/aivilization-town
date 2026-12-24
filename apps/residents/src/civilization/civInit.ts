@@ -44,7 +44,6 @@ function civEnabledKeysOf(
   if (civ?.trade?.trade !== undefined) result.push('inter-town-trade-v2');
   if (civ?.migration?.migration !== undefined) result.push('inter-town-migration-v1');
   if (civ?.migration?.gazette !== undefined) result.push('town-gazette-v1');
-  if (manifest.policy.bankDistribution !== undefined) result.push('bank-capital-distribution-v1');
   if (manifest.policy.scaleEngine !== undefined) result.push('scale-engine-v3');
   return result;
 }

@@ -5,13 +5,7 @@ import {
   decideTownBankMortgageBorrow,
   settleMortgages,
 } from './mortgage';
-import {
-  isAttentionWake,
-  isEventWake,
-  messageWakeAt,
-  residentBusyUntil,
-  withAddressedWakes,
-} from './attention';
+import { isAttentionWake, isEventWake, messageWakeAt, residentBusyUntil } from './attention';
 import { executeBodyTool } from './body/bodyTools';
 import {
   enabledFeatureOperations,
@@ -1269,7 +1263,6 @@ export class OpenSocietyRuntime {
     manifest?: OpenSocietyManifest,
     storage?: OpenSocietyJournalStorage,
     options: {
-      readonly wakeStepGuardrail?: number;
       /** Memory architecture phase 1: split graph/spontaneous overrides (default unchanged). */
       readonly experienceGraph?: boolean;
       readonly spontaneousRecall?: SpontaneousRecallOverride;
@@ -1294,8 +1287,7 @@ export class OpenSocietyRuntime {
                 throw new Error('AIVILIZATION_RESIDENT_WAKE_STEPS must be a positive integer');
               return parsed;
             })();
-      const guardrail =
-        options.wakeStepGuardrail ?? fromEnv ?? this.manifest.policy.maxCallsPerTurn;
+      const guardrail = fromEnv ?? this.manifest.policy.maxCallsPerTurn;
       if (!Number.isSafeInteger(guardrail) || guardrail < 1)
         throw new Error('invalid-wake-step-guardrail');
       this.wakeStepGuardrail = guardrail;
@@ -1551,32 +1543,8 @@ export class OpenSocietyRuntime {
     );
     return turn;
   }
-  /**
-   * Finishes a turn as one durability group (RFC W2a D15(d)): the `turn.finished` commit and every
-   * plan, body and routine step it triggers share one fsync on a `journal-group-commit-v1` town,
-   * and the caller gets the turn back only after that group is durable.
-   */
+  /** Ends the opportunity, and settles when they wake again. */
   finishTurn(
-    actorId: string,
-    input: {
-      summary: string;
-      status?: 'completed' | 'provider-error';
-      sessionId?: string;
-      /** Repeated identical failing calls stopped this wake; kept for the next brief. */
-      loopStopped?: ResidentTurn['loopStopped'];
-      /**
-       * The provider failed before the resident made any call: keep their wake time and reason so
-       * the same opportunity is retried, instead of pushing them a whole interval later. Callers
-       * that pass this must back off between retries themselves.
-       */
-      requeue?: true;
-      /** The town acted for them by their own habit; they were not asked and read nothing. */
-      notAsked?: true;
-    },
-  ): ResidentTurn {
-    return this.journal.runInCommitGroup(() => this.finishTurnGrouped(actorId, input));
-  }
-  private finishTurnGrouped(
     actorId: string,
     input: {
       summary: string;
@@ -1656,15 +1624,7 @@ export class OpenSocietyRuntime {
       : this.manifest.policy.messageWake
         ? Math.min(plannedWakeAt, attentionAt)
         : attentionAt;
-    // With addressed wakes the recorded reason is the one that set the time: an own wait that
-    // comes first stays `scheduled-wake` (historical manifests record both as before).
-    const addressed = this.manifest.policy.addressedWake !== undefined;
-    let wakeReason =
-      pending && (!addressed || attentionAt <= plannedWakeAt)
-        ? resident.wakeReason
-        : addressed && status === 'waiting'
-          ? 'scheduled-wake'
-          : 'free-activity';
+    let wakeReason = pending ? resident.wakeReason : 'free-activity';
     // A body step/activity/reminder wake that fell due while this opportunity was still running
     // is still owed: the resident's own wait must not swallow it.
     if (!pending && isEventWake(resident.wakeReason) && resident.nextWakeAt <= nextWakeAt) {
@@ -1796,16 +1756,6 @@ export class OpenSocietyRuntime {
       commit: (actorId, requestId, capability, effects, data) =>
         this.systemCommit(actorId, requestId, capability, effects, data),
     });
-  }
-  /**
-   * Runs a window of tool calls as one durability group (RFC W2a D15(d)). A caller that collects
-   * several receipts before acting on any of them (a model turn's parallel calls, a scripted burst)
-   * passes the whole window here: on a `journal-group-commit-v1` town they share one fsync and the
-   * receipts are durable when it returns. Callers must not deliver a receipt or a message from
-   * inside the window; a town without the policy runs the window with one fsync per commit.
-   */
-  runInCommitGroup<T>(work: () => T): T {
-    return this.journal.runInCommitGroup(work);
   }
   /**
    * The request a call actually runs as: a `city.act` app act, a `do(handle)` menu line and the
@@ -2184,7 +2134,6 @@ export class OpenSocietyRuntime {
           actorId,
           request.name,
           args,
-          this.manifest.policy.addressedWake !== undefined,
         );
       else if (request.name.startsWith('nearby.'))
         execution = executeNearbyTool(
@@ -2234,34 +2183,28 @@ export class OpenSocietyRuntime {
         ? undefined
         : (execution.effects.turns?.find((entry) => entry.id === turn.id) ?? turn);
     const automaticExperience = this.toolExperience(actorId, request, execution, error);
-    const baseEffects = withAddressedWakes(
-      this.state,
-      this.manifest.policy,
-      {
-        ...execution.effects,
-        experiences: [
-          ...(execution.effects.experiences ?? []),
-          ...(execution.effects.worldEvents && !request.name.startsWith('world.')
-            ? worldExperiences(this.state, execution.effects.worldEvents).filter(
-                (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
-              )
-            : []),
-          ...automaticExperience,
-        ],
-        ...(turn === undefined || changedTurn === undefined
-          ? execution.effects.turns
-            ? { turns: execution.effects.turns }
-            : {}
-          : {
-              turns: [
-                ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
-                { ...changedTurn, calls: turn.calls + 1 },
-              ],
-            }),
-      },
-      actorId,
-      this.state.world.clock.now,
-    );
+    const baseEffects = {
+      ...execution.effects,
+      experiences: [
+        ...(execution.effects.experiences ?? []),
+        ...(execution.effects.worldEvents && !request.name.startsWith('world.')
+          ? worldExperiences(this.state, execution.effects.worldEvents).filter(
+              (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
+            )
+          : []),
+        ...automaticExperience,
+      ],
+      ...(turn === undefined || changedTurn === undefined
+        ? execution.effects.turns
+          ? { turns: execution.effects.turns }
+          : {}
+        : {
+            turns: [
+              ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
+              { ...changedTurn, calls: turn.calls + 1 },
+            ],
+          }),
+    };
     const changed = domainChanged(baseEffects);
     // One authoritative post-command world projection serves both provenance reconciliation and
     // interrupt detection. It is only needed when one of those features is enabled; interrupt-only
@@ -2491,16 +2434,8 @@ export class OpenSocietyRuntime {
     });
     return outboxOfCommits(commits, sinceSequence);
   }
-  /**
-   * Advances the clock as one durability group (RFC W2a D15(d)): on a `journal-group-commit-v1`
-   * town the advance's own commit plus every settlement, plan and body step it triggers share one
-   * fsync, and the caller gets the receipt only after that group is durable. A town without the
-   * policy runs exactly the per-commit path it always did.
-   */
+  /** Advances the clock, and settles whatever falls due on the way. */
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
-    return this.journal.runInCommitGroup(() => this.advanceTimeGrouped(deltaMs, requestId));
-  }
-  private advanceTimeGrouped(deltaMs: number, requestId: string): OpenToolResult {
     // scale-engine-v3: an advance settles every resident (O(N) by nature) and copies each table
     // once; E3's overlays there only add indirection (a command run from it opens its own). E4
     // narrows its declared resident-keyed events (arrivals).
@@ -2509,7 +2444,7 @@ export class OpenSocietyRuntime {
       return this.inEngine('advance', engine, () =>
         withOverlayDrafts(false, () =>
           withPreciseBatchNarrowing(engine.preciseBatchNarrowing, () =>
-            this.advanceTimeGrouped(deltaMs, requestId),
+            this.advanceTime(deltaMs, requestId),
           ),
         ),
       );
@@ -2807,21 +2742,15 @@ export class OpenSocietyRuntime {
       simulationId: this.manifest.simulationId,
       id: `time-${digest(['system', requestId]).slice(0, 32)}`,
     });
-    const advanceBase = withAddressedWakes(
-      this.state,
-      this.manifest.policy,
-      {
-        ...recorded,
-        experiences,
-        residents: [...residents.values()],
-        reminders,
-        ...(recorded.worldSequenceThrough === undefined
-          ? {}
-          : { worldSequenceThrough: recorded.worldSequenceThrough }),
-      },
-      'system',
-      next.world.clock.now,
-    );
+    const advanceBase = {
+      ...recorded,
+      experiences,
+      residents: [...residents.values()],
+      reminders,
+      ...(recorded.worldSequenceThrough === undefined
+        ? {}
+        : { worldSequenceThrough: recorded.worldSequenceThrough }),
+    };
     const afterAdvance: OpenSocietyState = {
       ...next,
       residents: {
@@ -3924,19 +3853,9 @@ export class OpenSocietyRuntime {
       from: w1.lastRentCheckpointAt,
     });
     if ((effects.worldEvents ?? []).length === 0) return;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.public-rent',
-      withAddressedWakes(
-        this.state,
-        this.manifest.policy,
-        effects,
-        'system',
-        this.state.world.clock.now,
-      ),
-      { at: this.state.world.clock.now },
-    );
+    this.systemCommit('system', requestId, 'system.public-rent', effects, {
+      at: this.state.world.clock.now,
+    });
   }
   /** perishable-loss-v1: at a town midnight, a day's spoilage, one system commit. */
   private settleSpoilage(): void {
@@ -4033,13 +3952,7 @@ export class OpenSocietyRuntime {
     const requestId = `mortgages-${now}-${this.state.revision}`;
     const effects = settleMortgages({ state: this.state, manifest: this.manifest, requestId });
     if (effects === undefined) return;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.mortgages',
-      withAddressedWakes(this.state, this.manifest.policy, effects, 'system', now),
-      { at: now },
-    );
+    this.systemCommit('system', requestId, 'system.mortgages', effects, { at: now });
   }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;
@@ -4051,19 +3964,9 @@ export class OpenSocietyRuntime {
       requestId,
     });
     if (effects === undefined) return;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.agreements',
-      withAddressedWakes(
-        this.state,
-        this.manifest.policy,
-        effects,
-        'system',
-        this.state.world.clock.now,
-      ),
-      { at: this.state.world.clock.now },
-    );
+    this.systemCommit('system', requestId, 'system.agreements', effects, {
+      at: this.state.world.clock.now,
+    });
   }
   /** service-orders-v1: expire ended use rights and overdue service orders as closed facts. */
   private settleServices(): void {
@@ -4076,7 +3979,7 @@ export class OpenSocietyRuntime {
     });
     if (settled === undefined) return;
     const { policy } = this.manifest;
-    const addressed = withAddressedWakes(this.state, policy, settled, 'system', now);
+    const addressed = settled;
     const effects = withInterruptSignals(
       this.state,
       policy,
@@ -4154,13 +4057,7 @@ export class OpenSocietyRuntime {
       actorId,
       request.requestId,
       'agreements.respond',
-      withAddressedWakes(
-        this.state,
-        this.manifest.policy,
-        execution.effects,
-        actorId,
-        this.state.world.clock.now,
-      ),
+      execution.effects,
       execution.data,
       digest({ name: request.name, arguments: request.arguments }),
     );

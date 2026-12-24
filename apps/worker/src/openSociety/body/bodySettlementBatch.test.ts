@@ -25,7 +25,6 @@ describe('body settlement commits', () => {
   test('meals and sleep for several residents at one instant batch into one commit each and replay', () => {
     const life = townLifeFeatures();
     const base = createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'body-settlement-batch',
       body: life.body,

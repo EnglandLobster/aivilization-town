@@ -24,7 +24,6 @@ beforeEach(() => {
   town = new OpenSocietyRuntime(
     root,
     createTownManifest({
-      profile: 'county-g2',
       count: 40,
       seed: 'deals',
       ...townLifeFeatures(),

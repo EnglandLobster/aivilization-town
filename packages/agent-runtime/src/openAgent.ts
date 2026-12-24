@@ -25,12 +25,6 @@ export type OpenAgentPolicy = {
   /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
   /**
-   * schedule-order-v1: how residents due at the same instant are ordered before the runner's slots
-   * take them (and so the order their decisions commit in). Absent: longest-waiting first, ties by
-   * actor id (historical behavior).
-   */
-  readonly scheduleOrder?: OpenAgentScheduleOrderPolicy;
-  /**
    * wake-window-v1 (gen2): the clock may move while wakes run, at most `lookaheadMs` past the start
    * of the oldest one still running, and the first wakes are spread over the opening. Requires the
    * wake grid. Absent: the clock moves only when nobody is running (the barrier schedule).
@@ -38,8 +32,6 @@ export type OpenAgentPolicy = {
   readonly wakeWindow?: OpenAgentWakeWindowPolicy;
   /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
   readonly memory?: OpenAgentMemoryPolicy;
-  /** Absent: of everything addressed to a resident, only direct messages wake them. */
-  readonly addressedWake?: OpenAgentAddressedWakePolicy;
   /** Absent: residents have no body executor; every action needs a live opportunity. */
   readonly body?: OpenAgentBodyPolicy;
   /** Absent: residents keep no routines; nothing runs on their behalf between opportunities. */
@@ -72,8 +64,6 @@ export type OpenAgentPolicy = {
   readonly brainTiers?: OpenAgentBrainTiersPolicy;
   /** social-need-v1: a body state that only committed company refills. Absent: none. */
   readonly socialNeed?: OpenAgentSocialNeedPolicy;
-  /** tiered-history-v1: own experiences folded by day, week and month. Absent: the raw list. */
-  readonly tieredHistory?: OpenAgentTieredHistoryPolicy;
   /**
    * overhearing-v1: face-to-face words reach the others awake at the same place (front stage); a
    * whisper reaches only the named listeners (back stage). Requires nearby. Absent: words reach
@@ -109,37 +99,14 @@ export type OpenAgentPolicy = {
    */
   readonly intentions?: OpenAgentIntentionsPolicy;
   /**
-   * bank-capital-distribution-v1 (W5 Wave 0 contract): a bank dividend may not exceed retained
-   * earnings. A founding-time town policy, not a resident one. Absent: BC3 alone (W4 behaviour).
-   */
-  readonly bankDistribution?: { readonly version: typeof BANK_DISTRIBUTION_POLICY_VERSION };
-  /**
    * scale-engine-v3 (W5 Wave 0 contract): the engine's execution path only, never what is
    * committed. A founding-time town policy. Absent: the town's earlier engine.
    */
   readonly scaleEngine?: { readonly version: typeof SCALE_ENGINE_V3_POLICY_VERSION };
 };
-
-export const BANK_DISTRIBUTION_POLICY_VERSION = 'bank-capital-distribution-v1' as const;
 export const SCALE_ENGINE_V3_POLICY_VERSION = 'scale-engine-v3' as const;
 /** `body-input-v2`: the body input layer's tolerance tier (shape only, never terms). */
 export const BODY_INPUT_TOLERANCE = 'body-input-v2' as const;
-
-/**
- * `tiered-history-v1`: the context's raw list of recent experiences is cut to `recentItems` and
- * the resident's own experiences are shown folded by time: `recentDays` days one by one, weeks up
- * to `weekDays`, 30-day months up to `monthDays`; counts and the `namesPerSpan` people and places
- * named most. Mechanical counting only.
- */
-export const TIERED_HISTORY_POLICY_VERSION = 'tiered-history-v1';
-export type OpenAgentTieredHistoryPolicy = {
-  readonly version: typeof TIERED_HISTORY_POLICY_VERSION;
-  readonly recentItems: number;
-  readonly recentDays: number;
-  readonly weekDays: number;
-  readonly monthDays: number;
-  readonly namesPerSpan: number;
-};
 
 /**
  * `social-need-v1`: one body state, company, that falls with time alone and rises only with
@@ -515,21 +482,6 @@ export const RESIDENT_MEMORY_POLICY: OpenAgentMemoryPolicy = {
   searchScan: 1_000,
 };
 /**
- * A committed event addressed to specific residents that asks for their response (an invitation,
- * a proposal awaiting consent, the next step of an order, a payment request...)
- * wakes them like a direct message, under the same `messageWake` pacing, which it requires. An
- * event whose audience is a group, collective or the public wakes nobody, and neither does one
- * that personally addresses more than `maxAddressees` residents: they see it at their next wake.
- */
-export type OpenAgentAddressedWakePolicy = {
-  readonly version: 'resident-addressed-wake-v1';
-  readonly maxAddressees: number;
-};
-export const RESIDENT_ADDRESSED_WAKE_POLICY: OpenAgentAddressedWakePolicy = {
-  version: 'resident-addressed-wake-v1',
-  maxAddressees: 8,
-};
-/**
  * Opportunities start only at multiples of `quantumMs` of simulated time. A wake that falls
  * between two grid instants (end of an activity, a reminder, a wait, a paced message) is served at
  * the next one, so residents whose wakes are minutes apart decide together on the world at the
@@ -548,21 +500,6 @@ export type OpenAgentWakeGridPolicy = {
 export const RESIDENT_WAKE_GRID_POLICY: OpenAgentWakeGridPolicy = {
   version: 'resident-wake-grid-v1',
   quantumMs: 300_000,
-};
-export const SCHEDULE_ORDER_POLICY_VERSION = 'schedule-order-v1';
-/** The same-instant orderings a town can be founded with (an experiment's E5 arms). */
-export const SCHEDULE_ORDERS = ['seeded-shuffle', 'reversed'] as const;
-export type ScheduleOrder = (typeof SCHEDULE_ORDERS)[number];
-/**
- * A founding-time choice of the same-instant ordering (experiment substrate, E5). `seeded-shuffle`
- * orders the residents due at one instant by a hash of the seed, the instant and the actor id, so
- * no id is permanently first and the same journal replays the same order; `reversed` keeps
- * longest-waiting first but breaks ties by descending actor id (a control for the id order).
- */
-export type OpenAgentScheduleOrderPolicy = {
-  readonly version: typeof SCHEDULE_ORDER_POLICY_VERSION;
-  readonly order: ScheduleOrder;
-  readonly seed: string;
 };
 /**
  * `wake-window-v1`: conservative asynchronous time with a lookahead window. Every commit is
@@ -668,12 +605,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
         policy.wakeGrid.quantumMs < 1000 ||
         86_400_000 % policy.wakeGrid.quantumMs !== 0)) ||
-    (policy.scheduleOrder !== undefined &&
-      (policy.scheduleOrder.version !== SCHEDULE_ORDER_POLICY_VERSION ||
-        !(SCHEDULE_ORDERS as readonly string[]).includes(policy.scheduleOrder.order) ||
-        typeof policy.scheduleOrder.seed !== 'string' ||
-        policy.scheduleOrder.seed.length === 0 ||
-        policy.scheduleOrder.seed.length > 200)) ||
     (policy.wakeWindow !== undefined &&
       (policy.wakeWindow.version !== WAKE_WINDOW_POLICY_VERSION ||
         policy.wakeGrid === undefined ||
@@ -694,12 +625,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.memory.notesPerPerson,
           policy.memory.searchScan,
         ].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 100_000))) ||
-    (policy.addressedWake !== undefined &&
-      (policy.addressedWake.version !== 'resident-addressed-wake-v1' ||
-        policy.messageWake === undefined ||
-        !Number.isSafeInteger(policy.addressedWake.maxAddressees) ||
-        policy.addressedWake.maxAddressees < 1 ||
-        policy.addressedWake.maxAddressees > 1000)) ||
     (policy.body !== undefined &&
       (policy.body.version !== RESIDENT_BODY_POLICY_VERSION ||
         !Number.isSafeInteger(policy.body.maxLegs) ||
@@ -715,8 +640,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           typeof policy.body.defaultWalkInSoleSettlement !== 'boolean') ||
         (policy.body.inputTolerance !== undefined &&
           policy.body.inputTolerance !== BODY_INPUT_TOLERANCE))) ||
-    (policy.bankDistribution !== undefined &&
-      policy.bankDistribution.version !== BANK_DISTRIBUTION_POLICY_VERSION) ||
     (policy.scaleEngine !== undefined &&
       policy.scaleEngine.version !== SCALE_ENGINE_V3_POLICY_VERSION) ||
     (policy.routines !== undefined &&
@@ -832,17 +755,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         !HOUSEHOLD_SUCCESSIONS.every((step) => policy.household!.succession.includes(step)) ||
         policy.household.succession.at(-1) !== 'custody')) ||
     !validSocialPolicies(policy) ||
-    (policy.tieredHistory !== undefined &&
-      (policy.tieredHistory.version !== TIERED_HISTORY_POLICY_VERSION ||
-        ![
-          policy.tieredHistory.recentItems,
-          policy.tieredHistory.recentDays,
-          policy.tieredHistory.weekDays,
-          policy.tieredHistory.monthDays,
-          policy.tieredHistory.namesPerSpan,
-        ].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 400) ||
-        policy.tieredHistory.weekDays < policy.tieredHistory.recentDays ||
-        policy.tieredHistory.monthDays < policy.tieredHistory.weekDays)) ||
     // Company is folded from face-to-face talk.
     (policy.socialNeed !== undefined && policy.nearby === undefined) ||
     // Overhearing is a property of face-to-face talk.

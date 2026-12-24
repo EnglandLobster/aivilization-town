@@ -38,12 +38,9 @@ function scriptedTown() {
   const root = mkdtempSync(join(tmpdir(), 'commit-draft-lineage-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     initialization: 'settled',
     ...townLifeFeatures(),
-    publicRegistries: true,
-    marketStreet: true,
   });
   const r = new OpenSocietyRuntime(root, manifest);
   clean.push(() => r.close());

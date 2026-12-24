@@ -22,7 +22,6 @@ import { messageWakeAt } from './attention';
 import { assertDirectMessageReachable } from './communicationTools';
 import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
 import { placeReadEffects } from './publicRegistries';
-import { yourPagesAbout } from './standing/personCards';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
 /**
@@ -251,11 +250,9 @@ export function deliveredMessages(
     const wakeAt = messageWakeAt(state, manifest.policy, receiver, at);
     // Without pacing, wakeAt === at: an immediate wake. With pacing, a message only brings an
     // existing wake forward, except during the recipient's own active opportunity, where it marks
-    // a pending message that finishTurn schedules. With addressed wakes the runtime applies the
-    // same rule to the committed message (attention.ts) instead. A town with the interrupt hook
+    // a pending message that finishTurn schedules. A town with the interrupt hook
     // hands the message to it, so sleep and the social cap are never bypassed here.
     const wakes =
-      manifest.policy.addressedWake === undefined &&
       !remoteMessagesUseInterruptHook(manifest.policy) &&
       (manifest.policy.messageWake === undefined ||
         receiver.wakeReason === 'turn-active' ||

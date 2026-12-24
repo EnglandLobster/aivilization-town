@@ -42,8 +42,6 @@ export function executeScheduleTool(
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
-  /** resident-addressed-wake-v1: a wait keeps a wake still owed to something addressed to you. */
-  keepAttentionWake = false,
 ): ToolExecution {
   const resident = state.residents[actorId]!;
   const at = state.world.clock.now;
@@ -85,11 +83,7 @@ export function executeScheduleTool(
             ...resident,
             nextWakeAt: owedEventWake ? resident.nextWakeAt : until,
             // finishTurn then wakes them at the paced time if that comes before `until`.
-            wakeReason: owedEventWake
-              ? resident.wakeReason
-              : keepAttentionWake && isAttentionWake(resident.wakeReason)
-                ? resident.wakeReason
-                : 'scheduled-wake',
+            wakeReason: owedEventWake ? resident.wakeReason : 'scheduled-wake',
           },
         ],
         turns: [

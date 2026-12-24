@@ -32,7 +32,6 @@ const freshTown = (withLifeRoutines = false) => {
   const root = mkdtempSync(join(tmpdir(), 'enterprise-org-b2-'));
   roots.push(root);
   const manifest = createTownManifest({
-    profile: 'county-g2',
     count: 40,
     ...(withLifeRoutines ? townLifeFeatures() : {}),
   });

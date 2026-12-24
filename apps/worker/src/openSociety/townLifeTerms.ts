@@ -12,8 +12,6 @@ import type {
 import {
   REPLY_WAKE_POLICY_VERSION,
   SOCIAL_NEED_POLICY_VERSION,
-  TIERED_HISTORY_POLICY_VERSION,
-  type OpenAgentTieredHistoryPolicy,
   type OpenAgentSocialNeedPolicy,
 } from '@aivilization/agent-runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
@@ -132,18 +130,4 @@ export const TOWN_SOCIAL_NEED: OpenAgentSocialNeedPolicy = {
   perStatement: 8,
   perAppointment: 25,
   windowHours: 72,
-};
-
-/**
- * `tiered-history-v1` terms a `--tiered-history` town is founded with: five raw recent experiences;
- * the last 3 days one by one, weeks to 28 days, 30-day months to 120 days; 5 names a span.
- * Repository choices for small-model contexts. Evidence level: `脚本`.
- */
-export const TOWN_TIERED_HISTORY: OpenAgentTieredHistoryPolicy = {
-  version: TIERED_HISTORY_POLICY_VERSION,
-  recentItems: 5,
-  recentDays: 3,
-  weekDays: 28,
-  monthDays: 120,
-  namesPerSpan: 5,
 };

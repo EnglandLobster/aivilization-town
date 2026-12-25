@@ -1,12 +1,9 @@
 import {
-  allocateFoundingResidents,
   createBankState,
   createWorldProjection,
   explicitPopulation,
-  generatePopulation,
   type FoundedTownLayout,
   type FoundingResident,
-  type Physiology,
   type TownDefinition,
   type WorldAgentState,
   type WorldEnterpriseState,
@@ -16,55 +13,22 @@ import {
 /** Provenance of a town founded with the explicit residents its definition lists. */
 export const EXPLICIT_RESIDENTS_VERSION = 'town-definition-explicit-residents-v1';
 
-/**
- * Every founding resident's body: full at the rhythm's maximum in towns with continuity, else the
- * definition's physiology maximum.
- */
-function foundingBody(
-  definition: TownDefinition,
-  physiologyMaximum: number | undefined,
-): Physiology {
-  return physiologyMaximum === undefined
-    ? definition.society.physiology.maximum
-    : { energy: physiologyMaximum, satiety: physiologyMaximum, health: physiologyMaximum };
-}
-
-/**
- * Who the town starts with: its definition's explicit residents, or `count` residents from its
- * generator, placed settlement by settlement. `initialization` absent is a town without continuity.
- */
+/** Who the town starts with: the residents its definition lists, each where it says. */
 export function foundingResidents(
   definition: TownDefinition,
   layout: FoundedTownLayout,
-  input: {
-    readonly seed: string;
-    readonly count: number;
-    /** Where founders start: spread over their settlement's places, or at its gateway. */
-    readonly placement: 'settled' | 'newcomers';
-    /** The generator's mode; absent in a town without continuity. */
-    readonly initialization: 'settled' | 'newcomers' | undefined;
-    readonly physiologyMaximum: number | undefined;
-  },
+  physiologyMaximum: number,
 ): FoundingResident[] {
-  const population = definition.founding.population;
-  const body = foundingBody(definition, input.physiologyMaximum);
-  if (population.kind === 'explicit') {
-    const places = new Set(layout.locations.map((location) => location.locationId));
-    const founders = explicitPopulation(population, body);
-    for (const founder of founders)
-      for (const at of [founder.locationId, founder.residenceLocationId])
-        if (at !== null && !places.has(at)) throw new Error(`unknown-founding-place:${at}`);
-    return founders;
-  }
-  const places = allocateFoundingResidents(layout, input.count, input.placement);
-  return generatePopulation(population, {
-    seed: input.seed,
-    first: 0,
-    count: input.count,
-    body,
-    ...(input.initialization === undefined ? {} : { initialization: input.initialization }),
-    ...places,
+  const places = new Set(layout.locations.map((location) => location.locationId));
+  const founders = explicitPopulation(definition.founding.population, {
+    energy: physiologyMaximum,
+    satiety: physiologyMaximum,
+    health: physiologyMaximum,
   });
+  for (const founder of founders)
+    for (const at of [founder.locationId, founder.residenceLocationId])
+      if (at !== null && !places.has(at)) throw new Error(`unknown-founding-place:${at}`);
+  return founders;
 }
 
 /** The founding world: the layout's places and areas, the founders, the accounts and pools. */

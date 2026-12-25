@@ -39,7 +39,6 @@ function scriptedTown() {
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({
     count: 40,
-    initialization: 'settled',
     ...townLifeFeatures(),
   });
   const r = new OpenSocietyRuntime(root, manifest);

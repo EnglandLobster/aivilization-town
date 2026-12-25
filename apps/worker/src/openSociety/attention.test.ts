@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import { RESIDENT_MESSAGE_PACING_POLICY } from '@aivilization/agent-runtime';
 import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { smallCounty } from './testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -14,15 +14,11 @@ afterEach(() => {
 });
 const PACE = RESIDENT_MESSAGE_PACING_POLICY.minIntervalMs;
 
-function town(messagePacing: boolean) {
+function town() {
   const root = mkdtempSync(join(tmpdir(), 'message-pacing-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
-    continuity: true,
-    elapsedRest: true,
-    messagePacing,
+    definition: smallCounty(2),
   });
   const r = new OpenSocietyRuntime(root, m);
   clean.push(() => r.close());
@@ -42,18 +38,8 @@ function town(messagePacing: boolean) {
   return { root, r, a, b, call, turn, advance, wake: (id: string) => r.state.residents[id]! };
 }
 
-test('without pacing a direct message still wakes its recipient immediately', () => {
-  const t = town(false);
-  const t0 = t.r.state.world.clock.now;
-  t.turn(t.b, 'schedule.wait', { until: t0 + 4 * 3_600_000, summary: 'later' });
-  t.advance(60_000);
-  t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'hi' });
-  expect(t.wake(t.b).nextWakeAt).toBe(t0 + 60_000);
-  expect(t.wake(t.b).wakeReason).toMatch(/^message:/);
-});
-
 test('a paced message waits for the interval since the last opportunity but beats a later wait', () => {
-  const t = town(true);
+  const t = town();
   const t0 = t.r.state.world.clock.now;
   t.turn(t.b, 'schedule.wait', { until: t0 + 4 * 3_600_000, summary: 'later' });
   t.advance(60_000);
@@ -79,7 +65,7 @@ test('a paced message waits for the interval since the last opportunity but beat
 });
 
 test('a paced message does not interrupt an activity and a message during a turn is paced at its end', () => {
-  const t = town(true);
+  const t = town();
   // Sleeping for longer than the pacing interval: the message waits until b is up.
   t.turn(t.b, 'world.sleep', { durationSeconds: 4 * 3600 });
   const availableAt = t.r.state.world.activityTimeByAgent[t.b]!.availableAt;

@@ -8,7 +8,7 @@ import { OpenSocietyRuntime } from '../runtime';
 import { TOWN_BODY_TERMS } from '../townBodyTerms';
 import { TOWN_REPLY_WAKE } from '../townLifeTerms';
 import { decideReplyWake, emptyReplyWakeLedger } from '../interrupts/replyWake';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
+import { smallCounty } from '../testFixtures/smallTownDefinition';
 
 /**
  * resident-harness-v2, modules 3 and 4 (evidence grade: scripted). Person cards: the resident's own
@@ -34,19 +34,12 @@ function town(
   const root = mkdtempSync(join(tmpdir(), 'harness-social-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count,
+    definition: smallCounty(count),
     seed: 'harness-social',
     simulationId: 'harness-social',
-    continuity: true,
-    elapsedRest: true,
-    messagePacing: true,
-    wakeGrid: true,
     interrupts: replyWake
       ? { ...TOWN_BODY_TERMS.interrupts, replyWake: TOWN_REPLY_WAKE }
       : TOWN_BODY_TERMS.interrupts,
-    publicRegistries: true,
-    marketStreet: true,
     nearby: true,
     residentMemory: true,
   });

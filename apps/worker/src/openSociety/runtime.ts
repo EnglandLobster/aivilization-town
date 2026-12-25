@@ -171,12 +171,7 @@ import {
   type LifeSpineSourceEvent,
 } from './lifeSpine';
 import { executeInformationTool, type ToolExecution } from './informationTools';
-import {
-  digest,
-  forEachCommittedRecord,
-  OpenSocietyJournal,
-  type OpenSocietyJournalStorage,
-} from './journal';
+import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
 import { checkHighRiskAction, largePaymentThreshold } from './ledger/highRiskAction';
@@ -225,7 +220,6 @@ import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from
 import { ToolRefusal } from './arguments';
 import { settleMoodAfterAdvance } from './mood/moodHook';
 import type {
-  OpenSocietyCommit,
   OpenSocietyEffects,
   OpenSocietyManifest,
   OpenSocietyState,
@@ -2363,16 +2357,19 @@ export class OpenSocietyRuntime {
       );
     });
   }
-  /**
-   * W5 (Wave 0 seam, RFC W5 D4): the envelopes this town committed after journal sequence
-   * `sinceSequence`, read from complete records only. Read-only.
-   */
+  /** The envelopes sent in the commits `(from, to]`, each of which is read once. */
+  private outbox = { from: 0, to: 0, entries: [] as OutboxEntry[] };
+  /** The envelopes this town committed after journal sequence `sinceSequence`. Read-only. */
   committedOutbox(sinceSequence: number): OutboxEntry[] {
-    const commits: OpenSocietyCommit[] = [];
-    forEachCommittedRecord(this.journal.rootDir, (commit) => {
-      if (commit.sequence > sinceSequence) commits.push(commit);
-    });
-    return outboxOfCommits(commits, sinceSequence);
+    if (sinceSequence < this.outbox.from || this.outbox.to === 0)
+      this.outbox = { from: sinceSequence, to: sinceSequence, entries: [] };
+    const { outbox } = this;
+    for (; outbox.to < this.journal.commitCount; outbox.to += 256)
+      outbox.entries.push(
+        ...outboxOfCommits(this.journal.readCommits(outbox.to + 1, 256), outbox.to),
+      );
+    outbox.to = Math.min(outbox.to, this.journal.commitCount);
+    return outbox.entries.filter((entry) => entry.sequence > sinceSequence);
   }
   /** Advances the clock, and settles whatever falls due on the way. */
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {

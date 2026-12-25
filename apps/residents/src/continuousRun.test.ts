@@ -18,7 +18,7 @@ import {
 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
 import { continuousUntil } from './operator/residentRun';
-import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
+import { smallCounty } from '@aivilization/worker/test-fixtures';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -29,17 +29,10 @@ function town() {
   const root = mkdtempSync(join(tmpdir(), 'continuous-run-'));
   roots.push(root);
   const base = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'continuous-run',
     simulationId: 'continuous-run',
-    continuity: true,
-    elapsedRest: true,
-    messagePacing: true,
-    wakeGrid: true,
     interrupts: { ...TOWN_BODY_TERMS.interrupts, replyWake: TOWN_REPLY_WAKE },
-    publicRegistries: true,
-    marketStreet: true,
     nearby: true,
     residentMemory: true,
   });

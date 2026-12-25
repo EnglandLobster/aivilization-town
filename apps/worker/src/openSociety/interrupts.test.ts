@@ -16,7 +16,7 @@ import {
 } from './interrupts/interruptDelivery';
 import { bodyThresholdSource } from './interrupts/sources';
 import { firstAxisCrossing, firstThresholdInstant } from './interrupts/thresholdInstant';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { smallCounty } from './testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -58,12 +58,7 @@ function town(options: TownOptions = {}) {
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const interrupts = options.interrupts ?? true;
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 3,
-    continuity: true,
-    elapsedRest: true,
-    messagePacing: true,
-    wakeGrid: true,
+    definition: smallCounty(3),
     ...(interrupts ? { interrupts: options.policy ?? true } : {}),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
@@ -633,15 +628,8 @@ describe('body-threshold prediction', () => {
     const root = mkdtempSync(join(tmpdir(), 'resident-threshold-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
     const manifest = createOpenSocietyManifest({
-      definition: SMALL_COUNTY_TEST_DEFINITION,
-      count: 3,
-      continuity: true,
-      elapsedRest: true,
-      messagePacing: true,
-      wakeGrid: true,
+      definition: smallCounty(3),
       vitality: true,
-      publicGovernance: true,
-      residentProvision: true,
       interrupts: {
         ...TOWN_BODY_TERMS.interrupts,
         bodyThresholds: { satiety: 20, energy: 0, health: 0 },

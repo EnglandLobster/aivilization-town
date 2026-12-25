@@ -78,7 +78,6 @@ export type OpenSocietyManifest = {
   readonly seed: string;
   readonly policy: OpenAgentPolicy;
   readonly rhythm?: ResidentRhythmPolicy;
-  readonly initialization?: 'settled' | 'newcomers';
   readonly informationPolicy: InformationPolicy;
   readonly cognitionVersion: string;
   readonly worldPolicies: Readonly<Record<string, unknown>>;

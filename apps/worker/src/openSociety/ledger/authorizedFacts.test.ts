@@ -3,7 +3,7 @@
  * necessary-facts extraction, learned-time and revocation boundaries, privacy, same-name identity,
  * old-town byte stability and the read-only commit-prefix entry.
  */
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -13,8 +13,7 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { buildAuthorizedFactProjection, lookupAuthorizedFactDetail } from './authorizedFacts';
 import { queryNecessaryFacts } from './necessaryFacts';
-import { buildPeerFactsContext } from './peerFactsContext';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
+import { smallCounty } from '../testFixtures/smallTownDefinition';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -28,9 +27,7 @@ function baseTown(count = 12) {
   const root = mkdtempSync(join(tmpdir(), 'memarch-lane-a-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count,
-    continuity: true,
+    definition: smallCounty(count),
   });
   const runtime = new OpenSocietyRuntime(root, manifest);
   clean.push(() => runtime.close());

@@ -28,7 +28,7 @@ import { CommitIndex, forEachLine, indexEntry, requestKeyHash } from './journalS
 import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyCommit, OpenSocietyState } from './types';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { smallCounty } from './testFixtures/smallTownDefinition';
 
 /** Tiny segments and the smallest snapshot interval, so a short test town rotates and snapshots. */
 const STORAGE = { segmentBytes: 16 * 1024, snapshotBytes: 1 };
@@ -61,8 +61,7 @@ function reopen(
 function town(storage = STORAGE, rounds = 18) {
   const root = directory();
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 3,
+    definition: smallCounty(3),
   });
   const r = new OpenSocietyRuntime(root, manifest, storage);
   const ids = manifest.residents.map((resident) => resident.id);

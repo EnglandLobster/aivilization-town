@@ -12,7 +12,7 @@ import type { OpenSocietyManifest } from '../../types';
 import { createTownManifest, townLifeFeatures } from '../../runProfile';
 import { AtlasAddresses, atlasMoment, journeyOf } from './atlas';
 import { createTownObserver } from './service';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
+import { smallCounty } from '../../testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const clean: (() => void)[] = [];
@@ -25,13 +25,8 @@ function foundedTown() {
   const root = mkdtempSync(join(tmpdir(), 'observer-live-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 3,
+    definition: smallCounty(3),
     seed: 'observer-live-v1',
-    continuity: true,
-    elapsedRest: true,
-    messagePacing: true,
-    wakeGrid: true,
     interrupts: true,
     nearby: true,
     mood: true,
@@ -141,12 +136,8 @@ describe('read-only observation of a committed town', () => {
     const root = mkdtempSync(join(tmpdir(), 'observer-same-time-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
     const base = createOpenSocietyManifest({
-      definition: SMALL_COUNTY_TEST_DEFINITION,
-      count: 2,
+      definition: smallCounty(2),
       seed: 'observer-same-time-v1',
-      continuity: true,
-      messagePacing: true,
-      wakeGrid: true,
     });
     const runtime = new OpenSocietyRuntime(root, base);
     clean.push(() => runtime.close());

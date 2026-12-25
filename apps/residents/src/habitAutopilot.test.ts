@@ -14,7 +14,7 @@ import {
   type AutopilotRoutine,
 } from './habitAutopilot';
 import { runResidentOpportunities } from './opportunityRunner';
-import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
+import { smallCounty } from '@aivilization/worker/test-fixtures';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -582,11 +582,9 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     const root = mkdtempSync(join(tmpdir(), 'habit-autopilot-runner-'));
     roots.push(root);
     const manifest = createOpenSocietyManifest({
-      definition: SMALL_COUNTY_TEST_DEFINITION,
-      count: 1,
+      definition: smallCounty(1),
       seed: 'habit-autopilot-runner',
       simulationId: 'habit-autopilot-runner',
-      wakeGrid: true,
     });
     const runtime = new OpenSocietyRuntime(root, manifest);
     const actorId = manifest.residents[0]!.id;
@@ -673,11 +671,9 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
     const root = mkdtempSync(join(tmpdir(), 'habit-autopilot-fallback-'));
     roots.push(root);
     const manifest = createOpenSocietyManifest({
-      definition: SMALL_COUNTY_TEST_DEFINITION,
-      count: 1,
+      definition: smallCounty(1),
       seed: 'habit-autopilot-fallback',
       simulationId: 'habit-autopilot-fallback',
-      wakeGrid: true,
     });
     const runtime = new OpenSocietyRuntime(root, manifest);
     const actorId = manifest.residents[0]!.id;

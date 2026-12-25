@@ -17,7 +17,6 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import { createOpenSocietyManifest } from './manifest';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { COUNTY_G2_COMMERCE, TOWN_FEATURES } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest, forEachCommittedRecord } from './journal';
 import { residentIdentity } from './residentIdentity';
@@ -47,13 +46,22 @@ describe('life course across months', () => {
   test('births, threshold/stage changes, retirement and repeated pensions land and replay', () => {
     const dir = root('life-course-months-');
     const seed = 'life-course-months';
-    const manifest = createOpenSocietyManifest({
+    const founded = createOpenSocietyManifest({
       definition: countyTownG2DefinitionFor(150, seed),
       count: 150,
       seed,
-      ...TOWN_FEATURES,
-      ...COUNTY_G2_COMMERCE,
     });
+    // The clock jumps over months here, and an office settles every day of them.
+    const governance = founded.initialWorld.publicGovernance!;
+    const { offices: _offices, ...authority } = governance.authority;
+    void _offices;
+    const manifest = {
+      ...founded,
+      initialWorld: {
+        ...founded.initialWorld,
+        publicGovernance: { ...governance, authority },
+      },
+    };
     const runtime = new OpenSocietyRuntime(dir, manifest);
     try {
       const opening = countyG2Opening(150, seed);

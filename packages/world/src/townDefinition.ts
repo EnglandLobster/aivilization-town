@@ -406,7 +406,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
   for (const area of endowmentAreas(definition.founding))
     if (!settlementAreas.has(area)) fail(`unknown-settlement-area:endowment:${area}`);
   const population = definition.founding.population;
-  if (population.kind === 'explicit') {
+  {
     if (spatial.layout !== 'explicit-areas') fail('explicit-population-requires-explicit-layout');
     const places = new Set(
       spatial.layout === 'explicit-areas' ? spatial.places.map((p) => p.locationId) : [],
@@ -416,7 +416,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
         if (at !== null && !places.has(at)) fail(`unknown-place:population:${r.id}:${at}`);
   }
   // Every resident the opening circumstances name is founded with the town.
-  if (definition.gen2 !== undefined && population.kind === 'explicit') {
+  if (definition.gen2 !== undefined) {
     const founded = new Set(population.residents.map((resident) => resident.id));
     for (const id of gen2ResidentReferences(definition.gen2))
       if (!founded.has(id)) fail(`unknown-resident:gen2:${id}`);
@@ -437,15 +437,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
   // common accounts, so the rule names the resident it reaches; with an explicit population that
   // resident must be founded. Otherwise the first period boundary would credit no account.
   if (definition.w1 !== undefined) {
-    const founded =
-      population.kind === 'explicit'
-        ? new Set(population.residents.map((resident) => resident.id))
-        : undefined;
+    const founded = new Set(population.residents.map((resident) => resident.id));
     for (const rule of definition.w1.transfers.rules) {
       if (rule.kind !== 'remittance') continue;
       if (rule.recipientResidentId === undefined)
         fail(`transfer-recipient-not-founded:${rule.ruleId}`);
-      else if (founded !== undefined && !founded.has(rule.recipientResidentId))
+      else if (!founded.has(rule.recipientResidentId))
         fail(`unknown-resident:transfer:${rule.ruleId}:${rule.recipientResidentId}`);
     }
   }

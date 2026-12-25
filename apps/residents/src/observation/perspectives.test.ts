@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createTownObserver } from '@aivilization/worker/observation';
 import { perspectives } from './perspectives';
-import { SMALL_COUNTY_TEST_DEFINITION } from '@aivilization/worker/test-fixtures';
+import { smallCounty } from '@aivilization/worker/test-fixtures';
 
 const LOCK = 'writer.lock';
 
@@ -32,8 +32,7 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
   const root = mkdtempSync(join(tmpdir(), 'lens-'));
   try {
     const manifest = createOpenSocietyManifest({
-      definition: SMALL_COUNTY_TEST_DEFINITION,
-      count: 3,
+      definition: smallCounty(3),
       seed: 'glass',
     });
     const [id, b, c] = manifest.residents.map((r) => r.id) as [string, string, string];

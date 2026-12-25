@@ -3,12 +3,11 @@ import { createOpenSocietyManifest } from '../../manifest';
 import { initialOpenSocietyState } from '../../state';
 import { DayIndex } from './dayIndex';
 import type { StreetEvent } from './atlasFacts';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
+import { smallCounty } from '../../testFixtures/smallTownDefinition';
 
 test('only an explicit completion connects a parcel to later address events', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'parcel-index',
   });
   const state = initialOpenSocietyState(manifest);
@@ -63,8 +62,7 @@ test('only an explicit completion connects a parcel to later address events', ()
 
 test('completed orders are distinct from offers, personal and enterprise accounts stay separate', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'order-index',
   });
   const state = initialOpenSocietyState(manifest);
@@ -104,8 +102,7 @@ test('completed orders are distinct from offers, personal and enterprise account
 
 test('a midnight with no new facts can step back across a blank day, never into the future', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'day-boundary',
   });
   const state = initialOpenSocietyState(manifest);

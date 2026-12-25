@@ -12,7 +12,7 @@ import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { buildOpenResidentContext } from '../context';
 import { foundingTemperament } from './temperament';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../testFixtures/smallTownDefinition';
+import { smallCounty } from '../testFixtures/smallTownDefinition';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -26,9 +26,7 @@ function town(on: boolean) {
   const root = mkdtempSync(join(tmpdir(), 'resident-temperament-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
-    continuity: true,
+    definition: smallCounty(2),
   });
   const manifest = on
     ? {

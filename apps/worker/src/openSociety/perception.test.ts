@@ -15,7 +15,7 @@ import { presenceIndexFromResidents } from './nearby/nearbyIndex';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import type { OpenSocietyState } from './types';
 import { buildOpenResidentContext } from './context';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { smallCounty } from './testFixtures/smallTownDefinition';
 
 const HOUR = 3_600_000;
 const policies = {} as WorldCommandPolicies;
@@ -30,12 +30,7 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), 'resident-perception-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 3,
-    continuity: true,
-    elapsedRest: true,
-    messagePacing: true,
-    wakeGrid: true,
+    definition: smallCounty(3),
     interrupts: true,
     nearby: true,
     household: true,

@@ -1,3 +1,4 @@
+import { FEATURE_KEYS } from '@aivilization/world';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import { openingHouseholdRegistry } from './household/openingHouseholds';
 import {
@@ -67,7 +68,6 @@ import {
   foundingAccounts,
   foundingMarketPools,
   foundTownLayout,
-  RESIDENT_INITIALIZATION_VERSION,
   townDefinitionReference,
   townMaxResidents,
 } from '@aivilization/world';
@@ -171,7 +171,6 @@ import {
 } from '@aivilization/society';
 import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../featureTerms';
-import { openTownFeatures } from './openTownFeatures';
 import { AMM_EXECUTION_VERSION } from '@aivilization/economy';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 import { CREDIT_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
@@ -270,53 +269,9 @@ export function createOpenSocietyManifest(input: {
    */
   definition?: TownDefinition;
   simulationId?: string;
-  /** Residents to generate; an explicit population founds exactly its residents. */
+  /** How many residents the definition is expected to have. */
   count?: number;
   seed?: string;
-  cityChannels?: boolean;
-  life?: boolean;
-  continuity?: boolean;
-  societyKernel?: boolean;
-  elapsedRest?: boolean;
-  elapsedStudy?: boolean;
-  elapsedLabor?: boolean;
-  productiveEmployment?: boolean;
-  educationAuthority?: boolean;
-  publicLabor?: boolean;
-  publicGovernance?: boolean;
-  /**
-   * Residents may vote to pay existing public money (treasury or a budget account) to a named
-   * recipient (resident-public-payments-v1). Requires publicGovernance; absent: no public payments.
-   */
-  publicPayments?: boolean;
-  /**
-   * Preset elected public offices whose holders issue their office's actions alone and at once
-   * (public-offices-v1). Requires publicGovernance and publicPayments; absent: no offices.
-   */
-  publicOffices?: boolean;
-  /**
-   * Official registers of committed facts (listed associations, settled and broken commerce), wake
-   * signposts with counts of what is new since the resident's last look, and group messages counted
-   * instead of pushed (public-registries-v1). Absent: none of it.
-   */
-  publicRegistries?: boolean;
-  /**
-   * Places of sale, service on site (a meal eaten there) and reviews of completed orders by their
-   * buyers with the sellers' replies, listed by time and never scored (market-street-v1). Requires
-   * publicRegistries; absent: none of it.
-   */
-  marketStreet?: boolean;
-  publicEmployment?: boolean;
-  housingChoice?: boolean;
-  housingOccupancy?: boolean;
-  physicalHousingRest?: boolean;
-  publicHousing?: boolean;
-  materials?: boolean;
-  premises?: boolean;
-  /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
-  messagePacing?: boolean;
-  /** Opportunities aligned to a time grid (resident-wake-grid-v1); absent keeps exact wake times. */
-  wakeGrid?: boolean;
   /**
    * The body executor (resident-body-v1): intents are compiled once and their steps are ordinary
    * own calls, each guarded by the terms fixed when the intent was submitted. Requires
@@ -376,136 +331,40 @@ export function createOpenSocietyManifest(input: {
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
   /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
   residentMemory?: boolean;
-  initialization?: 'settled' | 'newcomers';
   /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
    */
   vitality?: boolean;
-  /**
-   * No job or home is gated by housing tier, education or rank (open-labor-v1): firms decide who
-   * stays, public openings fill in order of application under one flat limit, housing upgrades
-   * cost only their price. Requires publicEmployment; absent: the old gates.
-   */
-  openLabor?: boolean;
-  /**
-   * The code stops acting for residents (resident-driven-provision-v1): no free food for a body in
-   * distress; relief is a public setting residents enact (`set-relief`, the mayor's too when offices
-   * are on), paid from the treasury at daily boundaries. Requires publicGovernance; absent: as before.
-   */
-  residentProvision?: boolean;
-  /**
-   * Public spending is what residents decided (resident-public-spending-v1): the town is founded
-   * with a budget that allocates nothing, so no seeded spending runs; public money moves only by an
-   * enacted `set-budget` (vote or office act) or a payment. Requires publicGovernance; absent: the
-   * seeded hourly budget runs as before.
-   */
-  residentSpending?: boolean;
-  /** commerce-enterprise-sellers-v1: an enterprise's current management may publish offers. */
-  enterpriseSellers?: boolean;
-  /** commerce-counter-v1: an offer may hold goods on a shelf and a buyer take them in one step. */
-  counterSales?: boolean;
-  /** public-electorate-live-v1: direct votes count the residents still in town, by share. */
-  liveElectorate?: boolean;
-  /** public-offices-v4: setting acts and large payments wait out a published notice. */
-  officeNotice?: boolean;
-  /**
-   * The parcel network (town-logistics-v1): a pickup point at every place; residents send goods to
-   * a named recipient's pickup point for a fee to the treasury, standard or express, within a daily
-   * capacity; parcels wait for collection, then go back; a shipped order is fulfilled by parcel.
-   * Its terms are a public setting (`set-logistics`, the mayor's too when offices are on). Requires
-   * publicGovernance and commerce; absent: no shipping.
-   */
-  logistics?: boolean;
-  /**
-   * Phase A safeguards, each its own opt-in policy version (none is enabled unless given):
-   * - ammExecution (amm-execution-v1): trades round against the trader and honor price limits.
-   * - priceIndexWinsor (price-index-winsorized-v1): bounded commodity ratios in the price index.
-   * - enterpriseClosureTax (enterprise-closure-dividend-tax-v1): an owner's closure pays dividend
-   *   tax on the profit it returns.
-   * - liquidAssets (liquid-asset-assessment-v1): the safety net counts withdrawable deposits.
-   * - orderSettlement (order-settlement-v2, needs commerce): delivered orders confirm themselves
-   *   after their window; goods default to parcel delivery where the network runs.
-   */
-  ammExecution?: boolean;
-  enterpriseClosureTax?: boolean;
-  liquidAssets?: boolean;
-  orderSettlement?: boolean;
 }): OpenSocietyManifest {
-  if (input.orderSettlement && input.life === false)
-    throw Error('order-settlement-requires-commerce');
   if (input.body && !input.interrupts) throw Error('body-requires-interrupts');
-  if (input.interrupts && (!input.messagePacing || !input.wakeGrid))
-    throw Error('interrupts-requires-message-pacing-and-wake-grid');
   if (input.routines && !input.body) throw Error('routines-requires-body');
   if (input.nearby && !input.interrupts) throw Error('nearby-requires-interrupts');
   if (input.mood && !input.interrupts) throw Error('mood-requires-interrupts');
-  if (input.attestedReviews && (!input.publicRegistries || !input.marketStreet))
-    throw Error('attested-reviews-requires-public-registries-and-market-street');
-  if (input.cityLedgers && (!input.publicRegistries || !input.attestedReviews))
+  if (input.cityLedgers && !input.attestedReviews)
     throw Error('city-ledgers-requires-public-registries-and-attested-reviews');
   if (input.socialNeed && !input.nearby) throw Error('social-need-requires-nearby');
-  if (input.readableTime && input.continuity !== true)
-    throw Error('readable-time-requires-calendar');
-  if (input.residentProvision && !input.publicGovernance)
-    throw Error('resident-provision-requires-public-governance');
-  if (input.residentSpending && !input.publicGovernance)
-    throw Error('resident-spending-requires-public-governance');
-  if (input.enterpriseSellers && input.life === false)
-    throw Error('enterprise-sellers-requires-commerce');
-  if (input.counterSales && (input.life === false || !input.marketStreet))
-    throw Error('counter-sales-requires-market-street');
-  if (input.liveElectorate && !input.publicGovernance)
-    throw Error('live-electorate-requires-public-governance');
-  if (input.officeNotice && !input.publicOffices)
-    throw Error('office-notice-requires-public-offices');
-  if (input.logistics && (!input.publicGovernance || input.life === false))
-    throw Error('logistics-requires-public-governance-and-commerce');
-  if (input.openLabor && !input.publicEmployment)
-    throw Error('open-labor-requires-public-employment');
-  if (input.publicPayments && !input.publicGovernance)
-    throw Error('public-payments-require-public-governance');
-  if (input.publicOffices && !input.publicPayments)
-    throw Error('public-offices-require-public-payments');
-  if (input.marketStreet && (!input.publicRegistries || input.life === false))
-    throw Error('market-street-requires-public-registries-and-commerce');
   const definition: TownDefinition = input.definition ?? COUNTY_TOWN_2024_G2_DEFINITION;
-  const recordsDefinition = true;
   assertTownDefinition(definition);
-  assertDefinitionCovers(definition, input);
+  assertDefinitionCovers(definition);
   const population = definition.founding.population;
   // A definition may size its own town (scale.capacity). Every definition without it keeps the
   // v0 bound, so an old town cannot be founded or grown beyond 2,000 implicitly (RFC W1 D15).
   const maxResidents = townMaxResidents(definition);
-  if (
-    population.kind === 'explicit' &&
-    input.count !== undefined &&
-    input.count !== population.residents.length
-  )
+  if (input.count !== undefined && input.count !== population.residents.length)
     throw new Error('explicit-population-count-mismatch');
-  // Explicit residents are founded as written, where written: never as arriving newcomers.
-  if (population.kind === 'explicit' && input.initialization === 'newcomers')
-    throw new Error('explicit-population-cannot-found-as-newcomers');
-  const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
+  const count = population.residents.length;
   if (!Number.isSafeInteger(count) || count < 1 || count > maxResidents)
     throw new Error(`open-experiment-count-must-be-1-to-${maxResidents}`);
   const layout = foundTownLayout(definition.spatial);
   // Founding units: the settled areas. The definition's per-settlement institution terms (parcel and care capacity, hiring) scale with them.
   const settlements = layout.settlements.length;
   const seed = input.seed ?? 'open-residents-v1';
-  const continuity = input.continuity === true;
-  const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
-  const rhythm = continuity ? RESIDENT_RHYTHM_POLICY : undefined;
+  const rhythm = RESIDENT_RHYTHM_POLICY;
   const policiesOf = (founded: WorldProjection) =>
     openWorldPolicies(seed, founded, rhythm, definition);
   const cognitionVersion = CONTINUOUS_COGNITION_VERSION;
-  const founders = foundingResidents(definition, layout, {
-    seed,
-    count,
-    placement: initialization,
-    initialization: continuity ? initialization : undefined,
-    physiologyMaximum: rhythm?.physiologyMaximum,
-  });
+  const founders = foundingResidents(definition, layout, rhythm.physiologyMaximum);
   const { treasury, bankReserves } = foundingAccounts(definition.founding, layout.settlements);
   const seededPools = foundingMarketPools(
     definition.founding,
@@ -542,25 +401,18 @@ export function createOpenSocietyManifest(input: {
     ...(countyV2 === undefined ? {} : { enterpriseCash: countyV2.enterpriseCash }),
     ...(lifeStageByResident === undefined ? {} : { lifeStageByResident }),
   });
-  const lifeWorld =
-    input.life === false
-      ? baseWorld
-      : {
-          ...baseWorld,
-          residentCommerce: emptyCommerceState(
-            COMMERCE_POLICY,
-            input.marketStreet ? MARKET_STREET_POLICY : undefined,
-            input.orderSettlement ? ORDER_SETTLEMENT_POLICY : undefined,
-            input.enterpriseSellers || input.counterSales
-              ? {
-                  ...(input.enterpriseSellers
-                    ? { enterpriseSellers: ENTERPRISE_SELLERS_POLICY }
-                    : {}),
-                  ...(input.counterSales ? { counter: COUNTER_POLICY } : {}),
-                }
-              : undefined,
-          ),
-        };
+  const lifeWorld = {
+    ...baseWorld,
+    residentCommerce: emptyCommerceState(
+      COMMERCE_POLICY,
+      MARKET_STREET_POLICY,
+      ORDER_SETTLEMENT_POLICY,
+      {
+        enterpriseSellers: ENTERPRISE_SELLERS_POLICY,
+        counter: COUNTER_POLICY,
+      },
+    ),
+  };
   const premisesWorld = {
     ...lifeWorld,
     premises: definition.premises,
@@ -572,78 +424,49 @@ export function createOpenSocietyManifest(input: {
     ...premisesWorld,
     // Refusals are in the journal; the projection keeps a recent window, not every refusal ever.
     rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 256 },
-    ...(input.publicGovernance
-      ? {
-          publicGovernance: seedPublicGovernance(
-            premisesWorld,
-            {
-              payments: input.publicPayments === true,
-              offices: input.publicOffices === true,
-              relief: input.residentProvision === true,
-              logistics: input.logistics === true,
-              ...(input.publicOffices ? { officeChecks: townOfficeChecks(definition) } : {}),
-              ...(input.officeNotice
-                ? {
-                    officeNotice: definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice,
-                  }
-                : {}),
-              ...(input.liveElectorate
-                ? {
-                    liveElectorate:
-                      definition.institutions.publicGovernance?.liveElectorate ??
-                      TOWN_PHASE_B_TERMS.liveElectorate,
-                  }
-                : {}),
-              // gen2: a town with agreements-v1 cases seats a judge among its offices.
-              ...(definition.gen2?.agreements === undefined ? {} : { cases: true }),
-              ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
-                ? { sectorTax: true }
-                : {}),
-              ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
-              ...(definition.gen2?.townRules !== undefined ? { townRules: true } : {}),
-            },
-            definition,
-          ),
-        }
-      : {}),
-    ...(input.logistics
-      ? {
-          residentLogistics: createTownLogisticsState(
-            premisesWorld.clock.now,
-            logisticsTermsForSettlements(
-              requireInstitutionTerms(definition, 'logistics'),
-              settlements,
-            ),
-          ),
-        }
-      : {}),
-    ...(input.residentProvision
-      ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
-      : {}),
+    publicGovernance: seedPublicGovernance(
+      premisesWorld,
+      {
+        payments: true,
+        offices: true,
+        relief: true,
+        logistics: true,
+        officeChecks: townOfficeChecks(definition),
+        officeNotice: definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice,
+        liveElectorate:
+          definition.institutions.publicGovernance?.liveElectorate ??
+          TOWN_PHASE_B_TERMS.liveElectorate,
+        // gen2: a town with agreements-v1 cases seats a judge among its offices.
+        ...(definition.gen2?.agreements === undefined ? {} : { cases: true }),
+        ...(definition.gen2 !== undefined && definition.w1?.sectorTax !== undefined
+          ? { sectorTax: true }
+          : {}),
+        ...(definition.gen2?.stateOwned !== undefined ? { stateOwned: true } : {}),
+        ...(definition.gen2?.townRules !== undefined ? { townRules: true } : {}),
+      },
+      definition,
+    ),
+    residentLogistics: createTownLogisticsState(
+      premisesWorld.clock.now,
+      logisticsTermsForSettlements(requireInstitutionTerms(definition, 'logistics'), settlements),
+    ),
+    publicRelief: createPublicReliefState(premisesWorld.clock.now),
     // resident-public-spending-v1: founded with a budget that allocates nothing.
-    ...(input.residentSpending
-      ? {
-          governance: {
-            ...createInitialTownGovernanceState(),
-            publicBudget: foundingPublicBudget(),
-            lastChangedAt: premisesWorld.clock.now,
-            lastChangedBy: { kind: 'operator', subjectId: RESIDENT_PUBLIC_SPENDING_POLICY.version },
-            lastChangeReason: 'Founded with no public budget; residents set one.',
-          },
-        }
-      : {}),
-    ...(input.publicOffices
-      ? {
-          publicBank: initialPublicBank(
-            policiesOf(premisesWorld).credit ??
-              (() => {
-                throw Error('public-offices-require-a-town-bank');
-              })(),
-            premisesWorld.clock.now,
-          ),
-        }
-      : {}),
-    ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
+    governance: {
+      ...createInitialTownGovernanceState(),
+      publicBudget: foundingPublicBudget(),
+      lastChangedAt: premisesWorld.clock.now,
+      lastChangedBy: { kind: 'operator', subjectId: RESIDENT_PUBLIC_SPENDING_POLICY.version },
+      lastChangeReason: 'Founded with no public budget; residents set one.',
+    },
+    publicBank: initialPublicBank(
+      policiesOf(premisesWorld).credit ??
+        (() => {
+          throw Error('public-offices-require-a-town-bank');
+        })(),
+      premisesWorld.clock.now,
+    ),
+    residentRest: emptyResidentRestState(),
   };
   if (definition.gen2?.stateOwned !== undefined) {
     world = writeStateOwnedState(world, createInitialStateOwnedState(definition.gen2.stateOwned));
@@ -875,7 +698,6 @@ export function createOpenSocietyManifest(input: {
   }
   // First, so every activity enabled below records the body rules of this town.
   if (input.vitality) {
-    if (!rhythm || !input.elapsedRest) throw Error('resident-vitality-requires-continuity');
     world = applyWorldEvent(
       { ...world, residentExits: emptyResidentExitState() },
       enableResidentVitalityEvent({
@@ -888,125 +710,115 @@ export function createOpenSocietyManifest(input: {
     );
   }
   // Before housing and public employment, so the terms they record are the open ones.
-  if (input.openLabor)
-    world = applyWorldEvent(
-      world,
-      enableOpenLaborEvent({
-        projection: world,
-        policy: requireOpenLaborTerms(definition),
-        requestId: 'seed-open-labor-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.elapsedStudy)
-    world = applyWorldEvent(
-      world,
-      enableResidentStudyEvent({
-        projection: world,
-        policies: policiesOf(world),
-        requestId: 'seed-elapsed-study-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.educationAuthority)
-    world = applyWorldEvent(
-      world,
-      enableEducationAuthorityEvent({
-        projection: world,
-        policies: policiesOf(world),
-        mode: 'scenario',
-        requestId: 'seed-education-authority-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.elapsedLabor)
-    world = applyWorldEvent(
-      world,
-      enableResidentLaborEvent({
-        projection: world,
-        policies: policiesOf(world),
-        requestId: 'seed-elapsed-labor-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.housingOccupancy)
-    world = applyWorldEvent(
-      world,
-      enableHousingOccupancyEvent({
-        projection: world,
-        requestId: 'seed-housing-occupancy-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.physicalHousingRest)
-    world = applyWorldEvent(
-      world,
-      enablePhysicalHousingRestEvent({
-        projection: world,
-        requestId: 'seed-physical-housing-rest-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.housingChoice)
-    world = applyWorldEvent(
-      world,
-      enableHousingChoiceEvent({
-        projection: world,
-        policies: policiesOf(world),
-        requestId: 'seed-housing-choice-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.publicHousing)
-    world = applyWorldEvent(
-      world,
-      enablePublicHousingEvent({
-        projection: world,
-        policies: policiesOf(world),
-        requestId: 'seed-public-housing-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.publicEmployment)
-    world = applyWorldEvent(
-      world,
-      enablePublicEmploymentEvent({
-        projection: world,
-        policies: foundingPublicHiring(
-          policiesOf(world),
-          requireInstitutionTerms(definition, 'publicEmployment'),
-          settlements,
-        ),
-        requestId: 'seed-public-employment-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.publicLabor)
-    world = applyWorldEvent(
-      world,
-      enablePublicLaborEvent({
-        projection: world,
-        policies: policiesOf(world),
-        // The definition's public posts: only those occupations are paid from public money, each
-        // at its places (live run 2: every firm's owner drew a public wage at any workshop).
-        ...(definition.institutions.publicEmployment?.posts === undefined
-          ? {}
-          : { posts: definition.institutions.publicEmployment.posts }),
-        requestId: 'seed-public-labor-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
-  if (input.elapsedRest) assertResidentRestTimeCompatibility(policiesOf(world));
+  world = applyWorldEvent(
+    world,
+    enableOpenLaborEvent({
+      projection: world,
+      policy: requireOpenLaborTerms(definition),
+      requestId: 'seed-open-labor-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enableResidentStudyEvent({
+      projection: world,
+      policies: policiesOf(world),
+      requestId: 'seed-elapsed-study-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enableEducationAuthorityEvent({
+      projection: world,
+      policies: policiesOf(world),
+      mode: 'scenario',
+      requestId: 'seed-education-authority-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enableResidentLaborEvent({
+      projection: world,
+      policies: policiesOf(world),
+      requestId: 'seed-elapsed-labor-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enableHousingOccupancyEvent({
+      projection: world,
+      requestId: 'seed-housing-occupancy-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enablePhysicalHousingRestEvent({
+      projection: world,
+      requestId: 'seed-physical-housing-rest-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enableHousingChoiceEvent({
+      projection: world,
+      policies: policiesOf(world),
+      requestId: 'seed-housing-choice-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enablePublicHousingEvent({
+      projection: world,
+      policies: policiesOf(world),
+      requestId: 'seed-public-housing-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enablePublicEmploymentEvent({
+      projection: world,
+      policies: foundingPublicHiring(
+        policiesOf(world),
+        requireInstitutionTerms(definition, 'publicEmployment'),
+        settlements,
+      ),
+      requestId: 'seed-public-employment-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  world = applyWorldEvent(
+    world,
+    enablePublicLaborEvent({
+      projection: world,
+      policies: policiesOf(world),
+      // The definition's public posts: only those occupations are paid from public money, each
+      // at its places (live run 2: every firm's owner drew a public wage at any workshop).
+      ...(definition.institutions.publicEmployment?.posts === undefined
+        ? {}
+        : { posts: definition.institutions.publicEmployment.posts }),
+      requestId: 'seed-public-labor-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
+  assertResidentRestTimeCompatibility(policiesOf(world));
   if (world.bank) {
     world = applyWorldEvent(
       world,
@@ -1018,18 +830,16 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   }
-  const safeguards = townSafeguardsPolicy(input, definition);
-  if (safeguards)
-    world = applyWorldEvent(
-      world,
-      enableTownSafeguardsEvent({
-        projection: world,
-        policy: safeguards,
-        requestId: 'seed-town-safeguards-v1',
-        simulationId: 'manifest-seed',
-        nextSequence: 1,
-      }),
-    );
+  world = applyWorldEvent(
+    world,
+    enableTownSafeguardsEvent({
+      projection: world,
+      policy: TOWN_SAFEGUARDS,
+      requestId: 'seed-town-safeguards-v1',
+      simulationId: 'manifest-seed',
+      nextSequence: 1,
+    }),
+  );
   world = foundW2aWorldSlices(
     world,
     definition,
@@ -1080,10 +890,7 @@ export function createOpenSocietyManifest(input: {
         )
       : world;
   // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only.
-  const schedulingPolicy = gen2SchedulingPolicy(
-    definition.gen2?.scheduling,
-    input.wakeGrid === true,
-  );
+  const schedulingPolicy = gen2SchedulingPolicy(definition.gen2?.scheduling, true);
   const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
   const routinesPolicy =
@@ -1139,7 +946,7 @@ export function createOpenSocietyManifest(input: {
   )
     world = { ...world, streetFootfall: createStreetFootfallState() };
   return {
-    ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
+    publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY,
     ...(definition.industry === undefined
       ? {}
       : { industryCatalog: industryCatalogFreezeOf(definition)! }),
@@ -1148,14 +955,10 @@ export function createOpenSocietyManifest(input: {
     seed,
     policy: {
       ...DEFAULT_OPEN_AGENT_POLICY,
-      ...(rhythm
-        ? {
-            freeActivityIntervalMs: rhythm.freeActivityIntervalMs,
-            opportunityCadenceMs: rhythm.opportunityCadenceMs,
-          }
-        : {}),
-      ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
-      ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),
+      freeActivityIntervalMs: rhythm.freeActivityIntervalMs,
+      opportunityCadenceMs: rhythm.opportunityCadenceMs,
+      messageWake: RESIDENT_MESSAGE_PACING_POLICY,
+      wakeGrid: RESIDENT_WAKE_GRID_POLICY,
       ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
       ...(bodyPolicy ? { body: bodyPolicy } : {}),
       ...(routinesPolicy ? { routines: routinesPolicy } : {}),
@@ -1178,7 +981,7 @@ export function createOpenSocietyManifest(input: {
       ...w5Policy,
       ...schedulingPolicy,
     },
-    ...(rhythm ? { rhythm, initialization } : {}),
+    rhythm,
     informationPolicy: DEFAULT_INFORMATION_POLICY,
     cognitionVersion,
     // Computed from the world as the town reads it back (the journal persists stable JSON, which
@@ -1207,140 +1010,76 @@ export function createOpenSocietyManifest(input: {
       // money-cents-v1: every amount this town records is whole cents.
       money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
-      ...(input.publicLabor
-        ? {
-            publicLabor: PUBLIC_LABOR_POLICY.version,
-            publicLaborBody: 'resident-public-labor-body-v1',
-            publicLaborFunding: 'treasury-prefunded-gross-wage',
-          }
-        : {}),
+      publicLabor: PUBLIC_LABOR_POLICY.version,
+      publicLaborBody: 'resident-public-labor-body-v1',
+      publicLaborFunding: 'treasury-prefunded-gross-wage',
       inventoryRequestPrecision: INVENTORY_REQUEST_PRECISION.version,
-      ...(input.publicHousing ? { publicHousing: 'resident-public-housing-v1' } : {}),
-      ...(input.housingOccupancy ? { housingOccupancy: 'resident-housing-occupancy-v1' } : {}),
-      ...(input.physicalHousingRest
-        ? { physicalHousingRest: PHYSICAL_HOUSING_REST_POLICY.version }
-        : {}),
-      ...(input.housingChoice ? { housingChoice: 'resident-housing-choice-v1' } : {}),
-      ...(input.publicEmployment
-        ? { publicEmployment: 'resident-public-employment-rules-v1' }
-        : {}),
-      ...(input.publicGovernance
-        ? {
-            publicGovernance: PUBLIC_GOVERNANCE_POLICY.version,
-            publicGrant: 'open-town-public-grant-v1',
-            ...(input.publicPayments ? { publicPayments: PUBLIC_PAYMENTS_GRANT.version } : {}),
-            ...(input.publicOffices
-              ? {
-                  publicOffices: publicOfficesPolicy(
-                    definition.scale?.offices,
-                    townOfficeChecks(definition),
-                    input.officeNotice
-                      ? (definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice)
-                      : undefined,
-                  ).version,
-                  publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
-                  ...(input.officeNotice ? { officeNotice: PUBLIC_OFFICES_NOTICE_VERSION } : {}),
-                }
-              : {}),
-            ...(input.liveElectorate ? { liveElectorate: LIVE_ELECTORATE_VERSION } : {}),
-          }
-        : {}),
-      ...(input.elapsedRest
-        ? {
-            elapsedRest: RESIDENT_REST_POLICY.version,
-            elapsedPhysiology: RESIDENT_REST_POLICY.physiologyVersion,
-          }
-        : {}),
-      ...(input.elapsedLabor
-        ? {
-            elapsedLabor: RESIDENT_LABOR_POLICY.version,
-            earnedPayroll: 'enterprise-earned-payroll-v1',
-            withholding: 'labor-reference-period-withholding-v1',
-            employmentOpportunityCost: 'education-opportunity-cost-v3',
-          }
-        : {}),
-      ...(input.educationAuthority
-        ? { educationAuthority: 'resident-education-authority-v1' }
-        : {}),
-      ...(input.productiveEmployment
-        ? {
-            productiveEmployment: 'resident-productive-employment-v1',
-            productivePhysiology: 'resident-productive-physiology-v1',
-          }
-        : {}),
-      ...(input.elapsedStudy
-        ? {
-            elapsedStudy: ELAPSED_STUDY_POLICY.version,
-            studySource: 'scenario-education-course-v1',
-          }
-        : {}),
+      publicHousing: 'resident-public-housing-v1',
+      housingOccupancy: 'resident-housing-occupancy-v1',
+      physicalHousingRest: PHYSICAL_HOUSING_REST_POLICY.version,
+      housingChoice: 'resident-housing-choice-v1',
+      publicEmployment: 'resident-public-employment-rules-v1',
+      publicGovernance: PUBLIC_GOVERNANCE_POLICY.version,
+      publicGrant: 'open-town-public-grant-v1',
+      publicPayments: PUBLIC_PAYMENTS_GRANT.version,
+      publicOffices: publicOfficesPolicy(
+        definition.scale?.offices,
+        townOfficeChecks(definition),
+        definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice,
+      ).version,
+      publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
+      officeNotice: PUBLIC_OFFICES_NOTICE_VERSION,
+      liveElectorate: LIVE_ELECTORATE_VERSION,
+      elapsedRest: RESIDENT_REST_POLICY.version,
+      elapsedPhysiology: RESIDENT_REST_POLICY.physiologyVersion,
+      elapsedLabor: RESIDENT_LABOR_POLICY.version,
+      earnedPayroll: 'enterprise-earned-payroll-v1',
+      withholding: 'labor-reference-period-withholding-v1',
+      employmentOpportunityCost: 'education-opportunity-cost-v3',
+      educationAuthority: 'resident-education-authority-v1',
+      productiveEmployment: 'resident-productive-employment-v1',
+      productivePhysiology: 'resident-productive-physiology-v1',
+      elapsedStudy: ELAPSED_STUDY_POLICY.version,
+      studySource: 'scenario-education-course-v1',
       rulebook: SOCIETY_RULEBOOK_VERSION,
       ...(world.bank ? { credit: CREDIT_RISK_POLICY.version } : {}),
-      ...(safeguards
-        ? {
-            townSafeguards: TOWN_SAFEGUARDS_VERSION,
-            ...(safeguards.ammExecution ? { ammExecution: safeguards.ammExecution } : {}),
-            ...(safeguards.enterpriseClosureTax
-              ? { enterpriseClosureTax: safeguards.enterpriseClosureTax.version }
-              : {}),
-            ...(safeguards.liquidAssets ? { liquidAssets: safeguards.liquidAssets.version } : {}),
-          }
-        : {}),
+      townSafeguards: TOWN_SAFEGUARDS_VERSION,
+      ammExecution: AMM_EXECUTION_VERSION,
+      enterpriseClosureTax: ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY.version,
+      liquidAssets: LIQUID_ASSET_ASSESSMENT_POLICY.version,
       ...(input.vitality
         ? {
             vitality: RESIDENT_VITALITY_VERSION,
             exitPreservation: RESIDENT_EXIT_PRESERVATION_POLICY.version,
           }
         : {}),
-      ...(input.openLabor ? { openLabor: OPEN_LABOR_VERSION } : {}),
-      ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
-      ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
-      ...(input.residentProvision
-        ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
-        : {}),
-      ...(input.residentSpending
-        ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
-        : {}),
-      ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
+      openLabor: OPEN_LABOR_VERSION,
+      publicRegistries: PUBLIC_REGISTRIES_POLICY.version,
+      marketStreet: MARKET_STREET_POLICY.version,
+      residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version,
+      residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version,
+      logistics: TOWN_LOGISTICS_POLICY.version,
       ...layout.provenance,
       mode: 'experimental-open-agent',
-      worldPolicyAdapter: rhythm ? 'resident-natural-day-adapter-v1' : 'canonical-world-adapter-v1',
-      ...(rhythm
-        ? {
-            rhythm: rhythm.version,
-            initialization:
-              population.kind === 'explicit'
-                ? EXPLICIT_RESIDENTS_VERSION
-                : RESIDENT_INITIALIZATION_VERSION,
-            laborPay: 'labor-proportional-pay-v1',
-          }
-        : {}),
+      worldPolicyAdapter: 'resident-natural-day-adapter-v1',
+      rhythm: rhythm.version,
+      initialization: EXPLICIT_RESIDENTS_VERSION,
+      laborPay: 'labor-proportional-pay-v1',
       attention: 'resident-attention-v2',
       reading: 'resident-original-reading-v2',
-      settlement: input.orderSettlement ? ORDER_SETTLEMENT_POLICY.version : 'order-settlement-v1',
+      settlement: ORDER_SETTLEMENT_POLICY.version,
       context: 'open-agent-context-v1',
       capabilityCatalog: OPEN_CAPABILITY_CATALOG_VERSION,
       cognition: cognitionVersion,
       information: DEFAULT_INFORMATION_POLICY.version,
-      ...(input.life === false
-        ? {}
-        : {
-            commerce: COMMERCE_POLICY.version,
-            ...(input.enterpriseSellers
-              ? { enterpriseSellers: ENTERPRISE_SELLERS_POLICY.version }
-              : {}),
-            ...(input.counterSales ? { counter: COUNTER_POLICY.version } : {}),
-          }),
+      commerce: COMMERCE_POLICY.version,
+      enterpriseSellers: ENTERPRISE_SELLERS_POLICY.version,
+      counter: COUNTER_POLICY.version,
       scheduler: 'open-simulation-round-robin-v1',
-      initialBackground:
-        population.kind === 'explicit'
-          ? EXPLICIT_RESIDENTS_VERSION
-          : continuity
-            ? RESIDENT_INITIALIZATION_VERSION
-            : 'explicit-template-v1-not-lived-memory',
+      initialBackground: EXPLICIT_RESIDENTS_VERSION,
       toolContract: TOWN_TOOL_CONTRACT_SHA256,
       capabilityBoundaries: 'resident-capability-boundaries-v1',
-      ...(input.cityChannels === false ? {} : { cityChannels: CITY_CHANNELS_VERSION }),
+      cityChannels: CITY_CHANNELS_VERSION,
       documentIndex: 'document-index-v1',
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },
@@ -1371,47 +1110,25 @@ function foundingPublicHiring(
  * regime or feature without terms in the town's definition refuses here, before anything is
  * founded (`town-definition-lacks-terms:<part>.<entry>`, or an unsupported feature version).
  */
-function assertDefinitionCovers(
-  definition: TownDefinition,
-  input: Parameters<typeof createOpenSocietyManifest>[0],
-) {
-  if (input.publicOffices) requireInstitutionTerms(definition, 'offices');
-  if (input.logistics) requireInstitutionTerms(definition, 'logistics');
-  if (input.publicEmployment) requireInstitutionTerms(definition, 'publicEmployment');
-  if (input.openLabor) requireOpenLaborTerms(definition);
-  for (const key of openTownFeatures({
-    publicGovernance: input.publicGovernance === true,
-    residentCommerce: input.life !== false,
-  }))
-    requireFeatureTerms(definition, key);
+function assertDefinitionCovers(definition: TownDefinition) {
+  requireInstitutionTerms(definition, 'offices');
+  requireInstitutionTerms(definition, 'logistics');
+  requireInstitutionTerms(definition, 'publicEmployment');
+  requireOpenLaborTerms(definition);
+  for (const key of FEATURE_KEYS) requireFeatureTerms(definition, key);
 }
 
 /** public-offices-v3 checks: the definition's (`scale.officeChecks`), else the baseline. */
 export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): OfficeChecks {
   return definition.scale?.officeChecks ?? { ...TOWN_SAFEGUARD_TERMS.officeChecks };
 }
-/**
- * The town-safeguards policy these founding flags enable, calibrated from the definition (its
- * `economy.twap`, `economy.priceIndexWinsor`, `economy.externalTrade` numbers) or, where it gives
- * none, the repository baseline. Undefined when no safeguard is enabled.
- */
-export function townSafeguardsPolicy(
-  input: Pick<
-    Parameters<typeof createOpenSocietyManifest>[0],
-    'ammExecution' | 'enterpriseClosureTax' | 'liquidAssets'
-  >,
-  definition: Pick<TownDefinition, 'economy'>,
-): TownSafeguardsPolicy | undefined {
-  if (!input.ammExecution && !input.enterpriseClosureTax && !input.liquidAssets) return undefined;
-  return {
-    version: TOWN_SAFEGUARDS_VERSION,
-    ...(input.ammExecution ? { ammExecution: AMM_EXECUTION_VERSION } : {}),
-    ...(input.enterpriseClosureTax
-      ? { enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } }
-      : {}),
-    ...(input.liquidAssets ? { liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY } } : {}),
-  };
-}
+/** The safeguards every town is founded with. */
+const TOWN_SAFEGUARDS: TownSafeguardsPolicy = {
+  version: TOWN_SAFEGUARDS_VERSION,
+  ammExecution: AMM_EXECUTION_VERSION,
+  enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY },
+  liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY },
+};
 
 /**
  * The founding policy of gen2 scheduling (`wake-window-v1`) from the

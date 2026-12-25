@@ -6,7 +6,6 @@
  */
 import {
   assertCivilizationRootFree,
-  COUNTY_G2_PUBLIC_OFFICES,
   civilizationManifestFor,
   civilizationPaths,
   civilizationPreset,
@@ -31,7 +30,6 @@ export const civMemberManifest = (
     // The member's county seed is the preset's; the town's own seed names the member.
     seed: `${civilizationId}/${townId}:${seed ?? 'default'}`,
     engine: 'scale-engine-v3',
-    ...COUNTY_G2_PUBLIC_OFFICES,
   });
 
 function civEnabledKeysOf(

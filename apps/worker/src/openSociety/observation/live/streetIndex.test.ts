@@ -8,7 +8,7 @@ import type { OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
 import { DayIndex } from './dayIndex';
 import { pairs, StreetIndex } from './streetIndex';
-import { SMALL_COUNTY_TEST_DEFINITION } from '../../testFixtures/smallTownDefinition';
+import { smallCounty } from '../../testFixtures/smallTownDefinition';
 
 const tx = (reason: string, ...entries: [string, string, number][]) => ({
   transactionId: reason + entries.length,
@@ -45,8 +45,7 @@ test('a payer and receivers pair exactly', () => {
 
 test('money is summed per party pair up to the pinned commit; neighbour and outside stay apart', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'street-money',
   });
   const state = initialOpenSocietyState(manifest);
@@ -108,8 +107,7 @@ test('money is summed per party pair up to the pinned commit; neighbour and outs
 
 test('an occupant is founding, moved in by record, or unseen; never guessed', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 3,
+    definition: smallCounty(3),
     seed: 'street-homes',
   });
   const state = initialOpenSocietyState(manifest);
@@ -164,8 +162,7 @@ test('an occupant is founding, moved in by record, or unseen; never guessed', ()
 
 test('a building keeps who moved out in its history, and an address keeps its milestones', () => {
   const manifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
+    definition: smallCounty(2),
     seed: 'lot-history',
   });
   const state = initialOpenSocietyState(manifest);

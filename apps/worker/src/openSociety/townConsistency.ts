@@ -1,3 +1,4 @@
+import { FEATURE_KEYS } from '@aivilization/world';
 import { assertPublicBankTerms } from '@aivilization/credit';
 import {
   assertPublicOffices,
@@ -42,7 +43,6 @@ import type { OpenSocietyManifest } from './types';
 import type { TownDefinition } from '@aivilization/world';
 import { requireInstitutionTerms, requireOpenLaborTerms } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../featureTerms';
-import { openTownFeatures } from './openTownFeatures';
 import { townOfficeChecks } from './manifest';
 import { assertTownSafeguardsState } from '@aivilization/world';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
@@ -83,11 +83,7 @@ export function assertTownConsistency(
     officeChecksOf(world.publicGovernance.authority.offices.policy) === undefined
   )
     throw Error('office-notice-requires-checks');
-  for (const key of openTownFeatures({
-    publicGovernance: !!world.publicGovernance,
-    residentCommerce: !!world.residentCommerce,
-  }))
-    requireFeatureTerms(definition, key);
+  for (const key of FEATURE_KEYS) requireFeatureTerms(definition, key);
   const grant = world.publicGovernance?.authority.grant;
   if (!!world.publicEmployment !== !!grant?.employment)
     throw Error('inconsistent-public-employment-state');

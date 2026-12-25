@@ -27,7 +27,6 @@ export function foundingManifest(input: Partial<Founding>): OpenSocietyManifest 
 export const townManifest = (count: number, seed?: string): OpenSocietyManifest =>
   foundingManifest({
     count,
-    initialization: 'settled',
     ...(seed === undefined ? {} : { seed }),
   });
 

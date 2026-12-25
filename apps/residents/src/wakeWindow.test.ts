@@ -31,7 +31,6 @@ function town(count: number) {
   roots.push(root);
   const manifest = createTownManifest({
     count,
-    initialization: 'settled',
     definition: {
       ...COUNTY_TOWN_2024_G2_DEFINITION,
       id: 'test-gen2-scheduling',

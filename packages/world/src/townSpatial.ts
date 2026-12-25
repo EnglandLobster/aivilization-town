@@ -404,90 +404,6 @@ export function foundTownLayout(spatial: SpatialTerms): FoundedTownLayout {
   };
 }
 
-/**
- * Initial places for `count` founding residents, filled settlement by settlement up to each one's
- * resident capacity: each lives in its settlement's residences (sorted by ID, by capacity);
- * settled residents start spread over their settlement's places by capacity, newcomers at its
- * gateway. Throws `town-layout-too-small` when the settlements cannot take everyone.
- */
-export function allocateFoundingResidents(
-  layout: FoundedTownLayout,
-  count: number,
-  initialization: 'settled' | 'newcomers',
-): {
-  readonly initialLocationIds: readonly (LocationId | null)[];
-  readonly residenceLocationIds: readonly (LocationId | null)[];
-} {
-  assertPositiveInteger(count, 'count');
-  const initialLocationIds: (LocationId | null)[] = [];
-  const residenceLocationIds: (LocationId | null)[] = [];
-  for (const settlement of layout.settlements) {
-    if (initialLocationIds.length >= count) break;
-    const residents = Math.min(settlement.residentCapacity, count - initialLocationIds.length);
-    if (residents <= 0) continue;
-    const locations = settlement.places.map((place) => place.location);
-    initialLocationIds.push(
-      ...(initialization === 'newcomers'
-        ? Array.from({ length: residents }, () => settlement.gatewayLocationId)
-        : allocateInitialLocationIds(residents, locations)),
-    );
-    residenceLocationIds.push(...allocateResidenceLocationIds(residents, locations));
-  }
-  if (initialLocationIds.length < count) throw new Error('town-layout-too-small');
-  return { initialLocationIds, residenceLocationIds };
-}
-
-/**
- * Starting places for `count` people over `locations`: round robin in order, skipping places with
- * no capacity left; `null` once every place is full. A `null` capacity is unbounded.
- */
-export function allocateInitialLocationIds(
-  count: number,
-  locations: readonly Pick<TownPlace, 'locationId' | 'capacity'>[],
-): readonly (LocationId | null)[] {
-  assertPositiveInteger(count, 'count');
-  if (locations.length === 0) throw new Error('locations must not be empty');
-  const remaining = locations.map((location) => location.capacity ?? count);
-  const allocated: (LocationId | null)[] = [];
-  let cursor = 0;
-  for (let index = 0; index < count; index += 1) {
-    let selected: number | undefined;
-    for (let attempt = 0; attempt < locations.length; attempt += 1) {
-      const candidate = (cursor + attempt) % locations.length;
-      if ((remaining[candidate] ?? 0) > 0) {
-        selected = candidate;
-        break;
-      }
-    }
-    if (selected === undefined) {
-      allocated.push(null);
-      continue;
-    }
-    allocated.push(locations[selected]!.locationId);
-    remaining[selected] = remaining[selected]! - 1;
-    cursor = (selected + 1) % locations.length;
-  }
-  return allocated;
-}
-
-/** Homes for `count` people: residences sorted by ID, each filled to its capacity; then `null`. */
-export function allocateResidenceLocationIds(
-  count: number,
-  locations: readonly Pick<TownPlace, 'locationId' | 'capacity' | 'kind'>[],
-): readonly (LocationId | null)[] {
-  assertPositiveInteger(count, 'count');
-  if (locations.length === 0) throw new Error('locations must not be empty');
-  const slots: LocationId[] = [];
-  for (const location of locations
-    .filter((candidate) => candidate.kind === 'residence')
-    .sort((left, right) => left.locationId.localeCompare(right.locationId))) {
-    const available = location.capacity ?? count;
-    for (let index = 0; index < available && slots.length < count; index += 1)
-      slots.push(location.locationId);
-  }
-  return Array.from({ length: count }, (_, index) => slots[index] ?? null);
-}
-
 function explicitSettlementAreas(spatial: Pick<ExplicitAreasSpatial, 'areas'>) {
   return spatial.areas.filter((area) => area.gatewayLocationId !== undefined);
 }
@@ -499,9 +415,4 @@ function areaState(area: ExplicitAreasSpatial['areas'][number]): WorldAreaState 
     kind: area.kind,
     parentAreaId: area.parentAreaId === null ? null : asAreaId(area.parentAreaId),
   };
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value <= 0)
-    throw new Error(`${name} must be a positive integer`);
 }

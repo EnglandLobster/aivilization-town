@@ -24,7 +24,6 @@ test('a live town is, field order included, the town a replay of its journal bui
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
     count: 40,
-    initialization: 'settled',
   });
   const r = new OpenSocietyRuntime(root, m);
   clean.push(() => r.close());
@@ -64,7 +63,6 @@ test('a town reopened from a snapshot stays the town its genesis replay builds',
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
     count: 40,
-    initialization: 'settled',
   });
   const r = new OpenSocietyRuntime(root, m, { snapshotBytes: 1 });
   clean.push(() => r.close());

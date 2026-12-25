@@ -83,12 +83,16 @@ jobs:
           include-hidden-files: true
           retention-days: 3
 
-  # A mechanism nobody can reach, or that nothing sets going any more, happens in none of them.
-  orphans:
+  # The one status the branch rule on main requires: every task passed, and no mechanism is there that
+  # nobody can reach or nothing sets going any more (it happens in none of the towns above).
+  check:
+    if: always()
     needs: [task]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Every task passed
+        run: test "${{ needs.task.result }}" = success
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
@@ -102,13 +106,3 @@ jobs:
           path: .local/seen
           merge-multiple: true
       - run: pnpm --filter @aivilization/residents verify:orphans
-
-  # The one status the branch rule on main requires: it passes only if every task passed.
-  check:
-    if: always()
-    needs: [task, orphans]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every task passed
-        run: test "${{ needs.task.result }} ${{ needs.orphans.result }}" = 'success success'

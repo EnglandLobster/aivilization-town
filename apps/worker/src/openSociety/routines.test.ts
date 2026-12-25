@@ -18,7 +18,7 @@ import {
 import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { ROUTINE_CAPABILITY_DECLARATIONS_V1 } from './capabilityBoundaries';
 import { foundingRoutineDrafts } from './routines/routineSpec';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { smallCounty } from './testFixtures/smallTownDefinition';
 
 /**
  * `resident-routines-v1` scripted evidence (no model, no body executor). The scheduler is driven
@@ -102,14 +102,10 @@ const intent = (now: number): BodyIntent => ({
 
 function town() {
   const manifest: OpenSocietyManifest = createOpenSocietyManifest({
-    definition: SMALL_COUNTY_TEST_DEFINITION,
-    count: 2,
-    continuity: true,
+    definition: smallCounty(2),
     body: true,
     routines: true,
     interrupts: true,
-    messagePacing: true,
-    wakeGrid: true,
   });
   const [a, b] = manifest.residents.map((resident) => resident.id) as [string, string];
   let state: OpenSocietyState = initialOpenSocietyState(manifest);

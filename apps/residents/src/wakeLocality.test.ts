@@ -536,7 +536,6 @@ describe('wakeLocality ready-queue ordering', () => {
       roots.push(root);
       const manifest = createTownManifest({
         count: 150,
-        initialization: 'settled',
         definition: {
           ...COUNTY_TOWN_2024_G2_DEFINITION,
           id: 'test-wake-locality',

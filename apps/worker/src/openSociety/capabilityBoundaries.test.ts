@@ -1,16 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
-import {
-  assertCapabilityEffects,
-  capabilityBoundary,
-  validateCapabilityBoundaries,
-} from './capabilityBoundaries';
-import { OpenSocietyRuntime } from './runtime';
-import { createOpenSocietyManifest } from './manifest';
-import { SMALL_COUNTY_TEST_DEFINITION } from './testFixtures/smallTownDefinition';
+import { capabilityBoundary, validateCapabilityBoundaries } from './capabilityBoundaries';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {

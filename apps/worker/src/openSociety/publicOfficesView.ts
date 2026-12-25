@@ -13,6 +13,10 @@ import {
 import { yuanForDisplay } from '@aivilization/economy';
 import { isResidentMoneyPath } from './units/residentMoney';
 
+const TITLES: Readonly<Record<string, string>> = { mayor: '镇长', judge: '法官' };
+/** What people call an office. */
+export const officeTitle = (officeId: string): string => TITLES[officeId] ?? officeId;
+
 const offices = (w: WorldProjection) => w.publicGovernance?.authority.offices;
 /**
  * The offices in one resident's context: only what concerns me (the seat I hold, where I stand,

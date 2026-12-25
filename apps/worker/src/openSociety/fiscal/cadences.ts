@@ -611,14 +611,16 @@ export function advanceFiscalCadences(input: {
             const canPay = payer.balance + 1e-9 >= amount;
             const payeeEnterpriseId = supplier?.enterpriseId;
             const transaction =
-              canPay &&
-              payeeEnterpriseId !== undefined &&
-              payer.payerAccountId !== payeeEnterpriseId
+              canPay && payer.payerAccountId !== payeeEnterpriseId
                 ? createMoneyTransfer({
                     transactionId: `cadence:utility-bill:${periodIndex}:${bill.connectionId}`,
                     reason: `utility-bill:${carrier}`,
                     from: economicAccount(payer.accountKind, payer.payerAccountId),
-                    to: economicAccount('enterprise', payeeEnterpriseId),
+                    // A town without a station of its own bills for the treasury.
+                    to:
+                      payeeEnterpriseId === undefined
+                        ? economicAccount('treasury', 'public-treasury')
+                        : economicAccount('enterprise', payeeEnterpriseId),
                     amount,
                   })
                 : undefined;

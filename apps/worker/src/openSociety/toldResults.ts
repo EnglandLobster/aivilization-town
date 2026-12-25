@@ -1,6 +1,8 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import type { Obligation } from '@aivilization/agreements';
 import type { InterTownOrder } from '@aivilization/commerce';
+import { officeTitle } from './publicOfficesView';
+import type { PublicOfficeElection } from '@aivilization/governance';
 import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
 import {
   affairsElsewhereOf,
@@ -40,10 +42,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       /** Who got it instead. */
       readonly taken: readonly string[];
     }
-  /** Somebody of the family ate at home of what is theirs. */
+  /** The count of an election they stood in, or whose seat they held. */
+  | { readonly kind: 'election'; readonly count: PublicOfficeElection; readonly seatsAt: number }
+  /** What of theirs went bad overnight, whole portions. */
+  | { readonly kind: 'spoiled'; readonly goods: Readonly<Record<string, number>> }
+  /** Somebody of the family ate at home of what is theirs, or cooked with it. */
   | {
       readonly kind: 'eaten';
       readonly byId: string;
+      readonly cooked?: true;
       readonly commodity: string;
       readonly quantity: number;
     }
@@ -195,6 +202,58 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
                 },
               },
             ];
+      }
+      case 'ResourceTransferred': {
+        const { sourceAgentId, targetAgentId, commodityName, quantity } = event.payload;
+        return event.payload.toCookAtHome === undefined
+          ? []
+          : [
+              {
+                residentId: sourceAgentId,
+                result: {
+                  ...of,
+                  kind: 'eaten',
+                  byId: targetAgentId,
+                  cooked: true,
+                  commodity: commodityName,
+                  quantity,
+                },
+              },
+            ];
+      }
+      case 'PublicOfficesSettled':
+        return event.payload.settlement.elections.flatMap((count): readonly Told[] => {
+          const seat = state.world.publicGovernance?.authority.offices?.seats[count.officeId];
+          const seatsAt = seat?.elect?.seatsAt ?? event.payload.settlement.at;
+          return [
+            ...new Set([
+              ...count.tally.map(({ candidateId }) => candidateId),
+              ...(seat?.holder === undefined ? [] : [seat.holder.residentId]),
+            ]),
+          ].map((residentId) => ({
+            residentId,
+            result: {
+              ...of,
+              id: `${event.id}:${count.officeId}`,
+              kind: 'election',
+              count,
+              seatsAt,
+            },
+          }));
+        });
+      case 'GoodsSpoiled': {
+        const lost = new Map<string, Record<string, number>>();
+        for (const { holder, id, commodity, quantity } of event.payload.items) {
+          if (holder !== 'agent') continue;
+          // A tenth of a cabbage a night is not news; a portion less on the shelf at home is.
+          const left = state.world.agents[id]?.inventory[commodity] ?? 0;
+          const portions = Math.floor(left + quantity + 1e-6) - Math.floor(left + 1e-6);
+          if (portions > 0) lost.set(id, { ...lost.get(id), [commodity]: portions });
+        }
+        return [...lost].map(([residentId, goods]) => ({
+          residentId,
+          result: { ...of, kind: 'spoiled', goods },
+        }));
       }
       case 'EducationExamResolved':
         return [
@@ -597,9 +656,27 @@ export function resultText(
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;
     }
+    case 'election': {
+      const { count, seatsAt } = result;
+      const title = officeTitle(count.officeId);
+      const votes = count.tally.map((one) => `${who(one.candidateId)} ${one.votes} 票`).join('，');
+      const won = count.winnerId;
+      return `${when} ${title}选举计完票：${
+        won === null
+          ? `没有人当选${votes === '' ? '，没人报名' : `（${votes}）`}，再选一次，${formatTownClock(count.electionClosesAt, dayMs).label} 截止`
+          : `${who(won)}当选（${votes}）${seatsAt > count.at ? `，${formatTownClock(seatsAt, dayMs).label} 上任` : '，已经上任'}；表上 ${formatTownClock(count.electionClosesAt, dayMs).label} 截止的是下一届的选举，不是这次重来`
+      }`;
+    }
+    case 'spoiled':
+      return `${when} 你手里的吃食放坏了，不能要了：${Object.entries(result.goods)
+        .map(
+          ([good, portions]) =>
+            `${labelOfGood(state.world, good)} ×${portions}（还剩 ${Math.floor((state.world.agents[actorId]?.inventory[good] ?? 0) + 1e-6)}）`,
+        )
+        .join('、')}`;
     case 'eaten': {
       const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
-      return `${when} ${who(result.byId)}在家吃了你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
+      return `${when} ${who(result.byId)}在家${result.cooked ? '做饭用了' : '吃了'}你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
     }
     case 'landlord-changed': {
       const to = who(result.toId);
@@ -634,6 +711,26 @@ const hireOf = (state: OpenSocietyState, firmId: string | undefined, workerId: s
       ),
   )?.id;
 
+/** The shifts a stretch of wages was paid for, as a whole: what they earned and what of it is paid. */
+function shiftPay(
+  state: OpenSocietyState,
+  firmId: string | undefined,
+  workerId: string,
+  since: number,
+  at: number,
+): { readonly from: number; readonly earnedCents: number; readonly paidCents: number } | undefined {
+  const claims = Object.values(
+    state.world.enterprises[firmId ?? '']?.earnedPayroll?.claims ?? {},
+  ).filter((one) => one.actorId === workerId && one.startedAt <= at && one.settledAt >= since);
+  return claims.length === 0
+    ? undefined
+    : {
+        from: Math.min(...claims.map(({ startedAt }) => startedAt)),
+        earnedCents: claims.reduce((sum, one) => sum + one.earnedCents, 0),
+        paidCents: claims.reduce((sum, one) => sum + one.paidCents, 0),
+      };
+}
+
 function paidText(
   state: OpenSocietyState,
   actorId: string,
@@ -660,8 +757,20 @@ function paidText(
       ? `按约定 ${agreement.id}${words}，${ref} 这一次`
       : `${what}${ref === undefined ? '' : `（${ref}）`}`;
   const paid = result.payments.map(({ from, to, cents }) => {
-    const hire = purpose === 'wages' ? hireOf(state, parseEnterprisePartyId(from), to) : undefined;
-    return `${who(from)}付给${who(to)} ${yuan(cents)}${hire === undefined ? '' : `（约定 ${hire}）`}`;
+    const firmId = parseEnterprisePartyId(from);
+    const hire = purpose === 'wages' ? hireOf(state, firmId, to) : undefined;
+    const shift =
+      purpose === 'wages' ? shiftPay(state, firmId, to, result.since, result.at) : undefined;
+    // Wages come in parts: what one part was says nothing of whether the work is paid.
+    return `${who(from)}付给${who(to)} ${yuan(cents)}${
+      shift === undefined
+        ? ''
+        : `${shift.paidCents === cents ? '' : `，连同之前付过的一共 ${yuan(shift.paidCents)}`}；${clock(shift.from)} 起干的活共挣 ${yuan(shift.earnedCents)}，${
+            shift.earnedCents > shift.paidCents
+              ? `还欠 ${yuan(shift.earnedCents - shift.paidCents)}，店里有钱会自动补上`
+              : '已经付清'
+          }`
+    }${hire === undefined ? '' : `（约定 ${hire}）`}`;
   });
   const goods =
     result.goods === undefined
@@ -669,7 +778,7 @@ function paidText(
       : `${result.goods.commodity} ×${result.goods.quantity} 已经交到${who(debt?.creditorId)}，`;
   const left = result.stillOwedCents === undefined ? '' : `，还欠 ${yuan(result.stillOwedCents)}`;
   const done = result.payments.some(({ from }) => personOf(state, from) === actorId)
-    ? '钱已经付过了，不用再付'
-    : '钱已经收到了';
+    ? '这些钱镇上已经替你付出去了，不用再付'
+    : '这些钱已经到你手里了';
   return `${when} ${why}：${goods}${paid.join('；')}${left}。${done}`;
 }

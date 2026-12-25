@@ -139,8 +139,16 @@ export function bodyEatForResident(input: {
   // All edible goods in the resident's own inventory: active-habit preferences first, then most
   // filling first (ties by name for determinism).
   const preferred = preferredEatFoods(state, residentId);
+  // What they have laid out for sale is for customers, not for the body to help itself to.
+  const forSale = new Set(
+    Object.values(state.world.residentCommerce?.offers ?? {})
+      .filter((offer) => offer.active && offer.sellerId === residentId)
+      .filter(({ sellerAccount }) => sellerAccount?.kind !== 'enterprise')
+      .map(({ commodity }) => commodity),
+  );
   const ownedEdibles = Object.entries(agent.inventory)
     .filter(([commodity, qty]) => {
+      if (forSale.has(commodity)) return false;
       const rec = recoveryOf(commodity);
       if (!(rec > 0) || !(qty > 0)) return false;
       return qty >= 1 || qty * rec >= MIN_FRACTIONAL_RECOVERY;

@@ -1,6 +1,6 @@
 /**
  * What there is to eat at home. A family that lives together eats from what any of them has there:
- * nobody hands it over portion by portion. Whose it was stays written, in the meal and to them.
+ * and cooks with it: nobody hands it over portion by portion. Whose it was stays written, in the meal and to them.
  *
  * What somebody at home holds is at home. Of what somebody who is out holds, the food they made and
  * did not lay out for sale is what they left in the kitchen; the rest they carry with them.
@@ -26,8 +26,10 @@ export type HomeFood = {
   readonly recovery: number;
 };
 
-/** The family's food at the home somebody is in now, the most filling first; theirs is not in it. */
-export function foodOfTheHome({ state, policies }: Table, actorId: string): readonly HomeFood[] {
+type HomeGood = Pick<HomeFood, 'holderId' | 'commodity' | 'quantity'>;
+
+/** What the family has at the home somebody is in now, not laid out for sale; theirs is not in it. */
+export function goodsOfTheHome(state: OpenSocietyState, actorId: string): readonly HomeGood[] {
   const { world } = state;
   const homeOf = (id: string) => {
     const agent = world.agents[id];
@@ -47,20 +49,26 @@ export function foodOfTheHome({ state, policies }: Table, actorId: string): read
           .map(({ commodity }) => commodity),
       );
       return Object.entries(world.agents[id]!.inventory).flatMap(([commodity, held]) => {
-        const recovery =
-          commoditySatietyRecovery(
-            world,
-            policies.satietyRecoveryByCommodity,
-            commodity,
-            policies.useSpace,
-          ) ?? 0;
-        const quantity = Math.floor(held);
-        return quantity >= 1 &&
-          recovery > 0 &&
-          (isIn || (isMade(commodity) && !forSale.has(commodity)))
-          ? [{ holderId: id, commodity, quantity, recovery }]
+        return held > 0 && !forSale.has(commodity) && (isIn || isMade(commodity))
+          ? [{ holderId: id, commodity, quantity: held }]
           : [];
       });
+    });
+}
+
+/** The food in it, whole portions, the most filling first. */
+export function foodOfTheHome({ state, policies }: Table, actorId: string): readonly HomeFood[] {
+  return goodsOfTheHome(state, actorId)
+    .flatMap(({ holderId, commodity, quantity: held }) => {
+      const recovery =
+        commoditySatietyRecovery(
+          state.world,
+          policies.satietyRecoveryByCommodity,
+          commodity,
+          policies.useSpace,
+        ) ?? 0;
+      const quantity = Math.floor(held);
+      return quantity >= 1 && recovery > 0 ? [{ holderId, commodity, quantity, recovery }] : [];
     })
     .sort(
       (a, b) =>
@@ -97,6 +105,6 @@ export function homeTableLines(
       `${labelOfGood(world, commodity)} ×${quantity}（${nameOf(holderId)}的）`,
   );
   return [
-    `家里有能吃的：${said.join('、')}。你在家就能吃：eat_or_use(item="${labelOfGood(world, foods[0]!.commodity)}")`,
+    `家里有能吃的：${said.join('、')}。你在家就能吃：eat_or_use(item="${labelOfGood(world, foods[0]!.commodity)}")；在家做饭也能用`,
   ];
 }

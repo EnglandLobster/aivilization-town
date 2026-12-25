@@ -1,6 +1,7 @@
 /**
  * Executors of public life: `vote` and `civic_governance`.
  */
+import { officeTitle } from '../../publicOfficesView';
 import { officeRefusal } from '../../gen2/townVoice';
 import {
   officeNoticeMs,
@@ -52,8 +53,6 @@ export function resolveParty(
   return firm.err.error === 'ambiguous-enterprise' ? firm : person;
 }
 
-const OFFICE_NAMES = { mayor: '镇长', judge: '法官' } as const;
-
 export function execCivicGovernance(
   input: ToolInput<'civic_governance'>,
   call: AiNativeCallFn,
@@ -74,9 +73,9 @@ export function execCivicGovernance(
       return done(
         call('governance.stand', {
           office: args.office,
-          statement: args.text ?? `竞选${OFFICE_NAMES[args.office!]}`,
+          statement: args.text ?? `竞选${officeTitle(args.office!)}`,
         }),
-        `报名竞选${OFFICE_NAMES[args.office!]}`,
+        `报名竞选${officeTitle(args.office!)}`,
       );
     case 'withdraw_candidacy': {
       const standing = standingFor(input, input.actorId).map((one) => one.office);
@@ -89,7 +88,7 @@ export function execCivicGovernance(
         );
       return done(
         call('governance.withdraw-candidacy', { office }),
-        `退出${OFFICE_NAMES[office]}竞选`,
+        `退出${officeTitle(office)}竞选`,
       );
     }
     case 'object_bill': {
@@ -198,12 +197,12 @@ function officeHeldFor(input: ToolContext, kind: PublicAction['kind']): string |
   )?.id;
 }
 
-type Office = keyof typeof OFFICE_NAMES;
+type Office = 'mayor' | 'judge';
 
 /** The elections somebody stands in now, by their ID or name, with what they say for themselves. */
 function standingFor(input: ToolContext, who?: string) {
   const seats = input.state.world.publicGovernance?.authority.offices?.seats ?? {};
-  return (Object.keys(OFFICE_NAMES) as Office[]).flatMap((office) =>
+  return (['mayor', 'judge'] satisfies Office[]).flatMap((office) =>
     Object.values(seats[office]?.candidates ?? {})
       .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))
       .map(({ residentId: id, statement }) => ({
@@ -289,7 +288,7 @@ function voteForPerson(
           id,
           name,
           kind: 'candidate',
-          detail: `竞选${OFFICE_NAMES[office]}（office="${office}"）：${statement}`,
+          detail: `竞选${officeTitle(office)}（office="${office}"）：${statement}`,
         })),
       },
     );
@@ -299,9 +298,9 @@ function voteForPerson(
   // A household has one vote: somebody at home may have cast it already.
   if (refusedFor(cast, 'public-office-ballot-unchanged') !== undefined)
     return aiOk(null, [
-      `你家的${OFFICE_NAMES[office]}票已经投给 ${name}（${id}），一家一票，不用再投`,
+      `你家的${officeTitle(office)}票已经投给 ${name}（${id}），一家一票，不用再投`,
     ]);
-  return wrapResult(cast, `你家的${OFFICE_NAMES[office]}票投给 ${name}（${id}）`);
+  return wrapResult(cast, `你家的${officeTitle(office)}票投给 ${name}（${id}）`);
 }
 
 /** Puts a complete action to the residents' vote; counting and carrying it out are automatic. */

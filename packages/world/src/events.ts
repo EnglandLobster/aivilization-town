@@ -772,6 +772,8 @@ export type ResourceTransferredPayload = {
   readonly commodityName: string;
   readonly quantity: number;
   readonly note?: string;
+  /** Taken from the family's goods at home by whoever cooks there. */
+  readonly toCookAtHome?: true;
 };
 
 export type ExternalMarketRebalancedPayload = {

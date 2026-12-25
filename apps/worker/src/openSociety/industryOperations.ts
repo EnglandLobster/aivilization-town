@@ -9,7 +9,14 @@ import {
   type MethodSpec,
   type RecipeIngredient,
 } from '@aivilization/industry';
-import { reasonOfError, refusal, type RefusalReason } from '@aivilization/sim-core';
+import {
+  reasonOfError,
+  refusal,
+  type RefusalReason,
+  type StatedRefusal,
+} from '@aivilization/sim-core';
+import { goodsOfTheHome } from './household/homeTable';
+import { applyOpenSocietyEffects } from './state';
 import {
   goodCoordinates,
   handleRecipeMaking,
@@ -17,6 +24,8 @@ import {
   handleRecipeRegistration,
   proficiencyOf,
   type IndustryHandlerResult,
+  type WorldEvent,
+  type WorldProjection,
 } from '@aivilization/world';
 import { manifestEnabledFeatures } from './featureCommandTool';
 import {
@@ -24,6 +33,7 @@ import {
   type IndustryFeatureOperation,
 } from './industryOperationCatalog';
 import {
+  envelopes,
   sequenced,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
@@ -150,16 +160,14 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
     context.actorId,
     trade,
   );
-  return committed(
-    context,
-    'feature.recipe-make',
+  const making = (projection: WorldProjection) =>
     handleRecipeMaking({
       command: commandOf(context, {
         what,
         times,
         ...(enterpriseId === undefined ? {} : { enterpriseId }),
       }),
-      projection: world,
+      projection,
       space: terms.useSpace,
       maxDepth: terms.policy.maxDepth,
       seed: context.manifest.seed,
@@ -167,7 +175,41 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       ...(terms.policy.home === undefined ? {} : { home: terms.policy.home }),
       proficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
       nextSequence: context.state.worldSequence + 1,
-    }),
+    });
+  let handled = making(world);
+  if (enterpriseId !== undefined) return committed(context, 'feature.recipe-make', handled);
+  // At one's own stove the family's goods at home are at hand: what is short is taken from them.
+  const taken: WorldEvent[] = [];
+  let state = context.state;
+  while (handled.status === 'rejected') {
+    const { reason } = handled;
+    if (typeof reason === 'string' || reason.code !== 'goods-short') break;
+    const { commodity, required, available } = (reason as StatedRefusal<'goods-short'>).facts;
+    const has = goodsOfTheHome(state, context.actorId).find((one) => one.commodity === commodity);
+    if (has === undefined) break;
+    const events = envelopes(
+      { ...context, state, requestId: `${context.requestId}:home:${taken.length}` },
+      [
+        {
+          type: 'ResourceTransferred',
+          payload: {
+            sourceAgentId: has.holderId,
+            targetAgentId: context.actorId,
+            commodityName: commodity,
+            quantity: Math.min(has.quantity, Math.round((required - available) * 1e6) / 1e6),
+            toCookAtHome: true,
+          },
+        },
+      ],
+    );
+    taken.push(...events);
+    state = applyOpenSocietyEffects(state, { worldEvents: events });
+    handled = making(state.world);
+  }
+  return committed(
+    context,
+    'feature.recipe-make',
+    handled.status === 'rejected' ? handled : { ...handled, events: [...taken, ...handled.events] },
   );
 }
 

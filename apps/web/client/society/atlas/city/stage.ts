@@ -43,7 +43,7 @@ import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
 import { local, seed, smooth, type P } from './shape';
 import { emptyLot, festiveTree, standIn } from './standIn';
-import { plain, pose, Scatter, type View } from './stock';
+import { plain, pose, Scatter, type Part, type View } from './stock';
 import { Traffic } from './traffic';
 
 const pitch = 0.69;
@@ -53,7 +53,8 @@ type Row = {
   scatter: Scatter;
   lots: Lot[];
   model: House | undefined;
-  asked: boolean;
+  /** What has been asked for: 0 only the lowest, 1 the middle one, 2 all. */
+  level: 0 | 1 | 2;
   signs: Mesh[];
 };
 /** Metres from the middle of the view within which buildings are drawn in detail. */
@@ -291,14 +292,14 @@ export class Stage {
             size: one.w > 24 ? 1.5 : 0.8,
           });
       }
-      const row: Row = { scatter, lots, model: undefined, asked: false, signs: [] };
+      const row: Row = { scatter, lots, model: undefined, level: 0, signs: [] };
       if (one)
         void house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : '')).then(
           (model) => {
             if (!model || !this.houses.includes(row)) return;
             row.model = model;
             for (const lot of lots) this.heights.set(lot.id, model.height);
-            scatter.dress([{ parts: model.far() }]);
+            scatter.dress([{ parts: model.low() }]);
             this.shadowAt.x = 1e9;
           },
         );
@@ -314,26 +315,46 @@ export class Stage {
     this.rising = fresh.size ? { ids: fresh, since: performance.now() } : undefined;
     this.shadowAt.x = 1e9;
   }
-  /** The detailed model of a building is fetched when the view first comes close to one. */
+  private async dress(row: Row, near: readonly Part[]) {
+    const { model } = row;
+    const mid = await model!.mid();
+    // The detailed ones may have come while this was on its way.
+    if (!this.houses.includes(row) || (near.length === 0 && row.signs.length)) return;
+    row.scatter.dress([
+      ...(near.length
+        ? [{ parts: near, from: row.lots.length > 2 ? 8.5 : 5, within: detailed }]
+        : []),
+      { parts: mid, from: 2.9 },
+      { parts: model!.low() },
+    ]);
+    this.shadowAt.x = 1e9;
+  }
+  /** What is finer is fetched when the view first comes close enough to need it. */
   private refine(row: Row) {
-    const { view } = this;
-    if (row.asked || !row.model || view.scale < 4.5) return;
-    if (!row.lots.some((lot) => Math.hypot(lot.x - view.x, lot.z - view.z) < detailed * 1.4))
-      return;
-    row.asked = true;
-    void row.model.near().then(({ parts, sign }) => {
-      if (!this.houses.includes(row)) return;
-      row.scatter.dress([{ parts, from: 6, within: detailed }, { parts: row.model!.far() }]);
-      if (sign)
-        row.signs = row.lots.map((lot, i) => {
-          const board = new Mesh(sign, signboard(this.names.get(lot.id)));
-          pose(board.matrix, row.scatter.stands[i]!);
-          board.matrixAutoUpdate = false;
-          this.scene.add(board);
-          return board;
-        });
-      this.shadowAt.x = 1e9;
-    });
+    const { view } = this,
+      { model } = row;
+    if (!model || row.level === 2 || view.scale < 2.6) return;
+    const within = (r: number) =>
+      row.lots.some((lot) => Math.hypot(lot.x - view.x, lot.z - view.z) < r);
+    if (row.level === 0) {
+      if (!within(view.r + 25)) return;
+      row.level = 1;
+      void this.dress(row, []);
+    } else if (view.scale > 5 && within(detailed * 1.4)) {
+      row.level = 2;
+      void model.near().then(({ parts, sign }) => {
+        if (!this.houses.includes(row)) return;
+        void this.dress(row, parts);
+        if (sign)
+          row.signs = row.lots.map((lot, i) => {
+            const board = new Mesh(sign, signboard(this.names.get(lot.id)));
+            pose(board.matrix, row.scatter.stands[i]!);
+            board.matrixAutoUpdate = false;
+            this.scene.add(board);
+            return board;
+          });
+      });
+    }
   }
   /** How much of each building's light is on, 0 to 1. */
   light(share: (lot: Lot) => number) {

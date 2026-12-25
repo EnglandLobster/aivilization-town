@@ -2,23 +2,28 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DataArrayTexture,
   DataTexture,
   FloatType,
   Matrix4,
   Mesh,
+  ImageLoader,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   MeshLambertMaterial,
-  MeshStandardMaterial,
+  type Material,
+  type MeshStandardMaterial,
   NearestFilter,
   RepeatWrapping,
   RGBAFormat,
   SkinnedMesh,
   SRGBColorSpace,
-  TextureLoader,
   Vector3,
   type AnimationClip,
   AnimationMixer,
   type Bone,
   type Object3D,
+  type Texture,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -51,13 +56,28 @@ function primitives(scene: Object3D): Primitive[] {
   return out;
 }
 
+/** Stained glass comes with a small picture of its own; its corners take their colour from there. */
+function pixels(texture: Texture): (u: number, v: number) => [number, number, number] {
+  const image = texture.image as ImageBitmap;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 48;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(image, 0, 0, 48, 48);
+  const { data } = ctx.getImageData(0, 0, 48, 48);
+  const wrap = (x: number) => Math.min(47, Math.floor((((x % 1) + 1) % 1) * 48));
+  return (u, v) => {
+    const i = (wrap(v) * 48 + wrap(u)) * 4;
+    return [0, 1, 2].map((k) => (data[i + k]! / 255) ** 2.2) as [number, number, number];
+  };
+}
+
 /** Everything of one plain colour becomes one geometry in the painted format of `Sculpt`. */
 function paint(
   parts: readonly Primitive[],
   tinted: ReadonlySet<string>,
   windows: boolean,
-  /** Keeps where each corner lies on the picture baked for it. */
-  pictured = false,
+  /** Surfaces with a picture, by the name of their material. */
+  known?: Surfaces['known'],
 ): BufferGeometry {
   const position: number[] = [],
     normal: number[] = [],
@@ -65,7 +85,7 @@ function paint(
     part: number[] = [],
     skinIndex: number[] = [],
     skinWeight: number[] = [],
-    uv: number[] = [];
+    skin: number[] = [];
   const v = new Vector3(),
     edge = new Vector3(),
     turn = new Matrix4(),
@@ -77,10 +97,11 @@ function paint(
       si = g.getAttribute('skinIndex'),
       sw = g.getAttribute('skinWeight'),
       shade = g.getAttribute('color'),
-      at = g.getAttribute('uv'),
       skinned = mesh instanceof SkinnedMesh;
     const index = g.getIndex(),
       count = index ? index.count : p.count;
+    const picturesque = known?.get(material.name),
+      at = g.getAttribute('uv');
     const lit = material.name.startsWith('glow') || Math.max(...material.emissive.toArray()) > 0.3;
     if (lit) {
       tone.copy(material.emissive);
@@ -88,6 +109,9 @@ function paint(
       if (most > 0) tone.multiplyScalar(1 / most);
       else tone.copy(material.color);
     } else tone.copy(material.color);
+    const picture = lit ? (material.emissiveMap ?? material.map) : null;
+    const stained = picture ? pixels(picture) : undefined,
+      on = g.getAttribute('uv');
     const tint = tinted.has(material.name) ? 255 : 0;
     turn.extractRotation(mesh.matrixWorld);
     const flip = mesh.matrixWorld.determinant() < 0;
@@ -100,20 +124,25 @@ function paint(
       for (const k of corners) {
         v.fromBufferAttribute(p, k);
         if (!skinned) v.applyMatrix4(mesh.matrixWorld);
-        if (pictured && lit && n) {
-          // Panes stand clear of the shell, or both would show through each other from far.
-          edge.fromBufferAttribute(n, k).applyMatrix4(turn).normalize();
-          v.addScaledVector(edge, 0.07);
-        }
         position.push(v.x, v.y, v.z);
         if (n) {
           v.fromBufferAttribute(n, k);
           if (!skinned) v.applyMatrix4(turn).normalize();
           normal.push(v.x * 127, v.y * 127, v.z * 127);
         }
-        const [r, g2, b] = shade ? [shade.getX(k), shade.getY(k), shade.getZ(k)] : [1, 1, 1];
+        const [r, g2, b] =
+          stained && on
+            ? stained(on.getX(k), on.getY(k))
+            : shade
+              ? [shade.getX(k), shade.getY(k), shade.getZ(k)]
+              : [1, 1, 1];
         color.push(tone.r * r * 65535, tone.g * g2 * 65535, tone.b * b * 65535, lit ? 65535 : 0);
-        uv.push(at ? at.getX(k) : 0, at ? at.getY(k) : 0);
+        if (known)
+          skin.push(
+            picturesque && at ? at.getX(k) * picturesque.tile : 0,
+            picturesque && at ? at.getY(k) * picturesque.tile : 0,
+            picturesque && at ? picturesque.layer + 1 : 0,
+          );
         if (si && sw) {
           skinIndex.push(si.getX(k), si.getY(k), si.getZ(k), si.getW(k));
           skinWeight.push(sw.getX(k), sw.getY(k), sw.getZ(k), sw.getW(k));
@@ -138,16 +167,13 @@ function paint(
         for (let k = 0; k < 3; k++) normal.push(v.x * 127, v.y * 127, v.z * 127);
       }
       if (windows && lit && /window|room|curtain/u.test(material.name)) {
-        // Panes close together belong to one room and are lit together.
-        const at = [0, 1, 2].map(
-          (axis) =>
-            (position[start + axis]! + position[start + 3 + axis]! + position[start + 6 + axis]!) /
-            3,
-        );
+        // Panes close together belong to one room and are lit together. A pane is a fan of
+        // triangles round its first corner, so that corner speaks for all of it.
+        const corner = position.slice(start, start + 3);
         cell =
           10 +
           (seed(
-            `${Math.round(at[0]! / 1.9)}/${Math.floor(at[1]! / 3)}/${Math.round(at[2]! / 1.9)}`,
+            `${Math.round(corner[0]! / 1.9)}/${Math.floor(corner[1]! / 3)}/${Math.round(corner[2]! / 1.9)}`,
           ) %
             240);
       }
@@ -159,7 +185,7 @@ function paint(
   geometry.setAttribute('normal', new BufferAttribute(new Int8Array(normal), 3, true));
   geometry.setAttribute('paint', new BufferAttribute(new Uint16Array(color), 4, true));
   geometry.setAttribute('part', new BufferAttribute(new Uint8Array(part), 3, true));
-  if (pictured) geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  if (known) geometry.setAttribute('skin', new BufferAttribute(new Float32Array(skin), 3));
   if (skinIndex.length) {
     geometry.setAttribute('joints', new BufferAttribute(new Uint8Array(skinIndex), 4));
     geometry.setAttribute('weights', new BufferAttribute(new Float32Array(skinWeight), 4));
@@ -274,51 +300,50 @@ export function actors(): Promise<readonly Actor[]> {
   );
 }
 
-type Finish = {
-  map?: string;
-  normalMap?: string;
-  tile: number;
-  roughness: number;
-  metalness: number;
+type Finish = { map?: string; tile: number };
+/** Brick, slate, plaster and snow lie in one stack of pictures, so a whole house is drawn at once. */
+type Surfaces = {
+  readonly known: ReadonlyMap<string, { layer: number; tile: number }>;
+  readonly material: Material;
 };
-let finishes: Promise<Record<string, Finish>> | undefined;
-const materials = new Map<string, MeshStandardMaterial>();
-const pictures = new TextureLoader();
-/** Every model names its surfaces; the pictures of brick, slate and snow are loaded once for all. */
-function surface(name: string, finish: Finish): MeshStandardMaterial {
-  let made = materials.get(name);
-  if (!made) {
-    const picture = (file: string, color: boolean) => {
-      const texture = pictures.load(`${root}textures/${file}`);
-      texture.wrapS = texture.wrapT = RepeatWrapping;
-      texture.repeat.setScalar(finish.tile);
-      texture.anisotropy = 4;
-      if (color) texture.colorSpace = SRGBColorSpace;
-      return texture;
-    };
-    made = dress(
-      new MeshStandardMaterial({
-        map: picture(finish.map!, true),
-        color: lift,
-        ...(finish.normalMap ? { normalMap: picture(finish.normalMap, false) } : {}),
-        roughness: finish.roughness,
-        metalness: Math.min(0.4, finish.metalness),
-      }),
-    );
-    materials.set(name, made);
-  }
-  return made;
+const side = 512;
+let surfaces: Promise<Surfaces> | undefined;
+async function stack(): Promise<Surfaces> {
+  const response = await fetch(root + 'textures/materials.json');
+  const all = Object.entries(response.ok ? ((await response.json()) as Record<string, Finish>) : {})
+    .filter(([name, one]) => one.map && name !== 'glass')
+    .map(([name, one]) => ({ name, tile: one.tile, map: one.map! }));
+  const data = new Uint8Array(side * side * 4 * Math.max(1, all.length));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const pictures = await Promise.all(
+    all.map(({ map }) => new ImageLoader().loadAsync(`${root}textures/${map}`)),
+  );
+  pictures.forEach((picture, layer) => {
+    ctx.drawImage(picture, 0, 0, side, side);
+    data.set(ctx.getImageData(0, 0, side, side).data, layer * side * side * 4);
+  });
+  const texture = new DataArrayTexture(data, side, side, Math.max(1, all.length));
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  const material = dress(new MeshLambertMaterial(), {
+    painted: true,
+    uniforms: { stack: { value: texture } },
+    vertexHead: 'attribute vec3 skin; varying vec3 vSkin;',
+    vertex: 'vSkin = skin;',
+    head: 'uniform sampler2DArray stack; varying vec3 vSkin;',
+    // The workshop's colours are mixed for its own strong lights; the town's evening is softer.
+    coat: `vec3 picture = texture(stack, vec3(vSkin.xy, floor(vSkin.z + 0.5) - 1.0)).rgb;
+      if (vSkin.z > 0.5) coat.rgb = picture * (coat.a > 0.5 ? 1.6 : 1.4);`,
+  });
+  return { known: new Map(all.map(({ name, tile }, layer) => [name, { layer, tile }])), material };
 }
-/** The workshop's colours are mixed for its own strong lights; the town's evening is softer. */
-const lift = new Color(1.4, 1.4, 1.4);
-const pane = new MeshStandardMaterial({
-  color: '#9fb4c8',
-  transparent: true,
-  opacity: 0.16,
-  roughness: 0.12,
-  metalness: 0.2,
-  depthWrite: false,
-});
 function joined(parts: readonly Primitive[]): BufferGeometry {
   const merged = mergeGeometries(
     parts.map(({ mesh }) => {
@@ -334,8 +359,9 @@ function joined(parts: readonly Primitive[]): BufferGeometry {
 
 export type House = {
   readonly height: number;
-  far(): Part[];
-  /** The detailed one, loaded when somebody first comes close, and the blank board of its sign. */
+  low(): Part[];
+  /** The same house in fewer pieces for a street's distance, and in all of them for close by. */
+  mid(): Promise<Part[]>;
   near(): Promise<{ parts: Part[]; sign: BufferGeometry | undefined }>;
 };
 const houses = new Map<string, Promise<House | undefined>>();
@@ -345,22 +371,21 @@ export function house(name: string): Promise<House | undefined> {
     made = catalog().then(async (all): Promise<House | undefined> => {
       const found = all.get(name);
       if (!found) return undefined;
+      const plainly = async (file: string) =>
+        paint(
+          primitives((await loader.loadAsync(`${root}${found.dir}/${file}.glb`)).scene),
+          none,
+          true,
+        );
       try {
-        // From far a house is a bare shell with the detailed one baked onto it as a picture.
-        const [simple, map] = await Promise.all([
-          loader.loadAsync(`${root}${found.dir}/far.glb`),
-          pictures.loadAsync(`${root}${found.dir}/far_col.jpg`),
-        ]);
-        map.flipY = false;
-        map.colorSpace = SRGBColorSpace;
-        map.anisotropy = 4;
-        const far = paint(primitives(simple.scene), none, true, true);
-        const skin = dress(new MeshLambertMaterial({ map, color: lift }), { painted: true });
-        far.computeBoundingBox();
-        let near: Promise<{ parts: Part[]; sign: BufferGeometry | undefined }> | undefined;
+        const low = await plainly('low');
+        low.computeBoundingBox();
+        let mid: Promise<BufferGeometry> | undefined, near: ReturnType<typeof detail> | undefined;
         return {
-          height: far.boundingBox!.max.y,
-          far: () => [{ geometry: share(far), material: skin }],
+          height: low.boundingBox!.max.y,
+          low: () => [{ geometry: share(low), material: paintwork }],
+          mid: () =>
+            (mid ??= plainly('mid')).then((g) => [{ geometry: share(g), material: paintwork }]),
           near: () =>
             (near ??= detail(found.dir)).then(({ parts, sign }) => ({
               parts: parts.map((part) => ({ ...part, geometry: share(part.geometry) })),
@@ -376,25 +401,14 @@ export function house(name: string): Promise<House | undefined> {
   return made;
 }
 async function detail(dir: string) {
-  finishes ??= fetch(root + 'textures/materials.json').then(async (r) =>
-    r.ok ? ((await r.json()) as Record<string, Finish>) : {},
-  );
-  const [known, model] = await Promise.all([finishes, loader.loadAsync(`${root}${dir}/near.glb`)]);
+  surfaces ??= stack();
+  const [{ known, material }, model] = await Promise.all([
+    surfaces,
+    loader.loadAsync(`${root}${dir}/near.glb`),
+  ]);
   const all = primitives(model.scene);
   const sign = all.find(({ mesh }) => mesh.name === 'sign' || mesh.parent?.name === 'sign');
-  const groups = new Map<string, Primitive[]>();
-  const flat: Primitive[] = [];
-  for (const one of all) {
-    const { name } = one.material;
-    if (one === sign) continue;
-    if (name !== 'glass' && !(known[name]?.map && !name.startsWith('glow'))) flat.push(one);
-    else groups.set(name, [...(groups.get(name) ?? []), one]);
-  }
-  const parts: Part[] = [{ geometry: paint(flat, none, true), material: paintwork }];
-  for (const [name, list] of groups)
-    parts.push({
-      geometry: joined(list),
-      material: name === 'glass' ? pane : surface(name, known[name]!),
-    });
+  const body = all.filter((one) => one !== sign && one.material.name !== 'glass');
+  const parts: Part[] = [{ geometry: paint(body, none, true, known), material }];
   return { parts, sign: sign && joined([sign]) };
 }

@@ -40,6 +40,8 @@ type Extra = {
   /** Runs before the normal is used. */
   normal?: string;
   vertex?: string;
+  /** Changes `coat`, the colour and glow of the surface, before it is used. */
+  coat?: string;
   color?: string;
   uniforms?: Record<string, IUniform>;
 };
@@ -52,6 +54,7 @@ export function dress<T extends Material>(
     vertexHead = '',
     normal = '',
     vertex = '',
+    coat = '',
     color = '',
     uniforms = {},
   }: Extra & {
@@ -102,8 +105,10 @@ export function dress<T extends Material>(
         `#include <color_fragment>
         ${
           painted
-            ? `float window = smoothstep(0.02, 0.3, vPaint.a);
-               diffuseColor.rgb *= mix(vPaint.rgb, mix(vec3(0.05, 0.065, 0.09), vPaint.rgb * 0.5, vOn * 0.6 * lamps), window);`
+            ? `vec4 coat = vPaint;
+               ${coat}
+               float window = smoothstep(0.02, 0.3, coat.a);
+               diffuseColor.rgb *= mix(coat.rgb, mix(vec3(0.05, 0.065, 0.09), coat.rgb * 0.5, vOn * 0.6 * lamps), window);`
             : ''
         }
         ${color}
@@ -117,11 +122,11 @@ export function dress<T extends Material>(
         `#include <emissivemap_fragment>
         vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * exp(-max(0.0, vSpot.y - 2.0) * 0.2) * lamps;
         totalEmissiveRadiance += diffuseColor.rgb * spill;
-        ${painted ? `totalEmissiveRadiance += vPaint.rgb * mix(vec3(0.62), vPaint.rgb, 0.6) * vPaint.a * vOn * (0.12 + 1.5 * lamps);` : ''}`,
+        ${painted ? `totalEmissiveRadiance += coat.rgb * mix(vec3(0.62), coat.rgb, 0.6) * coat.a * vOn * (0.12 + 1.5 * lamps);` : ''}`,
       );
   };
   material.customProgramCacheKey = () =>
-    [painted, head, vertexHead, normal, vertex, color].join('|');
+    [painted, head, vertexHead, normal, vertex, coat, color].join('|');
   return material;
 }
 

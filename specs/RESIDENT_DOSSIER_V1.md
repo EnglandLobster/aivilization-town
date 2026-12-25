@@ -7,7 +7,7 @@
 
 2026-12-16 起所有档位默认走同一套参数化管线：接续对话 + 原地三级软压缩（`continuing-v1`，`residentAgent.ts` /
 `softCompaction.ts`）。阈值全部由配置/环境变量给出，不再写死 8k/16k，默认适配大上下文模型（1M 窗：1 级水位
-120k = 75% × compactTokens，2 级 `COMPACT_TOKENS` 160k，3 级硬上限 `HARD_LIMIT_TOKENS` 220k，保留近原样尾部
+75k = 75% × compactTokens，2 级 `COMPACT_TOKENS` 100k，3 级硬上限 `HARD_LIMIT_TOKENS` 130k，保留近原样尾部
 `TAIL_TOKENS` 12k；128k 窗部署例：上下文 128k、compact 80k、hard 110k）。1 级水位以下每个请求只追加（跨醒来的动态
 信息全部在末尾 user 消息），消息前缀逐字节稳定；请求到达水位时把较早的臃肿工具结果**一次批量**原地软压缩到低水位
 （`SOFT_COMPACT_LOW_TOKENS`，默认 50% × 软水位；字符阈值 `TOOL_SOFT_COMPACT_CHARS`，默认 260），之后继续只追加，
@@ -28,7 +28,7 @@
 - 选择：运行设置，不进世界状态。`AIVILIZATION_RESIDENT_PROMPT_POLICY=dossier-v1` 仅让旧档回放按有界档案走；档位文件
   （`--brain-tiers FILE`）仍可读旧档的 `"promptPolicies"`，但新镇默认 `continuing-v1`。
 - 阈值环境变量（前缀 `AIVILIZATION_RESIDENT_`）：`CONTEXT_WINDOW_TOKENS`（默认 1000000）、`COMPACT_TOKENS`
-  （默认 160000）、`HARD_LIMIT_TOKENS`（默认 220000）、`SOFT_COMPACT_TOKENS`（默认 75% × COMPACT_TOKENS）、
+  （默认 100000）、`HARD_LIMIT_TOKENS`（默认 130000）、`SOFT_COMPACT_TOKENS`（默认 75% × COMPACT_TOKENS）、
   `SOFT_COMPACT_LOW_TOKENS`（默认 50% × SOFT_COMPACT_TOKENS）、
   `TAIL_TOKENS`（默认 12000）、`TOOL_SOFT_COMPACT_CHARS`（默认 260）；约束为
   `compact < hard ≤ contextWindow`。`SOFT_COMPACT_TOKENS=0` 关闭 1 级历史工具结果改写（到 2 级前严格只追加）；

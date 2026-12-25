@@ -186,6 +186,9 @@ PLACE` 说明；无记忆钩子且有交接时附 `YOUR HANDOFF BEFORE THIS COMP
   `heldCalls`（按尾巴下标重映射）、人物卡投递状态与上次上下文保留，trace 记录
   `conversation.compaction = { reason, beforeMessages, beforeTokens, afterMessages, afterTokens, tailTokens,
 tailMessages, keptHeldCalls }`。
+- **本人写下的话跟着走**：折叠后和新开的对话，开头都带上本人用 `remember_note` 记下、尾巴里没有的话和没了结的打算
+  （`memory/ownNotes.ts`，约 1,500 token，新的优先）。签了的、欠着的由镇上的账补回来，口头谈定的只有这里有。三镇存档
+  85 段超过 10 万 token 的对话离线折叠：约定与欠账 489 条全在，记下的话 743 条，原来只留 54 条，现在 735 条。
 - **三级（硬上限与 overflow）**：达到 `hardLimitTokens` 当步安全收尾（v2 无 notebook 一步，v1 仍按需
   notebook）后原地压缩；压缩收尾请求失败、provider 报 context-overflow 或请求被拒时清掉 `compaction`
   并置 `compactNext: true`，下一醒按旧兜底重开新对话（保留已完成步与交接），单次超窗不崩、不丢已提交
@@ -193,7 +196,7 @@ tailMessages, keptHeldCalls }`。
   `compactTokens < hardLimitTokens ≤ contextWindowTokens`（`softCompactTokens` 可为 `0` 或 `≥ compactTokens`，
   此时 1 级在 2 级前关闭，仅硬上限紧急保底可压缩历史）。
 - **参数（`AIVILIZATION_RESIDENT_*` 环境变量 / driver 选项）**：`CONTEXT_WINDOW_TOKENS=1_000_000`、
-  `COMPACT_TOKENS=160_000`、`HARD_LIMIT_TOKENS=220_000`、`TAIL_TOKENS=12_000`、
+  `COMPACT_TOKENS=100_000`、`HARD_LIMIT_TOKENS=130_000`、`TAIL_TOKENS=12_000`、
   `SOFT_COMPACT_TOKENS` 缺省为 `floor(compactTokens × 0.75)`、`TOOL_SOFT_COMPACT_CHARS=260`；部署可
   按 128k/1M 窗自由配，不改代码。
 - **记忆适配器**：`memory/compactionHook.ts` 定义 `ResidentMemoryHook` 并由 `memoryHookFor(policy)` 注册

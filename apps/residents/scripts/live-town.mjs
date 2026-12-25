@@ -25,6 +25,7 @@
 //      "concurrency": 4, "share": 1, "contextWindowTokens": 131072, "compactTokens": 48000,
 //      "hardLimitTokens": 64000, "maxTotalTokens": 50000000, "tokensPerMinute": 2600000,
 //      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
+// A rented model with a large window: "compactTokens": 100000, "hardLimitTokens": 130000.
 // An address with several machines behind it names them: "machines": { "header": "x-backend",
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
 // `tokensPerMinute` (may be left out) is what it is asked for in any minute, cached tokens included:

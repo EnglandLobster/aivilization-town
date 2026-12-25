@@ -78,10 +78,10 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
   expect(describeResidentDriver(defaults)).toMatchObject({
     promptPolicy: 'continuing-v1',
     contextWindowTokens: 1_000_000,
-    compactTokens: 160_000,
-    hardLimitTokens: 220_000,
-    softCompactTokens: 120_000,
-    softCompactLowTokens: 60_000,
+    compactTokens: 100_000,
+    hardLimitTokens: 130_000,
+    softCompactTokens: 75_000,
+    softCompactLowTokens: 37_500,
     softCompactL1: 'on',
     tailTokens: 12_000,
     toolSoftCompactChars: 260,
@@ -122,14 +122,14 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     {
       ...base,
       AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '1000000',
-      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '160000',
-      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '220000',
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '100000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '130000',
     },
   );
   expect(describeResidentDriver(deployment1m)).toMatchObject({
     contextWindowTokens: 1_000_000,
-    compactTokens: 160_000,
-    hardLimitTokens: 220_000,
+    compactTokens: 100_000,
+    hardLimitTokens: 130_000,
     softCompactTokens: 120_000,
   });
   expect(() =>
@@ -138,8 +138,8 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
       {
         ...base,
         AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: '128000',
-        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '220000',
-        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '160000',
+        AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '130000',
+        AIVILIZATION_RESIDENT_COMPACT_TOKENS: '100000',
       },
     ),
   ).toThrow(/CONTEXT_WINDOW_TOKENS/u);

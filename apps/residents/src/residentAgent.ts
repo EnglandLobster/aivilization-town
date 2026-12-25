@@ -27,6 +27,7 @@ import {
   withAssociativeShown,
 } from './memory/associativeRecall';
 import { estimateTokens } from './brainInput/tokens';
+import { ownNotesText } from './memory/ownNotes';
 import { memoryHookFor, type ResidentMemoryHook } from './memory/compactionHook';
 import { createResidentMemorySession } from './memory/memorySession';
 import {
@@ -120,18 +121,15 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  */
 export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 /**
- * Prompt tokens at which a conversation is closed after the wake: the resident writes a handoff
- * and the next wake starts a new conversation. A conversation opens at about 15k tokens and a
- * wake adds about 6k, so this holds twenty-odd wakes; at 64,000 it held five or six, and the
- * resident lost their working memory that often. In the run of 2026-12-02 (a model with a
- * 1M-token window) wakes in conversations of 64k to 140k tokens made no more mistakes than
- * shorter ones, were no slower, and were served 96 to 98% from the cache. A model with a smaller
- * window needs lower values (AIVILIZATION_RESIDENT_COMPACT_TOKENS and ..._HARD_LIMIT_TOKENS); a
- * conversation that still outgrows its model is opened anew when the provider says so.
+ * Prompt tokens at which a conversation is folded: its opening is written anew from the town's
+ * records and the resident's memory, and the newest steps stay word for word. Every request carries
+ * the whole conversation, so the line is what a wake costs (the owner's choice for a rented model;
+ * a week of three towns averaged 117,000 tokens a request with no line in reach). A model with a
+ * smaller window needs lower values (`compactTokens` and `hardLimitTokens` of its backend).
  */
-export const DEFAULT_COMPACT_TOKENS = 160_000;
+export const DEFAULT_COMPACT_TOKENS = 100_000;
 /** Prompt tokens at which a single wake is closed at once, leaving room to reply. */
-export const DEFAULT_HARD_LIMIT_TOKENS = 220_000;
+export const DEFAULT_HARD_LIMIT_TOKENS = 130_000;
 /** The model window the default thresholds assume (1M-token models; smaller deployments lower all three). */
 export const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000;
 /** Near-verbatim conversation tail kept across an in-place compaction (level 2). */
@@ -210,7 +208,7 @@ export type ResidentAgentDriverOptions = {
   readonly directory: string;
   /** Verification task text; absent in free mode. */
   readonly task?: string;
-  /** Level-2 soft-compaction threshold in prompt tokens (default 160,000). */
+  /** Level-2 soft-compaction threshold in prompt tokens (default 100,000). */
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; a wake reaching it is closed safely at once (default 220,000). */
   readonly hardLimitTokens?: number;
@@ -325,6 +323,8 @@ function wakeStart(input: {
   readonly notes: readonly string[];
   readonly task: string | undefined;
   readonly memory: ResidentAgentMemory | undefined;
+  /** What the resident wrote down, for the opening of a new conversation. */
+  readonly notedDown: WorkingMemory | undefined;
   readonly system: string;
   /** The graph strategy's opening kind: a reopened conversation is a recovery. */
   readonly openingMode: Extract<ResidentBriefMode, 'opening' | 'recovery'>;
@@ -355,7 +355,9 @@ function wakeStart(input: {
         });
   const plain = { context, ...task, notes, ...(memory === undefined ? {} : { memory }) };
   const content =
-    brief?.text ??
+    (brief === undefined || continued !== undefined
+      ? brief?.text
+      : brief.text + ownNotesText(input.notedDown, [])) ??
     (continued === undefined
       ? residentAgentOpening(plain)
       : residentAgentWakeUpdate({ ...plain, ...changes }));
@@ -737,6 +739,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           context: renderContext,
           notes,
           task: options.task,
+          notedDown: memory,
           system,
           openingMode:
             quarantined !== undefined || overflowed !== undefined || interrupted !== undefined
@@ -840,7 +843,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                             sources: splitBriefSources,
                             ...(options.task === undefined ? {} : { task: options.task }),
                             notes,
-                          }).text
+                          }).text + ownNotesText(memory, history.slice(startIndex).concat(earlier))
                         : residentAgentOpening({
                             context: splitBaseContext,
                             ...(options.task === undefined ? {} : { task: options.task }),
@@ -1091,7 +1094,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             ...(options.task === undefined ? {} : { task: options.task }),
             notes,
           });
-          openingText = compactedBrief.text;
+          openingText = compactedBrief.text + ownNotesText(state, tailSelection.messages);
         } else {
           const compactedMemory: ResidentAgentMemory = {
             ...(state === undefined ? {} : { memory: state }),

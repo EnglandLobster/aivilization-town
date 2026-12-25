@@ -7,7 +7,6 @@ import {
   Scene,
   ShaderMaterial,
   Vector2,
-  Vector3,
   WebGLRenderTarget,
   type Camera,
   type Texture,
@@ -75,11 +74,6 @@ export class Lens {
     strength: { value: 0.3 },
     focus: { value: 0.5 },
     blur: { value: 0 },
-    /** 1 leaves colours as they are; strong ones give way first. */
-    vivid: { value: 1 },
-    /** The light of the place, day and night. */
-    air: { value: new Vector3(1, 1, 1) },
-    cool: { value: new Vector3(1, 1, 1) },
     time: { value: 0 },
   };
   private readonly develop = new ShaderMaterial({
@@ -87,23 +81,24 @@ export class Lens {
     depthTest: false,
     depthWrite: false,
     vertexShader,
-    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float part; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float vivid; uniform vec3 cool; uniform vec3 air; uniform float time; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float part; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float time; varying vec2 vUv;
       vec3 film(vec3 x){ x *= 0.72; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
       void main(){
         vec2 at = min(vUv * part, part - 0.0008);
-        float away = smoothstep(0.2, 0.62, abs(vUv.y - focus)) * blur;
+        float away = smoothstep(0.26, 0.7, abs(vUv.y - focus)) * blur;
         vec3 c = mix(texture2D(map, at).rgb, texture2D(soft, at).rgb, away);
         c += max(vec3(0.0), texture2D(bloom, at).rgb - 0.1) * strength;
-        c *= exposure * air;
-        float grey = dot(c, vec3(0.25, 0.6, 0.15));
-        c = mix(c * cool, c, smoothstep(0.05, 0.85, grey));
-        c = film(c);
+        c = film(c * exposure);
+        // Shadows stay open: what lies in them is lifted towards the colour of the sky, black is never reached.
+        float dark = 1.0 - smoothstep(0.0, 0.34, dot(c, vec3(0.3, 0.59, 0.11)));
+        c += dark * dark * vec3(0.012, 0.0125, 0.02);
+        // Loud paint gives way a little, so that no wall shouts over its street.
         float most = max(c.r, max(c.g, c.b)), strong = (most - min(c.r, min(c.g, c.b))) / max(0.001, most);
-        c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, vivid - max(0.0, 1.05 - vivid) * 2.2 * smoothstep(0.35, 0.95, strong));
+        c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.06 - 0.16 * smoothstep(0.5, 0.95, strong));
         float corner = dot(vUv - 0.5, vUv - 0.5);
-        c *= 1.0 - corner * 0.62;
+        c *= 1.0 - corner * 0.2;
         c = pow(c, vec3(1.0 / 2.2));
-        c += (fract(sin(dot(gl_FragCoord.xy + time, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;
+        c += (fract(sin(dot(gl_FragCoord.xy + time, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(c, 1.0); }`,
   });
   constructor(private readonly renderer: WebGLRenderer) {

@@ -1,6 +1,6 @@
 import { Color, type BufferGeometry } from 'three';
 import { lies, type Lamp } from './light';
-import { themes } from './theme';
+import { snowy, themes } from './theme';
 import { crossings, isMain, openWater, waterline, profile, type TownPlan } from './plan';
 import { Sculpt } from './sculpt';
 import { mix, stream, within, type Box, type Line, type P } from './shape';
@@ -33,11 +33,11 @@ const coats = [
 });
 
 /** A fir a metre high. `plain` is the one for woods seen from far above. */
-export function spruce(kind: number, plain = false): BufferGeometry {
+export function spruce(kind: number, plain = false, white = true): BufferGeometry {
   const s = new Sculpt();
   if (plain) {
     s.lathe('#1f4a38', 0, 0.05, 0, 0.26, 0, 0.62, 5, {}, kind);
-    s.lathe('#46685e', 0, 0.36, 0, 0.17, 0, 0.6, 5, {}, kind + 0.6);
+    s.lathe(white ? '#46685e' : '#2c5a3f', 0, 0.36, 0, 0.17, 0, 0.6, 5, {}, kind + 0.6);
     return s.build();
   }
   const tiers = 3 + (kind % 2);
@@ -46,11 +46,11 @@ export function spruce(kind: number, plain = false): BufferGeometry {
     const r = 0.25 - (0.17 * i) / tiers + (kind === 2 ? 0.05 : 0),
       y = 0.12 + (0.62 * i) / tiers;
     s.lathe(i % 2 ? '#21503c' : '#1b4334', 0, y, 0, r, 0, 0.4, 7, {}, i + kind);
-    s.lathe('#dbe6f4', 0.01, y + 0.085, 0, r * 0.8, 0, 0.325, 7, {}, i + kind + 0.4);
+    if (white) s.lathe('#dbe6f4', 0.01, y + 0.085, 0, r * 0.8, 0, 0.325, 7, {}, i + kind + 0.4);
   }
   return s.build();
 }
-export function bareTree(): BufferGeometry {
+export function bareTree(white: boolean): BufferGeometry {
   const s = new Sculpt();
   const bark = '#5b483d';
   s.lathe(bark, 0, 0, 0, 0.16, 0.1, 2.6, 6);
@@ -59,7 +59,7 @@ export function bareTree(): BufferGeometry {
       lean = 0.5 + (i % 3) * 0.2;
     s.at(0, 1.9 + i * 0.16, 0, a, lean);
     s.lathe(bark, 0, 0, 0, 0.07, 0.025, 1.9, 4);
-    s.box(snow, 0, 0.5, -0.07, 0.07, 1.2, 0.05);
+    if (white) s.box(snow, 0, 0.5, -0.07, 0.07, 1.2, 0.05);
     s.lathe(i % 3 ? '#ffd58c' : '#ff9a52', 0, 1.2, 0, 0.07, 0.04, 0.14, 4, { glow: 0.9 });
     s.lathe('#ffd58c', 0, 1.85, 0, 0.08, 0.04, 0.16, 4, { glow: 0.9 });
   }
@@ -74,7 +74,7 @@ export function garland(
   colors: readonly string[],
 ): BufferGeometry {
   if (kind === 'lanterns') {
-    // Paper lanterns on a line, close enough to touch the snow off them.
+    // Paper lanterns on a line, close to one another.
     const s = new Sculpt();
     const n = Math.round(width / 1.7);
     for (let i = 0; i <= n; i++) {
@@ -137,7 +137,7 @@ const woods = (x: number, z: number) =>
   0.24 * Math.sin(x * 0.0113 + 1.7 * Math.sin(z * 0.0071 + 0.6)) +
   0.2 * Math.sin(z * 0.0137 + 1.3 * Math.sin(x * 0.0093 + 2.1)) +
   0.06 * Math.sin((x + z) * 0.041);
-/** Corners of the fields: the inverse of what the snow's shader does. */
+/** Corners of the fields: the inverse of what the shader of the ground does. */
 const fieldPoint = (u: number, v: number): P => {
   const x = u * 74,
     z = v * 52;
@@ -195,7 +195,7 @@ export function furnish(
         const id = theme.furniture[roll]!;
         put(id, { x: q.x, z: q.z, angle: inward, dye: coats[(roll * 3) % coats.length]! });
       }
-      if (walk && street.kind !== 'canal' && rand() < theme.drift.share) {
+      if (walk && street.kind !== 'canal' && theme.drift && rand() < theme.drift.share) {
         const q = street.line.sample(s + 2, side * (road / 2 + 0.2));
         put(theme.drift.piece, {
           x: q.x,
@@ -400,8 +400,6 @@ export function furnish(
   if (park) {
     put('street-props/ice_rink', { x: park.x, z: park.z, angle: park.angle });
     put('street-props/statue', { ...within(park, park.w * 0.36, park.d * 0.3), angle: 0 });
-    for (const x of [-0.3, 0.27, 0.4])
-      put('street-props/snowman', { ...within(park, park.w * x, park.d * 0.38), angle: x * 4 });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const p = within(park, Math.sin(a) * park.w * 0.31, Math.cos(a) * park.d * 0.31);
@@ -555,9 +553,10 @@ export function furnish(
   return { things, lines, garlands, trees, waterside, bare, wild, wilds, parked, spill, steam };
 }
 
-/** Fields under snow, quarries and pits: how the land around the town is used. */
+/** Fields, quarries and pits: how the land around the town is used. */
 export function landwork(plan: TownPlan): BufferGeometry {
-  const s = new Sculpt();
+  const s = new Sculpt(),
+    white = snowy(plan.character.style);
   for (const { kind, box } of plan.lands) {
     s.at(box.x, lies(box.x, box.z), box.z, box.angle);
     const { w, d } = box;
@@ -607,7 +606,7 @@ export function landwork(plan: TownPlan): BufferGeometry {
           r = 3 + rand() * 4;
         if (!free(x, z, r * 2 + 1)) continue;
         s.lathe(earth, x, 0, z, r, r * 0.12, r * 0.85, 9);
-        s.lathe(snow, x, r * 0.42, z, r * 0.6, r * 0.14, r * 0.47, 9, {}, 0.2);
+        if (white) s.lathe(snow, x, r * 0.42, z, r * 0.6, r * 0.14, r * 0.47, 9, {}, 0.2);
       }
     }
   }
@@ -621,7 +620,7 @@ export function landwork(plan: TownPlan): BufferGeometry {
       const p = street.line.sample(t + 1);
       s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
       s.box('#8f8f92', 0, 0, 0, median, 0.22, 2.04);
-      s.box('#e9eff8', 0, 0.22, 0, median - 0.6, 0.12, 2.04);
+      s.box(white ? '#e9eff8' : '#6d6b45', 0, 0.22, 0, median - 0.6, 0.12, 2.04);
     }
   }
   if (plan.park) {
@@ -637,7 +636,7 @@ export function landwork(plan: TownPlan): BufferGeometry {
         color,
       );
     ring(park.w * 0.36, park.d * 0.36, 0.04, '#8b8a8c');
-    ring(park.w * 0.29, park.d * 0.29, 0.07, '#eef3fb');
+    ring(park.w * 0.29, park.d * 0.29, 0.07, '#cfe0e8');
   }
   return s.build();
 }
@@ -646,9 +645,9 @@ export function landwork(plan: TownPlan): BufferGeometry {
 export function leafy(kind: number): BufferGeometry {
   const s = new Sculpt();
   const [dark, light] = [
-    ['#2f4a2c', '#5d7354'],
-    ['#33492f', '#667a5c'],
-    ['#5d5a3c', '#8b8a72'],
+    ['#3a5038', '#5c7050'],
+    ['#414f39', '#6b7857'],
+    ['#6a604a', '#8f8264'],
   ][kind % 3]!;
   s.lathe('#4b3b2f', 0, 0, 0, 0.035, 0.03, 0.4, 4);
   s.lathe(dark!, 0, 0.25, 0, 0.16, 0.33, 0.25, 6, {}, kind);

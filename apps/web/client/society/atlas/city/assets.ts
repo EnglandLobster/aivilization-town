@@ -33,6 +33,14 @@ import { dress, paintwork } from './light';
 import { seed } from './shape';
 import type { Part } from './stock';
 
+/** Every model was made for the snow. Where none lies, what is snow or ice on it is left out. */
+export const season = { snow: true };
+const wintry = /^(?:snow(?:$|_)|icicle|ice(?:$|_))/iu;
+const kept = (parts: readonly Primitive[], snow: boolean) =>
+  snow
+    ? parts
+    : parts.filter(({ material }) => !wintry.test(material.name) || material.name === 'Ice_Rink');
+
 /** The models delivered so far. What has none is not drawn. */
 const root = '/models/';
 const loader = new GLTFLoader();
@@ -111,6 +119,7 @@ function paint(
       if (most > 0) tone.multiplyScalar(1 / most);
       else tone.copy(material.color);
     } else tone.copy(decks[material.name] ?? material.color);
+    if (/^(?:foliage_|bamboo)/u.test(material.name)) dull(tone);
     const picture = lit ? (material.emissiveMap ?? material.map) : null;
     const stained = picture ? pixels(picture) : undefined,
       on = g.getAttribute('uv');
@@ -206,6 +215,11 @@ function share(geometry: BufferGeometry): BufferGeometry {
 }
 /** Bridges are paved like the street that comes to them. */
 const decks: Record<string, Color> = { cn_deck: new Color(0.27, 0.285, 0.29) };
+/** Evergreens in the twelfth month are greyer than their models. */
+function dull(leaf: Color) {
+  const grey = 0.3 * leaf.r + 0.59 * leaf.g + 0.11 * leaf.b;
+  leaf.lerp(new Color(grey * 1.1, grey, grey * 0.72), 0.5).multiplyScalar(0.82);
+}
 const dyed = new Set(['paint', 'cloth_a']);
 const none = new Set<string>();
 export type Pair = { readonly near: BufferGeometry; readonly far: BufferGeometry };
@@ -213,7 +227,8 @@ const shapes = new Map<string, Promise<Pair | undefined>>();
 /** A single thing of a pack, `street-props/bench`, from near and from far. */
 export function thing(piece: string, tint = true): Promise<Pair | undefined> {
   const [pack, id] = piece.split('/') as [string, string];
-  const key = piece;
+  const { snow } = season;
+  const key = piece + (snow ? '' : '/dry');
   let made = shapes.get(key);
   if (!made) {
     made = catalog().then(async (all) => {
@@ -224,8 +239,8 @@ export function thing(piece: string, tint = true): Promise<Pair | undefined> {
           ['near', 'far'].map((way) => loader.loadAsync(`${root}${found.dir}/${id}.${way}.glb`)),
         );
         return {
-          near: paint(primitives(near!.scene), tint ? dyed : none, false),
-          far: paint(primitives(far!.scene), tint ? dyed : none, false),
+          near: paint(kept(primitives(near!.scene), snow), tint ? dyed : none, false),
+          far: paint(kept(primitives(far!.scene), snow), tint ? dyed : none, false),
         };
       } catch {
         return undefined;
@@ -388,28 +403,34 @@ export type House = {
 };
 const houses = new Map<string, Promise<House | undefined>>();
 function house(name: string): Promise<House | undefined> {
-  let made = houses.get(name);
+  const { snow } = season,
+    key = name + (snow ? '' : '/dry');
+  let made = houses.get(key);
   if (!made) {
     made = catalog().then(async (all): Promise<House | undefined> => {
       const found = all.get(name);
       if (!found) return undefined;
+      // Seen from further off, tiles under snow were left away. Where none lies there is a set with them.
+      const dry = snow ? '' : '-dry';
       const plainly = async (file: string) =>
         paint(
-          primitives((await loader.loadAsync(`${root}${found.dir}/${file}.glb`)).scene),
+          kept(primitives((await loader.loadAsync(`${root}${found.dir}/${file}.glb`)).scene), snow),
           none,
           true,
         );
       try {
-        const low = await plainly('low');
+        const low = await plainly('low' + dry);
         low.computeBoundingBox();
         let mid: Promise<BufferGeometry> | undefined, near: ReturnType<typeof detail> | undefined;
         return {
           height: low.boundingBox!.max.y,
           low: () => [{ geometry: share(low), material: paintwork }],
           mid: () =>
-            (mid ??= plainly('mid')).then((g) => [{ geometry: share(g), material: paintwork }]),
+            (mid ??= plainly('mid' + dry)).then((g) => [
+              { geometry: share(g), material: paintwork },
+            ]),
           near: () =>
-            (near ??= detail(found.dir)).then(({ parts, sign }) => ({
+            (near ??= detail(found.dir, snow)).then(({ parts, sign }) => ({
               parts: parts.map((part) => ({ ...part, geometry: share(part.geometry) })),
               sign,
             })),
@@ -418,26 +439,24 @@ function house(name: string): Promise<House | undefined> {
         return undefined;
       }
     });
-    houses.set(name, made);
+    houses.set(key, made);
   }
   return made;
 }
 export const modelOf = (one: Building, variant: number): Promise<House | undefined> =>
   house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
-async function detail(dir: string) {
-  // On these roofs the snow is a film over the tiles, which the light lays on them.
-  const thin = /\/cn-[^/]*$/u.test(dir);
+async function detail(dir: string, snowy: boolean) {
   surfaces ??= stack();
   const [{ known, material }, model, snow] = await Promise.all([
     surfaces,
     loader.loadAsync(`${root}${dir}/near.glb`),
     // The model's own snow lies in steps; this is the same snow with soft edges.
-    thin ? undefined : loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined),
+    snowy ? loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined) : undefined,
   ]);
-  const all = primitives(model.scene);
+  const all = kept(primitives(model.scene), snowy);
   const sign = all.find(({ mesh }) => mesh.name === 'sign' || mesh.parent?.name === 'sign');
   const stepped = ({ mesh, material: { name } }: Primitive) =>
-    (thin || snow) &&
+    snow &&
     name === 'snow' &&
     !/^Proto_/u.test(mesh.name) &&
     !/^Proto_/u.test(mesh.parent?.name ?? '');

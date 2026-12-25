@@ -2,6 +2,7 @@ import type { BufferGeometry } from 'three';
 import { Rolling } from './figures';
 import { lies } from './light';
 import type { TownPlan } from './plan';
+import { snowy } from './theme';
 import { Sculpt } from './sculpt';
 import type { Line, P } from './shape';
 import type { View } from './stock';
@@ -14,7 +15,8 @@ export function railworks(
 ): BufferGeometry | undefined {
   if (!plan.rail) return undefined;
   const { line, stop } = plan.rail;
-  const s = new Sculpt();
+  const s = new Sculpt(),
+    beside = snowy(plan.character.style) ? '#e6edf7' : '#8d8468';
   const lay = (from: number, to: number, step: number, put: (l: number) => void) => {
     for (let t = from; t < to; t += step) {
       const p = line.sample(t + step / 2);
@@ -25,7 +27,7 @@ export function railworks(
   lay(0, line.length, 8, (l) => {
     s.box('#77726f', 0, 0, 0, 3.8, 0.2, l);
     for (const side of [-1, 1]) {
-      s.box('#e6edf7', side * 2.2, 0, 0, 0.9, 0.14, l);
+      s.box(beside, side * 2.2, 0, 0, 0.9, 0.14, l);
       s.box('#5c6470', side * 0.75, 0.3, 0, 0.12, 0.16, l);
     }
   });
@@ -36,7 +38,7 @@ export function railworks(
   lay(stop - 34, stop + 34, 4, (l) => {
     s.box('#a7a5a3', -3.4, 0, 0, 3, 0.95, l);
     s.box('#e6c667', -2.1, 0.95, 0, 0.25, 0.02, l);
-    s.box('#e6edf7', -4.4, 0.95, 0, 0.9, 0.06, l);
+    s.box(beside, -4.4, 0.95, 0, 0.9, 0.06, l);
   });
   lay(stop - 32, stop + 32, 16, () => {
     s.box('#232b33', -4.2, 0.95, 0, 0.12, 3.4, 0.12);

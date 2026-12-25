@@ -209,8 +209,6 @@ export type Character = {
   readonly landmarks: readonly (string | readonly [id: string, across: number, down: number])[];
   readonly hills: number;
   readonly forest: number;
-  /** Multiplies the light of day and night. */
-  readonly air: readonly [number, number, number];
 };
 const none = { down: [], across: [] };
 const characters: Record<string, Character> = {
@@ -288,7 +286,6 @@ const characters: Record<string, Character> = {
     ],
     hills: 0.35,
     forest: 0.4,
-    air: [1.03, 1, 0.96],
   },
   // The water town: low, white and black, narrow streets and canals between the river and the fields.
   hewan: {
@@ -342,7 +339,6 @@ const characters: Record<string, Character> = {
     ],
     hills: 0.4,
     forest: 0.55,
-    air: [0.97, 1.0, 1.0],
   },
   // The town in the snow: it climbs in terraces along a stream, up to its inn and shrine.
   lingkou: {
@@ -404,7 +400,6 @@ const characters: Record<string, Character> = {
     ],
     hills: 2.1,
     forest: 1.9,
-    air: [0.96, 0.99, 1.05],
   },
 };
 

@@ -139,7 +139,10 @@ export function winterScene(
       const { role } = lot.building;
       if (role === 'landmark') return 0.25 + 0.7 * Math.max(evening, work * 0.6);
       const { awake } = themes[style()];
-      return Math.min(0.92, 0.06 + (0.24 + 0.42 * n) * evening * awake + 0.1 * work);
+      return Math.min(
+        0.92,
+        0.06 + 0.14 * (1 - work) * awake + (0.24 + 0.42 * n) * evening * awake + 0.1 * work,
+      );
     });
   }
 

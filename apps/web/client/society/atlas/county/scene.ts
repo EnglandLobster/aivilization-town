@@ -8,7 +8,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { CountyAtlas } from '@aivilization/observability';
-import { modelOf } from '../city/assets';
+import { modelOf, season } from '../city/assets';
 import { building } from '../city/buildings';
 import { spruce, type Stand } from '../city/dressing';
 import { shared } from '../city/light';
@@ -69,6 +69,7 @@ async function settlements(): Promise<Scatter[]> {
   }
   const made = await Promise.all(
     [...stands].map(async ([kind, list]) => {
+      season.snow = kind.startsWith('jp-');
       const model = await modelOf(building(kind), 0);
       return model && new Scatter(list, [{ parts: model.low() }]);
     }),
@@ -76,10 +77,41 @@ async function settlements(): Promise<Scatter[]> {
   return made.filter((one) => one !== undefined);
 }
 
+/** Snow lies in the hills round the town up there; down in the valley it is a dry winter. */
+const uphill = (p: Point) => {
+  const t = towns.get('lingkou')!;
+  return Math.hypot(p.x - t.x, p.y - t.y) < 215;
+};
 function valley(roads: CountyAtlas['roads']) {
   const s = new Sculpt();
-  s.at(500, -26, depth(350)).box('#dbe6f5', 0, 0, 0, 1330, 26, 1210);
+  s.at(500, -26, depth(350)).box('#8b8a60', 0, 0, 0, 1330, 26, 1210);
   const rand = stream('valley');
+  const hill = towns.get('lingkou')!;
+  s.at(hill.x, 0, depth(hill.y)).lathe('#e2eaf6', 0, 0, 0, 205, 200, 0.4, 44);
+  // Its edge is frayed, and fields lie about the valley.
+  for (let i = 0; i < 46; i++) {
+    const a = rand() * Math.PI * 2,
+      far = 170 + rand() * 62,
+      r = 14 + rand() * 30;
+    const y = hill.y + Math.cos(a) * far * tilt;
+    if (hill.x + Math.sin(a) * far + r > river(y)) continue;
+    s.at(hill.x + Math.sin(a) * far, 0, depth(hill.y) + Math.cos(a) * far);
+    s.lathe('#e2eaf6', 0, 0, 0, r, r * 0.9, 0.5, 14);
+  }
+  for (let i = 0; i < 90; i++) {
+    const p = { x: rand() * 1150 - 80, y: rand() * 820 - 60 };
+    if (uphill(p)) continue;
+    s.at(p.x, 0, depth(p.y), 0.4 + (rand() - 0.5) * 0.3);
+    s.box(
+      ['#a29a63', '#7c8a50', '#94804f', '#6f7f4a'][i % 4]!,
+      0,
+      0,
+      0,
+      40 + rand() * 50,
+      0.3,
+      30 + rand() * 40,
+    );
+  }
   const strip = (p: Point, q: Point, w: number, h: number, color: string) => {
     const dx = q.x - p.x,
       dz = depth(q.y - p.y);
@@ -87,11 +119,11 @@ function valley(roads: CountyAtlas['roads']) {
     s.box(color, 0, 0, 0, w, h, Math.hypot(dx, dz) + 2);
   };
   for (const t of towns.values())
-    s.at(t.x, 0, depth(t.y)).lathe('#eef3fb', 0, 0, 0, 122, 112, 3, 40);
+    s.at(t.x, 0, depth(t.y)).lathe(uphill(t) ? '#eef3fb' : '#b5ab8d', 0, 0, 0, 122, 112, 3, 40);
   for (let y = -60; y < 760; y += 8) {
     const p = { x: river(y), y },
       q = { x: river(y + 8), y: y + 8 };
-    strip(p, q, 74, 0.7, '#f4f8ff');
+    strip(p, q, 74, 0.7, uphill(p) ? '#f4f8ff' : '#a8a178');
     strip(p, q, 62, 1.1, '#2d6f8f');
     strip(p, q, 44, 1.5, '#1d5676');
   }
@@ -103,7 +135,7 @@ function valley(roads: CountyAtlas['roads']) {
         q = point((i + 1) / 44);
       path.push(p);
       const bridge = Math.abs(river(p.y) - p.x) < 44;
-      strip(p, q, bridge ? 27 : 23, 2.6, bridge ? '#8f8a82' : '#eef3fb');
+      strip(p, q, bridge ? 27 : 23, 2.6, bridge ? '#8f8a82' : uphill(p) ? '#eef3fb' : '#b0a789');
       strip(p, q, 16, 3.2, '#3c475c');
       if (i % 3) continue;
       const lamp = point(i / 44, i % 2 ? 11 : -11);
@@ -111,7 +143,7 @@ function valley(roads: CountyAtlas['roads']) {
       s.lathe('#ffd58c', 0, 11, 0, 1.9, 1.2, 3, 6, { glow: 1 });
     }
   }
-  const trees: Stand[][] = [[], [], []];
+  const trees: Stand[][] = [[], [], [], [], [], []];
   for (let i = 0; i < 2600; i++) {
     const x = rand() * 1200 - 100,
       y = rand() * 860 - 70;
@@ -139,14 +171,19 @@ function valley(roads: CountyAtlas['roads']) {
           twist,
         );
       s.at(x, -4, depth(y));
-      slope('#7f93b3', 0, 0.34, 0);
+      slope(uphill({ x, y }) ? '#7f93b3' : '#7d8466', 0, 0.34, 0);
       slope('#e6eefa', 0.34, 0.76, 1.5);
     } else if (Math.sin(x * 0.025) + Math.cos(y * 0.047) + rand() * 1.3 > 0.35)
-      trees[i % 3]!.push({ x, z: depth(y), angle: rand() * 6, size: 15 + rand() * 19 });
+      trees[(i % 3) + (uphill({ x, y }) ? 0 : 3)]!.push({
+        x,
+        z: depth(y),
+        angle: rand() * 6,
+        size: 15 + rand() * 19,
+      });
   }
   return [
     new Scatter([{ x: 0, z: 0, angle: 0 }], [plain(s.build())]),
-    ...trees.map((list, i) => new Scatter(list, [plain(spruce(i))])),
+    ...trees.map((list, i) => new Scatter(list, [plain(spruce(i % 3, false, i < 3))])),
   ];
 }
 
@@ -158,11 +195,11 @@ export function countyScene(canvas: HTMLCanvasElement, roads: CountyAtlas['roads
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   const scene = new Scene();
-  scene.background = new Color('#8fa3c9');
+  scene.background = new Color('#b3b7c9');
   const camera = new OrthographicCamera(-500, 500, 350, -350, 1, 3300);
   camera.position.set(500, 1200, depth(350) + 900);
   camera.lookAt(500, 0, depth(350));
-  const light = new DirectionalLight('#ffb98a', 2.4);
+  const light = new DirectionalLight('#ffd0a0', 3);
   light.position.set(-250, 620, 820);
   light.target.position.set(500, 0, depth(350));
   light.castShadow = true;

@@ -14,7 +14,19 @@ export type Show = {
   /** People walk round it at this distance. */
   readonly room?: number;
 };
+/** The light of an hour: the sun or the moon, the sky that lights the shadows, what the ground throws back. */
+type Hour = {
+  readonly sun: string;
+  readonly power: number;
+  readonly sky: string;
+  readonly fill: number;
+  readonly bounce: string;
+  readonly haze: string;
+};
 export type Theme = {
+  readonly hours: Record<'day' | 'dusk' | 'night', Hour>;
+  /** Coming down into the streets at night the eye gets used to the lamps: the dark deepens between these scales. */
+  readonly hush: { readonly from: number; readonly to: number; readonly deep: number };
   readonly lamps: { readonly main: Piece; readonly lane: Piece };
   /** The colour of the light of lamps and shops on the ground. */
   readonly glow: readonly [number, number, number];
@@ -27,14 +39,14 @@ export type Theme = {
   readonly lines: string | undefined;
   /** At the kerb between two lamps, named as often as they are to be met. */
   readonly furniture: readonly Piece[];
-  /** Pushed aside from the carriageway, and how much of the kerb it takes. */
-  readonly drift: { readonly piece: Piece; readonly share: number; readonly size: number };
+  /** Snow pushed aside from the carriageway, and how much of the kerb it takes. */
+  readonly drift?: { readonly piece: Piece; readonly share: number; readonly size: number };
   readonly signals: boolean;
   /** Cars at the kerb, as a share of what the streets have room for. */
   readonly parked: number;
-  /** Thin snow on the roofs, see `shared.dust`. */
-  readonly dust: number;
   readonly wash: number;
+  /** See `shared.cream`. */
+  readonly cream: number;
   readonly mist: number;
   /** How much drives, beside a European town, and what: shares that add up to one. */
   readonly traffic: number;
@@ -69,16 +81,18 @@ export type Theme = {
     readonly farms: readonly string[];
   };
   readonly ground: {
-    /** Old slabs between the houses instead of snow and grass, 0 or 1. */
+    /** How much of the yards between the houses is laid with old slabs, 0 to 1. */
     readonly paved: number;
     /** 0 asphalt with its markings, 1 old stone slabs. */
     readonly slab: number;
     /** Roads of trodden snow, 0 or 1. */
     readonly packed: number;
-    /** How much of the open ground lies under snow, and how high it is banked. */
+    /** How high the snow lies and is banked; 0 where none falls: grass, bare trees and tiles show. */
     readonly cover: number;
     readonly fields: number;
     readonly earth: readonly [number, number, number];
+    /** Winter grass, where no snow lies. */
+    readonly grass: readonly [number, number, number];
     readonly ice: number;
     readonly water: readonly [number, number, number];
   };
@@ -96,8 +110,35 @@ const stalls = (pieces: readonly Piece[]): Show[] =>
 const cars = ['vehicles/car-sedan', 'vehicles/car-hatch', 'vehicles/car-coupe'];
 export const themes: Record<Style, Theme> = {
   eu: {
+    hush: { from: 8, to: 17, deep: 0.5 },
+    hours: {
+      day: {
+        sun: '#ffd08c',
+        power: 5.6,
+        sky: '#b8caf6',
+        fill: 2.3,
+        bounce: '#e6c9aa',
+        haze: '#e3e6ee',
+      },
+      dusk: {
+        sun: '#ffa76c',
+        power: 3.6,
+        sky: '#a79cd6',
+        fill: 2.2,
+        bounce: '#b58468',
+        haze: '#c3a3b0',
+      },
+      night: {
+        sun: '#ccd2f0',
+        power: 1.45,
+        sky: '#97a0c6',
+        fill: 2.35,
+        bounce: '#c98a52',
+        haze: '#454a74',
+      },
+    },
     lamps: { main: 'street-props/lamp_double', lane: 'street-props/lamp_classic' },
-    glow: [1.5, 0.78, 0.3],
+    glow: [1.85, 0.94, 0.34],
     garland: 'lights',
     garlandColors: ['#ffd27a', '#ff5a3c', '#ffd27a', '#66e08d'],
     awake: 1,
@@ -114,12 +155,11 @@ export const themes: Record<Style, Theme> = {
       'street-props/fire_hydrant',
       'street-props/parking_sign',
     ],
-    drift: { piece: 'street-props/snow_pile', share: 0.3, size: 0.6 },
     signals: true,
     parked: 1,
-    dust: 0,
     wash: 0,
-    mist: 0.25,
+    cream: 0.8,
+    mist: 0.06,
     traffic: 1,
     mix: { car: 0.5, wagon: 0.16, van: 0.1, truck: 0.06, bus: 0.05, bike: 0.13 },
     boats: 90,
@@ -139,10 +179,10 @@ export const themes: Record<Style, Theme> = {
       { piece: 'street-props/bench', x: 8, z: 7, turn: Math.PI },
     ],
     shrubs: [
-      'nature/shrub_snow_ball',
       'nature/shrub_berry',
       'nature/shrub_evergreen',
-      'nature/grass_snow',
+      'nature/shrub_evergreen',
+      'nature/hedge_snow',
       'nature/veggie_bed',
     ],
     banks: ['nature/reeds', 'nature/reeds', 'nature/rock_cluster'],
@@ -191,7 +231,6 @@ export const themes: Record<Style, Theme> = {
           'vehicles-2/garbage-truck',
           'vehicles-2/fire-truck',
           'vehicles-2/cement-mixer',
-          'vehicles-2/snowplow-truck',
           'vehicles-2/fuel-tanker',
           'vehicles-2/horse-carriage',
         ],
@@ -217,17 +256,45 @@ export const themes: Record<Style, Theme> = {
       farms: ['sheep', 'sheep', 'sheep', 'cow', 'horse', 'goose'],
     },
     ground: {
-      paved: 0,
+      paved: 0.5,
       slab: 0,
       packed: 0,
-      cover: 1,
+      cover: 0,
       fields: 1,
-      earth: [0.4, 0.34, 0.31],
-      ice: 1,
-      water: [0.05, 0.14, 0.2],
+      earth: [0.27, 0.2, 0.13],
+      grass: [0.215, 0.21, 0.105],
+      ice: 0,
+      water: [0.07, 0.2, 0.27],
     },
   },
   cn: {
+    hush: { from: 2.6, to: 6.4, deep: 0.46 },
+    hours: {
+      day: {
+        sun: '#ffd49a',
+        power: 5.4,
+        sky: '#b9d0f0',
+        fill: 2.1,
+        bounce: '#e6cdb4',
+        haze: '#e6e9ea',
+      },
+      dusk: {
+        sun: '#ffad7c',
+        power: 3.4,
+        sky: '#a5a2cc',
+        fill: 2.3,
+        bounce: '#bd7f68',
+        haze: '#bfa5aa',
+      },
+      night: {
+        sun: '#ccd6ea',
+        power: 1.3,
+        sky: '#94a3c6',
+        fill: 2.0,
+        bounce: '#b0744a',
+        haze: '#474c68',
+      },
+    },
     lamps: { main: 'props-cn/lantern_pole', lane: 'props-cn/lamp_bluestone' },
     glow: [1.55, 0.62, 0.24],
     garland: 'lanterns',
@@ -244,12 +311,11 @@ export const themes: Record<Style, Theme> = {
       'props-cn/lantern_pole',
       'props-cn/taihu_rock',
     ],
-    drift: { piece: 'street-props/snow_pile', share: 0.05, size: 0.35 },
     signals: false,
     parked: 0.3,
-    dust: 0.2,
     wash: 1,
-    mist: 0.42,
+    cream: 0,
+    mist: 0.12,
     traffic: 0.45,
     mix: { car: 0.16, wagon: 0.04, van: 0.24, truck: 0.04, bus: 0.02, bike: 0.5 },
     boats: 34,
@@ -279,6 +345,8 @@ export const themes: Record<Style, Theme> = {
       'nature/veggie_bed',
       'props-cn/bamboo_grove',
       'props-cn-2/plum_blossom_snow',
+      'props-cn/wintersweet',
+      'props-cn/wintersweet',
     ],
     banks: ['nature/reeds'],
     boat: 'props-cn/boat_wupeng',
@@ -323,17 +391,45 @@ export const themes: Record<Style, Theme> = {
       farms: ['chicken', 'chicken', 'goose', 'duck', 'cow'],
     },
     ground: {
-      paved: 1,
+      paved: 0.62,
       slab: 1,
       packed: 0,
-      cover: 0.6,
+      cover: 0,
       fields: 1,
-      earth: [0.2, 0.24, 0.13],
+      earth: [0.17, 0.225, 0.09],
+      grass: [0.2, 0.22, 0.105],
       ice: 0,
-      water: [0.05, 0.15, 0.14],
+      water: [0.07, 0.24, 0.21],
     },
   },
   jp: {
+    hush: { from: 8, to: 17, deep: 0.45 },
+    hours: {
+      day: {
+        sun: '#ffd9a0',
+        power: 4.0,
+        sky: '#a9c6fc',
+        fill: 1.75,
+        bounce: '#d8cdc4',
+        haze: '#e4ecf8',
+      },
+      dusk: {
+        sun: '#ffb088',
+        power: 3.2,
+        sky: '#9aa0de',
+        fill: 2.0,
+        bounce: '#b08a80',
+        haze: '#b9a8c6',
+      },
+      night: {
+        sun: '#c4d4fa',
+        power: 1.2,
+        sky: '#8198d8',
+        fill: 1.4,
+        bounce: '#9a765c',
+        haze: '#42527f',
+      },
+    },
     lamps: { main: 'props-jp/wood_street_lamp', lane: 'props-jp/stone_lantern' },
     glow: [1.6, 0.86, 0.36],
     garland: 'lanterns',
@@ -354,8 +450,8 @@ export const themes: Record<Style, Theme> = {
     drift: { piece: 'props-jp/snow_wall_6m', share: 0.95, size: 0.8 },
     signals: false,
     parked: 0.45,
-    dust: 0,
     wash: 0,
+    cream: 0,
     mist: 0.4,
     traffic: 0.5,
     mix: { car: 0.42, wagon: 0.12, van: 0.28, truck: 0.1, bus: 0.04, bike: 0.04 },
@@ -428,8 +524,12 @@ export const themes: Record<Style, Theme> = {
       cover: 1.35,
       fields: 0.15,
       earth: [0.5, 0.52, 0.56],
+      grass: [0.25, 0.25, 0.13],
       ice: 0.25,
       water: [0.04, 0.13, 0.17],
     },
   },
 };
+
+/** Only the town in the hills has snow; the others lie in the same winter under a clear sky. */
+export const snowy = (style: Style): boolean => themes[style].ground.cover > 0;

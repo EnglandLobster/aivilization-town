@@ -36,8 +36,8 @@ export const shared = {
   shadeMap: { value: null as Texture | null },
   area: { value: new Vector4(-1, -1, 1, 1) },
   levelMap: { value: null as Texture | null },
-  /** Thin snow that lies on roofs and lets their tiles show, 0 where models bring their own. */
-  dust: { value: 0 },
+  /** Pink, green and blue fronts drawn towards the cream of their neighbours, 0 to 1. */
+  cream: { value: 0 },
   /** Lime-washed walls and dark tiles, 0 or 1. */
   wash: { value: 0 },
   mirrorMap: { value: null as Texture | null },
@@ -127,7 +127,7 @@ export function dress<T extends Material>(
         '#include <common>',
         `#include <common>
         varying vec3 vSpot; varying vec3 vFace;
-        uniform float lamps; uniform float time; uniform sampler2D spillMap; uniform sampler2D shadeMap; uniform sampler2D levelMap; uniform float dust; uniform float wash; uniform vec4 area;
+        uniform float lamps; uniform float time; uniform sampler2D spillMap; uniform sampler2D shadeMap; uniform sampler2D levelMap; uniform float wash; uniform float cream; uniform vec4 area;
         ${painted ? 'varying vec4 vPaint; varying float vOn;' : ''}
         float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -144,13 +144,26 @@ export function dress<T extends Material>(
             ? `vec4 coat = vPaint;
                ${coat}
                float window = smoothstep(0.02, 0.3, coat.a);
-               diffuseColor.rgb *= mix(coat.rgb, mix(vec3(0.05, 0.065, 0.09), coat.rgb * 0.5, vOn * 0.6 * lamps), window);`
+               diffuseColor.rgb *= mix(coat.rgb, mix(mix(vec3(0.2, 0.26, 0.34), vec3(0.075, 0.085, 0.125), lamps), coat.rgb * 0.5, vOn * 0.6 * lamps), window);`
             : ''
         }
         float above = vSpot.y - texture2D(levelMap, (vSpot.xz - area.xy) * area.zw).r;
         ${
           painted
             ? `float limed = 0.0;
+               if (cream > 0.0 && coat.a < 0.02) {
+                 vec3 c_ = diffuseColor.rgb; float most_ = max(c_.r, max(c_.g, c_.b)) + 0.001;
+                 float cool_ = smoothstep(0.0, 0.25, (max(c_.g, c_.b) - c_.r * 0.92) / most_);
+                 float rosy_ = smoothstep(0.0, 0.12, (c_.b - c_.g * 0.86) / most_) * step(c_.g, c_.r) * smoothstep(0.2, 0.4, c_.g);
+                 float front_ = 1.0 - smoothstep(0.35, 0.7, abs(normalize(face_).y));
+                 float green_ = cool_ * smoothstep(0.1, 0.3, (c_.g - c_.b) / most_ + 0.2) * smoothstep(0.05, 0.2, (c_.g - c_.r) / most_);
+                 // Above the shops only: awnings, stalls, cars and coats keep their colours.
+                 float calm_ = cream * smoothstep(3.2, 4.6, above) * max(front_ * max(cool_, rosy_), green_ * 0.6);
+                 diffuseColor.rgb = mix(c_, dot(c_, vec3(0.3, 0.59, 0.11)) * vec3(1.16, 1.0, 0.76), calm_);
+                 // Red tiles are burnt clay, from afar as from close by.
+                 float clay_ = step(0.0, normalize(face_).y) * (1.0 - front_) * smoothstep(3.0, 5.0, c_.r / (c_.g + 0.002)) * smoothstep(2.4, 3.2, above);
+                 diffuseColor.rgb = mix(diffuseColor.rgb, dot(c_, vec3(0.3, 0.59, 0.11)) * vec3(1.85, 0.78, 0.46), clay_ * 0.85);
+               }
                if (wash > 0.0 && coat.a < 0.02) {
                  float low_ = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), high_ = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
                  float wall_ = smoothstep(0.32, 0.55, low_) * (1.0 - smoothstep(0.3, 0.6, abs(normalize(face_).y)));
@@ -158,17 +171,7 @@ export function dress<T extends Material>(
                  limed = wall_ * wash;
                  // Whatever the plaster's tint, lime makes it nearly white.
                  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.95), limed * 0.75);
-                 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.27, 1.25, 1.19), wall_ * wash) * mix(1.0, 0.36, tile_ * wash);
-               }
-               if (dust > 0.0 && coat.a < 0.02) {
-                 vec3 up_ = normalize(face_);
-                 float lies_ = smoothstep(0.45, 0.8, up_.y) * smoothstep(1.7, 2.4, above);
-                 // Blown together in soft drifts, thin enough for the rows of tiles.
-                 float drift_ = noise2(vSpot.xz * 0.33) * 0.6 + noise2(vSpot.xz * 1.1 + 7.0) * 0.4;
-                 float rib_ = 0.5 + 0.5 * sin(dot(vSpot.xz, normalize(vec2(up_.z, -up_.x) + 1e-4)) * 24.0);
-                 rib_ = mix(rib_, 0.5, smoothstep(0.03, 0.14, fwidth(vSpot.x) + fwidth(vSpot.z)));
-                 float film_ = lies_ * smoothstep(0.62 - dust * 0.5, 0.95 - dust * 0.35, drift_ + 0.22 * rib_);
-                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.86), film_ * 0.82 * smoothstep(-0.25, 0.35, dot(up_.xz, vec2(0.75, -0.55))));
+                 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.27, 1.25, 1.19), wall_ * wash) * mix(1.0, mix(0.62, 1.35, lamps), tile_ * wash);
                }`
             : ''
         }
@@ -181,7 +184,7 @@ export function dress<T extends Material>(
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * exp(-max(0.0, above - 2.0) * 0.2) * lamps;
+        vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * lamps / (1.0 + 0.2 * max(0.0, above - 1.5));
         totalEmissiveRadiance += diffuseColor.rgb * spill;
         ${painted ? '// White walls throw the light of the lanes back and forth between them.\ntotalEmissiveRadiance += diffuseColor.rgb * limed * vec3(0.16, 0.13, 0.1) * lamps * exp(-max(0.0, above) * 0.07);' : ''}
         ${painted ? `totalEmissiveRadiance += coat.rgb * mix(vec3(0.62), coat.rgb, 0.6) * coat.a * vOn * (0.12 + 1.5 * lamps);` : ''}`,
@@ -276,10 +279,10 @@ export class GroundLight {
         depthWrite: false,
         transparent: true,
         vertexShader: `attribute vec3 tone; varying vec3 c; varying vec2 p; void main(){ c = tone; p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `varying vec3 c; varying vec2 p; void main(){ float d = dot(p, p); float f = max(0.0, 1.0 - d); gl_FragColor = vec4(c * f * f / (1.0 + 7.0 * d), 1.0); }`,
+        fragmentShader: `varying vec3 c; varying vec2 p; void main(){ float d = dot(p, p); float f = max(0.0, 1.0 - d); gl_FragColor = vec4(c * f * f / (1.0 + 4.0 * d), 1.0); }`,
       }),
       0x000000,
-      lamps.map((l) => ({ x: l.x, z: l.z, w: l.r * 2, d: l.r * 2, angle: 0, color: l.color })),
+      lamps.map((l) => ({ x: l.x, z: l.z, w: l.r * 2.5, d: l.r * 2.5, angle: 0, color: l.color })),
     );
   }
   shadow(renderer: WebGLRenderer, boxes: readonly Box[]) {

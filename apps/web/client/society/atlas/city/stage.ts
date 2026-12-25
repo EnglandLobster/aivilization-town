@@ -32,9 +32,9 @@ import {
 } from './dressing';
 import { Afloat } from './afloat';
 import { Garage, Herd, Marks, Troupe } from './figures';
-import { modelOf, thing, type House } from './assets';
+import { modelOf, season, thing, type House } from './assets';
 import { groundwork, riverworks, stonework, waterBoxes } from './ground';
-import { themes } from './theme';
+import { snowy, themes } from './theme';
 import { dress, GroundLight, lay, lies, shared, winterLight } from './light';
 import { crossings, profile, waterline, type Lot, type TownPlan } from './plan';
 import { Mirror } from './mirror';
@@ -42,7 +42,7 @@ import { Lens } from './post';
 import { railworks, Train } from './rail';
 import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
-import { local, seed, smooth, type P } from './shape';
+import { local, mix, seed, smooth, type P } from './shape';
 import { plain, pose, Scatter, type Part, type View } from './stock';
 import { Traffic } from './traffic';
 import { emptyLot } from './vacant';
@@ -102,7 +102,7 @@ export class Stage {
   private view: View = { x: 0, z: 0, r: 500, scale: 1 };
   private alive = true;
   private readonly mirror: Mirror | undefined;
-  private readonly snow = snowfall();
+  private readonly snow: ReturnType<typeof snowfall> | undefined;
   /** The colour of the steam over hot water. */
   private readonly steam: Vector3 | undefined;
   private haze: ReturnType<typeof smoke> | undefined;
@@ -148,8 +148,11 @@ export class Stage {
     // Before anything is put anywhere: all of it asks how high the ground lies.
     lay(plan.level);
     const theme = themes[plan.character.style];
-    shared.dust.value = theme.dust;
+    const white = snowy(plan.character.style);
+    season.snow = white;
+    if (white) this.snow = snowfall();
     shared.wash.value = theme.wash;
+    shared.cream.value = theme.cream;
     shared.mist.value = theme.mist;
     const { group, height } = groundwork(plan);
     scene.add(group);
@@ -180,8 +183,8 @@ export class Stage {
       this.deliver(piece, spans, 4);
     }
     const dressing = furnish(plan, height, stops);
-    this.stand(new Scatter(dressing.bare, [plain(bareTree())]));
-    this.stand(new Scatter(dressing.wild, [plain(bareTree())], true, 0));
+    this.stand(new Scatter(dressing.bare, [plain(bareTree(white))]));
+    this.stand(new Scatter(dressing.wild, [plain(bareTree(white))], true, 0));
     if (theme.lines)
       this.stand(new Scatter(dressing.lines, [plain(lanternLine(theme.lines))], false));
     for (const [w, list] of dressing.garlands)
@@ -189,7 +192,7 @@ export class Stage {
     // Each third of the trees is a kind of its own and is split again once the real ones are here.
     dressing.trees.forEach((list, i) => {
       const { kinds, leafy: round } = theme.trees[i]!;
-      const simple = (far: boolean) => (round ? leafy(i) : spruce(i, far));
+      const simple = (far: boolean) => (round ? leafy(i) : spruce(i, far, white));
       kinds.forEach(([piece, tall], k) => {
         const mine = list.filter((_, n) => n % kinds.length === k);
         const layer = this.stand(
@@ -252,7 +255,8 @@ export class Stage {
     this.crowd = new Crowd(plan);
     this.crowd.settle(theme.animals);
     scene.add(this.herd.group, this.afloat.pools.group);
-    scene.add(this.troupe.group, this.garage.group, this.snow.points);
+    scene.add(this.troupe.group, this.garage.group);
+    if (this.snow) scene.add(this.snow.points);
     // On a slope there is no one height of water to mirror things at.
     this.water = [
       ...(plan.river?.line.points ?? []),
@@ -261,7 +265,7 @@ export class Stage {
     if (!plan.character.climb && plan.river)
       this.mirror = new Mirror(waterline, [
         group,
-        this.snow.points,
+        ...(this.snow ? [this.snow.points] : []),
         this.troupe.group,
         this.garage.group,
         this.herd.group,
@@ -479,7 +483,7 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.lens.resize(w, h);
     this.mirror?.resize(w, h);
-    this.snow.uniforms.pixel.value = ratio * this.quality;
+    if (this.snow) this.snow.uniforms.pixel.value = ratio * this.quality;
   }
   /** Metres from the eye at which this much ground fills the view. */
   fit(w: number, d: number) {
@@ -579,34 +583,36 @@ export class Stage {
     const { hour, day, dusk, lamps } = winterLight(time);
     this.hour = hour;
     shared.lamps.value = lamps;
-    const blend = (night: string, noon: string, sunset: string, target: Color) =>
+    const { hours, hush } = themes[this.plan.character.style],
+      hushed = 1 - lamps * hush.deep * smooth(hush.from, hush.to, this.scale),
+      sunset = dusk * 0.85;
+    const color = (of: 'sun' | 'sky' | 'bounce' | 'haze', target: Color) =>
       target
-        .set(night)
-        .lerp(tone.set(noon), day)
-        .lerp(tone.set(sunset), dusk * 0.85);
-    blend('#a9bbe6', '#ffe6c8', '#ffb48a', this.sun.color);
-    this.sun.intensity = 0.7 + day * 3.1 + dusk * 0.7;
-    blend('#5b6da0', '#c3d0e6', '#8794c4', this.sky.color);
-    blend('#2c3148', '#a9a7ae', '#665f70', this.sky.groundColor);
-    this.sky.intensity = 0.95 + day * 0.95 + dusk * 0.12;
-    blend('#151d33', '#ccd3de', '#6c6d8d', this.fog.color);
-    this.fog.near = this.distance * (1.12 - day * 0.3) + 60 - day * 40;
-    this.fog.far = this.distance * (2.1 - day * 0.15) + 750 - day * 330;
+        .set(hours.night[of])
+        .lerp(tone.set(hours.day[of]), day)
+        .lerp(tone.set(hours.dusk[of]), sunset);
+    const amount = (of: 'power' | 'fill') =>
+      mix(mix(hours.night[of], hours.day[of], day), hours.dusk[of], sunset);
+    color('sun', this.sun.color);
+    this.sun.intensity = amount('power') * hushed;
+    color('sky', this.sky.color);
+    color('bounce', this.sky.groundColor);
+    this.sky.intensity = amount('fill') * hushed;
+    color('haze', this.fog.color);
+    this.fog.near = this.distance * 1.15 + 60;
+    this.fog.far = this.distance * 2.4 + 900;
     this.renderer.setClearColor(this.fog.color);
     const { look } = this.lens;
-    look.exposure.value = 1.18 - day * 0.26;
-    look.strength.value = 0.1 + lamps * 0.3;
-    look.cool.value.set(1 - lamps * 0.08, 1 - lamps * 0.01, 1 + lamps * 0.06);
-    look.air.value.set(...this.plan.character.air);
-    look.vivid.value = 1.12 - day * 0.2;
+    look.exposure.value = (1.12 - day * 0.17) * (0.55 + 0.45 * hushed);
+    look.strength.value = 0.08 + lamps * 0.24;
     look.focus.value = 1 - this.aim.y;
-    look.blur.value = 0.85 * smooth(420, 110, this.distance);
-    this.snow.uniforms.dim.value = 0.5 + day * 0.5;
+    look.blur.value = 0.4 * smooth(420, 110, this.distance);
+    if (this.snow) this.snow.uniforms.dim.value = 0.5 + day * 0.5;
     this.haze?.uniforms.tone.value.set(0.2 + day * 0.55, 0.23 + day * 0.55, 0.36 + day * 0.5);
     this.steam?.set(0.5 + day * 0.45, 0.52 + day * 0.43, 0.62 + day * 0.35);
     // Low in the south-west by day, high in the north-west by night.
     const at = this.spot
-      .set(-0.75 + dusk * -0.2, 0.62 + 0.35 * (1 - day), 0.55 - 0.9 * (1 - day))
+      .set(-0.75 + dusk * -0.2, 0.98 - dusk * 0.3, 0.55 - 0.9 * (1 - day))
       .normalize();
     const r = Math.min(widest, Math.max(46, this.distance * 0.62));
     const { shadowAt } = this;
@@ -726,12 +732,11 @@ export class Stage {
     if (this.scale > 5) this.crowd.drawBeasts(this.herd, view, step);
     this.afloat.draw(view, step, shared.time.value);
     for (const pools of [troupe, garage, marks, this.herd]) pools.end();
-    this.snow.uniforms.centre.value.set(
-      this.centre.x,
-      lies(this.centre.x, this.centre.z),
-      this.centre.z,
-    );
-    this.snow.uniforms.size.value = Math.min(260, this.distance * 0.75);
+    if (this.snow) {
+      const { centre, size: box } = this.snow.uniforms;
+      centre.value.set(this.centre.x, lies(this.centre.x, this.centre.z), this.centre.z);
+      box.value = Math.min(260, this.distance * 0.75);
+    }
     this.lens.look.time.value = shared.time.value % 10;
     // Reflections show once the view has come down to the streets.
     shared.mirrored.value = this.mirror ? smooth(5, 6.5, this.scale) : 0;
@@ -764,7 +769,7 @@ export class Stage {
           ? this.quality + 0.1
           : 0;
     if (!next) return;
-    this.snow.uniforms.pixel.value *= next / this.quality;
+    if (this.snow) this.snow.uniforms.pixel.value *= next / this.quality;
     this.quality = next;
     this.lens.use(next);
     this.quick = 0;
@@ -785,7 +790,7 @@ export class Stage {
     });
     this.alive = false;
     lay(undefined);
-    shared.dust.value = shared.wash.value = shared.mirrored.value = 0;
+    shared.wash.value = shared.cream.value = shared.mirrored.value = 0;
     this.mirror?.dispose();
     for (const pools of [this.troupe, this.garage, this.marks, this.herd, this.afloat.pools])
       pools.dispose();

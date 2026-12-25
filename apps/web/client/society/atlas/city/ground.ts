@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { dress, lies } from './light';
 import { crossings, openWater, profile, waterline, type Street, type TownPlan } from './plan';
-import { themes, type Theme } from './theme';
+import { snowy, themes, type Theme } from './theme';
 import { Sculpt } from './sculpt';
 
 import { mix, smooth, within, type Box, type Line, type P } from './shape';
@@ -219,7 +219,7 @@ const asphalt = ({ slab, cover, packed }: Ground) =>
         float u = vRoad.x, s = vRoad.y, len = vRoad.z, half_ = vRoad.w;
         float soft = fwidth(u) + 1e-4;
         float grain = noise2(vSpot.xz * 3.1), wide = noise2(vSpot.xz * 0.16);
-        vec3 tar = mix(vec3(0.085, 0.093, 0.11), vec3(0.125, 0.133, 0.15), wide) * (0.86 + 0.28 * grain);
+        vec3 tar = mix(vec3(0.1, 0.102, 0.112), vec3(0.145, 0.146, 0.155), wide) * (0.86 + 0.28 * grain);
         float edge = half_ - abs(u);
         float marks = 0.0; float slush = 0.0;
         if (vKind.x < 3.5) {
@@ -246,14 +246,14 @@ const asphalt = ({ slab, cover, packed }: Ground) =>
           }
         } else if (vKind.x < 4.5) {
           float track = exp(-pow((abs(abs(u) - 1.6) - 0.75) * 1.9, 2.0));
-          tar = mix(vec3(0.56, 0.61, 0.7), vec3(0.17, 0.15, 0.15), clamp(track + 0.45, 0.0, 1.0));
+          tar = mix(mix(vec3(0.3, 0.26, 0.17), vec3(0.56, 0.61, 0.7), min(1.0, cover)), vec3(0.17, 0.15, 0.13), clamp(track + 0.45, 0.0, 1.0));
           slush = 1.0 - smoothstep(0.1, 1.3, edge - noise2(vSpot.xz * 0.5));
         }
         // Old stone slabs laid across the street, worn and wet in the middle.
         vec2 q = vec2(u * 0.62 + 0.5 * mod(floor(s * 1.3), 2.0), s * 1.3), f = abs(fract(q) - 0.5);
         float fine = fwidth(q.y) + 0.02;
         float joint = smoothstep(0.45 - fine, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.2, 0.8, fine));
-        vec3 stone = mix(vec3(0.17, 0.19, 0.2), vec3(0.3, 0.32, 0.33), hash21(floor(q)) * (1.0 - smoothstep(0.3, 1.0, fine)) + 0.25 * wide);
+        vec3 stone = mix(vec3(0.17, 0.19, 0.185), vec3(0.33, 0.345, 0.325), hash21(floor(q)) * (1.0 - smoothstep(0.3, 1.0, fine)) + 0.25 * wide);
         stone *= (1.0 - 0.5 * joint) * (0.88 + 0.2 * grain);
         tar = mix(tar, stone, slab * step(vKind.x, 5.5) * (1.0 - step(3.5, vKind.x) * step(vKind.x, 4.5)));
         marks *= step(slab, 0.01);
@@ -279,7 +279,7 @@ const paving = ({ cover }: Ground) =>
         vec2 g = vSpot.xz * 1.15; g.x += 0.5 * mod(floor(g.y), 2.0);
         vec2 f = abs(fract(g) - 0.5); float soft = fwidth(g.x) + 0.02;
         float joint = smoothstep(0.46 - soft, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.15, 0.7, soft));
-        vec3 stone = mix(vec3(0.3, 0.31, 0.34), vec3(0.42, 0.42, 0.43), hash21(floor(g)) * (1.0 - smoothstep(0.2, 0.9, soft)) + 0.2);
+        vec3 stone = mix(vec3(0.37, 0.345, 0.32), vec3(0.51, 0.475, 0.43), hash21(floor(g)) * (1.0 - smoothstep(0.2, 0.9, soft)) + 0.2);
         stone *= 1.0 - joint * 0.45;
         float drift = smoothstep(0.42, 0.72, noise2(vSpot.xz * 0.33) * 0.7 + noise2(vSpot.xz * 1.9) * 0.3);
         stone = mix(stone, vec3(0.74, 0.8, 0.9), min(0.92, drift * cover * (vKind.x > 5.5 ? 0.35 : 0.72)));
@@ -289,16 +289,17 @@ const paving = ({ cover }: Ground) =>
     }),
     2,
   );
-const snowfield = (plan: TownPlan, { cover, fields, earth, paved }: Ground) =>
+const snowfield = (plan: TownPlan, { cover, fields, earth, grass, paved }: Ground) =>
   dress(new MeshLambertMaterial(), {
     uniforms: {
       cover: { value: cover },
       fields: { value: fields },
       paved: { value: paved },
       earth: { value: new Vector3(...earth) },
+      grass: { value: new Vector3(...grass) },
       town: { value: new Vector2(plan.core.w / 2 + 36, plan.core.d / 2 + 30) },
     },
-    head: `uniform vec2 town; uniform float cover; uniform float fields; uniform float paved; uniform vec3 earth;
+    head: `uniform vec2 town; uniform float cover; uniform float fields; uniform float paved; uniform vec3 earth; uniform vec3 grass;
       float woods(vec2 p){ return 0.5 + 0.24 * sin(p.x * 0.0113 + 1.7 * sin(p.y * 0.0071 + 0.6)) + 0.2 * sin(p.y * 0.0137 + 1.3 * sin(p.x * 0.0093 + 2.1)) + 0.06 * sin((p.x + p.y) * 0.041); }`,
     color: `
       vec2 at = vSpot.xz;
@@ -312,6 +313,12 @@ const snowfield = (plan: TownPlan, { cover, fields, earth, paved }: Ground) =>
       float ripple_ = noise2(vec2(at.x * 0.9 + at.y * 0.35, at.y * 0.34 - at.x * 0.1)) * 0.6 + noise2(at * 2.3) * 0.4;
       snowy *= 1.0 - near_ * 0.24 * (1.0 - smoothstep(0.2, 0.62, ripple_));
       snowy += near_ * 0.35 * step(0.9965, hash21(floor(at * 9.0)));
+      if (cover <= 0.0) {
+        // Winter grass: green where it is damp, straw where the frost has been, worn to earth here and there.
+        vec3 straw_ = mix(grass * 1.5, vec3(0.36, 0.3, 0.17), 0.7);
+        snowy = mix(grass, straw_, smoothstep(0.3, 0.85, big * 0.5 + mid * 0.35 + fine * 0.25)) * (0.82 + 0.3 * fine);
+        snowy *= 1.0 - near_ * 0.22 * noise2(at * 6.0);
+      }
       // Beyond the last gardens the country lies in fields: rows of stubble, ploughland, plain snow.
       float v0 = (-at.x * 0.34 + at.y * 0.94) / 52.0;
       vec2 cell = vec2(((at.x - 9.0 * sin(v0 * 1.9)) * 0.94 + at.y * 0.34) / 74.0, v0);
@@ -319,26 +326,23 @@ const snowfield = (plan: TownPlan, { cover, fields, earth, paved }: Ground) =>
       float kind = hash21(id + 3.7), wide = fwidth(cell.y * 26.0);
       float rows = 0.5 + 0.5 * sin((kind > 0.5 ? cell.x * 37.0 : cell.y * 26.0) * 6.283);
       rows = mix(rows, 0.5, smoothstep(0.25, 0.9, wide));
-      vec3 crop = kind > 0.72 ? vec3(0.5, 0.41, 0.28) : kind > 0.42 ? earth : snowy * vec3(0.93, 0.96, 1.0);
+      vec3 crop = kind > 0.72 ? vec3(0.5, 0.41, 0.28) : kind > 0.42 ? earth : snowy * 0.95;
       float bare_ = kind > 0.42 ? 0.2 + 0.5 * rows * smoothstep(0.25, 0.65, noise2(at * 0.06) + 0.25) : 0.6;
       vec2 rim_ = min(in_, 1.0 - in_) * vec2(74.0, 52.0);
       float margin_ = smoothstep(1.0, 4.0, min(rim_.x, rim_.y));
       float open_ = (1.0 - smoothstep(0.46, 0.56, woods(at))) * smoothstep(0.0, 30.0, max(abs(at.x) - town.x, abs(at.y) - town.y)) * (1.0 - smoothstep(14.0, 30.0, above)) * fields;
-      // Where little snow fell, grass and earth show through it in patches.
-      float thin = smoothstep(cover - 0.25, cover + 0.35, noise2(at * 0.09) * 0.65 + noise2(at * 0.6) * 0.35) * (1.0 - step(1.0, cover));
-      snowy = mix(snowy, mix(earth, earth * vec3(1.5, 1.4, 1.2), fine), thin * 0.85);
-      // Between the houses lie lanes and yards of old slabs with thin snow in the joints.
-      float inner_ = paved * (1.0 - smoothstep(-22.0, -8.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
+      // Between the houses lie lanes and yards of old slabs with moss in the joints.
+      float inner_ = step(0.01, paved) * (1.0 - smoothstep(-22.0, -8.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
       if (inner_ > 0.0) {
         vec2 g = at * vec2(1.5, 0.85); g.x += 0.5 * mod(floor(g.y), 2.0);
         vec2 f = abs(fract(g) - 0.5); float soft = fwidth(g.x) + 0.02;
         float joint = smoothstep(0.45 - soft, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.2, 0.8, soft));
-        vec3 slab = mix(vec3(0.27, 0.29, 0.3), vec3(0.42, 0.44, 0.44), hash21(floor(g)) * (1.0 - smoothstep(0.3, 1.0, soft)) + 0.2 * mid);
-        slab = mix(slab * (1.0 - 0.35 * joint), vec3(0.78, 0.83, 0.9), smoothstep(0.5, 0.75, mid * 0.6 + fine * 0.4) * 0.7);
-        snowy = mix(snowy, slab, inner_);
+        vec3 slab = mix(vec3(0.27, 0.275, 0.26), vec3(0.42, 0.42, 0.39), hash21(floor(g)) * (1.0 - smoothstep(0.3, 1.0, soft)) + 0.2 * mid);
+        slab = mix(slab * (1.0 - 0.35 * joint), grass * 0.8, smoothstep(0.55, 0.8, mid * 0.6 + fine * 0.4) * 0.55);
+        snowy = mix(snowy, slab, inner_ * smoothstep(-0.08, 0.08, paved * 1.2 - noise2(at * 0.055)));
       }
       vec3 land = mix(snowy, crop, bare_ * margin_ * open_);
-      land = mix(land, vec3(0.42, 0.48, 0.52), smoothstep(0.5, 0.66, woods(at)) * 0.35 * smoothstep(0.0, 40.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
+      land = mix(land, cover > 0.0 ? vec3(0.42, 0.48, 0.52) : grass * 0.62, smoothstep(0.5, 0.66, woods(at)) * 0.35 * smoothstep(0.0, 40.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
       float steep = 1.0 - smoothstep(0.72, 0.93, normalize(vFace).y);
       diffuseColor.rgb = mix(land, vec3(0.23, 0.25, 0.31), steep * 0.75);`,
   });
@@ -526,7 +530,7 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
       const top = open ? -0.25 : built ? 0.35 : 0.1;
       s.box(built ? '#7f8087' : '#8d98a8', 0, -2.6, 0, l + 0.4, 2.6 + top, 0.9);
       if (open) continue;
-      s.box('#e9f0fa', 0, top, 0, l + 0.4, 0.14, 1);
+      s.box(snowy(plan.character.style) ? '#e9f0fa' : '#aba79e', 0, top, 0, l + 0.4, 0.14, 1);
       if (!built || plan.character.quays) continue;
       for (const x of [-l / 3, 0, l / 3]) s.box('#2b3138', x, 0.4, -side * 0.1, 0.1, 1, 0.1);
       s.box('#2b3138', 0, 1.35, -side * 0.1, l + 0.1, 0.09, 0.09);
@@ -563,7 +567,15 @@ export function stonework(plan: TownPlan): BufferGeometry | undefined {
       s.at(p.x, lies(p.x, p.z), p.z, Math.atan2(p.tx, p.tz));
       s.box('#84878a', 0, -2.2, 0, half * 2, 2.15, 0.5);
       s.box('#a9acab', 0, 0, 0, half * 2 + 1, 0.75, 0.34);
-      s.box('#eef3fb', 0, 0.75, 0, half * 2 + 1, 0.1, 0.42);
+      s.box(
+        snowy(plan.character.style) ? '#eef3fb' : '#bab8b0',
+        0,
+        0.75,
+        0,
+        half * 2 + 1,
+        0.1,
+        0.42,
+      );
       for (const x of [-half - 0.4, 0, half + 0.4]) s.box('#8d9091', x, 0, 0, 0.42, 1.05, 0.46);
     }
   }

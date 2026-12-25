@@ -54,6 +54,8 @@ export type TownPlan = {
   readonly park: Box | undefined;
   readonly lands: readonly Land[];
   readonly river: { readonly line: Line; readonly width: number } | undefined;
+  /** The railway behind the station, and how far along it trains stop. Scenery. */
+  readonly rail: { readonly line: Line; readonly stop: number } | undefined;
   readonly core: { readonly w: number; readonly d: number };
   readonly ground: Ground;
   /** Where a point of the record stands in the drawn town. */
@@ -84,6 +86,10 @@ const characters: Record<string, Character> = {
       'fire-station',
       'parking',
       'chapel',
+      'hospital-big',
+      'school-hall',
+      'depot',
+      'kiosk-cafe',
     ],
   },
   hewan: {
@@ -99,13 +105,27 @@ const characters: Record<string, Character> = {
       'parking',
       'library',
       'police',
+      'factory-a',
+      'factory-b',
+      'depot',
+      'kiosk-cafe',
     ],
   },
   lingkou: {
     tall: 0.5,
     hills: 1.25,
     forest: 1.2,
-    landmarks: ['church', 'water-tower', 'chapel', 'fire-station', 'library', 'railway-station'],
+    landmarks: [
+      'church',
+      'water-tower',
+      'chapel',
+      'fire-station',
+      'library',
+      'railway-station',
+      'mountain-lodge',
+      'windmill',
+      'school-hall',
+    ],
   },
 };
 
@@ -577,6 +597,23 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
   };
   const places = new Map<string, Lot>(),
     parcels = new Map<string, Lot>();
+  // The station keeps to the outer side of the northern street, with room for the rails behind it.
+  const station = building('railway-station');
+  if (character.landmarks.includes('railway-station')) {
+    const goal = at(mix(net.xStops[0]!, net.xStops.at(-1)!, 0.3), net.zStops[0]!);
+    let best: { box: Box; far: number } | undefined;
+    for (const street of streets) {
+      if (street.kind === 'rural' || street.line.nearest(goal).distance > 160) continue;
+      for (let s = 0; s < street.line.length; s += 3)
+        for (const side of [1, -1]) {
+          const box = beside(street, s, side, station.w, station.d);
+          if (!box || Math.cos(box.angle) < 0.8 || box.z > goal.z) continue;
+          const far = Math.hypot(box.x - goal.x, box.z - goal.z);
+          if (!best || far < best.far) best = { box, far };
+        }
+    }
+    if (best) settle('decor:station', station, best.box);
+  }
   for (const place of map.places) {
     const id = 'place:' + place.locationId;
     if (place.x === undefined || place.y === undefined || taken.has(id)) continue;
@@ -651,6 +688,26 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
             };
     const box = nearest(goal, one, 40);
     if (box) decor(one, box);
+  }
+
+  // The railway passes north of everything that stands along the northern street.
+  let rail: TownPlan['rail'];
+  const halt = lots.find((l) => l.building === station);
+  if (halt) {
+    const reach = town1.x - town0.x;
+    const beside = lots.filter((l) => Math.abs(l.x) < reach / 2 + 60 && l.z > halt.z - 40);
+    const z = Math.min(...beside.map((l) => l.z - Math.hypot(l.w, l.d) / 2)) - 4;
+    const points: P[] = [];
+    for (let x = -1250; x <= 1250; x += 10) {
+      const away = smooth(reach / 2 + 40, 1100, Math.abs(x));
+      points.push({ x, z: z - away * (45 + 40 * Math.sin(x / 260)) });
+    }
+    const line = new Line(points);
+    const wide = lots.some((l) => line.nearest(l).distance < 3 + Math.min(l.w, l.d) / 2);
+    if (!wide) {
+      rail = { line, stop: line.nearest(halt).s };
+      lay(line, 13);
+    }
   }
 
   const pool = (role: Building['role']) => buildings.filter((one) => one.role === role);
@@ -784,6 +841,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     park,
     lands,
     river,
+    rail,
     core: { w: town1.x - town0.x, d: town1.z - town0.z },
     ground,
     at,

@@ -591,9 +591,18 @@ export function standIn(
       else for (let i = 0; i < 4; i++) s.box('#7c5230', (i - 1.5) * 5, 0, 4.5, 2.4, 0.5, 0.6);
     }
   } else if (
-    ['textile', 'cement', 'brickworks', 'warehouse', 'power', 'waterworks', 'transport'].includes(
-      id,
-    )
+    [
+      'factory-a',
+      'factory-b',
+      'depot',
+      'textile',
+      'cement',
+      'brickworks',
+      'warehouse',
+      'power',
+      'waterworks',
+      'transport',
+    ].includes(id)
   ) {
     const body: Style = {
       ...plain,
@@ -602,7 +611,12 @@ export function standIn(
       floors: Math.max(1, floors - 1),
       high: 3.8,
       wall: any(bricks),
-      kind: id === 'textile' || id === 'warehouse' ? 'saw' : id === 'power' ? 'flat' : 'gable',
+      kind:
+        id === 'textile' || id === 'warehouse' || id === 'factory-a'
+          ? 'saw'
+          : id === 'power'
+            ? 'flat'
+            : 'gable',
       roof: '#4d5560',
       sides: true,
       bay: 3,
@@ -687,7 +701,7 @@ export function standIn(
       stack(s, w * 0.37, -d * 0.25, 17);
       crates(s, w * 0.28, d * 0.12, 9, id === 'brickworks' ? '#a65a42' : '#9a6a3c', rand);
     }
-  } else if (['farm', 'barn', 'home-2', 'greenhouse'].includes(id)) {
+  } else if (['farm', 'farmhouse', 'barn', 'home-2', 'greenhouse'].includes(id)) {
     if (id === 'greenhouse') {
       s.box('#d6e6e4', 0, 0, 0, w - 1, 2, d - 1, { glow: 0.22 });
       s.gable('#e6f0f2', '#d6e6e4', 0, 2, 0, w - 1, 2.2, d - 1, 0.1);
@@ -706,20 +720,20 @@ export function standIn(
       back();
       if (id !== 'barn') {
         fence(s, w, d);
-        s.at(id === 'farm' ? w * 0.26 : -w * 0.2, 0, d * 0.2);
+        s.at(id.startsWith('farm') ? w * 0.26 : -w * 0.2, 0, d * 0.2);
         house(
           s,
           {
             ...plain,
-            w: id === 'farm' ? 9 : 7.5,
-            d: id === 'farm' ? 7.5 : 5.5,
+            w: id.startsWith('farm') ? 9 : 7.5,
+            d: id.startsWith('farm') ? 7.5 : 5.5,
             floors: 2,
             sides: true,
           },
           rand,
         );
         back();
-        if (id === 'farm') {
+        if (id.startsWith('farm')) {
           s.lathe('#b8bcc0', -w * 0.36, 0, -d * 0.1, 1.9, 1.9, 8, 12);
           s.lathe('#8c3230', -w * 0.36, 8, -d * 0.1, 2, 0, 1.9, 12);
           for (let i = 0; i < 5; i++)

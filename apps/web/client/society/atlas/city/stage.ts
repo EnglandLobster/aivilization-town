@@ -38,6 +38,7 @@ import { groundwork, riverworks } from './ground';
 import { dress, GroundLight, shared, winterLight } from './light';
 import type { Lot, TownPlan } from './plan';
 import { Lens } from './post';
+import { railworks, Train } from './rail';
 import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
 import { local, seed, smooth, type P } from './shape';
@@ -87,6 +88,7 @@ export class Stage {
   private houses: Row[] = [];
   private readonly names = new Map<string, string>();
   private readonly still: Scatter[] = [];
+  private readonly train: Train | undefined;
   private readonly troupe: Troupe;
   private readonly garage: Garage;
   private view: View = { x: 0, z: 0, r: 500, scale: 1 };
@@ -98,7 +100,8 @@ export class Stage {
   private width = 1;
   private height = 1;
   private quality = 1;
-  private slow = 0;
+  private watched = 0;
+  private frames = 0;
   private quick = 0;
   private hour = 12;
   private shadowAt = { x: 1e9, z: 0, r: 0, sun: new Vector3() };
@@ -135,6 +138,7 @@ export class Stage {
     for (const [geometry, cast] of [
       [works, true],
       [landwork(plan), false],
+      [railworks(plan, height), false],
     ] as const)
       if (geometry) this.stand(new Scatter(whole, [plain(geometry)], cast), true);
     const dressing = furnish(plan, height, stops);
@@ -205,6 +209,8 @@ export class Stage {
     this.ground.light(this.renderer, dressing.spill);
     this.ground.shadow(this.renderer, plan.lots);
 
+    this.train = plan.rail && new Train(plan.rail, height);
+    if (this.train) scene.add(this.train.pools.group);
     this.troupe = new Troupe(() => this.alive);
     this.garage = new Garage(() => this.alive);
     this.traffic = new Traffic(plan, this.garage);
@@ -517,7 +523,9 @@ export class Stage {
     this.illuminate(time);
     this.grow();
     const step = Math.min(dt, 0.1);
+    this.train?.step(step);
     this.traffic.step(step, this.hour, [
+      ...(this.train?.body() ?? []),
       ...this.crowd.crossing(),
       ...[...people.values()].filter((p) => !p.bus && p.walked > 0),
     ]);
@@ -571,6 +579,7 @@ export class Stage {
         dye: own ? gold : mint,
       });
     }
+    this.train?.draw(view, shared.lamps.value);
     this.traffic.draw(view, shared.lamps.value);
     if (this.scale > 1.1) this.crowd.draw(troupe, view);
     for (const pools of [troupe, garage, marks]) pools.end();
@@ -583,17 +592,21 @@ export class Stage {
   /** On a machine that cannot keep up, fewer pixels before fewer frames. */
   private adapt(dt: number) {
     if (dt > 0.5) return;
-    this.slow = dt > 1 / 45 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
-    this.quick = dt < 1 / 56 ? this.quick + dt : 0;
+    // Judged by the mean of some seconds: a single stall says nothing about the picture's size.
+    this.watched += dt;
+    this.frames++;
+    if (this.watched < 3) return;
+    const mean = this.watched / this.frames;
+    this.watched = this.frames = 0;
+    this.quick = mean < 1 / 57 ? this.quick + 1 : 0;
     const next =
-      this.slow > 1.2 && this.quality > 0.6
+      mean > 1 / 42 && this.quality > 0.7
         ? this.quality - 0.1
-        : this.quick > 25 && this.quality < 1
+        : this.quick >= 3 && this.quality < 1
           ? this.quality + 0.1
           : 0;
     if (!next) return;
     this.quality = next;
-    this.slow = 0;
     this.quick = 0;
     this.resize(this.width, this.height);
   }
@@ -613,6 +626,7 @@ export class Stage {
     });
     this.alive = false;
     for (const pools of [this.troupe, this.garage, this.marks]) pools.dispose();
+    this.train?.dispose();
     this.ground.dispose();
     this.lens.dispose();
     this.sun.shadow.dispose();

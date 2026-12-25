@@ -21,6 +21,7 @@ const wave = (x: number, z: number) =>
 /** Hills rise where nothing was built, streets and fields lie on the level. */
 export function relief(plan: TownPlan) {
   const rural = plan.streets.filter((s) => s.kind === 'rural').flatMap((s) => s.line.points);
+  if (plan.rail) rural.push(...plan.rail.line.points);
   const water = plan.river?.line.points ?? [];
   const cache = new Map<string, number>();
   return (x: number, z: number) => {

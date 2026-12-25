@@ -394,3 +394,52 @@ export class Marks extends Pools {
     this.set(0, pool, pool);
   }
 }
+
+/** A steam engine and its coaches. */
+export class Rolling extends Pools {
+  constructor(alive: () => boolean) {
+    super(6);
+    (['loco', 'coach'] as const).forEach((id, kind) => {
+      const pool = this.pool(rollingStock(id), vehicle);
+      this.set(kind, pool, pool);
+      void thing('train', id).then((pair) => {
+        if (pair && alive())
+          this.set(kind, this.pool(pair.near, vehicle), this.pool(pair.far, vehicle));
+      });
+    });
+  }
+}
+function rollingStock(id: 'loco' | 'coach'): BufferGeometry {
+  const s = new Sculpt();
+  const body = { tint: true };
+  if (id === 'coach') {
+    s.box('#1d2127', 0, 0.5, 0, 2.5, 0.5, 13);
+    s.box('#fff', 0, 1, 0, 2.8, 1.1, 13.1, body);
+    s.box('#efe3c8', 0, 2.1, 0, 2.8, 1.2, 13.1);
+    s.box('#3f4b57', 0, 3.3, 0, 2.9, 0.3, 13.2);
+    s.box(snow, 0, 3.6, 0, 2.5, 0.12, 13);
+    for (const side of [-1, 1])
+      for (let i = 0; i < 8; i++)
+        s.box('#ffd596', side * 1.38, 2.2, (i - 3.5) * 1.55, 0.08, 0.9, 1.1, { glow: 0.7 });
+  } else {
+    s.box('#1d2127', 0, 0.5, 0, 2.5, 0.6, 11);
+    s.at(0, 2.2, -0.5, 0, Math.PI / 2);
+    s.lathe('#24342f', 0, 0, 0, 1.1, 1.1, 5.8, 12);
+    s.at();
+    s.box('#fff', 0, 1.1, -2.2, 2.7, 2.7, 3, body);
+    s.box('#1d2127', 0, 3.8, -2.2, 3, 0.2, 3.5);
+    s.box(snow, 0, 4, -2.2, 2.7, 0.1, 3.2);
+    s.box('#1d2127', 0, 1.1, -4.6, 2.5, 1.5, 1.7);
+    s.lathe('#1d2127', 0, 3.2, 4.2, 0.28, 0.45, 1.2, 8);
+    s.lathe('#c98a1b', 0, 3.2, 2, 0.4, 0.2, 0.5, 8);
+    s.box('#fff4d2', 0, 2.9, 5.35, 0.45, 0.45, 0.1, { glow: 1 });
+    for (const side of [-1, 1])
+      s.box('#ffd596', side * 1.33, 2.5, -2.2, 0.08, 0.9, 1.4, { glow: 0.8 });
+  }
+  for (const z of id === 'coach' ? [-5, -3.8, 3.8, 5] : [-1, 0.9, 2.8, 4.4])
+    for (const side of [-1, 1]) {
+      s.at(side * 0.95, 0.42, z, 0, 0, (-side * Math.PI) / 2);
+      s.lathe('#8c2f2a', 0, 0, 0, 0.45, 0.45, 0.14, 10);
+    }
+  return s.build();
+}

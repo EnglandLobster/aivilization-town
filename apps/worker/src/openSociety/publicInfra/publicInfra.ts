@@ -32,6 +32,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { outsidePortOf } from '../outside';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -58,7 +59,7 @@ export type InfrastructureProjectView = {
   readonly estimatedImportSpendYuan: number | null;
   readonly procurementReady: boolean;
   readonly totalInvestedYuan: number;
-  /** Where one's own shop stands in it, for whoever spends the money. */
+  /** Where shops the spender has a part in stand against the others, for all to read. */
   readonly ownShop?: string;
   /** The call that starts it, for whoever may. */
   readonly investCommand?: string;
@@ -247,6 +248,7 @@ export function buildInfrastructureProjectsView(
 ): readonly InfrastructureProjectView[] {
   const infraState = readPublicInfraState(state.world);
   const mayPay = holdsPayOffice(state, actorId);
+  const spenderId = townRepresentativeOf(state.world) ?? actorId;
   return PUBLIC_INFRA_TARGET_IDS.map((targetId) => {
     const spec = PUBLIC_INFRA_SPECS[targetId];
     const tier = publicInfraTierOf(state.world, targetId);
@@ -255,7 +257,8 @@ export function buildInfrastructureProjectsView(
     const utilizationPct =
       currentCapacity > 0 ? round2(Math.min(100, (currentLoad / currentCapacity) * 100)) : 0;
     const materials = effectiveMaterialsForTown(state, manifest, spec);
-    const quote = estimateProcurement(state, manifest, actorId, materials);
+    // As whoever holds the purse would buy it, whoever reads.
+    const quote = estimateProcurement(state, manifest, spenderId, materials);
     const estimatedCostYuan = quote.ok ? toYuan(quote.totalSpendCents) : null;
     const commandTarget = `infra:${targetId}`;
     return {
@@ -278,7 +281,7 @@ export function buildInfrastructureProjectsView(
       estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
       procurementReady: quote.ok && tier < spec.maxTier,
       totalInvestedYuan: toYuan(infraState?.targets[targetId]?.totalInvestedCents ?? 0),
-      ...(mayPay && (quote.ok ? quote : quote.available).insiders.length > 0
+      ...((quote.ok ? quote : quote.available).insiders.length > 0
         ? { ownShop: insidersText(state.world, (quote.ok ? quote : quote.available).insiders) }
         : {}),
       // Only whoever holds the purse can start it.

@@ -714,14 +714,27 @@ const hireOf = (state: OpenSocietyState, firmId: string | undefined, workerId: s
 /** The shifts a stretch of wages was paid for, as a whole: what they earned and what of it is paid. */
 function shiftPay(
   state: OpenSocietyState,
-  firmId: string | undefined,
+  payerId: string,
   workerId: string,
   since: number,
   at: number,
 ): { readonly from: number; readonly earnedCents: number; readonly paidCents: number } | undefined {
-  const claims = Object.values(
-    state.world.enterprises[firmId ?? '']?.earnedPayroll?.claims ?? {},
-  ).filter((one) => one.actorId === workerId && one.startedAt <= at && one.settledAt >= since);
+  const { enterprises, publicLabor } = state.world;
+  const firmId = parseEnterprisePartyId(payerId);
+  const shifts =
+    firmId !== undefined
+      ? Object.values(enterprises[firmId]?.earnedPayroll?.claims ?? {})
+      : payerId === 'public'
+        ? // What is kept back for tax never comes to them.
+          Object.values(publicLabor?.process.sessions ?? {}).map((one) => ({
+            ...one,
+            earnedCents: one.earnedCents - one.withheldCents,
+            paidCents: one.paidCents - one.withheldCents,
+          }))
+        : [];
+  const claims = shifts.filter(
+    (one) => one.actorId === workerId && one.startedAt <= at && one.settledAt >= since,
+  );
   return claims.length === 0
     ? undefined
     : {
@@ -760,14 +773,14 @@ function paidText(
     const firmId = parseEnterprisePartyId(from);
     const hire = purpose === 'wages' ? hireOf(state, firmId, to) : undefined;
     const shift =
-      purpose === 'wages' ? shiftPay(state, firmId, to, result.since, result.at) : undefined;
+      purpose === 'wages' ? shiftPay(state, from, to, result.since, result.at) : undefined;
     // Wages come in parts: what one part was says nothing of whether the work is paid.
     return `${who(from)}付给${who(to)} ${yuan(cents)}${
       shift === undefined
         ? ''
         : `${shift.paidCents === cents ? '' : `，连同之前付过的一共 ${yuan(shift.paidCents)}`}；${clock(shift.from)} 起干的活共挣 ${yuan(shift.earnedCents)}，${
             shift.earnedCents > shift.paidCents
-              ? `还欠 ${yuan(shift.earnedCents - shift.paidCents)}，店里有钱会自动补上`
+              ? `还欠 ${yuan(shift.earnedCents - shift.paidCents)}，账上有钱会自动补上`
               : '已经付清'
           }`
     }${hire === undefined ? '' : `（约定 ${hire}）`}`;

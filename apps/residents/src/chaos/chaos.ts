@@ -29,6 +29,7 @@ import {
   type Fault,
   type Law,
   type Pursuit,
+  withoutASide,
 } from './laws';
 import {
   adultsIn,
@@ -222,6 +223,15 @@ class Living {
             when: this.time,
             told: `总数 ${supply} 分`,
             fact: `加起来 ${held} 分`,
+          });
+        for (const { what, id, gone } of withoutASide(state))
+          this.note({
+            law: 'sides',
+            key: `${what}：有一边已经不在了`,
+            who: gone,
+            when: this.time,
+            told: id,
+            fact: `${done.kind === 'act' ? callText(done.call) : done.kind} 以后，${gone} 没有了，${id} 还在`,
           });
       }
     return answer;

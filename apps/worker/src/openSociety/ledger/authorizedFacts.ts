@@ -432,6 +432,7 @@ const OBLIGATION_CHANGE_LABELS: Readonly<Record<string, string>> = {
   discharged: '已解除',
   extended: '已展期',
   assigned: '已转让',
+  passed: '跟着房子转给了新房东',
   reduced: '已还一部分，还剩这些',
 };
 
@@ -455,7 +456,12 @@ function addHistoryFacts(
     const otherPartyId = viewerProposed ? entry.counterpartyIds[0]! : entry.proposerId;
     const peerId = residentPeerOf(state, manifest, viewerId, otherPartyId);
     const otherName = peerId === undefined ? otherPartyId : displayNameOf(state, manifest, peerId);
-    const label = entry.change === 'signed' ? '有人签了，还没签齐' : AGREEMENT_LABELS[entry.change];
+    const label =
+      entry.change === 'signed'
+        ? '有人签了，还没签齐'
+        : entry.change === 'passed'
+          ? '房子换了主人，租约跟着过去，条件不变'
+          : AGREEMENT_LABELS[entry.change];
     const who = (id: string) =>
       partyIsViewer(state, viewerId, id) ? '你' : displayNameOf(state, manifest, id);
     add({
@@ -562,7 +568,9 @@ function addHistoryFacts(
           ? `案件 [${entry.id}] 已答辩：${entry.claim}`
           : entry.change === 'ruled'
             ? `案件 [${entry.id}] 已裁决：${entry.claim}；结果：${entry.ruling?.text ?? ''}${remedies === '' ? '' : `；救济：${remedies}`}`
-            : `案件 [${entry.id}] 已撤回：${entry.claim}`;
+            : entry.change === 'passed'
+              ? `案件 [${entry.id}] 跟着房子转给了新房东：${entry.claim}`
+              : `案件 [${entry.id}] 已撤回：${entry.claim}`;
     add({
       role: viewerIsFiler ? 'filer' : viewerIsRespondent ? 'respondent' : 'judge',
       ...(peerId === undefined ? {} : { peerId, peerName: displayNameOf(state, manifest, peerId) }),

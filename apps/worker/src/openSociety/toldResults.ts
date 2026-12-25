@@ -9,6 +9,7 @@ import {
   type RecipeMakingEndedPayload,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
+import { landlordAccountOf } from './housing/residencePermit';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
 import { labelOfGood } from './industry/goodNames';
 import { makingEndText } from './industry/ownRecipes';
@@ -74,6 +75,14 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly firmName?: string;
       /** Why it came back (a refusal of the seller's town). */
       readonly why?: string;
+    }
+  /** A lease of theirs goes on with somebody else as its landlord: the house changed hands. */
+  | {
+      readonly kind: 'landlord-changed';
+      readonly leaseId: string;
+      readonly fromId: string;
+      readonly toId: string;
+      readonly tenantId: string;
     }
   /** Money of theirs came from another town they are known in, or went there for what they owe. */
   | {
@@ -287,6 +296,22 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
   });
 }
 
+/** Each lease that went with a house, for its tenant and both landlords. */
+const landlordsChanged = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
+  (commit.agreementEvents ?? []).flatMap((event): readonly Told[] => {
+    if (event.type !== 'AgreementChanged' || event.change !== 'passed') return [];
+    const { agreement, fromId = '' } = event;
+    const sides = landlordAccountOf(state, agreement);
+    if (sides === undefined) return [];
+    const { holderId: toId, tenantId } = sides;
+    const at = state.world.clock.now;
+    const id = `${commit.requestId}:landlord:${agreement.id}`;
+    return [fromId, toId, tenantId].map((partyId) => ({
+      residentId: personOfParty(state.world, partyId),
+      result: { kind: 'landlord-changed', id, at, leaseId: agreement.id, fromId, toId, tenantId },
+    }));
+  });
+
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
@@ -373,6 +398,7 @@ export function recordResultsToTell(
   }
   for (const { residentId, result } of [
     ...paymentsOf(state, commit),
+    ...landlordsChanged(state, commit),
     ...resultsOf(state, commit),
   ]) {
     if (residentId === undefined || residentId === commit.actorId) continue;
@@ -488,6 +514,10 @@ export function resultText(
     case 'eaten': {
       const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
       return `${when} ${who(result.byId)}在家吃了你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
+    }
+    case 'landlord-changed': {
+      const to = who(result.toId);
+      return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
     }
     case 'paid':
       return paidText(state, actorId, result, dayMs, who);

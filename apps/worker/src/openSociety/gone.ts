@@ -1,7 +1,8 @@
 /**
  * What else ends when somebody is gone from the town, dead, away for good or settled in another,
  * beside their body, job, trade and money (world events): they stop counting in groups, their
- * agreements end (those of somebody who moved to another town stand, and only their offers lapse), the rooms they rented are free again, and their own running
+ * agreements end (those of somebody who moved to another town stand, and only their offers lapse;
+ * a lease of a house of theirs goes with the house), the rooms they rented are free again, and their own running
  * wake and reminders are over. A home their family goes on living in stays rented in their name. One set of effects for both, in the commit that takes them away.
  */
 import {
@@ -24,6 +25,7 @@ import {
 } from '@aivilization/world';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { familyOf } from './household/family';
+import { leasesWithTitles } from './housing/leaseWithTitle';
 import { tenanciesInForce } from './housing/residencePermit';
 import { townDefinitionOf } from './townDefinition';
 import type {
@@ -76,6 +78,8 @@ export function effectsOfGoing(input: {
   readonly going: readonly {
     readonly residentId: string;
     readonly cause: NonNullable<ResidentRuntimeState['gone']>['cause'];
+    /** Who comes into what was theirs. */
+    readonly heirIds?: readonly string[];
   }[];
   /** The world facts of their going, before these effects. */
   readonly worldEvents: readonly WorldEvent[];
@@ -86,36 +90,49 @@ export function effectsOfGoing(input: {
   let { groups, agreements } = state;
   const groupEvents: GroupEvent[] = [];
   const agreementEvents: AgreementEvent[] = [];
-  for (const [id, cause] of gone) {
+  // The houses they had are somebody else's already, and the leases on them go along.
+  const { agreementEvents: passed, freed } = leasesWithTitles(input, input.worldEvents);
+  if (agreements !== undefined && passed.length > 0) {
+    agreements = applyAgreementEvents(agreements, passed);
+    agreementEvents.push(...passed);
+  }
+  for (const { residentId: id, cause, heirIds } of input.going) {
     const left = groupsWithoutDeceased(groups, id);
     groups = left.reduce(applyGroupEvent, groups);
     groupEvents.push(...left);
     if (agreements) {
       // Whoever moves to another town still owes and is owed what they signed for here.
-      const changed = (cause === 'lives-elsewhere' ? offersWithoutParty : agreementsWithoutParty)(
-        agreements,
-        id,
-        at,
-      );
-      if (cause === 'lives-elsewhere' && !familyStaysAt(state, id, gone))
+      const add = (events: readonly AgreementEvent[]) => {
+        agreements = applyAgreementEvents(agreements!, events);
+        agreementEvents.push(...events);
+      };
+      // What they rented is given back, and their deposit due.
+      if (cause !== 'lives-elsewhere' || !familyStaysAt(state, id, gone))
         for (const { agreementId } of tenanciesInForce(state, id))
-          changed.push(
-            ...tenancyEnded(agreements, {
-              agreementId,
-              at,
-              by: 'party-gone',
-              graceMs: agreementRulesOf(townDefinitionOf(manifest), {}).graceMs,
-            }),
-          );
-      agreements = applyAgreementEvents(agreements, changed);
-      agreementEvents.push(...changed);
+          if (agreements.agreements[agreementId]!.status === 'accepted')
+            add(
+              tenancyEnded(agreements, {
+                agreementId,
+                at,
+                by: 'party-gone',
+                graceMs: agreementRulesOf(townDefinitionOf(manifest), {}).graceMs,
+              }),
+            );
+      add(
+        cause === 'lives-elsewhere'
+          ? offersWithoutParty(agreements, id, at)
+          : agreementsWithoutParty(agreements, id, at, heirIds),
+      );
     }
   }
+  const own = new Set(
+    freed.map(({ payload }) => (payload as { readonly grantId: string }).grantId),
+  );
   const rooms = Object.values(serviceStateOf(state.world).useRights)
     .filter(
       (right) =>
         right.status === 'active' &&
-        gone.has(right.customerId) &&
+        (gone.has(right.customerId) || own.has(right.grantId)) &&
         !(
           gone.get(right.customerId) === 'lives-elsewhere' &&
           right.locationId === homeOf(state, right.customerId) &&

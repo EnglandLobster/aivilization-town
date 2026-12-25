@@ -12,6 +12,7 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
+import { leasesWithTitles } from '../housing/leaseWithTitle';
 import type { OpenSocietyEffects } from '../types';
 
 export const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({
@@ -114,7 +115,18 @@ export function factsCommit(
   data: unknown,
   extra: Omit<OpenSocietyEffects, 'worldEvents'> = {},
 ): FeatureOperationOutcome {
-  return commit(capability, { ...extra, worldEvents: envelopes(context, facts) }, data);
+  const { agreementEvents, freed } = leasesWithTitles(context, facts);
+  return commit(
+    capability,
+    {
+      ...extra,
+      worldEvents: envelopes(context, [...facts, ...freed]),
+      ...(agreementEvents.length === 0
+        ? {}
+        : { agreementEvents: [...(extra.agreementEvents ?? []), ...agreementEvents] }),
+    },
+    data,
+  );
 }
 
 /** A string id from the payload, or one derived from the request id. */

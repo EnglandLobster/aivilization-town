@@ -98,6 +98,7 @@ import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import {
   applyWorldEvent,
   prepareResidentDeath,
+  heirsOfTitles,
   prepareResidentEstateSettlement,
   residentsDueToDie,
   transferScheduleProjectionOf,
@@ -3331,7 +3332,8 @@ export class OpenSocietyRuntime {
     let world = this.state.world;
     const events: WorldEvent[] = [];
     const estateEvents: WorldEvent[] = [];
-    const deaths: { residentId: string; cause: ResidentDeathCause }[] = [];
+    const deaths: { residentId: string; cause: ResidentDeathCause; heirIds: readonly string[] }[] =
+      [];
     for (const actorId of due) {
       const d = prepareResidentDeath({
         projection: world,
@@ -3349,13 +3351,8 @@ export class OpenSocietyRuntime {
         this.state.household && this.state.households
           ? householdEstateSuccession(this.state.households, actorId)
           : undefined;
-      for (const event of prepareResidentEstateSettlement({
-        projection: world,
-        residentId: actorId,
-        simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:${actorId}`,
-        nextSequence: this.state.worldSequence + events.length + 1,
-        ...(household === undefined || this.state.household === undefined
+      const succession =
+        household === undefined || this.state.household === undefined
           ? {}
           : {
               householdSuccession: {
@@ -3364,13 +3361,21 @@ export class OpenSocietyRuntime {
                 kinIds: household.kinIds,
                 excludedIds: due, // all simultaneous deaths are one eligibility snapshot
               },
-            }),
+            };
+      const { toIds: heirIds } = heirsOfTitles({ projection: world, ...succession });
+      for (const event of prepareResidentEstateSettlement({
+        projection: world,
+        residentId: actorId,
+        simulationId: this.manifest.simulationId,
+        requestId: `${requestId}:${actorId}`,
+        nextSequence: this.state.worldSequence + events.length + 1,
+        ...succession,
       })) {
         world = applyWorldEvent(world, event);
         events.push(event);
         estateEvents.push(event);
       }
-      deaths.push({ residentId: actorId, cause: d.cause });
+      deaths.push({ residentId: actorId, cause: d.cause, heirIds });
     }
     const dead = new Set(due);
     // A guardian who dies hands their wards over in the same instant, as a registered fact: to the
@@ -3406,12 +3411,12 @@ export class OpenSocietyRuntime {
           state: this.state,
           manifest: this.manifest,
           requestId,
-          going: deaths.map(({ residentId, cause }) => ({ residentId, cause })),
+          going: deaths,
           worldEvents: events,
         }),
         experiences: worldExperiences(this.state, estateEvents).filter((x) => !dead.has(x.ownerId)),
       },
-      { at, deaths },
+      { at, deaths: deaths.map(({ residentId, cause }) => ({ residentId, cause })) },
     );
   }
   /**

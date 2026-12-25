@@ -9,12 +9,7 @@
  * the tenant when the lease is over. `place.give_back` ends a lease before its time; what of the
  * deposit goes back is in what both sign, and where they do not agree a judge says.
  */
-import {
-  agreementParties,
-  depositsHeld,
-  tenancyEnded,
-  type AgreementLeg,
-} from '@aivilization/agreements';
+import { depositsHeld, tenancyEnded, type AgreementLeg } from '@aivilization/agreements';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   conflictingUseRight,
@@ -317,11 +312,11 @@ export function leasesBetween(
   if (agreements === undefined) return [];
   const rights = Object.values(serviceStateOf(state.world).useRights);
   return [a, b]
-    .flatMap((tenantId) => tenanciesInForce(state, tenantId))
-    .filter(({ agreementId }) => {
-      const parties = agreementParties(agreements.agreements[agreementId]!);
-      return parties.includes(a) && parties.includes(b);
-    })
+    .flatMap((tenantId) =>
+      tenanciesInForce(state, tenantId).filter(
+        ({ landlordId }) => landlordId === (tenantId === a ? b : a),
+      ),
+    )
     .map(({ agreementId }) => {
       const placeId = rights.find((right) => right.agreementId === agreementId)?.locationId;
       return {

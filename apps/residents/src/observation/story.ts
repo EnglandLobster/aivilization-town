@@ -68,6 +68,7 @@ const AGREEMENT_CHANGES: Record<string, string> = {
   countered: '对方另提了一份',
   withdrawn: '收回',
   expired: '过期没成',
+  passed: '房子换了主人，租约跟着过去',
   ended: '有人离开，终止',
 };
 const OBLIGATION_CHANGES: Record<string, string> = {
@@ -77,12 +78,14 @@ const OBLIGATION_CHANGES: Record<string, string> = {
   forgiven: '被免了',
   extended: '宽限',
   assigned: '债转给别人',
+  passed: '跟着房子转给新房东',
   reduced: '还了一部分',
   discharged: '了结',
 };
 const CASE_CHANGES: Record<string, string> = {
   filed: '告状',
   referred: '改由别人审',
+  passed: '跟着房子转给新房东',
   answered: '答辩',
   ruled: '判了',
   withdrawn: '撤诉',

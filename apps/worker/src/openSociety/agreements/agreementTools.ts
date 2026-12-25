@@ -266,10 +266,33 @@ type AgreementToolInput = {
   readonly ports: SettlementPorts;
 };
 
-/** One agreements-v1 call; a commit that closed the last secured obligation releases its right. */
+/** Whether somebody can still owe, be owed and be heard here: not dead, gone, or a closed firm. */
+const isThere = ({ world }: OpenSocietyState, partyId: string): boolean => {
+  const firm = world.enterprises[parseEnterprisePartyId(partyId) ?? partyId];
+  return (
+    partyId === PUBLIC_CREDITOR ||
+    world.agents[partyId] !== undefined ||
+    (firm !== undefined && firm.status !== 'closed')
+  );
+};
+
+/**
+ * One agreements-v1 call; a commit that closed the last secured obligation releases its right.
+ * Whatever was asked, nobody comes to owe, be owed or be sued who is not there any more.
+ */
 export function executeAgreementTool(input: AgreementToolInput): ToolExecution {
   const out = executeAgreementCall(input);
   if (out.effects.agreementEvents === undefined) return out;
+  for (const event of out.effects.agreementEvents) {
+    const sides =
+      event.type === 'ObligationChanged' && event.obligation.status === 'open'
+        ? [event.obligation.debtorId, event.obligation.creditorId]
+        : event.type === 'CaseChanged' && event.case.status === 'open'
+          ? [event.case.filerId, event.case.respondentId]
+          : [];
+    const partyId = sides.find((id) => !isThere(input.state, id));
+    if (partyId !== undefined) throw new ToolRefusal(refusal('party-not-there', { partyId }));
+  }
   return {
     ...out,
     effects: withSecurityReleases({
@@ -623,8 +646,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       let subject: CaseSubject;
       if (against !== undefined) {
         // The town can be sued too (`public`): the mayor answers for it, the treasury pays.
-        if (against !== PUBLIC_CREDITOR && state.world.agents[against] === undefined)
-          throw new ToolRefusal(refusal('case:unknown-respondent'));
         subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
       } else {
         subject = disputedSubject(agreements, str(args, 'ref'));

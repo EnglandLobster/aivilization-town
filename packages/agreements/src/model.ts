@@ -300,6 +300,8 @@ export type AgreementChange =
   | 'countered'
   | 'withdrawn'
   | 'expired'
+  /** Somebody took the place of one of its sides: a lease goes with the house. */
+  | 'passed'
   | 'ended';
 export type ObligationChange =
   | 'created'
@@ -310,10 +312,12 @@ export type ObligationChange =
   /** What was to be done later is due already. */
   | 'brought-forward'
   | 'assigned'
+  /** Owed by or to whoever took a side's place in the agreement it comes from. */
+  | 'passed'
   /** Paid in part: the same debt, for what is left. */
   | 'reduced'
   | 'discharged';
-export type CaseChange = 'filed' | 'referred' | 'answered' | 'ruled' | 'withdrawn';
+export type CaseChange = 'passed' | 'filed' | 'referred' | 'answered' | 'ruled' | 'withdrawn';
 export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 
 /** Each event carries the whole record after the change. */
@@ -322,6 +326,8 @@ export type AgreementEvent =
       readonly type: 'AgreementChanged';
       readonly change: AgreementChange;
       readonly agreement: Agreement;
+      /** `passed`: whose place it was. */
+      readonly fromId?: string;
     }
   | {
       readonly type: 'ObligationChanged';

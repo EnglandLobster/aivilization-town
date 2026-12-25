@@ -28,7 +28,7 @@ declare module '@aivilization/sim-core' {
     };
     'buyer-short-of-money': { readonly cents: number };
     'cannot-speak-to-self': null;
-    'case:unknown-respondent': null;
+    'party-not-there': { readonly partyId: string };
     'collateral-already-mortgaged': null;
     'case:loan-is-paid': null;
     'collateral-not-held': null;

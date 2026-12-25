@@ -154,10 +154,10 @@ const WORDS: Dictionary = {
     message: '没有这份约定、义务或服务单。',
     next: '编号见 query_table(topic="agreements")。',
   },
-  'case:unknown-respondent': {
-    message: '镇上没有你要起诉的这个人。',
-    next: '居民 ID 见 query_table(topic="people")。',
-  },
+  'party-not-there': ({ partyId }) => ({
+    message: `镇上没有 ${partyId}：去世了、离开了、店已经关了，或者从来没有过。不能告，也不能再让这一方欠什么。`,
+    next: '镇上现在有谁见 query_table(topic="people")。',
+  }),
   'agreement:employ-at-a-firm-you-run': {
     message: '长期雇人要写你自己经营的企业的地点。',
     next: '你的企业和地点见 query_table(topic="business", scope="mine")。',

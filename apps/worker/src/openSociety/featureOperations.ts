@@ -36,6 +36,7 @@ import { firmDecide } from './enterprise/firmDecisions';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { stableJson } from './jsonCommitments';
 import { propertyName } from './housing/homeNames';
+import { leasesText } from './housing/leaseWithTitle';
 import { yuanText } from './units/humanUnits';
 import type {
   FeatureConsent,
@@ -183,7 +184,7 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
 
 /** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
 function actSummary(
-  { state, definition, payload }: FeatureOperationContext,
+  { state, manifest, definition, actorId, payload }: FeatureOperationContext,
   operation: string,
 ): string {
   const called = (id: unknown) =>
@@ -205,7 +206,7 @@ function actSummary(
   if (operation === 'building.contract')
     return `在 ${String(payload['parcelId'])} 包工包料盖楼，总价 ${yuanText(Number(payload['price']))}`;
   if (operation === 'property.sell')
-    return `买卖房产 ${called(payload['propertyId'])}，${yuanText(Number(payload['price']))}`;
+    return `买卖房产 ${called(payload['propertyId'])}，${yuanText(Number(payload['price']))}${leasesText({ state, manifest }, String(payload['propertyId']), [actorId, payload['counterpartyId']])}`;
   if (operation === 'property.lien')
     return `抵押房产 ${called(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
   const args = JSON.stringify(payload);

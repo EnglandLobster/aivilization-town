@@ -31,6 +31,7 @@ import {
   handlePropertySecurityForeclosure,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { leasesWithTitles } from '../housing/leaseWithTitle';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -146,8 +147,10 @@ export function propertyFacts(
   requestId: string,
   facts: readonly { readonly type: string; readonly payload: unknown }[],
 ): OpenSocietyEffects {
+  const { agreementEvents, freed } = leasesWithTitles({ state, manifest }, facts);
   return {
-    worldEvents: facts.map(
+    ...(agreementEvents.length === 0 ? {} : { agreementEvents }),
+    worldEvents: [...facts, ...freed].map(
       (fact, index) =>
         createEventEnvelope({
           id: `${requestId}:${index}`,

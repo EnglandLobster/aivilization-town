@@ -4,6 +4,7 @@ export * from './housingOccupancy';
 export * from './townSafeguards';
 export * from './residentVitality';
 export * from './residentEstate';
+export { heirsOfTitles } from './residentEstateTitles';
 export * from './publicHousing';
 export * from './housingChoice';
 export * from './agentActions';

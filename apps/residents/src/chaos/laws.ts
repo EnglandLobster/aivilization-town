@@ -30,6 +30,7 @@ export const LAWS = {
   home: '住户进得了自己家',
   agreed: '都答应了的事，不因为一方不在场就办不成',
   out: '一直生效的约束，不靠对方点头也有办法了结',
+  sides: '有效的约定和欠账，两边都还在',
   paid: '付了钱的东西拿得到，不然拿得回钱',
   goods: '有的东西卖得掉、买得到、用得上',
 } as const;
@@ -223,6 +224,39 @@ const homes: Reckoning = async (trial, rng) => {
 /** The code of the refusal in somebody's last words. */
 export const codeIn = (words: string): string =>
   /Error \[([^\]]*)\]/u.exec(words)?.[1] ?? '没有被拒绝';
+
+/** What still binds somebody to a person who is no more, or to a firm that has closed. */
+export function withoutASide({
+  world,
+  agreements,
+}: State): readonly { readonly what: string; readonly id: string; readonly gone: string }[] {
+  const isThere = (id: string) => {
+    const firm = world.enterprises[id.replace(/^enterprise:/u, '')];
+    return id === 'public' || world.agents[id] !== undefined || (firm && firm.status !== 'closed');
+  };
+  return [
+    ...Object.values(agreements?.agreements ?? {})
+      .filter(({ status, counterpartyIds }) => status === 'accepted' && counterpartyIds.length < 2)
+      .map(({ id, templateId = '约定', proposerId, counterpartyIds }) => ({
+        what: templateId,
+        id,
+        on: [proposerId, ...counterpartyIds],
+      })),
+    ...(agreements?.openObligations ?? [])
+      .map((id) => agreements!.obligations[id]!)
+      .filter(({ status }) => status === 'open')
+      .map(({ id, source, content, debtorId, creditorId }) => ({
+        what: `${source.kind} 的 ${content.kind}`,
+        id,
+        on: [debtorId, creditorId],
+      })),
+    ...(agreements?.openCases ?? [])
+      .map((id) => agreements!.cases[id]!)
+      .map(({ id, filerId, respondentId }) => ({ what: '案子', id, on: [filerId, respondentId] })),
+  ].flatMap(({ what, id, on }) =>
+    on.filter((one) => !isThere(one)).map((gone) => ({ what, id, gone })),
+  );
+}
 
 /** Something that goes on binding somebody: what it is, who is in it, and whether it still does. */
 type Bond = {

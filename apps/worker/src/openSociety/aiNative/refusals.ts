@@ -1181,7 +1181,7 @@ const WORDS: Dictionary = {
     ].join('，')}，不能关门。`,
     next:
       runBy !== undefined
-        ? `撤货、办单要管事的 ${runBy} 来：先跟他说好，talk(to_person="${runBy}", text="<要说的话>")。`
+        ? `要等管事的 ${runBy} 把货撤了、单办完，才关得了：跟本人说，等办好了再来。`
         : [
             ...(goTo === undefined ? [] : [`先到店里：go_to(destination="${goTo}")`]),
             ...offers.map((id) => `market_sell(action="withdraw", offer_id="${id}")`),

@@ -12,8 +12,9 @@ import { estimateTokens } from './brainInput/tokens';
  * - `servedModel`: the name the server must answer with, or behind one address with several machines
  *   the name each of them has. Another model's words never reach a resident.
  * - An answer about access or a spent quota ends its use: asking again would not help.
- * - `tokensPerMinute`: a request waits (`admit`) until the tokens of the last minute, cached ones
- *   included, and its own leave it under this line. First come, first sent.
+ * - `tokensPerMinute`: requests are spaced (`admit`), each after the one before by as long as that one's
+ *   tokens take at this pace, cached ones included. A minute's worth sent at once is refused though the
+ *   minute is far from full: servers hold a rate by the second. First come, first sent.
  * - An answer about the rate rests it, for as long as the server says or a minute, twice as long each
  *   time it is refused again soon after. The first refusal of such a spell sets the line to what was
  *   really used in the minutes before; a tenth comes back each half hour without another. What a
@@ -32,8 +33,6 @@ const HALF_HOUR_MS = 1_800_000;
 const SPELL_MS = 600_000;
 /** What was used is measured over this long, or since it was first asked. */
 const MEASURED_MS = 300_000;
-/** Looked at again this often while an answer is out: it may have taken less than was held for it. */
-const LOOK_AGAIN_MS = 1_000;
 /** The line never goes under this part of what the list says. */
 const LEAST_LINE = 0.25;
 const BACK_EACH_HALF_HOUR = 1.1;
@@ -226,34 +225,17 @@ export function createRunGuard(input: {
   const restsUntil = () => (limits.restUntil > now() ? limits.restUntil : undefined);
   /** The requests of the last minutes: what each took, or is thought to while it is out. */
   let lately: { tokens: number; readonly sentAt: number; answeredAt?: number }[] = [];
-  const within = (ms: number) =>
-    lately.filter(({ answeredAt }) => answeredAt === undefined || answeredAt > now() - ms);
-  const sumOf = (some: typeof lately) => some.reduce((sum, { tokens }) => sum + tokens, 0);
+  const isRecent = ({ answeredAt }: (typeof lately)[number]) =>
+    answeredAt === undefined || answeredAt > now() - MEASURED_MS;
   /** Tokens a minute, as they really went out of late. */
   const usedAMinute = () => {
-    const some = within(MEASURED_MS);
+    const some = lately.filter(isRecent);
     const since = Math.min(...some.map(({ sentAt }) => sentAt));
     const minutes = Math.min(MEASURED_MS, Math.max(MINUTE_MS, now() - since)) / MINUTE_MS;
-    return sumOf(some) / minutes;
+    return some.reduce((sum, { tokens }) => sum + tokens, 0) / minutes;
   };
-  /** How long until so many more tokens fit; 0: now. One that never would goes when nothing is out. */
-  const untilRoomFor = (tokens: number, line: number): number => {
-    lately = within(MEASURED_MS);
-    const minute = within(MINUTE_MS);
-    let used = sumOf(minute);
-    if (used === 0 || used + tokens <= line) return 0;
-    const answered = minute.flatMap((one) =>
-      one.answeredAt === undefined ? [] : [{ tokens: one.tokens, answeredAt: one.answeredAt }],
-    );
-    const isOut = answered.length < minute.length;
-    for (const one of answered.sort((a, b) => a.answeredAt - b.answeredAt)) {
-      used -= one.tokens;
-      if (used > 0 && used + tokens > line) continue;
-      const ms = one.answeredAt + MINUTE_MS - now();
-      return isOut ? Math.min(ms, LOOK_AGAIN_MS) : ms;
-    }
-    return LOOK_AGAIN_MS;
-  };
+  /** When the tokens sent so far have had their time. */
+  let freeAt = 0;
   /** What an answer took beside what was estimated, of late: estimates are of another tokenizer. */
   let truer: number | undefined;
   let lastInLine: Promise<void> | undefined;
@@ -326,17 +308,17 @@ export function createRunGuard(input: {
       try {
         if (before !== undefined) await wait(before);
         const tokens = Math.ceil(estimate * (truer ?? 1));
-        for (;;) {
-          const ms = untilRoomFor(tokens, lineAt(listed, limits, now()));
-          if (ms === 0) break;
-          await wait(ms);
-        }
+        while (freeAt > now()) await wait(freeAt - now());
+        const msEach = MINUTE_MS / lineAt(listed, limits, now());
+        freeAt = now() + tokens * msEach;
+        lately = lately.filter(isRecent);
         const one: (typeof lately)[number] = { tokens, sentAt: now() };
         lately.push(one);
         if (now() > came) save({ waitedMs: usage.waitedMs + now() - came });
         return (took) => {
           one.answeredAt = now();
           if (took === undefined) return;
+          freeAt += (took - tokens) * msEach;
           one.tokens = took;
           if (took > 0)
             truer = truer === undefined ? took / estimate : truer * 0.8 + (took / estimate) * 0.2;

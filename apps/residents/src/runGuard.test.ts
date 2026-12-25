@@ -216,19 +216,19 @@ test('one that limits the rate rests as told; a spell of it sets the line once, 
   expect(told.every((one) => /^(429 rate|line )/u.test(one))).toBe(true);
 });
 
-test('no minute holds more than the line: requests wait their turn for it, and no longer', async () => {
+test('requests are spaced by what they take: no burst, no minute over the line, no time lost', async () => {
   let at = 0;
   const sent: { at: number; took: number }[] = [];
   const guard = createRunGuard({
     before: NO_USAGE,
     keep: () => {},
     concurrency: 3,
-    tokensPerMinute: 1_000,
+    tokensPerMinute: 6_000,
     drain: () => {},
     stop: () => {},
     now: () => at,
   });
-  // One clock for all who wait: it goes on by the shortest wait.
+  // One clock for all who wait.
   const waits = (until: number | Promise<void>) => {
     if (typeof until !== 'number') return until;
     at += until;
@@ -237,52 +237,40 @@ test('no minute holds more than the line: requests wait their turn for it, and n
   const one = async (estimate: number, took: number) => {
     const answered = await guard.admit(estimate, waits);
     sent.push({ at, took });
-    at += 2_000;
+    at += 500;
     answered(took);
   };
+  // Rested for as long as you like, it still begins one by one.
+  at += 3_600_000;
+  const from = at;
   for (let i = 0; i < 30; i++) await one(300, 300);
-  for (const { at: from } of sent) {
-    const minute = sent.filter((other) => other.at >= from && other.at < from + 60_000);
-    expect(minute.reduce((sum, { took }) => sum + took, 0)).toBeLessThanOrEqual(1_000);
-  }
-  // Three a minute: the line is used, not only kept.
-  expect(at).toBeLessThan(11 * 62_000);
-  expect(guard.usage().waitedMs).toBeGreaterThan(8 * 50_000);
+  for (const [i, { at: when }] of sent.entries())
+    if (i > 0) expect(when - sent[i - 1]!.at).toBe(3_000);
+  expect(at - from).toBe(29 * 3_000 + 500);
+  expect(guard.usage().waitedMs).toBe(29 * 2_500);
 
   // Answers that take twice what was thought teach it to count so.
-  at += 60_000;
   for (let i = 0; i < 12; i++) await one(200, 400);
   const last = sent.slice(-6);
-  expect(last.at(-1)!.at - last[0]!.at).toBeGreaterThanOrEqual(2 * 60_000);
+  expect(last.at(-1)!.at - last[0]!.at).toBe(5 * 4_000);
 
-  // What is longer than the line goes alone; what was refused took nothing.
+  // What was refused took nothing: the next need not wait for it.
   at += 60_000;
   const before = at;
   (await guard.admit(5_000, waits))(0);
-  expect(at).toBe(before);
   (await guard.admit(100, waits))(100);
   expect(at).toBe(before);
 
-  // Several at once: first come, first sent.
+  // Several at once: first come, first sent, and behind another is a wait like any other, told to
+  // whoever asks.
   at += 60_000;
-  const order: number[] = [];
-  await Promise.all(
-    [900, 50, 900].map(async (estimate, i) => {
-      const answered = await guard.admit(estimate / 2, waits);
-      order.push(i);
-      answered(estimate);
-    }),
-  );
-  expect(order).toEqual([0, 1, 2]);
-
-  // Behind the others is a wait like any other: told to whoever asks, off the time of their wake.
-  at += 60_000;
-  (await guard.admit(450, waits))(1_000);
-  let pass!: () => void;
+  (await guard.admit(500, waits))(1_000);
   const told: string[] = [];
-  const asks = (name: string) =>
-    guard.admit(450, (until) => {
-      told.push(`${name} ${typeof until === 'number' ? 'for the minute' : 'behind another'}`);
+  const order: string[] = [];
+  let pass!: () => void;
+  const asks = async (name: string) => {
+    const answered = await guard.admit(50, (until) => {
+      told.push(`${name} ${typeof until === 'number' ? 'for its time' : 'behind another'}`);
       if (typeof until !== 'number' || told.length > 2) return waits(until);
       return new Promise((resolve) => {
         pass = () => {
@@ -291,9 +279,12 @@ test('no minute holds more than the line: requests wait their turn for it, and n
         };
       });
     });
+    order.push(name);
+    answered(100);
+  };
   const both = [asks('a'), asks('b')];
-  expect(told).toEqual(['a for the minute', 'b behind another']);
+  expect(told).toEqual(['a for its time', 'b behind another']);
   pass();
-  (await both[0]!)(100);
-  (await both[1]!)(100);
+  await Promise.all(both);
+  expect(order).toEqual(['a', 'b']);
 });

@@ -42,6 +42,7 @@ export function termOf(
     }
   | {
       readonly kind: 'lease';
+      readonly from: number;
       readonly until: number;
       readonly tenantId: string;
       readonly placeId: string | undefined;
@@ -64,6 +65,7 @@ export function termOf(
     ? undefined
     : {
         kind: 'lease',
+        from: right.from,
         until: right.to,
         tenantId: right.customerId,
         placeId: right.locationId,

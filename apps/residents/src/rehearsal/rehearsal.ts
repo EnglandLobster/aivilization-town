@@ -116,6 +116,8 @@ type Resident = {
   readonly adviceAt: Map<string, Known>;
   steps: number;
   wokeAt: number;
+  /** The firms they ran then. */
+  ran: readonly string[];
   waitTold: { readonly at: number; readonly text: string } | undefined;
   /** Since when their body has been seen idle after that. */
   freeFrom: number | undefined;
@@ -291,6 +293,7 @@ export function playerOf(
         adviceAt: new Map(),
         steps: 0,
         wokeAt: 0,
+        ran: firmsRunBy(runtime.state, actorId),
         waitTold: undefined,
         freeFrom: undefined,
         trip: undefined,
@@ -655,6 +658,14 @@ export function playerOf(
       Object.values(state.world.residentRest?.sessions ?? {}).some(
         (one) => one.actorId === actorId && one.startedAt >= trip.toldAt,
       );
+    // So is whoever a shift they had agreed to called away.
+    const worked =
+      trip !== undefined &&
+      Object.values(state.world.enterprises).some(({ earnedPayroll }) =>
+        Object.values(earnedPayroll?.claims ?? {}).some(
+          (one) => one.actorId === actorId && one.startedAt >= trip.toldAt,
+        ),
+      );
     if (
       trip !== undefined &&
       !slept &&
@@ -671,6 +682,7 @@ export function playerOf(
     if (
       trip !== undefined &&
       !slept &&
+      !worked &&
       at > trip.at + late &&
       agent.locationId !== trip.place &&
       state.residents[actorId]?.body?.intent?.status !== 'exited' &&
@@ -696,7 +708,7 @@ export function playerOf(
     for (const wrong of needlessWake({ reason, at, busy, body: agent.physiology, lines }))
       report('wake', actorId, wrong.key, reason, wrong.fact);
     for (const meal of mealsBoughtSince(state, actorId, resident(actorId).wokeAt)) {
-      const own = ownFoodPricedBy(state, actorId, meal.at);
+      const own = ownFoodPricedBy(state, actorId, resident(actorId).ran, meal.at);
       if (own !== undefined)
         report(
           'body',
@@ -763,6 +775,7 @@ export function playerOf(
           one.steps = 0;
           onWake(event.actorId, event.turnId);
           one.wokeAt = now();
+          one.ran = firmsRunBy(runtime.state, event.actorId);
           one.waitTold = undefined;
           one.freeFrom = undefined;
           promisesKept();
@@ -862,8 +875,17 @@ const mealsBoughtSince = (state: State, actorId: string, since: number) =>
   Object.values(state.world.residentCommerce?.orders ?? {}).filter(
     (order) => order.buyerId === actorId && order.at > since && order.id.startsWith('bmeal-'),
   );
-/** Food a resident's own shop had priced and in stock by then: a good somebody's body has bought. */
-function ownFoodPricedBy(state: State, actorId: string, at: number): string | undefined {
+const firmsRunBy = (state: State, actorId: string): readonly string[] =>
+  Object.values(state.world.enterprises)
+    .filter(({ ownerAgentId }) => String(ownerAgentId) === actorId)
+    .map(({ enterpriseId }) => enterpriseId);
+/** Food a shop that was theirs all along had priced and in stock by then: a good somebody's body has bought. */
+function ownFoodPricedBy(
+  state: State,
+  actorId: string,
+  ran: readonly string[],
+  at: number,
+): string | undefined {
   const meals = foodBoughtFor(state);
   for (const offer of Object.values(state.world.residentCommerce?.offers ?? {})) {
     const firm =
@@ -872,6 +894,7 @@ function ownFoodPricedBy(state: State, actorId: string, at: number): string | un
         : undefined;
     if (
       firm?.ownerAgentId === actorId &&
+      ran.includes(firm.enterpriseId) &&
       offer.active &&
       offer.at <= at &&
       meals.includes(offer.commodity) &&

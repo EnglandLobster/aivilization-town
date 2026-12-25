@@ -591,8 +591,13 @@ function endingSoon(state: OpenSocietyState, name: Names, actorId: string, day: 
     if (placeId === undefined || again) return [];
     const other = people.find((id) => id !== actorId)!;
     const place = `${world.locations[placeId]?.name ?? placeId}（${placeId}）`;
+    const side = tenantId === actorId ? 'pay' : 'provide';
+    const renewed =
+      beds === undefined
+        ? `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${placeId}", amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="<到什么时候>", text="<续租>")`
+        : `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${placeId}", quantity=${beds}, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="<到什么时候>", text="<续租>")`;
     return [
-      `[${agreement.id}] ${name(tenantId)}租${place}的租约 ${until}到期，没有续签就到这天为止${world.locations[placeId]?.kind === 'residence' ? '，要搬出来' : ''}。要续：propose_agreement(template="rent", my_side="${tenantId === actorId ? 'pay' : 'provide'}", to_person="${other}", place_id="${placeId}", ${beds === undefined ? '' : `quantity=${beds}, `}amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="<到什么时候>", text="<续租>")`,
+      `[${agreement.id}] ${name(tenantId)}租${place}的租约 ${until}到期，没有续签就到这天为止${world.locations[placeId]?.kind === 'residence' ? '，要搬出来' : ''}。要续：${renewed}`,
     ];
   });
 }

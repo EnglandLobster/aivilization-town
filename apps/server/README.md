@@ -12,6 +12,12 @@ node apps/server/dist/main.js --root DIR/town --port 4321 --models MODELS
 Open the address it prints and paste the token. `--keyframe-interval N` (50) keeps a state every N
 commits: a smaller one lets the replay stop more finely and takes more memory.
 
+The towns are read ahead for a minute or two after the start (`observer-ready` in the output), and answers
+wait for that. `observer-asked` is written at most once a minute while somebody is looking.
+
+The token is new at every start. `--token-file FILE` takes the one in the file instead and does not
+print it, so that an address keeps working; the file is for its owner alone and never committed.
+
 `--models MODELS` is the directory of the 3D models (`catalog.json`, `models/<id>/near.glb` and `far.glb`,
 `textures/materials.json`). They are not in the repository. Without it, and for every model not there
 yet, the page draws its own simpler buildings, cars and people.

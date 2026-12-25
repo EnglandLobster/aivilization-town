@@ -68,6 +68,13 @@ export async function startObserverServer(options: {
     throw new Error('observer-root-is-no-civilization');
   const reader = civilizationReader(options.root, options.keyframeEveryCommits);
   const assets = new Map(options.assets.map((asset) => [asset.path, asset]));
+  // Whoever wants to restart the viewer can see in its log whether somebody is looking.
+  let said = 0;
+  const sayAsked = () => {
+    if (Date.now() - said < 60_000) return;
+    said = Date.now();
+    process.stdout.write(`${JSON.stringify({ event: 'observer-asked' })}\n`);
+  };
   const server = createServer((request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -110,6 +117,7 @@ export async function startObserverServer(options: {
         respond(response, 401, { error: 'observer-unauthorized' });
         return;
       }
+      sayAsked();
       respond(response, 200, readObserver(reader, url));
     } catch (error) {
       if (error instanceof ObserverRequestError) {
@@ -135,7 +143,11 @@ export async function startObserverServer(options: {
   const waiting: string[] = [...countyMembers];
   const readNext = () => {
     const town = waiting.shift();
-    if (town === undefined || !server.listening) return;
+    if (!server.listening) return;
+    if (town === undefined) {
+      process.stdout.write(`${JSON.stringify({ event: 'observer-ready' })}\n`);
+      return;
+    }
     try {
       readObserver(reader, new URL(`${OBSERVER_PREFIX}atlas?town=${town}`, 'http://127.0.0.1'));
     } catch (error) {

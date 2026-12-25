@@ -224,7 +224,11 @@ export class Livelihood {
         candidate_id: this.candidate(actorId),
         every_days: 30,
         quantity: 1,
-        text: '照镇上说的办。',
+        text: /action="rule"/u.test(written.text)
+          ? '欠的钱过了期没有还，照数还清。'
+          : /template="rent"/u.test(written.text)
+            ? '租一个床位住，每 30 天付一次房租。'
+            : '请按写明的办。',
         max_budget_yuan: Math.floor(cash / 100),
       };
       if (written.holes.some((hole) => hole !== '' && fills[hole] === undefined)) continue;

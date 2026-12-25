@@ -555,7 +555,7 @@ export function playerOf(
         connection: inProcessConnection(
           runtime,
           actorId,
-          () => `rehearsal-${runtime.state.revision}-${++requests}`,
+          () => `call-${runtime.state.revision}-${++requests}`,
         ),
         invoke: (request) => Promise.resolve(ask(actorId, request)),
       },
@@ -787,7 +787,7 @@ export function playerOf(
     while (now() < Math.round(hour * 3_600_000)) {
       const slept = runtime.advanceTime(
         Math.min(6 * 3_600_000, Math.round(hour * 3_600_000) - now()),
-        `rehearsal-asleep-${runtime.state.revision}`,
+        `asleep-${runtime.state.revision}`,
       );
       if (!slept.ok) throw new Error(`time stopped at ${townTime(now())}: ${slept.error}`);
     }

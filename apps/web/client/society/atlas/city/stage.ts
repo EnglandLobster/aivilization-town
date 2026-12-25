@@ -9,7 +9,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   RingGeometry,
   Scene,
@@ -19,7 +19,7 @@ import {
 } from 'three';
 import { smoke, snowfall } from './air';
 import type { Building } from './buildings';
-import { Crowd } from './crowd';
+import { Crowd, figure } from './crowd';
 import {
   bareTree,
   bench,
@@ -104,6 +104,8 @@ export class Stage {
   private watched = 0;
   private frames = 0;
   private quick = 0;
+  /** Whether today is a market day by the record. */
+  fair = false;
   private hour = 12;
   private shadowAt = { x: 1e9, z: 0, r: 0, sun: new Vector3() };
   private rising: { ids: ReadonlySet<string>; since: number } | undefined;
@@ -120,13 +122,14 @@ export class Stage {
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.info.autoReset = false;
     this.lens = new Lens(this.renderer);
     const { scene, sun } = this;
     sun.castShadow = true;
     sun.shadow.mapSize.set(3072, 3072);
+    sun.shadow.radius = 2.2;
     sun.shadow.normalBias = 0.25;
     sun.shadow.bias = -0.0004;
     scene.fog = this.fog;
@@ -324,7 +327,7 @@ export class Stage {
       ...(near.length
         ? [{ parts: near, from: row.lots.length > 2 ? 8.5 : 5, within: detailed }]
         : []),
-      { parts: mid, from: 2.9 },
+      { parts: mid, from: 2.9, within: 125 },
       { parts: model!.low() },
     ]);
     this.shadowAt.x = 1e9;
@@ -473,19 +476,20 @@ export class Stage {
         .set(night)
         .lerp(tone.set(noon), day)
         .lerp(tone.set(sunset), dusk * 0.85);
-    blend('#a9bbe6', '#ffe3b8', '#ffb48a', this.sun.color);
-    this.sun.intensity = 0.7 + day * 4.5 + dusk * 0.5;
-    blend('#5b6da0', '#a9c6f5', '#8794c4', this.sky.color);
-    blend('#2c3148', '#98a3b8', '#665f70', this.sky.groundColor);
-    this.sky.intensity = 0.95 + day * 0.5 + dusk * 0.12;
-    blend('#151d33', '#b9c9e0', '#6c6d8d', this.fog.color);
-    this.fog.near = this.distance * 1.12 + 60;
-    this.fog.far = this.distance * 2.1 + 750;
+    blend('#a9bbe6', '#ffe6c8', '#ffb48a', this.sun.color);
+    this.sun.intensity = 0.7 + day * 3.1 + dusk * 0.7;
+    blend('#5b6da0', '#c3d0e6', '#8794c4', this.sky.color);
+    blend('#2c3148', '#a9a7ae', '#665f70', this.sky.groundColor);
+    this.sky.intensity = 0.95 + day * 0.95 + dusk * 0.12;
+    blend('#151d33', '#ccd3de', '#6c6d8d', this.fog.color);
+    this.fog.near = this.distance * (1.12 - day * 0.3) + 60 - day * 40;
+    this.fog.far = this.distance * (2.1 - day * 0.15) + 750 - day * 330;
     this.renderer.setClearColor(this.fog.color);
     const { look } = this.lens;
     look.exposure.value = 1.18 - day * 0.26;
     look.strength.value = 0.1 + lamps * 0.3;
     look.cool.value.set(1 - lamps * 0.08, 1 - lamps * 0.01, 1 + lamps * 0.06);
+    look.vivid.value = 1.12 - day * 0.2;
     look.focus.value = 1 - this.aim.y;
     look.blur.value = 0.85 * smooth(420, 110, this.distance);
     this.snow.uniforms.dim.value = 0.5 + day * 0.5;
@@ -538,6 +542,8 @@ export class Stage {
     people: ReadonlyMap<string, Traveller>,
     chosen: string | undefined,
   ) {
+    // Before anything is drawn: a new size wipes the canvas.
+    this.adapt(dt);
     this.renderer.info.reset();
     shared.time.value += dt;
     this.look();
@@ -550,7 +556,7 @@ export class Stage {
       ...this.crowd.crossing(),
       ...[...people.values()].filter((p) => !p.bus && p.walked > 0),
     ]);
-    this.crowd.step(step, this.hour);
+    this.crowd.step(step, this.hour, this.fair);
     const { view, troupe, garage, marks } = this;
     for (const layer of this.still) layer.show(view);
     for (const row of this.houses) {
@@ -586,7 +592,7 @@ export class Stage {
         x: p.x,
         z: p.z,
         angle: p.angle,
-        size: 1.12,
+        size: 1.1 * figure(this.scale),
         dye: coats[n % coats.length]!,
         walked: p.walked,
         walks: p.walked > 0,
@@ -608,7 +614,6 @@ export class Stage {
     this.snow.uniforms.size.value = Math.min(260, this.distance * 0.75);
     this.lens.look.time.value = shared.time.value % 10;
     this.lens.render(this.scene, this.camera);
-    this.adapt(dt);
   }
   /** On a machine that cannot keep up, fewer pixels before fewer frames. */
   private adapt(dt: number) {

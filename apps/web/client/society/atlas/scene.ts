@@ -26,6 +26,8 @@ export type Scenery = { readonly what: string; readonly x: number; readonly y: n
 const nearest = 42,
   furthest = 1500;
 
+const granted = (lot: Lot) => lot.id.includes('-grant-');
+
 export function winterScene(
   canvas: HTMLCanvasElement,
   overlay: HTMLCanvasElement,
@@ -96,8 +98,10 @@ export function winterScene(
             : buildingOfSite(site),
         name: site.firms.find((f) => f.status === 'active')?.name ?? site.name,
       };
-    // Granted land stays visibly empty. A yard beside a home carries scenery until it is built on.
-    if (kind === 'place' || id.includes('-grant-')) return { building: undefined };
+    // Until somebody builds on it, granted land lies as a garden or a playground.
+    if (kind === 'place') return { building: undefined };
+    if (granted(lot))
+      return { building: building(seed(lot.id) % 4 ? 'yard-garden' : 'playground') };
     return { building: small[seed(lot.id) % small.length]! };
   }
   /** Real windows shine when someone is in; scenery follows the habits of the hour. */
@@ -317,7 +321,7 @@ export function winterScene(
     if (lot) {
       const plot = plots.find((p) => p.lot === lot);
       if (plot) return { s: { kind: 'site', id: plot.site.id } };
-      if (lot.id.startsWith('parcel:') && !standing(lot).building)
+      if (lot.id.startsWith('parcel:') && (granted(lot) || !standing(lot).building))
         return { s: { kind: 'site', id: lot.id } };
       return { scenery: '楼' };
     }
@@ -471,6 +475,7 @@ export function winterScene(
           lights(true);
         }
         notices = arriving ? { since: performance.now(), list: changes } : undefined;
+        stage.fair = next.marketDay?.isMarketDay ?? false;
         where = whereabouts(plan, journeys, next.people);
         people = where.at(simulated);
         if (initial) {

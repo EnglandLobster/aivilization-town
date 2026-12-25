@@ -1,7 +1,7 @@
 import { Color } from 'three';
 import type { Troupe } from './figures';
 import { profile, type Lot, type Street, type TownPlan } from './plan';
-import { stream, within, type P } from './shape';
+import { smooth, stream, within, type P } from './shape';
 import type { View } from './stock';
 import { bustle } from './traffic';
 
@@ -38,6 +38,11 @@ type Loiterer = {
   home: P;
   to: P;
   wait: number;
+  readonly pace: number;
+  readonly place: 'square' | 'rink' | 'shop';
+  /** Comes out once its place is this busy, 0 to 1. */
+  readonly from: number;
+  out: boolean;
 };
 const coats = [
   '#a83236',
@@ -55,6 +60,8 @@ const dyes = coats.map((c) => {
   const v = new Color(c);
   return [v.r, v.g, v.b] as const;
 });
+
+export const figure = (scale: number) => 1 + 0.5 * (1 - smooth(8, 16, scale));
 
 export class Crowd {
   private readonly walkers: Walker[] = [];
@@ -88,30 +95,45 @@ export class Crowd {
         { s: best.s, side, lot },
       ]);
     }
-    for (let i = 0; i < 640; i++) this.walkers.push(this.born());
+    for (let i = 0; i < 1000; i++) this.walkers.push(this.born());
     const { square, park } = plan;
-    for (let i = 0; i < 130; i++) {
-      const spot = () => {
-        if (i < 95 || !park)
-          return within(
-            square,
-            (this.rand() - 0.5) * (square.w - 8),
-            (this.rand() - 0.5) * (square.d - 13),
-          );
-        return within(park, (this.rand() - 0.5) * 14.5, (this.rand() - 0.5) * 10);
-      };
-      const home = spot();
-      this.loiterers.push({
-        ...home,
-        angle: this.rand() * 6,
-        kind: i,
-        dye: dyes[i % dyes.length]!,
-        phase: 0,
-        home,
-        to: spot(),
-        wait: this.rand() * 9,
-      });
+    const linger = (n: number, place: Loiterer['place'], pace: number, spot: () => [P, P]) => {
+      for (let i = 0; i < n; i++) {
+        const [home, to] = spot();
+        this.loiterers.push({
+          ...home,
+          angle: this.rand() * 6,
+          kind: Math.floor(this.rand() * 1000),
+          dye: dyes[i % dyes.length]!,
+          phase: 0,
+          home,
+          to,
+          wait: this.rand() * 9,
+          pace,
+          place,
+          from: i / n,
+          out: false,
+        });
+      }
+    };
+    const onSquare = () =>
+      within(square, (this.rand() - 0.5) * (square.w - 7), (this.rand() - 0.5) * (square.d - 12));
+    linger(330, 'square', 0.9, () => [onSquare(), onSquare()]);
+    if (park) {
+      const onIce = () => within(park, (this.rand() - 0.5) * 14.5, (this.rand() - 0.5) * 10);
+      linger(38, 'rink', 2.6, () => [onIce(), onIce()]);
     }
+    // Before the shops people look at the windows, wait for one another and talk.
+    const shops = plan.lots.filter(
+      (lot) => lot.centre > 0.2 && !['house', 'yard', 'works'].includes(lot.building.role ?? ''),
+    );
+    if (shops.length)
+      linger(300, 'shop', 0.8, () => {
+        const lot = shops[Math.floor(this.rand() ** 1.4 * shops.length)]!;
+        const before = () =>
+          within(lot, (this.rand() - 0.5) * lot.w, lot.d / 2 + 0.5 + this.rand() * 1.5);
+        return [before(), before()];
+      });
   }
   private pickStreet() {
     let roll = this.rand() * this.streets.reduce((sum, s) => sum + s.weight, 0);
@@ -185,9 +207,10 @@ export class Crowd {
     if (w.s < 0 || w.s > length) w.s = length / 2;
     w.way = [this.pavement(w)];
   }
-  step(dt: number, hour: number) {
+  /** `fair`: the record says today is a market day. */
+  step(dt: number, hour: number, fair: boolean) {
     const busy = bustle(hour);
-    this.count = Math.round(40 + 600 * Math.min(1, busy * 1.15));
+    this.count = Math.round(60 + 940 * Math.min(1, busy * 1.15));
     for (let i = 0; i < this.count; i++) {
       const w = this.walkers[i]!;
       if (w.rest > 0) {
@@ -253,13 +276,18 @@ export class Crowd {
       }
       w.phase += step;
     }
-    const out = Math.round(this.loiterers.length * Math.min(1, 0.12 + busy));
-    this.loiterers.forEach((l, i) => {
-      if (i >= out) return;
+    const level = {
+      square: Math.min(1, (0.05 + busy * 0.55) * (fair ? 1.9 : 1)),
+      rink: 0.1 + busy * 0.9,
+      shop: 0.04 + busy * 0.96,
+    };
+    for (const l of this.loiterers) {
+      l.out = l.from < level[l.place];
+      if (!l.out) continue;
       if (l.wait > 0) {
         l.wait -= dt;
         l.phase = 0;
-        return;
+        continue;
       }
       const dx = l.to.x - l.x,
         dz = l.to.z - l.z,
@@ -267,17 +295,15 @@ export class Crowd {
       if (d < 0.3) {
         l.wait = 3 + this.rand() * 12;
         [l.home, l.to] = [l.to, l.home];
-        return;
+        continue;
       }
-      const v = Math.min(d, dt * (i < 95 ? 0.9 : 2.6));
+      const v = Math.min(d, dt * l.pace);
       l.x += (dx / d) * v;
       l.z += (dz / d) * v;
       l.angle = Math.atan2(dx, dz);
       l.phase += v;
-    });
-    this.out = out;
+    }
   }
-  private out = 0;
   private face(w: Walker, angle: number, dt: number) {
     const turn = Math.atan2(Math.sin(angle - w.angle), Math.cos(angle - w.angle));
     w.angle += turn * Math.min(1, dt * 8);
@@ -285,15 +311,21 @@ export class Crowd {
   draw(troupe: Troupe, view: View) {
     const seen = (p: P) => Math.hypot(p.x - view.x, p.z - view.z) < view.r + 6;
     const close = view.scale > 13;
+    // From high up people are drawn a little larger, or a crowd is only specks.
+    const size = figure(view.scale);
     for (let i = 0; i < this.count; i++) {
       const w = this.walkers[i]!;
       if ((w.inside && w.rest > 0) || !seen(w)) continue;
-      troupe.add(w.kind, close, { ...w, walked: w.phase, walks: w.stride > 0 });
+      troupe.add(w.kind, close, {
+        ...w,
+        size: w.size * size,
+        walked: w.phase,
+        walks: w.stride > 0,
+      });
     }
-    for (let i = 0; i < this.out; i++) {
-      const l = this.loiterers[i]!;
-      if (seen(l)) troupe.add(l.kind, close, { ...l, walked: l.phase, walks: l.wait <= 0 });
-    }
+    for (const l of this.loiterers)
+      if (l.out && seen(l))
+        troupe.add(l.kind, close, { ...l, size, walked: l.phase, walks: l.wait <= 0 });
   }
   /** Whoever is off the pavement, crossing. */
   crossing(): P[] {
@@ -303,7 +335,7 @@ export class Crowd {
   near(p: P): boolean {
     const close = (q: P) => Math.hypot(q.x - p.x, q.z - p.z) < 1.1;
     return (
-      this.walkers.slice(0, this.count).some(close) || this.loiterers.slice(0, this.out).some(close)
+      this.walkers.slice(0, this.count).some(close) || this.loiterers.some((l) => l.out && close(l))
     );
   }
 }

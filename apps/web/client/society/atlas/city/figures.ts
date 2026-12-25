@@ -331,7 +331,7 @@ class Pools {
 }
 export class Troupe extends Pools {
   constructor(alive: () => boolean) {
-    super(420);
+    super(620);
     for (let kind = 0; kind < 3; kind++) {
       const pool = this.pool(person(kind), walking);
       this.set(kind, pool, pool);

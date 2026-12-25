@@ -271,6 +271,8 @@ const snowfield = (plan: TownPlan) =>
       vec2 at = vSpot.xz;
       float big = noise2(at * 0.021), mid = noise2(at * 0.12), fine = noise2(at * 1.7);
       vec3 snowy = mix(vec3(0.7, 0.77, 0.88), vec3(0.89, 0.92, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
+      // Trodden and sunlit snow is warmer than what lies untouched.
+      snowy *= mix(vec3(0.96, 0.99, 1.03), vec3(1.04, 1.0, 0.94), smoothstep(0.3, 0.7, noise2(at * 0.035 + 7.0)));
       // Close by, wind ripples and hollows show in the snow.
       float near_ = 1.0 - smoothstep(0.05, 0.4, fwidth(at.x));
       float ripple_ = noise2(vec2(at.x * 0.9 + at.y * 0.35, at.y * 0.34 - at.x * 0.1)) * 0.6 + noise2(at * 2.3) * 0.4;

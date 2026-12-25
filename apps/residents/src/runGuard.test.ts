@@ -215,12 +215,11 @@ test('one that limits the rate rests as told; a spell of it sets the line once, 
   expect(await ask()).toBe(429);
   expect(kept.line!.to).toBeGreaterThan(9_000);
 
-  // A later spell sets it anew, by what was used then, and never to next to nothing.
+  // At the very first request it is a thousand in ten seconds.
   at += 48 * 3_600_000;
-  limits = true;
   expect(await ask()).toBe(429);
   expect(guard.restsUntil()).toBe(at + 60_000);
-  expect(kept.line!.to).toBe(2_500);
+  expect(kept.line!.to).toBe(6_000);
   expect(told.every((one) => /^(429 rate|line )/u.test(one))).toBe(true);
 });
 

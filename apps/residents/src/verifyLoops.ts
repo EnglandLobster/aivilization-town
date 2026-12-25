@@ -2338,7 +2338,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // Somebody who has set out is not here any more: they are met where they are going.
       const inn = 'county-restaurant';
       await ctx.mustOk(id, 'go_to', { destination: inn });
-      ctx.advance(60_000);
+      // By the next bus, where that is quicker than walking.
+      for (let i = 0; i < 40 && world().transitByAgent?.[id] === undefined; i += 1)
+        ctx.advance(60_000);
       need(world().transitByAgent?.[id] !== undefined, 'they did not set out');
       const row = (await ctx.mustOk(boss, 'query_table', { topic: 'people', filter: displayName }))
         .content;
@@ -2920,8 +2922,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         .filter((o) => o.active && o.placeId !== undefined)
         .filter((o) => ['大米', '挂面', '面粉'].includes(o.commodity))
         .sort((a, b) => (b.shelf ?? b.maxQuantity) - (a.shelf ?? a.maxQuantity))[0]!;
-      await ctx.mustOk(keeps, 'go_to', { destination: meals.placeId! });
-      await ctx.goToAndArrive(loses, meals.placeId!);
+      for (const id of [keeps, loses]) await ctx.goToAndArrive(id, meals.placeId!);
       for (const id of [keeps, loses])
         await ctx.mustOk(id, 'market_buy', { item_or_offer_id: meals.id, quantity: 6 });
       for (const id of [keeps, loses])

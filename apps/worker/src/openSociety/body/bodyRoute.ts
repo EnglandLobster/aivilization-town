@@ -182,6 +182,10 @@ export function travelModeAt(
     const pair = chooseTransitPair(state, actorId, to, world.clock.now, here ?? undefined);
     if ('ok' in pair || cannotRide(state, actorId, pair.fromStopId, pair.toStopId, travel))
       return 'walk';
+    // Nor by a bus that leaves them no nearer: at its stop the next would take them back again.
+    const onFoot = walkMsBetween(world, here, to);
+    if (onFoot !== undefined && pair.walkToStopMs + pair.rideMs + pair.walkFromStopMs >= onFoot)
+      return 'walk';
   }
   return 'transit';
 }

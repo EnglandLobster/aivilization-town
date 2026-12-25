@@ -27,6 +27,7 @@ import {
   type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
+import type { InsiderCompared } from './procurement';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
 import { readStateOwnedState, writeStateOwnedState } from './stateOwned';
@@ -147,6 +148,11 @@ export type PublicInfraState = {
   readonly targets: Readonly<Partial<Record<PublicInfraTargetId, PublicInfraTargetState>>>;
   /** Bounded log of recent spends for exact combined daily fiscal cap checks. */
   readonly recentSpends?: readonly PublicInfraSpendEntry[];
+  /** What was bought of shops the spender had a part in, latest last: anybody may read it. */
+  readonly ownShops?: readonly (InsiderCompared & {
+    readonly at: number;
+    readonly spenderId: string;
+  })[];
 };
 
 export type PublicInfraLocalPurchase = {
@@ -183,6 +189,8 @@ export type PublicInfraUpgradedPayload = {
   readonly localSpendCents: number;
   readonly importSpendCents: number;
   readonly totalSpendCents: number;
+  /** Shops the spender has a part in, against what the goods cost elsewhere. */
+  readonly insiders?: readonly InsiderCompared[];
   readonly transactions: readonly AccountingTransaction[];
   readonly note?: string;
 };
@@ -432,6 +440,12 @@ export function applyPublicInfraUpgradedEvent(
 
   // 4. Persist sidecar state.
   const prevState = readPublicInfraState(next);
+  const ownShops = [
+    ...(prevState?.ownShops ?? []),
+    ...(p.insiders ?? [])
+      .filter(({ bought }) => bought > 0)
+      .map((one) => ({ ...one, at: p.at, spenderId: p.actorId })),
+  ].slice(-10);
   const prevTarget = prevState?.targets[p.targetId];
   const nextTargetState: PublicInfraTargetState = {
     targetId: p.targetId,
@@ -454,5 +468,6 @@ export function applyPublicInfraUpgradedEvent(
       [p.targetId]: nextTargetState,
     },
     recentSpends,
+    ...(ownShops.length === 0 ? {} : { ownShops }),
   });
 }

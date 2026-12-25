@@ -4,7 +4,9 @@
 export {
   buildInfrastructureProjectsView,
   holdsPayOffice,
+  insidersText,
   planPublicInfraUpgrade,
+  publicMoneyToday,
   type InfrastructureProjectView,
   type PublicInfraPlanResult,
 } from './publicInfra';

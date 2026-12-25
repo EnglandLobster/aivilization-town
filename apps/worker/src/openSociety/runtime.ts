@@ -198,7 +198,7 @@ import {
 } from '@aivilization/world';
 import { aiErr, aiOk, type AiToolResult, centsToYuan, explained, residentNameOf } from './aiNative';
 import { soloSpendingProblem } from './enterprise/soloLimit';
-import { planPublicInfraUpgrade } from './publicInfra';
+import { insidersText, planPublicInfraUpgrade } from './publicInfra';
 import {
   planBookCustomVenue,
   planBuyBundle,
@@ -1200,6 +1200,7 @@ export class OpenSocietyRuntime {
           },
           [
             `已完成「${handled.label}」第 ${handled.nextTier} 档扩容（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）`,
+            ...(handled.insiders.length === 0 ? [] : [insidersText(state.world, handled.insiders)]),
           ],
         );
       },
@@ -3829,7 +3830,12 @@ export class OpenSocietyRuntime {
   private settleOutside(): void {
     const { now } = this.state.world.clock;
     const requestId = `outside-${now}-${this.state.revision}`;
-    const effects = outsideEffects({ state: this.state, manifest: this.manifest, requestId });
+    const effects = outsideEffects({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
     if (effects === undefined) return;
     this.systemCommit('system', requestId, 'system.outside', effects, { at: now });
   }

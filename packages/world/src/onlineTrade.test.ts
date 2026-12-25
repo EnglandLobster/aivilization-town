@@ -35,11 +35,10 @@ const PORT: OutsidePortTerms = {
   buying: { hours: 12, kindsAtOnce: 1, kindsAtOnceInRescue: 1, moreDepth: 0, dearer: 0, kinds: [] },
   rescue: {
     drainShare: 0.005,
-    buyers: 1,
+    visitors: 1,
     atMinute: 900,
     mostOverReference: 0.35,
-    maxUnitPrice: 10_000,
-    notBought: [],
+    spending: [],
   },
   weaning: { step: 0.25, rounds: 2, ownShare: 0.8, takenShare: 0.5, needHeld: 0.8 },
   goods: [

@@ -12,7 +12,15 @@ import {
   type OutsidePort,
 } from '@aivilization/economy';
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
-import { goodsLeftOnSale, servingOf, supportAfterDay, type WorldEvent } from '@aivilization/world';
+import {
+  commoditySatietyRecovery,
+  goodsLeftOnSale,
+  industryStateOf,
+  servingOf,
+  supportAfterDay,
+  type WorldCommandPolicies,
+  type WorldEvent,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { tradeDrainOn } from './balance';
 import { outsidePortOf } from './port';
@@ -20,6 +28,7 @@ import { outsidePortOf } from './port';
 type Due = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
+  readonly policies: Pick<WorldCommandPolicies, 'satietyRecoveryByCommodity' | 'useSpace'>;
   readonly requestId: string;
 };
 
@@ -71,48 +80,63 @@ function reviewEvent(input: Due, port: OutsidePort, at: number): WorldEvent {
 }
 
 /**
- * Visitors buy one thing each: every other one the best bargain, the rest whatever they come by.
- * They leave the town at least half of what each counter has, and take the less of a good the more
- * the town has been weaned off help with it.
+ * Visitors spend what they brought (`rescue.spending`): each goes round the counters that have what
+ * they came for, in the order they come by them, and buys there while the money for it lasts. They
+ * leave the town at least half of what each counter has, and take the less of a good the more the
+ * town has been weaned off help with it.
  */
 function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | undefined {
   const { world } = input.state;
   const commerce = world.residentCommerce;
   if (commerce === undefined || at <= (commerce.passersByServedAt ?? -1)) return undefined;
   const { terms, seed, book } = port;
+  const { rescue } = terms;
+  const { goods } = industryStateOf(world);
   const most = (commodity: string): number => {
     const good = portGoodOf(terms, commodity);
     return good === undefined
-      ? terms.rescue.maxUnitPrice
-      : portReferencePriceAt(good, seed, portDayOf(at)) * (1 + terms.rescue.mostOverReference);
+      ? Number.POSITIVE_INFINITY
+      : portReferencePriceAt(good, seed, portDayOf(at)) * (1 + rescue.mostOverReference);
   };
   const { left, takeOne } = goodsLeftOnSale(world);
   const counters = Object.values(commerce.offers)
-    .filter(
-      (offer) =>
-        !terms.rescue.notBought.includes(offer.commodity) &&
-        offer.unitPrice <= most(offer.commodity),
-    )
+    .filter((offer) => offer.unitPrice > 0 && offer.unitPrice <= most(offer.commodity))
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((offer) => {
       const onSale = left(offer);
       const share = supportOf(book, offer.commodity) * (onSale >= 2 ? 0.5 : 1);
-      return { offer, bargain: offer.unitPrice / most(offer.commodity), quota: onSale * share };
+      return { offer, quota: onSale * share };
     });
   const bought = new Map<string, number>();
   const random = createSeededRandom(`${seed}:outside-rescue:${at}`);
-  for (let buyer = 0; buyer < terms.rescue.buyers; buyer += 1) {
-    const open = counters.filter(
-      ({ offer, quota }) => left(offer) >= 1 && (bought.get(offer.id) ?? 0) + 1 <= quota,
-    );
-    if (open.length === 0) break;
-    const { offer } =
-      buyer % 2 === 0
-        ? open.reduce((best, one) => (one.bargain < best.bargain ? one : best))
-        : open[Math.floor(random.nextFloat() * open.length)]!;
-    takeOne(offer);
-    bought.set(offer.id, (bought.get(offer.id) ?? 0) + 1);
-  }
+  for (let visitor = 0; visitor < rescue.visitors; visitor += 1)
+    for (const { cents, commodities, madeFood } of rescue.spending) {
+      let purse = cents;
+      const wants = (commodity: string) =>
+        commodities.includes(commodity) ||
+        (madeFood === true &&
+          goods[commodity] !== undefined &&
+          (commoditySatietyRecovery(
+            world,
+            input.policies.satietyRecoveryByCommodity,
+            commodity,
+            input.policies.useSpace,
+          ) ?? 0) > 0);
+      const theirs = counters.filter(({ offer }) => wants(offer.commodity));
+      for (;;) {
+        const open = theirs.filter(
+          ({ offer, quota }) =>
+            offer.unitPrice <= purse &&
+            left(offer) >= 1 &&
+            (bought.get(offer.id) ?? 0) + 1 <= quota,
+        );
+        if (open.length === 0) break;
+        const { offer } = open[Math.floor(random.nextFloat() * open.length)]!;
+        takeOne(offer);
+        purse -= offer.unitPrice;
+        bought.set(offer.id, (bought.get(offer.id) ?? 0) + 1);
+      }
+    }
   if (bought.size === 0) return undefined;
   const id = `${input.requestId}:outside-rescue:${at}`;
   return createEventEnvelope({

@@ -1,18 +1,22 @@
 /**
  * The `gov` and `calendar` tables.
  */
-import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
+import type { PublicOfficeElection } from '@aivilization/governance';
 import {
   marketCalendarScheduleOf,
   marketDayFactsAt,
   mayVote,
-  publicInfraSpentWithinDay,
   readMarketDayState,
+  readPublicInfraState,
 } from '@aivilization/world';
 import { buildCaseJudgeDossier, buildPublicDishonestRegistry } from '../../justiceCredit';
 import { votingFactsOf } from '../../newcomers/votingStandings';
 import { computeOutsideBalanceOfPayments } from '../../outside';
-import { buildInfrastructureProjectsView, holdsPayOffice } from '../../publicInfra';
+import {
+  buildInfrastructureProjectsView,
+  holdsPayOffice,
+  publicMoneyToday,
+} from '../../publicInfra';
 import { publicPolicies } from '../publicPolicies';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf } from './shared';
@@ -22,6 +26,15 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
   const gov = w.publicGovernance;
+  /** How the last count came out: a table that shows only the next election reads as a recount. */
+  const lastCount = (last: PublicOfficeElection | undefined): string | null => {
+    if (last === undefined) return null;
+    const name = (id: string) => residentNameOf(state, id, input.manifest);
+    const votes = last.tally.map((one) => `${name(one.candidateId)} ${one.votes} 票`).join('，');
+    return `${formatTownTime(last.at, dayMs)} 计票：${
+      last.winnerId === null ? '没有人当选' : `${name(last.winnerId)}当选`
+    }${votes === '' ? '' : `（${votes}）`}`;
+  };
   const offices = Object.entries(gov?.authority.offices?.seats ?? {}).map(([seatId, seat]) => {
     const voteCounts: Record<string, number> = {};
     for (const ballot of Object.values(seat.ballots ?? {})) {
@@ -42,7 +55,15 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
         seat.holder === undefined
           ? null
           : residentNameOf(state, seat.holder.residentId, input.manifest),
-      electionClosesAt: formatTownTime(seat.electionClosesAt, dayMs),
+      ...(seat.elect === undefined
+        ? {}
+        : {
+            electedNext: residentNameOf(state, seat.elect.residentId, input.manifest),
+            takesOfficeAt: formatTownTime(seat.elect.seatsAt, dayMs),
+          }),
+      lastElection: lastCount(seat.lastElection),
+      // Of the election that is open now: after a count, the one for the next term.
+      nextElectionClosesAt: formatTownTime(seat.electionClosesAt, dayMs),
       candidates,
       totalBallots: Object.keys(seat.ballots ?? {}).length,
       myVote: seat.ballots?.[actorId]?.candidateId ?? null,
@@ -100,31 +121,21 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     });
 
   const payOffice = gov?.authority.offices?.offices.find((o) => o.actions.includes('pay'));
-  const payChecks =
-    gov?.authority.offices === undefined ? undefined : officeChecksOf(gov.authority.offices.policy);
   const treasuryCents = w.treasury ?? 0;
-  const dailyCapCents =
-    payChecks === undefined
-      ? undefined
-      : Math.floor(payChecks.maxDailyPayShare * Math.max(0, treasuryCents));
-  const paidTodayCents =
-    gov?.authority.offices === undefined || payOffice === undefined
-      ? 0
-      : officePaidWithinDay(gov.authority.offices, payOffice.id, w.clock.now) +
-        publicInfraSpentWithinDay(w, w.clock.now, gov.authority.offices.policy.dayMs);
+  const today = publicMoneyToday(w);
   const publicSpend =
     gov?.authority.grant.payments !== undefined && payOffice !== undefined
       ? {
           enabled: true,
           mode: 'office-pay' as const,
           officeId: payOffice.id,
-          ...(dailyCapCents === undefined
+          ...(today === undefined
             ? {}
             : {
-                dailyPayShare: payChecks!.maxDailyPayShare,
-                dailyCapYuan: centsToYuan(dailyCapCents),
-                paidTodayYuan: centsToYuan(paidTodayCents),
-                remainingCapYuan: centsToYuan(Math.max(0, dailyCapCents - paidTodayCents)),
+                dailyPayShare: today.share,
+                dailyCapYuan: centsToYuan(today.capCents),
+                paidTodayYuan: centsToYuan(today.paidCents),
+                remainingCapYuan: centsToYuan(Math.max(0, today.capCents - today.paidCents)),
               }),
           ...(holdsPayOffice(state, actorId)
             ? {
@@ -200,6 +211,16 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     officeActs,
     cases,
     dishonestRegistry: buildPublicDishonestRegistry(state, input.manifest),
+    // What public money bought of shops its spender has a part in, against the best price elsewhere.
+    boughtOfSpendersOwnShops: (readPublicInfraState(w)?.ownShops ?? []).map((one) => ({
+      at: formatTownTime(one.at, dayMs),
+      spender: residentNameOf(state, one.spenderId, input.manifest),
+      shop: w.enterprises[one.sellerId]?.name ?? one.sellerId,
+      commodity: one.commodity,
+      quantity: one.bought,
+      unitPriceYuan: centsToYuan(one.unitPriceCents),
+      bestElsewhereYuan: one.elsewhereCents === undefined ? null : centsToYuan(one.elsewhereCents),
+    })),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
     balanceWithOutside: computeOutsideBalanceOfPayments(state).last24h,
   };

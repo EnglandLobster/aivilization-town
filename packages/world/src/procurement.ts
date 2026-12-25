@@ -2,7 +2,9 @@
  * How a firm buys goods (`procurement-v1`): one plan over the town's counters, the neighbour
  * towns' counters and the outside port, each at what a unit costs delivered, and one way to carry it out. A shop's restocking, a building site and the town's own works
  * read the same planner, so nobody scans counters or quotes the port a second way.
- * Pure, deterministic, zero clock/random/I/O; non-operational and insider counters are left out.
+ * Pure, deterministic, zero clock/random/I/O; non-operational and insider counters are left out,
+ * but where the money is not the buyer's own (`insidersAtBest`): there an insider's counter sells
+ * at no more than the goods cost elsewhere, and the comparison is in the plan for all to read.
  */
 import {
   decidePortTrade,
@@ -57,8 +59,20 @@ export type ProcurementAllocation =
       readonly totalCents: number;
     };
 
+/** An insider's counter put against what the same good costs elsewhere. */
+export type InsiderCompared = {
+  readonly sellerId: string;
+  readonly commodity: string;
+  readonly unitPriceCents: number;
+  /** The least it costs elsewhere now; absent: nobody else has it, so there is nothing to compare. */
+  readonly elsewhereCents?: number;
+  /** How much was bought there; none where it is dearer or cannot be compared. */
+  readonly bought: number;
+};
+
 type Purchases = {
   readonly allocations: readonly ProcurementAllocation[];
+  readonly insiders: readonly InsiderCompared[];
   readonly localSpendCents: number;
   /** To neighbour towns and the outside port. */
   readonly importSpendCents: number;
@@ -94,6 +108,8 @@ export type PlanMarketProcurementInput = {
   readonly buyFrom: BuyFrom;
   /** Optional per-commodity unit price ceiling (cents). */
   readonly maxUnitPriceByGood?: Readonly<Record<string, number>>;
+  /** Insiders' counters may sell too, where nobody else is cheaper. */
+  readonly insidersAtBest?: true;
   /** Total cash budget cap across all planned allocations (cents). */
   readonly maxTotalCents: number;
   readonly port?: OutsidePort;
@@ -107,35 +123,35 @@ export type PlanMarketProcurementInput = {
   readonly definition?: TownDefinition | undefined;
 };
 
-function isEligibleCounter(
-  offer: Offer,
-  commodity: string,
-  projection: WorldProjection,
-  buyerId: string,
-  buyerKind: 'agent' | 'enterprise',
-  actorAgentId: string | undefined,
-  memberCollectives: readonly string[],
-): boolean {
+function isOpenCounter(offer: Offer, commodity: string, projection: WorldProjection): boolean {
   if (!offer.active || offer.counter !== true || offer.kind !== 'goods') return false;
-  if (offer.commodity !== commodity) return false;
-  if ((offer.shelf ?? 0) < 1) return false;
+  if (offer.commodity !== commodity || (offer.shelf ?? 0) < 1) return false;
   if (offer.placeId === undefined) return false;
+  if (offer.sellerAccount?.kind !== 'enterprise') return true;
+  const seller = projection.enterprises[offer.sellerAccount.id];
+  return seller !== undefined && isEnterpriseOperational(seller);
+}
+
+/** Whether whoever buys sells there themselves, or belongs to the firm that does. */
+function isInsiderCounter(
+  offer: Offer,
+  {
+    projection,
+    buyerId,
+    buyerKind,
+    actorAgentId,
+    memberCollectives = [],
+  }: PlanMarketProcurementInput,
+): boolean {
   const actingAgentId = actorAgentId ?? (buyerKind === 'agent' ? buyerId : undefined);
-  if (actingAgentId !== undefined && offer.sellerId === actingAgentId) return false;
-  if (offer.sellerAccount?.kind === 'enterprise') {
-    const sellerEnterpriseId = offer.sellerAccount.id;
-    if (buyerKind === 'enterprise' && sellerEnterpriseId === buyerId) return false;
-    const sellerEnterprise = projection.enterprises[sellerEnterpriseId];
-    if (sellerEnterprise === undefined || !isEnterpriseOperational(sellerEnterprise)) return false;
-    if (
-      actingAgentId !== undefined &&
-      enterpriseInsider(sellerEnterprise, actingAgentId, memberCollectives)
-    )
-      return false;
-  } else if (buyerKind === 'agent' && offer.sellerId === buyerId) {
-    return false;
-  }
-  return true;
+  if (actingAgentId !== undefined && offer.sellerId === actingAgentId) return true;
+  if (offer.sellerAccount?.kind !== 'enterprise')
+    return buyerKind === 'agent' && offer.sellerId === buyerId;
+  const seller = projection.enterprises[offer.sellerAccount.id]!;
+  return (
+    (buyerKind === 'enterprise' && seller.enterpriseId === buyerId) ||
+    (actingAgentId !== undefined && enterpriseInsider(seller, actingAgentId, memberCollectives))
+  );
 }
 
 function portEffectiveUnitPriceCents(totalCents: number, quantity: number): number {
@@ -156,17 +172,7 @@ function canPortTrade(commodity: string, port: OutsidePort | undefined): boolean
  * caps, port quota and `maxTotalCents`; what can be had is in `available`.
  */
 export function planMarketProcurement(input: PlanMarketProcurementInput): ProcurementPlanResult {
-  const {
-    projection,
-    buyerId,
-    buyerKind,
-    actorAgentId,
-    memberCollectives = [],
-    buyFrom,
-    maxUnitPriceByGood,
-    maxTotalCents,
-    at,
-  } = input;
+  const { projection, buyFrom, maxUnitPriceByGood, maxTotalCents, at } = input;
   const entries = Object.entries(input.needs)
     .filter(([, qty]) => Number.isFinite(qty) && qty > EPSILON)
     .sort(([left], [right]) => left.localeCompare(right, 'en'));
@@ -176,6 +182,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
       ok: false,
       available: {
         allocations: [],
+        insiders: [],
         localSpendCents: 0,
         importSpendCents: 0,
         totalSpendCents: 0,
@@ -190,6 +197,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
 
   let port = input.port;
   const allocations: ProcurementAllocation[] = [];
+  const compared: (Omit<InsiderCompared, 'bought'> & { readonly offerId: string })[] = [];
   let localSpendCents = 0;
   let importSpendCents = 0;
   let observedOverCapPriceCents: number | undefined;
@@ -216,21 +224,26 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
       );
     })();
 
+    const open = Object.values(projection.residentCommerce?.offers ?? {})
+      .filter((offer) => isOpenCounter(offer, commodity, projection))
+      .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
+    const others = open.filter((offer) => !isInsiderCounter(offer, input));
+    const elsewhere = Math.min(others[0]?.unitPrice ?? Infinity, portUnitCents(commodity));
+    const own = input.insidersAtBest ? open.filter((offer) => isInsiderCounter(offer, input)) : [];
+    for (const offer of own)
+      compared.push({
+        offerId: offer.id,
+        sellerId: offer.sellerAccount?.id ?? offer.sellerId,
+        commodity,
+        unitPriceCents: roundCents(offer.unitPrice),
+        ...(Number.isFinite(elsewhere) ? { elsewhereCents: roundCents(elsewhere) } : {}),
+      });
+    const counters = open.filter(
+      (offer) =>
+        others.includes(offer) ||
+        (own.includes(offer) && Number.isFinite(elsewhere) && offer.unitPrice <= elsewhere),
+    );
     const fromCounters = (dearestCents = Number.POSITIVE_INFINITY) => {
-      const counters = Object.values(projection.residentCommerce?.offers ?? {})
-        .filter((offer) =>
-          isEligibleCounter(
-            offer,
-            commodity,
-            projection,
-            buyerId,
-            buyerKind,
-            actorAgentId,
-            memberCollectives,
-          ),
-        )
-        .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
-
       for (const offer of counters) {
         if (remaining <= EPSILON) break;
         const unitPriceCents = roundCents(offer.unitPrice);
@@ -387,6 +400,16 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
 
   const purchases = {
     allocations,
+    insiders: compared.map(({ offerId, ...one }) => ({
+      ...one,
+      bought: allocations.reduce(
+        (sum, bought) =>
+          bought.source === 'local-counter' && bought.offerId === offerId
+            ? sum + bought.quantity
+            : sum,
+        0,
+      ),
+    })),
     localSpendCents,
     importSpendCents,
     totalSpendCents: localSpendCents + importSpendCents,

@@ -9,8 +9,13 @@ import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_CATALOG_GOOD_SPECS, type CountyV2GoodSpec } from './catalog';
 
 export const COUNTY_PORT_DISTANCE_KM = 35;
-/** Cents per kilogram-kilometre; a county haul is about 1.5 yuan per tonne-km once loaded. */
-export const COUNTY_FREIGHT_PER_KG_KM = 0.12;
+/**
+ * Cents per kilogram-kilometre, to the port and between towns alike: 0.65 元 a tonne-kilometre, tax
+ * included, for a lorry load over 25 km (浙江省交通工程管理中心《质监与造价》2024 年第 7 期, the
+ * reference freight of building materials). What lorries were paid that year on the road lay
+ * between 0.3 and 0.6.
+ */
+export const COUNTY_FREIGHT_PER_KG_KM = 0.065;
 export const COUNTY_PORT_IMPORT_MARKUP = 0.12;
 export const COUNTY_PORT_EXPORT_DISCOUNT = 0.12;
 
@@ -62,10 +67,21 @@ const COLLECTED_KINDS: OutsidePortTerms['buying']['kinds'] = [
   },
 ];
 
-/** What a visitor does not carry home from a counter. */
-const NOT_FOR_VISITORS = [
-  ...['水', '电', '垃圾', '店铺租金', '运输服务', '外部工业品', '外部服务'],
-  ...['黏土', '砂石', '原木', '钢材', '水泥', '化肥', '饲料', '种子'],
+/**
+ * Who comes when a town's money runs off: people passing through, visitors from the city, those
+ * back to see their family. A day of theirs in town: they eat, take food and local produce along
+ * and buy the small things of every day. (A trip of somebody from the country came to 667 元 in
+ * 2024, travel and nights included: 中国旅游研究院《中国国内旅游发展年度报告 2024》; how a day of it
+ * divides here is reasoned, not measured.) Nobody comes to such a town for a fridge.
+ */
+const VISITORS_SPEND: OutsidePortTerms['rescue']['spending'] = [
+  { what: '吃喝', cents: 6_000, commodities: ['一碗面', '熟食', '茶水', '酒水'], madeFood: true },
+  {
+    what: '带走的吃食和土产',
+    cents: 6_000,
+    commodities: ['大米', '面粉', '挂面', '食用油', '豆腐', '猪肉', '鸡蛋', '蔬菜', '茶叶', '白酒'],
+  },
+  { what: '日常用的', cents: 4_000, commodities: ['日用品', '日化用品', '成衣', '鞋'] },
 ];
 
 export const COUNTY_PORT: OutsidePortTerms = deepFreeze({
@@ -86,11 +102,10 @@ export const COUNTY_PORT: OutsidePortTerms = deepFreeze({
   // Trade that carries off a two-hundredth of the town's money a day would empty it within a year.
   rescue: {
     drainShare: 0.005,
-    buyers: 12,
+    visitors: 12,
     atMinute: 15 * 60,
     mostOverReference: 0.35,
-    maxUnitPrice: 10_000,
-    notBought: NOT_FOR_VISITORS,
+    spending: VISITORS_SPEND,
   },
   weaning: { step: 0.25, rounds: 2, ownShare: 0.8, takenShare: 0.5, needHeld: 0.8 },
 });

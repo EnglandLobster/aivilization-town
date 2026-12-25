@@ -65,12 +65,18 @@ export type OutsideBuyingTerms = {
 export type OutsideRescueTerms = {
   /** The share of the town's money one day's trade may carry off before they come. */
   readonly drainShare: number;
-  readonly buyers: number;
+  readonly visitors: number;
   readonly atMinute: number;
-  /** What they pay at most over the port's reference price; without one, `maxUnitPrice`. */
+  /** What they pay at most over the port's reference price. */
   readonly mostOverReference: number;
-  readonly maxUnitPrice: number;
-  readonly notBought: readonly string[];
+  /** What each of them has to spend in town, by what it is for, and the goods that are that. */
+  readonly spending: readonly {
+    readonly what: string;
+    readonly cents: number;
+    readonly commodities: readonly string[];
+    /** Food made here by a recipe of somebody's own is that too. */
+    readonly madeFood?: true;
+  }[];
 };
 
 /** When the extra buying of one good is taken back, and when it is given again. */
@@ -180,12 +186,14 @@ export function assertOutsidePortTerms(terms: OutsidePortTerms): void {
   if (
     !isRecord(rescue) ||
     !fraction(rescue.drainShare) ||
-    !count(rescue.buyers) ||
+    !count(rescue.visitors) ||
     !finiteNonNegative(rescue.atMinute) ||
     rescue.atMinute >= 1440 ||
     !finiteNonNegative(rescue.mostOverReference) ||
-    !positive(rescue.maxUnitPrice) ||
-    !isArrayOf(rescue.notBought)
+    !isArrayOf<OutsideRescueTerms['spending'][number]>(rescue.spending) ||
+    !rescue.spending.every(
+      (one) => isRecord(one) && positive(one['cents']) && isArrayOf(one['commodities']),
+    )
   )
     throw new Error('invalid-port-terms:rescue');
   if (

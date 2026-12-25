@@ -23,12 +23,14 @@ import {
   readInterTownTradeState,
   readPublicInfraState,
   readStateOwnedState,
+  type InsiderCompared,
   type PublicInfraImportPurchase,
   type PublicInfraLocalPurchase,
   type PublicInfraSpec,
   type PublicInfraTargetId,
   type PublicInfraUpgradedPayload,
   type WorldEvent,
+  type WorldProjection,
 } from '@aivilization/world';
 import { outsidePortOf } from '../outside';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -56,6 +58,8 @@ export type InfrastructureProjectView = {
   readonly estimatedImportSpendYuan: number | null;
   readonly procurementReady: boolean;
   readonly totalInvestedYuan: number;
+  /** Where one's own shop stands in it, for whoever spends the money. */
+  readonly ownShop?: string;
   /** The call that starts it, for whoever may. */
   readonly investCommand?: string;
 };
@@ -178,6 +182,7 @@ function estimateProcurement(
     actorAgentId: actorId,
     needs: materials,
     buyFrom: 'town-first',
+    insidersAtBest: true,
     maxTotalCents: Number.MAX_SAFE_INTEGER,
     ...(port === undefined ? {} : { port }),
     at: state.world.clock.now,
@@ -193,6 +198,45 @@ export function holdsPayOffice(state: OpenSocietyState, actorId: string): boolea
         office.actions.includes('pay') && offices.seats[office.id]?.holder?.residentId === actorId,
     ) === true
   );
+}
+
+/**
+ * How a shop of the spender's own came out against the others: the town buys there at no more than
+ * the goods cost elsewhere, and says so.
+ */
+export function insidersText(world: WorldProjection, insiders: readonly InsiderCompared[]): string {
+  return insiders
+    .map(({ sellerId, commodity, unitPriceCents, elsewhereCents, bought }) => {
+      const shop = world.enterprises[sellerId]?.name ?? sellerId;
+      const price = `${commodity} ${toYuan(unitPriceCents)} 元`;
+      if (elsewhereCents === undefined)
+        return `「${shop}」的${price}：花公款的人自己有份的店，别处没有这货可比价，不能买`;
+      const against = `别处最低 ${toYuan(elsewhereCents)} 元`;
+      return unitPriceCents <= elsewhereCents
+        ? `「${shop}」的${price}，${against}：花公款的人自己有份的店，比过价不贵，${bought > 0 ? `买 ${bought} 份` : '可以买'}，记在公开的账上`
+        : `「${shop}」的${price}，${against}：花公款的人自己有份的店，比别处贵就不能买`;
+    })
+    .join('；');
+}
+
+/**
+ * What may still be paid out of the treasury today, by the town's rule on its officers: a share of
+ * the treasury a day, less what went out within one. Undefined where the town has no such rule.
+ */
+export function publicMoneyToday(
+  world: WorldProjection,
+): { readonly share: number; readonly capCents: number; readonly paidCents: number } | undefined {
+  const offices = world.publicGovernance?.authority.offices;
+  const checks = offices === undefined ? undefined : officeChecksOf(offices.policy);
+  const office = offices?.offices.find((one) => one.actions.includes('pay'));
+  if (offices === undefined || checks === undefined || office === undefined) return undefined;
+  return {
+    share: checks.maxDailyPayShare,
+    capCents: Math.floor(checks.maxDailyPayShare * Math.max(0, world.treasury ?? 0)),
+    paidCents:
+      officePaidWithinDay(offices, office.id, world.clock.now) +
+      publicInfraSpentWithinDay(world, world.clock.now, offices.policy.dayMs),
+  };
 }
 
 /** Compact read-side catalog of public infrastructure projects for `query(gov)` & `query(utilities)`. */
@@ -234,6 +278,9 @@ export function buildInfrastructureProjectsView(
       estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
       procurementReady: quote.ok && tier < spec.maxTier,
       totalInvestedYuan: toYuan(infraState?.targets[targetId]?.totalInvestedCents ?? 0),
+      ...(mayPay && (quote.ok ? quote : quote.available).insiders.length > 0
+        ? { ownShop: insidersText(state.world, (quote.ok ? quote : quote.available).insiders) }
+        : {}),
       // Only whoever holds the purse can start it.
       ...(mayPay && quote.ok && tier < spec.maxTier
         ? {
@@ -257,6 +304,7 @@ export type PublicInfraPlanResult =
       readonly localSpendCents: number;
       readonly importSpendCents: number;
       readonly totalSpendCents: number;
+      readonly insiders: readonly InsiderCompared[];
       readonly materials: Readonly<Record<string, number>>;
       readonly remainingDailyCapCents: number;
     }
@@ -318,15 +366,11 @@ export function planPublicInfraUpgrade(input: {
 
   // 3. Treasury balance & combined daily fiscal cap check.
   const treasuryCents = w.treasury ?? 0;
-  const checks = officeChecksOf(offices.policy);
-  const dailyCapCents =
-    checks === undefined
-      ? Math.max(0, treasuryCents)
-      : Math.floor(checks.maxDailyPayShare * Math.max(0, treasuryCents));
-  const paidTodayCents =
-    officePaidWithinDay(offices, heldOffice.id, now) +
-    publicInfraSpentWithinDay(w, now, offices.policy.dayMs);
-  const remainingCapCents = Math.max(0, dailyCapCents - paidTodayCents);
+  const today = publicMoneyToday(w);
+  const remainingCapCents = Math.max(
+    0,
+    today === undefined ? treasuryCents : today.capCents - today.paidCents,
+  );
   const budgetCap =
     input.maxBudgetCents !== undefined
       ? Math.min(treasuryCents, input.maxBudgetCents)
@@ -342,6 +386,7 @@ export function planPublicInfraUpgrade(input: {
     actorAgentId: actorId,
     needs: materials,
     buyFrom: 'town-first',
+    insidersAtBest: true,
     maxTotalCents: Math.max(0, budgetCap),
     ...(port === undefined ? {} : { port }),
     at: now,
@@ -436,6 +481,7 @@ export function planPublicInfraUpgrade(input: {
     localSpendCents: plan.localSpendCents,
     importSpendCents: plan.importSpendCents,
     totalSpendCents: plan.totalSpendCents,
+    ...(plan.insiders.length === 0 ? {} : { insiders: plan.insiders }),
     transactions,
     ...(input.note === undefined ? {} : { note: input.note.slice(0, 500) }),
   };
@@ -461,6 +507,7 @@ export function planPublicInfraUpgrade(input: {
     localSpendCents: plan.localSpendCents,
     importSpendCents: plan.importSpendCents,
     totalSpendCents: plan.totalSpendCents,
+    insiders: plan.insiders,
     materials,
     remainingDailyCapCents: Math.max(0, remainingCapCents - plan.totalSpendCents),
   };

@@ -5,6 +5,7 @@
  */
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { InterTownRouteTerms } from '@aivilization/world';
+import { COUNTY_FREIGHT_PER_KG_KM } from '../countyTown2024G2/base/port';
 import type { TownEndowmentId } from '../countyTown2024G2/endowments';
 
 export const MIN_CIVILIZATION_TOWNS = 2;
@@ -79,7 +80,7 @@ function makeRoute(a: TownNode, b: TownNode, windingFactor: number): InterTownRo
       departures: [0, 8 * 60, 14 * 60],
       speedKmPerHour: 40,
       dailyCapacityKg: 20_000,
-      feePerKgKm: 0.12,
+      feePerKgKm: COUNTY_FREIGHT_PER_KG_KM,
     },
     passenger: {
       departures: [7 * 60 + 30, 12 * 60 + 30, 17 * 60 + 30],

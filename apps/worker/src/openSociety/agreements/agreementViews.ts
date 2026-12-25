@@ -26,6 +26,7 @@ import {
   type Agreement,
   type AgreementLeg,
   type Case,
+  type AgreementsState,
   type Obligation,
 } from '@aivilization/agreements';
 import {
@@ -49,7 +50,13 @@ import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
 import { practiceText } from '../workPractice';
-import { agreementRulesOf, caseJudgeOf, dayLengthOf, partyIdsFor } from './agreementPolicy';
+import {
+  agreementRulesOf,
+  caseJudgeOf,
+  dayLengthOf,
+  partyIdsFor,
+  townRepresentativeOf,
+} from './agreementPolicy';
 import { clip, dueText, namesOf, obligationWhat, type Names } from './obligationWords';
 import { settleLegs } from './settlement';
 import { performAgreedAct } from './actPort';
@@ -472,7 +479,8 @@ export function pendingRequestLines(
   const day = dayLengthOf(policies);
   const now = state.world.clock.now;
   const lines: string[] = [];
-  // What a firm they run owes or is owed is theirs to see to; the town's own debts are not here.
+  // What a firm they run owes or is owed is theirs to see to; what the town is owed is said once,
+  // by debtor, to whoever acts for it.
   const mine = new Set(partyIdsFor(state, actorId).filter((id) => id !== PUBLIC_CREDITOR));
   for (const id of s.openAgreements) {
     const a = s.agreements[id]!;
@@ -519,7 +527,7 @@ export function pendingRequestLines(
     } else if (o.status === 'defaulted')
       lines.push(
         owes
-          ? `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}，已违约（${timeText(o.dueAt, day)}到期）`
+          ? `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}，已违约（${timeText(o.dueAt, day)}到期），镇上不会再自动扣${canPayNow(state, actorId, o) ? `；要还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
           : `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}，已违约（可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")；也可宽限、豁免、转让${securityFor(s, o.id) === undefined ? '' : '或收走押品抵债'}）`,
       );
     else if (owes && soon)
@@ -527,6 +535,7 @@ export function pendingRequestLines(
         `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}：${due}`,
       );
   }
+  if (townRepresentativeOf(state.world) === actorId) lines.push(...owedToTown(s, name, day));
   for (const id of s.openCases) {
     const c = s.cases[id]!;
     if (mine.has(c.respondentId) && c.answer === undefined)
@@ -541,6 +550,45 @@ export function pendingRequestLines(
     ...buildingLines(state, actorId, day, manifest.townDefinition?.gen2?.proficiency),
   );
   return lines;
+}
+
+/** So many debtors of the town are named to whoever acts for it, those who owe most first. */
+const DEBTORS_NAMED = 5;
+
+/** What people have failed to pay the town, rent and bills alike: nobody else can ask for it. */
+function owedToTown(s: AgreementsState, name: Names, day: number): string[] {
+  const by = new Map<string, Obligation[]>();
+  for (const id of s.openObligations) {
+    const one = s.obligations[id]!;
+    if (
+      one.creditorId === PUBLIC_CREDITOR &&
+      one.status === 'defaulted' &&
+      one.content.kind === 'money'
+    )
+      by.set(one.debtorId, [...(by.get(one.debtorId) ?? []), one]);
+  }
+  const debtors = [...by]
+    .map(([debtorId, owed]) => ({
+      debtorId,
+      owed: [...owed].sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en')),
+      cents: owed.reduce(
+        (sum, { content }) => sum + (content.kind === 'money' ? content.amountCents : 0),
+        0,
+      ),
+    }))
+    .sort((a, b) => b.cents - a.cents || a.debtorId.localeCompare(b.debtorId, 'en'));
+  if (debtors.length === 0) return [];
+  const total = debtors.reduce((sum, { cents }) => sum + cents, 0);
+  const named = debtors
+    .slice(0, DEBTORS_NAMED)
+    .map(
+      ({ debtorId, owed, cents }) =>
+        `${name(debtorId)} ${owed.length} 笔共 ${yuanText(cents)}（最早 ${owed[0]!.id}，${timeText(owed[0]!.dueAt, day)}到期）`,
+    )
+    .join('；');
+  return [
+    `欠镇公共账户、已经违约的有 ${debtors.length} 户，共 ${yuanText(total)}：${named}${debtors.length > DEBTORS_NAMED ? '；其余见 query_table(topic="agreements")' : ''}。你替镇上出面：起诉 court_case(action="file", against="<义务编号>", text="<怎么回事>")；免掉 respond_agreement(ref_id="<义务编号>", answer="forgive")`,
+  ];
 }
 
 /** A case as its judge reads it: both sides' words, the terms, what the town knows, how to rule. */

@@ -135,6 +135,8 @@ type Resident = {
  * town's grid, and a long walk among others takes some minutes more.
  */
 const ROAD_MARGIN_MS = 60 * 60_000;
+/** So many of the texts somebody read are kept, with how the town was then: more than a wake reads. */
+const TEXTS_KEPT = 60;
 const PROMISES_TO_TELL = /会(?:通知|告诉|提醒|叫醒)你/u;
 const EMPTY = /^\(没有记录\)|^没有想起相关的事|\bempty=/u;
 const TIME = /第 (\d+) 天 (\d{2}):(\d{2})/u;
@@ -514,6 +516,8 @@ export function playerOf(
         if (runtime.state.residents[actorId]?.gone !== undefined) return;
         one.readAt = known(one);
         one.adviceAt.set(text, one.readAt);
+        // What was read long ago is acted on no more.
+        if (one.adviceAt.size > TEXTS_KEPT) one.adviceAt.delete(one.adviceAt.keys().next().value!);
         for (const wrong of unreadable(
           text,
           townRecords(),

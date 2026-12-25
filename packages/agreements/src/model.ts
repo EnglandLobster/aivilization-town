@@ -430,3 +430,27 @@ export function paymentTotals(
     );
   return parties.map((id) => ({ id, pays: sum(id, 'from'), receives: sum(id, 'to') }));
 }
+
+/**
+ * The payments still to come after the next one of the same agreement between the same two: a rent
+ * that runs for months is one thing to know about, by its next month.
+ */
+export function paymentsAfterTheNext(state: AgreementsState): ReadonlySet<string> {
+  const next = new Map<string, Obligation>();
+  const later = new Set<string>();
+  for (const id of state.openObligations) {
+    const one = state.obligations[id]!;
+    const { source, content, status } = one;
+    if (source.kind !== 'agreement' || content.kind !== 'money' || status !== 'open') continue;
+    if (content.deposit === true) continue;
+    const key = `${source.id}|${one.debtorId}|${one.creditorId}`;
+    const first = next.get(key);
+    if (first === undefined) next.set(key, one);
+    else {
+      const sooner = one.dueAt < first.dueAt;
+      later.add(sooner ? first.id : one.id);
+      if (sooner) next.set(key, one);
+    }
+  }
+  return later;
+}

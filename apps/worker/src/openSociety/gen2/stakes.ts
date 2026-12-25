@@ -1,4 +1,10 @@
-import { agreementParties, isBetweenSeveral, othersIn, unsignedIn } from '@aivilization/agreements';
+import {
+  agreementParties,
+  isBetweenSeveral,
+  othersIn,
+  paymentsAfterTheNext,
+  unsignedIn,
+} from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
 import {
@@ -126,7 +132,9 @@ export function stakesFor(
   const iOwe: StakesDebt[] = [];
   const owedToMe: StakesDebt[] = [];
   const agreements = state.agreements;
+  const later = agreements === undefined ? undefined : paymentsAfterTheNext(agreements);
   for (const id of agreements?.openObligations ?? []) {
+    if (later?.has(id)) continue;
     const o = agreements!.obligations[id]!;
     if (o.content.kind !== 'money') continue;
     const mine = o.debtorId === actorId;

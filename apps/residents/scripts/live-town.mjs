@@ -37,11 +37,14 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   accessSync,
   appendFileSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   rmSync,
   statfsSync,
   statSync,
@@ -167,13 +170,41 @@ const pace = (backend, listed, { limits }, waitedMs, requests) => {
   ];
 };
 const total = (one) => one.promptTokens + one.completionTokens + one.unansweredTokens;
-/** The town's clock as the log last told it; before the first run, the hour it opens at. */
-const clock = () =>
-  Number(
-    (existsSync(log)
-      ? [...readFileSync(log, 'utf8').matchAll(/"simulationTime": (\d+)/gu)].at(-1)?.[1]
-      : undefined) ?? json(join(roots()[0], 'manifest.json')).initialWorld.clock.now,
-  );
+/** The last such record of a journal that may be long; undefined where there is none. */
+const lastRecord = (path, is) => {
+  if (!existsSync(path)) return undefined;
+  const size = statSync(path).size;
+  const file = openSync(path, 'r');
+  try {
+    for (let read = 65_536; ; read *= 8) {
+      const from = Math.max(0, size - read);
+      const tail = Buffer.alloc(size - from);
+      readSync(file, tail, 0, tail.length, from);
+      // The first line may have begun before what was read.
+      const written = tail
+        .toString('utf8')
+        .split('\n')
+        .slice(from === 0 ? 0 : 1);
+      const last = written.findLast((line) => line !== '' && is(line));
+      if (last !== undefined) return JSON.parse(last);
+      if (from === 0) return undefined;
+    }
+  } finally {
+    closeSync(file);
+  }
+};
+/**
+ * The town's clock, from its own books: whoever lived in it last, a run of this script or not. Of
+ * several towns the last hour their ledger closed; before anything happened, the hour it opens at.
+ */
+const clock = () => {
+  const last = several()
+    ? lastRecord(join(town, 'civilization-ledger.jsonl'), (line) =>
+        line.startsWith('{"kind":"epoch"'),
+      )
+    : lastRecord(join(town, 'journal.jsonl'), () => true);
+  return last?.endsAt ?? last?.at ?? json(join(roots()[0], 'manifest.json')).initialWorld.clock.now;
+};
 
 /** Everything a resident's life here rests on; a town without one of these is not started. */
 function whatIsMissing(root) {

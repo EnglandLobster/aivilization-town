@@ -16,6 +16,7 @@ import {
   unsignedIn,
   type CaseRemedy,
   type Obligation,
+  paymentsAfterTheNext,
 } from '@aivilization/agreements';
 import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
@@ -528,7 +529,9 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     }
 
     // Obligations and defaults.
+    const later = paymentsAfterTheNext(agreements);
     for (const obligation of Object.values(agreements.obligations)) {
+      if (later.has(obligation.id)) continue;
       const viewerCreditor = partyIsViewer(state, viewerId, obligation.creditorId);
       const viewerDebtor = partyIsViewer(state, viewerId, obligation.debtorId);
       if (!viewerCreditor && !viewerDebtor) continue;

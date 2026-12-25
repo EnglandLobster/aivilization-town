@@ -1,3 +1,4 @@
+import { paymentsAfterTheNext } from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
 import {
   heldBySeveral,
@@ -516,7 +517,9 @@ export function residentStakes(
     if (id === PUBLIC_CREDITOR) return '镇公共账户';
     return name(id);
   };
+  const later = agreements === undefined ? undefined : paymentsAfterTheNext(agreements);
   for (const id of agreements?.openObligations ?? []) {
+    if (later?.has(id)) continue;
     const o = agreements!.obligations[id]!;
     const utilityConn =
       o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;

@@ -133,6 +133,37 @@ export class Affairs {
       }
     }
     if (holderOf(this.state, 'mayor') !== actorId || day < 3) return undefined;
+    // What the town is owed, the mayor asks for in court; next to nothing they let go.
+    const {
+      openObligations = [],
+      obligations = {},
+      openCases = [],
+      cases = {},
+    } = this.state.agreements ?? {};
+    const owed = openObligations
+      .map((id) => obligations[id]!)
+      .find(
+        ({ id, creditorId, status }) =>
+          creditorId === 'public' &&
+          status === 'defaulted' &&
+          !openCases.some((one) => {
+            const { subject } = cases[one]!;
+            return subject.kind === 'obligation' && subject.id === id;
+          }),
+      );
+    if (owed?.content.kind === 'money') {
+      const small = owed.content.amountCents < 1_500;
+      const asked = once('owed to the town', () =>
+        small
+          ? call('respond_agreement', { ref_id: owed.id, answer: 'forgive' })
+          : call('court_case', {
+              action: 'file',
+              against: owed.id,
+              text: '欠镇上的钱过了期没有付，请判还。',
+            }),
+      );
+      if (asked !== undefined) return asked;
+    }
     return (
       this.ever('relief line', () =>
         call('civic_governance', {
@@ -170,7 +201,7 @@ export class Affairs {
     const signed = contracts.filter((one) =>
       one.legs.some((leg) => leg.kind === 'employ' && leg.enterpriseId === firm_id),
     );
-    if (day >= 1 && signed.length < 2 && firm.balance > 200_000) {
+    if (signed.length < 2 && firm.balance > 200_000) {
       const hand = this.friends(actorId).find(
         (id) =>
           world.agents[id]!.job === null &&
@@ -220,6 +251,36 @@ export class Affairs {
               { person: actorId, share_percent: 75 },
             ],
             run_by: actorId,
+          }),
+        );
+  }
+
+  /** Somebody without work asks a friend with a firm for a contract by the month. */
+  seeksWork({ actorId, once }: Asked): Call | undefined {
+    const { world, agreements } = this.state;
+    const asked = Object.values(agreements?.agreements ?? {}).some(
+      ({ status, proposerId, legs }) =>
+        status === 'open' && proposerId === actorId && legs.some(({ kind }) => kind === 'employ'),
+    );
+    const friends = new Set(this.friends(actorId));
+    const firm = Object.values(world.enterprises).find(
+      (one) =>
+        one.status === 'active' &&
+        friends.has(String(one.ownerAgentId)) &&
+        one.balance > 500_000 &&
+        one.employeeAgentIds.length < 3 &&
+        (one.jobPosting?.openSlots ?? 0) <= one.employeeAgentIds.length,
+    );
+    return asked || firm === undefined || !this.isOne(actorId, 0, 2)
+      ? undefined
+      : once('asks for work', () =>
+          call('job_employment', {
+            action: 'apply',
+            firm_id: firm.enterpriseId,
+            daily_wage_yuan: 120,
+            payday_days: this.isOne(actorId, 0, 4) ? 30 : 10,
+            until_time: '28 天后',
+            text: '我想来您店里做工，一天 120 元，按月结也行。',
           }),
         );
   }

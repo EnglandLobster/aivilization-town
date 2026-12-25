@@ -183,6 +183,8 @@ export class Livelihood {
         : at(place, 'shift', () => ({ name: 'work_shift', args: { action: 'start', hours: 8 } }));
     }
     if (state.lifeCourse?.retirements[actorId] !== undefined) return undefined;
+    const asks = this.affairs.seeksWork({ actorId, day: mine.day, hour, once, at });
+    if (asks !== undefined) return asks;
     return once('out of work', () => {
       mine.idleDays += 1;
       const [away] = (['prefecture-factory'] as const).filter(() => mine.idleDays % 6 === 0);

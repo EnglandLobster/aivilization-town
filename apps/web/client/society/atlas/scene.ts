@@ -113,13 +113,8 @@ export function winterScene(
       };
     // Until somebody builds on it, granted land lies as a garden or a playground.
     if (kind === 'place') return { building: undefined };
-    if (granted(lot))
-      return {
-        building:
-          style() === 'eu' ? building(seed(lot.id) % 4 ? 'yard-garden' : 'playground') : undefined,
-      };
-    const some = small[style()];
-    return { building: building(some[seed(lot.id) % some.length]!) };
+    // Nor is anything made up on land that is somebody's.
+    return { building: undefined };
   }
   /** Real windows shine when someone is in; scenery follows the habits of the hour. */
   let lightsKey = '';
@@ -343,7 +338,7 @@ export function winterScene(
     Object.assign(goal, {
       x: (x0 + x1) / 2,
       z: (z0 + z1) / 2 + (z1 - z0) * 0.03,
-      distance: stage.fit((x1 - x0) * 1.12, (z1 - z0) * 1.4),
+      distance: stage.fit((x1 - x0) * 1.3, (z1 - z0) * 1.65),
     });
     turn = Math.round(turn / 4) * 4;
   }

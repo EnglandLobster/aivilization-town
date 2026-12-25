@@ -349,7 +349,7 @@ export class Stage {
       const { building: one, name } = standing(lot);
       if (name) this.names.set(lot.id, name);
       const variant = one ? lot.variant % Math.max(one.variants, one.role ? 3 : 1) : 0;
-      const key = one ? one.id + '/' + variant : 'empty/' + lot.w;
+      const key = one ? one.id + '/' + variant : `empty/${lot.w}/${lot.d}`;
       const group = groups.get(key) ?? { one, variant, lots: [] };
       group.lots.push(lot);
       groups.set(key, group);

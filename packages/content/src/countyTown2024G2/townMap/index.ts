@@ -42,10 +42,10 @@ export const STREET_TOWN: TownId = {
 
 /**
  * Metres of the map in a second on foot. Streets, lots and houses are one to one, and the few
- * hundred people of the town stand for a town some five times as wide: crossing it takes as long as
+ * hundred people of the town stand for a town some six times as wide: crossing it takes as long as
  * there, a quarter of an hour from one part to another.
  */
-export const TOWN_PACE_M_PER_SECOND = 0.24;
+export const TOWN_PACE_M_PER_SECOND = 0.2;
 /** How much faster than on foot one gets about by bus. */
 const BUS_SPEED = 3.5 / TOWN_WALKING_SPEED_M_PER_SECOND;
 

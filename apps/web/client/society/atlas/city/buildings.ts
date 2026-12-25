@@ -324,8 +324,8 @@ export function buildingOfSite(style: Style, site: AtlasSite): Building {
   // Built from the town's catalogue: the model has the name of the type, whoever trades in it.
   const type = site.building?.houseType;
   if (type) {
-    const { w, d } = styled(style, 'new-building');
-    return b(type.id, w, d, site.building.floors ?? 1, 1);
+    // It was chosen to fit its lot and is as large as it was made.
+    return b(type.id, 1, 1, site.building.floors ?? 1, 1);
   }
   const firm = site.firms.find((f) => f.status === 'active');
   for (const kind of [firm?.productionRecipeId, firm?.industryTag]) {

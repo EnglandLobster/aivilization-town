@@ -75,47 +75,41 @@ function terrain(plan: TownPlan, height: (x: number, z: number) => number): Buff
   const points: number[] = [],
     index: number[] = [];
   const reach = 1350,
-    columns = 190,
-    rows = 90;
-  const spread = (t: number) =>
-    Math.sign(t) * (0.45 * Math.abs(t) + 0.55 * Math.abs(t) ** 2.4) * reach;
-  const half = plan.river ? plan.river.width / 2 + 1.2 : 0;
-  // River points run west to east with the country, so a column finds the bank by its x.
-  const bank = (x: number, side: number) => {
-    const line = plan.river?.line;
-    if (!line) return 0;
-    const p = line.points;
-    let i = 1;
-    while (i < p.length - 1 && p[i]!.x < x) i++;
-    const a = p[i - 1]!,
-      b = p[i]!;
-    return mix(a.z, b.z, Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x)))) + side * half;
+    cells = 190;
+  const spread = (i: number) => {
+    const t = (i / cells) * 2 - 1;
+    return Math.sign(t) * (0.45 * Math.abs(t) + 0.55 * Math.abs(t) ** 2.4) * reach;
   };
-  for (const side of [-1, 1]) {
-    const start = points.length / 3;
-    for (let i = 0; i <= columns; i++) {
-      const x = spread((i / columns) * 2 - 1),
-        z0 = bank(x, side);
-      for (let j = 0; j <= rows; j++) {
-        const z = z0 + side * (0.35 * (j / rows) + 0.65 * (j / rows) ** 2) * reach;
-        const rise = height(x, z);
-        // On a slope streets lie a hand above the snow, or it would show through them.
-        const under = plan.character.climb ? 0.3 * (1 - smooth(0, 6, rise)) : 0;
-        points.push(x, lies(x, z) + rise - under, z);
-        if (i && j) {
-          const a = start + i * (rows + 1) + j,
-            b = a - rows - 1;
-          if (side < 0) index.push(a, b, a - 1, b, b - 1, a - 1);
-          else index.push(a, a - 1, b, b, a - 1, b - 1);
-        }
+  for (let i = 0; i <= cells; i++)
+    for (let j = 0; j <= cells; j++) {
+      const x = spread(i),
+        z = spread(j),
+        rise = height(x, z);
+      // On a slope streets lie a hand above the snow, or it would show through them.
+      const under = plan.character.climb ? 0.3 * (1 - smooth(0, 6, rise)) : 0;
+      points.push(x, lies(x, z) + rise - under, z);
+      if (i && j) {
+        const a = i * (cells + 1) + j,
+          b = a - cells - 1;
+        index.push(a, a - 1, b, b, a - 1, b - 1);
       }
     }
-  }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** The river as the ground's shader knows it beyond the town, where no map of holes reaches. */
+const courses = 48;
+function courseOf({ river }: TownPlan): Vector2[] {
+  if (!river) return Array.from({ length: courses }, () => new Vector2(1e6, 1e6));
+  const { line } = river;
+  return Array.from({ length: courses }, (_, i) => {
+    const p = line.sample((line.length * i) / (courses - 1));
+    return new Vector2(p.x, p.z);
+  });
 }
 
 /** A strip along a line between two offsets, with metres across and along for the shader. */
@@ -298,12 +292,20 @@ const snowfield = (plan: TownPlan, { cover, fields, earth, grass, paved }: Groun
       earth: { value: new Vector3(...earth) },
       grass: { value: new Vector3(...grass) },
       town: { value: new Vector2(plan.core.w / 2 + 36, plan.core.d / 2 + 30) },
+      old: { value: new Vector3(plan.oldTown.x, plan.oldTown.z, plan.oldTown.r) },
+      course: { value: courseOf(plan) },
+      bank: { value: plan.river ? plan.river.width / 2 + 0.6 : 0 },
     },
-    head: `uniform vec2 town; uniform float cover; uniform float fields; uniform float paved; uniform vec3 earth; uniform vec3 grass;
+    head: `uniform vec2 town; uniform vec3 old; uniform vec2 course[${courses}]; uniform float bank; uniform float cover; uniform float fields; uniform float paved; uniform vec3 earth; uniform vec3 grass;
       float woods(vec2 p){ return 0.5 + 0.24 * sin(p.x * 0.0113 + 1.7 * sin(p.y * 0.0071 + 0.6)) + 0.2 * sin(p.y * 0.0137 + 1.3 * sin(p.x * 0.0093 + 2.1)) + 0.06 * sin((p.x + p.y) * 0.041); }`,
     color: `
       vec2 at = vSpot.xz;
-      { vec2 m = step(abs((at - area.xy) * area.zw - 0.5), vec2(0.497)); if (m.x * m.y > 0.5) { ${hole} } }
+      { vec2 m = step(abs((at - area.xy) * area.zw - 0.5), vec2(0.497)); if (m.x * m.y > 0.5) { ${hole} }
+        else for (int i = 1; i < ${courses}; i++) {
+          vec2 from = course[i - 1], way = course[i] - from, off = at - from;
+          off -= way * clamp(dot(off, way) / max(dot(way, way), 1e-3), 0.0, 1.0);
+          if (dot(off, off) < bank * bank) discard;
+        } }
       float big = noise2(at * 0.021), mid = noise2(at * 0.12), fine = noise2(at * 1.7);
       vec3 snowy = mix(vec3(0.7, 0.77, 0.88), vec3(0.89, 0.92, 0.97), 0.55 * big + 0.35 * mid + 0.1 * fine);
       // Trodden and sunlit snow is warmer than what lies untouched.
@@ -332,7 +334,7 @@ const snowfield = (plan: TownPlan, { cover, fields, earth, grass, paved }: Groun
       float margin_ = smoothstep(1.0, 4.0, min(rim_.x, rim_.y));
       float open_ = (1.0 - smoothstep(0.46, 0.56, woods(at))) * smoothstep(0.0, 30.0, max(abs(at.x) - town.x, abs(at.y) - town.y)) * (1.0 - smoothstep(14.0, 30.0, above)) * fields;
       // Between the houses lie lanes and yards of old slabs with moss in the joints.
-      float inner_ = step(0.01, paved) * (1.0 - smoothstep(-22.0, -8.0, max(abs(at.x) - town.x, abs(at.y) - town.y)));
+      float inner_ = step(0.01, paved) * (1.0 - smoothstep(-26.0, 6.0, distance(at, old.xy) - old.z + 16.0 * noise2(at * 0.03)));
       if (inner_ > 0.0) {
         vec2 g = at * vec2(1.5, 0.85); g.x += 0.5 * mod(floor(g.y), 2.0);
         vec2 f = abs(fract(g) - 0.5); float soft = fwidth(g.x) + 0.02;
@@ -419,16 +421,28 @@ const rect = (box: Box, m = 0): P[] =>
   ].map(([i, k]) => within(box, i! * (box.w / 2 + m), k! * (box.d / 2 + m)));
 
 const kinds = ['street', 'lane', 'path', 'alley', 'rural'];
-/** The same as boxes, for the hole in the ground. */
-export const waterBoxes = (plan: TownPlan): Box[] =>
-  openWater(plan).flatMap(({ street, from, to }) => {
+/** The town's water as boxes, for the hole in the ground. */
+export const waterBoxes = (plan: TownPlan): Box[] => {
+  const boxes = (line: Line, from: number, to: number, w: number) => {
     const n = Math.max(1, Math.round((to - from) / 3)),
       d = (to - from) / n;
-    return Array.from({ length: n }, (_, i) => {
-      const p = street.line.sample(from + (i + 0.5) * d);
-      return { x: p.x, z: p.z, w: profile.canal.road, d: d + 0.3, angle: Math.atan2(p.tx, p.tz) };
+    return Array.from({ length: n }, (_, i): Box => {
+      const p = line.sample(from + (i + 0.5) * d);
+      return { x: p.x, z: p.z, w, d: d + 0.3, angle: Math.atan2(p.tx, p.tz) };
     });
-  });
+  };
+  const { river } = plan;
+  return [
+    ...openWater(plan).flatMap(({ street, from, to }) =>
+      boxes(street.line, from, to, profile.canal.road),
+    ),
+    ...(river
+      ? boxes(river.line, 0, river.line.length, river.width + 1).filter(
+          (box) => plan.outside(box) < 300,
+        )
+      : []),
+  ];
+};
 
 export function groundwork(plan: TownPlan) {
   const look = themes[plan.character.style].ground;
@@ -512,7 +526,6 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
   const s = new Sculpt();
   const crossing = crossings(plan);
   const canals = plan.streets.filter((street) => street.kind === 'canal');
-  const town = plan.core.w / 2 + 70;
   for (let i = 1; i < line.points.length; i++) {
     const a = line.points[i - 1]!,
       b = line.points[i]!,
@@ -524,7 +537,7 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
       const p = { x: middle.x - ((b.z - a.z) / l) * off, z: middle.z + ((b.x - a.x) / l) * off };
       if (canals.some((c) => c.line.nearest(p).distance < profile.canal.road / 2 + 1)) continue;
       s.at(p.x, 0, p.z, yaw);
-      const built = Math.abs(p.x) < town;
+      const built = plan.outside(p) < 70;
       const open = crossing.some((c) => c.street.line.nearest(p).distance < 7);
       // The wall ends below the roadway where a street goes over it.
       const top = open ? -0.25 : built ? 0.35 : 0.1;

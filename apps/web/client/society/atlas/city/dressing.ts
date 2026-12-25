@@ -255,6 +255,9 @@ export function furnish(
           s + 2.8 + (rand() - 0.5) * 0.5,
           side * (road / 2 - parking / 2),
         );
+        // Few leave a car where hardly a house stands.
+        if (Math.hypot(p.x - plan.oldTown.x, p.z - plan.oldTown.z) > plan.oldTown.r && rand() < 0.8)
+          continue;
         const kind = rand();
         parked[kind < 0.62 ? 0 : kind < 0.9 ? 1 : 2]!.push({
           x: p.x,
@@ -317,7 +320,7 @@ export function furnish(
     for (let s = 0; s < line.length; s += 21) {
       const side = rand() < 0.6 ? -1 : 1,
         p = line.sample(s, side * (width / 2 - 2.2));
-      if (Math.abs(p.x) > plan.core.w / 2 || rand() < 0.45) continue;
+      if (plan.outside(p) > 0 || rand() < 0.45) continue;
       if (plan.streets.some((street) => street.line.nearest(p).distance < 11)) continue;
       put(theme.boat, {
         x: p.x,

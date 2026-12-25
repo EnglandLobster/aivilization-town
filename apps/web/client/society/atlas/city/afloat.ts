@@ -33,8 +33,10 @@ export class Afloat {
         return p ? [{ s: line.nearest(p).s, half: profile[street.kind].road / 2 + 16 }] : [];
       })
       .sort((a, b) => a.s - b.s);
-    const middle = line.nearest(plan.square).s,
-      ends = [middle - plan.core.w * 0.75, middle + plan.core.w * 0.75];
+    // As far as the town and a little beyond.
+    const by = line.points.flatMap((p, i) => (plan.outside(p) < 90 ? [line.at[i]!] : [])),
+      ends = [Math.min(...by), Math.max(...by)];
+    if (!by.length) return;
     const marks = [
       { s: ends[0]!, half: 0 },
       ...over.filter((o) => o.s > ends[0]! && o.s < ends[1]!),

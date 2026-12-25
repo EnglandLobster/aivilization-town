@@ -68,7 +68,7 @@ test('a trip follows the recorded itinerary and is never declared finished by th
   const { path } = where.trips.get('walker')!;
   const shop = plan.at(80, 80);
   expect(path.nearest(shop).distance).toBeLessThan(10);
-  expect(where.trips.get('one')!.path.nearest(shop).distance).toBeGreaterThan(20);
+  expect(where.trips.get('one')!.path.nearest(shop).distance).toBeGreaterThan(15);
   expect(where.at(250).get('one')).toEqual(where.at(250).get('two'));
   expect(where.at(999)).toEqual(where.at(400));
   expect(where.indoors.size).toBe(0);

@@ -90,10 +90,11 @@ line on screen comes from committed records or the residents' own words.
   per-unit labour, and every good has a use-space profile, so food, clothing, building materials
   and tools are matched by what they do, not by name tables
   (`countyTown2024G2/valueLevel.ts`, `useSpace.ts`, `labour.ts`).
-- **Real space and time.** The street map is a real county core (~1.6 km across) with farmland and
-  yards 2–4 km out, a street graph walked at ~1.2 m/s, two bus lines timed from road distance, a
+- **Real space and time.** Every town has a street map of its own, drawn from its land,
+  trades and name: a county seat on the plain, a water town in a river bend, a town climbing a
+  valley. Streets, lots and houses are one to one and walked at the map's own pace, two bus lines timed from road distance, a
   lunar calendar with market days and festivals, and an explicit growth clock for laws too slow to
-  finish in a week-long run, such as gestation and a newcomer's vote (`map.ts`, `marketCalendar.ts`,
+  finish in a week-long run, such as gestation and a newcomer's vote (`townMap/`, `marketCalendar.ts`,
   `growthClock.ts`).
 - **Market facts shown, never prices suggested.** Residents can read what listings and settled deals
   say about rent, land and house prices and living costs in their own and neighbouring districts,

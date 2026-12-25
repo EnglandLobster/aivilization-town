@@ -94,6 +94,8 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
   `services`, `materials`, `premises`.
 - `packages/world`: commands → events → projection; orchestration in `handlers/`.
 - `packages/content`: town definitions, data only. The current town is `countyTown2024G2`.
+  Each town's map is generated in `countyTown2024G2/townMap` from its land, trades and name; how roads
+  cut the land into lots and go on is `packages/world/src/roadLand.ts`.
   What people may have built is `houseTypes.ts` there: a new house type is one line in it and one model of the same id.
 - `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
 - `packages/observability`: the published read-side types.

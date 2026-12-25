@@ -199,15 +199,22 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     [widthM, depthM]: readonly [number, number],
     list: readonly Way[],
     cost: (way: Way, s: number, ground: RoadNetworkGround) => number,
+    /** Metres behind the front of the street, for what needs no front of its own. */
+    backs: readonly number[] = [0],
   ) =>
     list
       .flatMap((way) => {
         const out: (Site & { readonly cost: number })[] = [];
         for (let s = widthM / 2; s <= way.track.length - widthM / 2; s += LAND_CELL_M)
-          for (const side of [1, -1] as const) {
-            const ground = besideRoad(way.track, s, side, widths[way.kind], { widthM, depthM });
-            out.push({ way, s, ground, cost: cost(way, s, ground) });
-          }
+          for (const side of [1, -1] as const)
+            for (const back of backs) {
+              const ground = besideRoad(way.track, s, side, widths[way.kind], {
+                widthM,
+                depthM,
+                back,
+              });
+              out.push({ way, s, ground, cost: cost(way, s, ground) });
+            }
         return out;
       })
       .sort((a, b) => a.cost - b.cost);
@@ -581,16 +588,25 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
         // A field or a pit reaches further back than a yard in town.
         const size: [number, number] =
           widthM > 40 ? [60, areaSqm / 60] : [widthM, cm(areaSqm / widthM)];
-        const near = (list: readonly Way[]) =>
+        const near = (list: readonly Way[], ...backs: readonly number[]) =>
           firstFit(
-            candidates(size, list, (_, __, one) => distance(one, site.ground)),
+            candidates(size, list, (_, __, one) => distance(one, site.ground), backs),
             ground,
           );
         // A town of many people has more of its streets when it opens.
         const found =
           site.way.quarter === 'out'
-            ? near(open.filter((way) => way.quarter === 'out'))
-            : (near(inTown) ?? near(ways.filter((way) => way.later === true)));
+            ? near(
+                open.filter((way) => way.quarter === 'out'),
+                0,
+              )
+            : // A yard lies behind the houses, and leaves the front of the street to them.
+              (near(inTown, 10, 15, 20, 25, 30) ??
+              near(inTown, 0) ??
+              near(
+                ways.filter((way) => way.later === true),
+                0,
+              ));
         if (found === undefined)
           throw new Error(`town-map-no-room:${endowment}:${locationId}:${areaSqm}`);
         ground.cover(found.ground);

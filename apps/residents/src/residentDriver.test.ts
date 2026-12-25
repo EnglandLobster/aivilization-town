@@ -130,7 +130,7 @@ test('unified soft-compaction parameters: modern large-context defaults, 128k/1M
     contextWindowTokens: 1_000_000,
     compactTokens: 100_000,
     hardLimitTokens: 130_000,
-    softCompactTokens: 120_000,
+    softCompactTokens: 75_000,
   });
   expect(() =>
     resolveResidentDriver(

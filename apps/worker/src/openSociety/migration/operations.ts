@@ -147,12 +147,14 @@ function depart(
       }
     }
   for (const wardId of trip.withChildren === false ? wards : []) {
-    const { guardianId, succeeds } = guardianOfWard(
+    const { guardianId, recorded, succeeds } = guardianOfWard(
       state,
       context.definition,
       wardId,
       new Set([actorId]),
     )!;
+    // Whose child it is on the register stays here: they only looked after it.
+    if (recorded) continue;
     add([
       guardianshipEvent({
         state,

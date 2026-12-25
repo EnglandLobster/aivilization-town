@@ -4,12 +4,7 @@
  * next door and at the port, before they set out for it. A name none of them mentions is answered
  * with all the kinds: the asker knows best what their thing is like.
  */
-import {
-  countersNextDoor,
-  civTownText,
-  industryStateOf,
-  isTownsOwnGood,
-} from '@aivilization/world';
+import { countersNextDoor, civTownText, goodExists, industryStateOf } from '@aivilization/world';
 import type { QueryContext } from './queryContext';
 import { centsToYuan, placeNameOf } from './selfHeal';
 import { outsideAskCents } from './sourcing';
@@ -48,7 +43,8 @@ export function goodByAnotherName(c: QueryContext, typed: string): string | unde
   if (
     name === '' ||
     covers.length === 0 ||
-    isTownsOwnGood(world, name) ||
+    goodExists(world, name) ||
+    c.policies.firmRecipes?.some(({ outputs }) => outputs[name] !== undefined) === true ||
     Object.entries(industryStateOf(world).goods).some(
       ([good, { label }]) => good === name || label.includes(name),
     ) ||
@@ -57,7 +53,7 @@ export function goodByAnotherName(c: QueryContext, typed: string): string | unde
     return undefined;
   const things = (said: string) => said.replace(/^[^：]*：/u, '').split('、');
   const of = covers.filter(([, said]) =>
-    things(said).some((thing) => thing === name || name.includes(thing) || thing.includes(name)),
+    things(said).some((thing) => thing === name || name.endsWith(thing) || thing.includes(name)),
   );
   const exact = of.filter(([, said]) => things(said).includes(name));
   const kinds = exact.length > 0 ? exact : of;

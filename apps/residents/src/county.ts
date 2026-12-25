@@ -129,7 +129,7 @@ export class County {
     for (let left = hours; left > 0; left -= EPOCH_HOURS) await this.epoch(drive);
   }
   /** As long as this county lives, in hours from the founding. */
-  async until(hour: number, drive: Drive): Promise<void> {
+  async until(hour: number, drive?: Drive): Promise<void> {
     while ((this.state!.epoch + 1) * this.coordinator!.epochMs <= hour * HOUR_MS)
       await this.epoch(drive);
   }

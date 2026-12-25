@@ -21,7 +21,12 @@ import {
   type BirthConsent,
   type LifeCourseState,
 } from '@aivilization/society';
-import { isAtHomeHere, type WorldEvent, type WorldProjection } from '@aivilization/world';
+import {
+  isAtHomeHere,
+  visitorsHomeOf,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
 import { activePartnersOf } from '../household/householdRegistry';
 import type { HouseholdRegistryState } from '../household/householdTypes';
 import { applyLifeCourseWorldEvent } from './ledger';
@@ -191,7 +196,13 @@ export function checkpointLifeCourse(
         }),
       );
     }
-    if (retirementDue(state.terms, ageDays) && state.retirements[residentId] === undefined) {
+    // Retired once, in the town they live in, which pays the pension from then on.
+    if (
+      retirementDue(state.terms, ageDays) &&
+      state.retirements[residentId] === undefined &&
+      atHome(residentId) &&
+      visitorsHomeOf(input.world, residentId) === undefined
+    ) {
       const retirement = decideRetirement({
         terms: state.terms,
         residentId,

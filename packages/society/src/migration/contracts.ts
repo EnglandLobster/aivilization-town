@@ -81,6 +81,8 @@ export type MigrantPerson = {
   readonly residentialTier: number;
   /** Their age on the day they leave; absent: the town they leave keeps none for them. */
   readonly ageDays?: number;
+  /** They have retired: the town they retired in pays their pension, and the money follows them. */
+  readonly retired?: true;
   readonly gender?: 'female' | 'male';
   readonly parentIds?: readonly string[];
   /** Milliseconds worked, by trade. */

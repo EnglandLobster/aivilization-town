@@ -405,7 +405,9 @@ export function monthOf(root: string): MonthBooks {
   of('上级拨款（每天）').due += days * rules.filter(({ cadence }) => cadence === 'daily').length;
   of('在外家人的汇款（每 30 天）').due +=
     months * rules.filter(({ cadence }) => cadence === 'monthly').length;
-  for (const { residentId, retiredAt } of Object.values(state.lifeCourse?.retirements ?? {})) {
+  for (const one of Object.values(state.lifeCourse?.retirements ?? {})) {
+    if (one.pensionElsewhere === true) continue;
+    const { residentId, retiredAt } = one;
     const until = Math.min(now, state.residents[residentId]?.gone?.at ?? Infinity);
     of('养老金（每 30 天）').due += Math.floor((until - retiredAt) / MONTH_MS) + 1;
   }

@@ -780,10 +780,10 @@ export function playerOf(
     if (status !== 'until-reached') throw new Error(`the rehearsal ended as ${status}`);
   };
   const sleepUntil = (hour: number) => {
-    for (let step = 1; now() < hour * 3_600_000; step += 1) {
+    while (now() < Math.round(hour * 3_600_000)) {
       const slept = runtime.advanceTime(
-        Math.min(6 * 3_600_000, hour * 3_600_000 - now()),
-        `rehearsal-asleep-${step}`,
+        Math.min(6 * 3_600_000, Math.round(hour * 3_600_000) - now()),
+        `rehearsal-asleep-${runtime.state.revision}`,
       );
       if (!slept.ok) throw new Error(`time stopped at ${townTime(now())}: ${slept.error}`);
     }

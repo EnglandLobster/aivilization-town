@@ -102,6 +102,7 @@ export function migrantPersonOf(
     ...(agent.educationLevel === undefined ? {} : { educationLevel: agent.educationLevel }),
     residentialTier: agent.residentialTier,
     ...(ageDays === undefined ? {} : { ageDays }),
+    ...(state.lifeCourse?.retirements[actorId] === undefined ? {} : { retired: true as const }),
     ...(me.gender === undefined ? {} : { gender: me.gender }),
     ...(me.parentIds === undefined ? {} : { parentIds: me.parentIds }),
     practiceMs: Object.fromEntries(

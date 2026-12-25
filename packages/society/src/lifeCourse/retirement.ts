@@ -18,6 +18,8 @@ export type RetirementRecord = {
   readonly ageDays: number;
   readonly pensionScheduleId: string;
   readonly status: 'retired';
+  /** They retired in another town, which pays the pension. */
+  readonly pensionElsewhere?: true;
 };
 
 export type RetirementDecision =

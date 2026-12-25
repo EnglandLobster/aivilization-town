@@ -158,18 +158,39 @@ export function applyLifeCourseWorldEvent(
     case 'ResidentArrivedFromTown': {
       // Their age came with them; somebody this town already keeps goes on ageing by its own record.
       const { journey, at } = event.payload;
-      const ageDays = journey.person?.ageDays;
-      if (ageDays === undefined || state.residents[journey.actorId] !== undefined) return state;
-      return applyLifeCourseFact(state, {
-        type: 'seeded',
-        residentId: journey.actorId,
-        bornAtMs: 0,
-        measuredAgeDays: ageDays,
-        at,
-        stage: stageForAge(state.terms, ageDays),
-        brain: brainProfileForAge(state.terms, ageDays),
-        populationEventId: event.id,
-      });
+      const { actorId: residentId } = journey;
+      const { ageDays, retired } = journey.person ?? {};
+      if (ageDays === undefined) return state;
+      const known =
+        state.residents[residentId] !== undefined
+          ? state
+          : applyLifeCourseFact(state, {
+              type: 'seeded',
+              residentId,
+              bornAtMs: 0,
+              measuredAgeDays: ageDays,
+              at,
+              stage: stageForAge(state.terms, ageDays),
+              brain: brainProfileForAge(state.terms, ageDays),
+              populationEventId: event.id,
+            });
+      // Whoever retired in another town is retired here too, and has their pension from there.
+      if (
+        retired !== true ||
+        known.retirements[residentId] !== undefined ||
+        known.residents[residentId]?.stage !== 'elder'
+      )
+        return known;
+      const record: RetirementRecord = {
+        version: 'retirement-v1',
+        residentId,
+        retiredAt: at,
+        ageDays,
+        pensionScheduleId: state.terms.retirement.pensionScheduleId,
+        status: 'retired',
+        pensionElsewhere: true,
+      };
+      return applyLifeCourseFact(known, { type: 'retired', record });
     }
     case 'AgentDied':
       return state.residents[event.payload.agentId] === undefined

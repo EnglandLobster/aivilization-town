@@ -28,6 +28,7 @@ pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by
 # The two below run the compiled code: pnpm build first.
 pnpm verify:loops                                           # --loop ID, --show prints every call
 pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end; --towns 3 plays towns that trade
+pnpm --filter @aivilization/residents verify:rehearsal --books DIR   # what fell due by the day, month and term in a stopped town (or several), what of it happened, and where the money went
 pnpm --filter @aivilization/residents verify:chaos          # by hand, not in CI: many short random lives held to a few laws; --seed b --lives 40; --play FILE lives one again
 pnpm --filter @aivilization/residents verify:orphans        # after those two: what no offline town ever did (never-offline.mjs says why)
 ```
@@ -73,7 +74,9 @@ ledger between towns and writes the story. A backend that limits the
 rate rests and its residents wait, and `tokensPerMinute` keeps the asking under a line; one that refuses
 the key, has no quota left, reaches its token limit or answers as another model is left for one with as
 large a share, and where there is none the run ends. That lasts until `release`. Walk it without a
-model first: `scripts/offline-model.mjs`. `pnpm residents story --root TOWN --out PAGES` writes the days for
+model first: `scripts/offline-model.mjs`. Or let program
+residents live the first weeks: `live-town.mjs prepare --towns 3`, `verify:rehearsal --living --towns 3 --at
+DIR/town --hours H`, and `start` goes on from there. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 
 One writer per town directory. It holds

@@ -75,7 +75,15 @@ export async function rehearseTowns(
         followers,
       ),
     );
-    await county.until(hours, (town, untilMs) => players[town]!.live(untilMs / HOUR_MS));
+    const live = (hour: number) =>
+      county.until(hour, (town, untilMs) => players[town]!.live(untilMs / HOUR_MS));
+    if (options.asleep !== undefined) {
+      const [from, to] = options.asleep;
+      await live(from);
+      await county.until(to);
+      for (const player of Object.values(players)) player.sleepUntil(to);
+    }
+    await live(hours);
     const moves = each(({ state }, town) =>
       Object.values(readCivMigration(state.world)?.journeys ?? {}).map(
         ({ journey, status }) =>

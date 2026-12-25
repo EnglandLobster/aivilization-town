@@ -3214,6 +3214,7 @@ export class OpenSocietyRuntime {
     for (const record of Object.values(checkpoint.state.retirements).sort((a, b) =>
       a.residentId.localeCompare(b.residentId, 'en'),
     )) {
+      if (record.pensionElsewhere === true) continue;
       if (this.state.world.agents[record.residentId] === undefined) continue;
       const cohort = pensionCohortFor({
         schedule,

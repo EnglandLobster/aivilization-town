@@ -31,7 +31,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** What a brief writes that a sensible resident does when it is there. */
 const DONE_AS_WRITTEN =
-  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay)"|court_case\(action="(?:file|rule)"|manage_property\(action="home_move"|build_on_land\(action="(?:permit_decide|build)"|job_employment|propose_agreement\(template="rent"|fulfill_order|vote\(candidate_id|civic_governance\(action="(?:decree|tax_pay)"|go_to)/u;
+  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay)"|court_case\(action="(?:file|rule)"|manage_property\(action="home_move"|build_on_land\(action="(?:permit_decide|build)"|job_employment\(action="apply"|propose_agreement\(template="rent"|fulfill_order|vote\(candidate_id|civic_governance\(action="(?:decree|tax_pay)"|go_to)/u;
 /** What the rules of thumb are made of. */
 const THUMB = {
   daysOfInputs: 3,

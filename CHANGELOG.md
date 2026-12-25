@@ -32,6 +32,11 @@ All notable changes to this project are documented here. The format follows
 - Open-source infrastructure: Apache-2.0 `LICENSE`, `CONTRIBUTING.md`,
   CI workflow, issue and PR templates.
 
+### Changed
+
+- License: PolyForm Noncommercial 1.0.0 replaces Apache-2.0. Versions published
+  before this change stay available under Apache-2.0.
+
 ### Removed
 
 - `AgentSocialize` command: the last path that let callers self-report

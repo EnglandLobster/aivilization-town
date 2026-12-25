@@ -422,4 +422,17 @@ development setup and where to start. Notable changes are tracked in [`CHANGELOG
 
 ## License
 
-[Apache-2.0](LICENSE) © the AIvilization Town contributors.
+© 2026 EnglandLobster. This repository is under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+What follows is a plain summary; the license text is what counts.
+
+- **Noncommercial use is free.** Personal study, research, experiments and hobby projects, and use by
+  schools, charities, public research organizations and government institutions, need no further
+  permission. You may change it and pass it on, with the license and its `Required Notice` line.
+- **Commercial use needs the author's permission first.** To make money with it, open an issue in this
+  repository to ask.
+- **This is source-available, not open source.** The code is public to read and to use
+  noncommercially, but the limit on commercial use does not meet the usual definition of open source.
+- **The change is not retroactive.** Versions published before the move to this license stay available
+  under Apache-2.0.
+- **Third-party material is not covered.** Dependencies, and the paper's text, figures and other assets
+  in early commits, belong to their owners and are used on their own terms.

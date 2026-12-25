@@ -24,7 +24,13 @@ export class Lens {
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  /**
+   * How much of every picture is drawn on, in each direction. Fewer pixels cost nothing to switch
+   * to this way; new sizes would stop the page for most of a second.
+   */
+  readonly part = { value: 1 };
   private readonly halve = {
+    part: this.part,
     map: { value: null as Texture | null },
     texel: { value: new Vector2() },
     first: { value: 0 },
@@ -34,13 +40,14 @@ export class Lens {
     depthTest: false,
     depthWrite: false,
     vertexShader,
-    fragmentShader: `uniform sampler2D map; uniform vec2 texel; uniform float first; varying vec2 vUv;
-      vec3 at(vec2 o){ vec3 c = min(texture2D(map, vUv + o * texel).rgb, vec3(12.0)); return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b))) : c; }
+    fragmentShader: `uniform sampler2D map; uniform vec2 texel; uniform float first; uniform float part; varying vec2 vUv;
+      vec3 at(vec2 o){ vec3 c = min(texture2D(map, min(vUv * part + o * texel, part - 0.5 * texel)).rgb, vec3(12.0)); return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b))) : c; }
       void main(){ vec3 c = at(vec2(0.0)) * 4.0 + at(vec2(-1.0)) + at(vec2(1.0)) + at(vec2(1.0,-1.0)) + at(vec2(-1.0,1.0)); c /= 8.0;
         if (first > 0.5) { c = c / max(vec3(0.02), 1.0 - c); }
         gl_FragColor = vec4(c, 1.0); }`,
   });
   private readonly join = {
+    part: this.part,
     map: { value: null as Texture | null },
     wide: { value: null as Texture | null },
     texel: { value: new Vector2() },
@@ -50,15 +57,17 @@ export class Lens {
     depthTest: false,
     depthWrite: false,
     vertexShader,
-    fragmentShader: `uniform sampler2D map; uniform sampler2D wide; uniform vec2 texel; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform sampler2D wide; uniform vec2 texel; uniform float part; varying vec2 vUv;
+      vec3 at(vec2 o){ return texture2D(wide, min(vUv * part + o * texel, part - 0.5 * texel)).rgb; }
       void main(){ vec3 c = vec3(0.0);
-        c += texture2D(wide, vUv + texel * vec2(-1.0, 0.0)).rgb * 2.0; c += texture2D(wide, vUv + texel * vec2(1.0, 0.0)).rgb * 2.0;
-        c += texture2D(wide, vUv + texel * vec2(0.0, -1.0)).rgb * 2.0; c += texture2D(wide, vUv + texel * vec2(0.0, 1.0)).rgb * 2.0;
-        c += texture2D(wide, vUv + texel * vec2(-1.0)).rgb; c += texture2D(wide, vUv + texel).rgb;
-        c += texture2D(wide, vUv + texel * vec2(1.0, -1.0)).rgb; c += texture2D(wide, vUv + texel * vec2(-1.0, 1.0)).rgb;
-        gl_FragColor = vec4(mix(texture2D(map, vUv).rgb, c / 12.0, 0.62), 1.0); }`,
+        c += at(vec2(-1.0, 0.0)) * 2.0; c += at(vec2(1.0, 0.0)) * 2.0;
+        c += at(vec2(0.0, -1.0)) * 2.0; c += at(vec2(0.0, 1.0)) * 2.0;
+        c += at(vec2(-1.0)); c += at(vec2(1.0));
+        c += at(vec2(1.0, -1.0)); c += at(vec2(-1.0, 1.0));
+        gl_FragColor = vec4(mix(texture2D(map, vUv * part).rgb, c / 12.0, 0.62), 1.0); }`,
   });
   readonly look = {
+    part: this.part,
     map: { value: null as Texture | null },
     bloom: { value: null as Texture | null },
     soft: { value: null as Texture | null },
@@ -78,12 +87,13 @@ export class Lens {
     depthTest: false,
     depthWrite: false,
     vertexShader,
-    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float vivid; uniform vec3 cool; uniform vec3 air; uniform float time; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float part; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float vivid; uniform vec3 cool; uniform vec3 air; uniform float time; varying vec2 vUv;
       vec3 film(vec3 x){ x *= 0.72; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
       void main(){
+        vec2 at = min(vUv * part, part - 0.0008);
         float away = smoothstep(0.2, 0.62, abs(vUv.y - focus)) * blur;
-        vec3 c = mix(texture2D(map, vUv).rgb, texture2D(soft, vUv).rgb, away);
-        c += max(vec3(0.0), texture2D(bloom, vUv).rgb - 0.1) * strength;
+        vec3 c = mix(texture2D(map, at).rgb, texture2D(soft, at).rgb, away);
+        c += max(vec3(0.0), texture2D(bloom, at).rgb - 0.1) * strength;
         c *= exposure * air;
         float grey = dot(c, vec3(0.25, 0.6, 0.15));
         c = mix(c * cool, c, smoothstep(0.05, 0.85, grey));
@@ -123,6 +133,19 @@ export class Lens {
         }),
       );
     this.rises.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+    this.use(this.part.value);
+  }
+  /** Draws on this part of every picture from now on. */
+  use(part: number) {
+    this.part.value = part;
+    for (const t of [this.base, ...this.chain, ...this.rises]) {
+      const [w, h] = [
+        Math.max(1, Math.round(t.width * part)),
+        Math.max(1, Math.round(t.height * part)),
+      ];
+      t.viewport.set(0, 0, w, h);
+      t.scissor.set(0, 0, w, h);
+    }
   }
   private pass(material: ShaderMaterial, target: WebGLRenderTarget | null) {
     this.quad.material = material;

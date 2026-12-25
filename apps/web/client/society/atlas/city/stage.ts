@@ -353,6 +353,8 @@ export class Stage {
             const board = new Mesh(sign, signboard(this.names.get(lot.id)));
             pose(board.matrix, row.scatter.stands[i]!);
             board.matrixAutoUpdate = false;
+            board.updateMatrixWorld(true);
+            board.matrixWorldAutoUpdate = false;
             this.scene.add(board);
             return board;
           });
@@ -374,11 +376,11 @@ export class Stage {
   resize(width: number, height: number) {
     this.width = width;
     this.height = height;
-    const ratio = Math.min(window.devicePixelRatio, 1.5) * this.quality;
+    const ratio = Math.min(window.devicePixelRatio, 1.5);
     const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
     this.renderer.setSize(w, h, false);
     this.lens.resize(w, h);
-    this.snow.uniforms.pixel.value = ratio;
+    this.snow.uniforms.pixel.value = ratio * this.quality;
   }
   /** Metres from the eye at which this much ground fills the view. */
   fit(w: number, d: number) {
@@ -543,7 +545,6 @@ export class Stage {
     people: ReadonlyMap<string, Traveller>,
     chosen: string | undefined,
   ) {
-    // Before anything is drawn: a new size wipes the canvas.
     this.adapt(dt);
     this.renderer.info.reset();
     shared.time.value += dt;
@@ -633,9 +634,10 @@ export class Stage {
           ? this.quality + 0.1
           : 0;
     if (!next) return;
+    this.snow.uniforms.pixel.value *= next / this.quality;
     this.quality = next;
+    this.lens.use(next);
     this.quick = 0;
-    this.resize(this.width, this.height);
   }
   stats() {
     const { render } = this.renderer.info;

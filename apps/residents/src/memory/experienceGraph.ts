@@ -1598,6 +1598,14 @@ function finalizeGraph(
   }
 
   // Source-to-source citation/version edges, scoped to the citing fragment's source key.
+  const edgeIds = new Set(edges.map(({ id }) => id));
+  /** The versions of each intention and trait: only these are linked to one another. */
+  const versions = new Map<string, RawGraphRecord[]>();
+  for (const record of rawRecords.values()) {
+    if (record.kind !== 'temperament' && record.kind !== 'intention') continue;
+    const key = `${record.kind}|${record.sourceId}`;
+    versions.set(key, [...(versions.get(key) ?? []), record]);
+  }
   for (const record of rawRecords.values()) {
     const from = `source:${record.key}`;
     const addLink = (toKey: string, type: ExperienceGraphEdgeType, token: string) => {
@@ -1605,7 +1613,8 @@ function finalizeGraph(
       const target = rawRecords.get(toKey);
       if (target === undefined) return;
       const id = `${record.key}|${type}|${token}`;
-      if (edges.some((edge) => edge.id === id)) return;
+      if (edgeIds.has(id)) return;
+      edgeIds.add(id);
       edges.push({
         id,
         from,
@@ -1624,17 +1633,10 @@ function finalizeGraph(
       addLink(targetKey, 'cites', citation);
     }
     // Intention/temperament versions keep their previous version linked.
-    for (const other of rawRecords.values()) {
-      if (other.key === record.key) continue;
-      if (other.kind !== record.kind) continue;
-      if (record.kind === 'temperament' && other.sourceId === record.sourceId) {
+    if (record.kind === 'temperament' || record.kind === 'intention')
+      for (const other of versions.get(`${record.kind}|${record.sourceId}`) ?? [])
         if ((record.revision ?? 1) === (other.revision ?? 1) + 1)
           addLink(other.key, 'version-of', `${other.sourceKey.fragmentPosition}`);
-      } else if (record.kind === 'intention' && other.sourceId === record.sourceId) {
-        if ((record.revision ?? 1) === (other.revision ?? 1) + 1)
-          addLink(other.key, 'version-of', `${other.sourceKey.fragmentPosition}`);
-      }
-    }
     // Explicit revision links (`supersedes` / `supersededBy`) become `revises` edges between
     // sources; older records stay queryable only for explicit correction queries.
     if (
@@ -1675,7 +1677,8 @@ function finalizeGraph(
       const newer = chain[index]!;
       const older = chain[index - 1]!;
       const id = `${newer.key}|version-of|${older.key}`;
-      if (edges.some((edge) => edge.id === id)) continue;
+      if (edgeIds.has(id)) continue;
+      edgeIds.add(id);
       edges.push({
         id,
         from: `source:${newer.key}`,

@@ -26,6 +26,7 @@ import {
   type Agreement,
   type AgreementLeg,
   type Case,
+  bankLoansOf,
   type AgreementsState,
   type Obligation,
 } from '@aivilization/agreements';
@@ -678,18 +679,22 @@ function judgeLine(
   ];
   if (lease?.locationId !== undefined) facts.push(lodgingText(state, lease, name));
   const amount = o?.priceCents ?? (o?.content.kind === 'money' ? o.content.amountCents : undefined);
-  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}还没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}判${name(c.respondentId)}付钱：court_case(action="rule", case_id="${c.id}", text="<理由>", remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
-    state,
-    c.filerId,
-    c.respondentId,
-  )
-    .map(
-      ({ id, words }) =>
-        `；${words.is}，${words.ends}：remedies=[{kind:"discharge", obligation_id:"${id}"}]`,
-    )
-    .join(
-      '',
-    )}；驳回：remedies=[{kind:"dismiss"}]。${c.fee === undefined ? '' : `立案费 ${yuanText(c.fee.amountCents)}由输的一方出，镇上自动算，不用写进判决；`}判了这件事就了结，不会再付第二次`;
+  const rule = `court_case(action="rule", case_id="${c.id}", text="<理由>"`;
+  // The bank asks for the house and nothing else: a payment is not what this case can be ruled to.
+  const orders =
+    bankLoansOf(c, PUBLIC_CREDITOR).length > 0
+      ? `判收房还贷，房子值多出来的钱退给房主：${rule}, remedies=[{kind:"foreclose"}])`
+      : `判${name(c.respondentId)}付钱：${rule}, remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
+          state,
+          c.filerId,
+          c.respondentId,
+        )
+          .map(
+            ({ id, words }) =>
+              `；${words.is}，${words.ends}：remedies=[{kind:"discharge", obligation_id:"${id}"}]`,
+          )
+          .join('')}`;
+  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}还没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}${orders}；驳回：remedies=[{kind:"dismiss"}]。${c.fee === undefined ? '' : `立案费 ${yuanText(c.fee.amountCents)}由输的一方出，镇上自动算，不用写进判决；`}判了这件事就了结，不会再付第二次`;
 }
 
 /** What the town's register says of a lease somebody sues over: whether they live there, and who does. */

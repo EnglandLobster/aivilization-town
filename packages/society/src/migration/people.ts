@@ -79,7 +79,12 @@ export type TownMailPayload = {
     readonly affairs: readonly AffairElsewhere[];
   };
   /** They died, or left the county for good. */
-  readonly 'people.gone': { readonly personId: string; readonly cause: string };
+  readonly 'people.gone': {
+    readonly personId: string;
+    readonly cause: string;
+    /** Who comes into what they had; absent: nobody. */
+    readonly heirs?: readonly KnownPerson[];
+  };
 };
 export type TownMailKind = keyof TownMailPayload;
 

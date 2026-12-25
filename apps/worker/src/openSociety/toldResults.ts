@@ -1,9 +1,11 @@
 import { yuanForDisplay } from '@aivilization/economy';
+import type { Obligation } from '@aivilization/agreements';
 import type { InterTownOrder } from '@aivilization/commerce';
 import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
 import {
   affairsElsewhereOf,
   civTownText,
+  isAlive,
   parseEnterprisePartyId,
   readInterTownTradeState,
   type RecipeMakingEndedPayload,
@@ -83,6 +85,25 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly fromId: string;
       readonly toId: string;
       readonly tenantId: string;
+    }
+  /** What somebody who is no more was owed, or a closed firm owed, is somebody else's now. */
+  | {
+      readonly kind: 'debt-passed';
+      readonly ref: string;
+      readonly fromId: string;
+      readonly debtorId: string;
+      readonly creditorId: string;
+      readonly what: Obligation['content'];
+      readonly dueAt: number;
+      /** Paid again and again, each time to them from now on. */
+      readonly goesOn?: true;
+    }
+  /** What somebody who is no more could not pay them, all they left being given out. */
+  | {
+      readonly kind: 'debt-over';
+      readonly ref: string;
+      readonly debtorId: string;
+      readonly cents: number;
     }
   /** Money of theirs came from another town they are known in, or went there for what they owe. */
   | {
@@ -312,6 +333,70 @@ const landlordsChanged = (state: OpenSocietyState, commit: OpenSocietyCommit): r
     }));
   });
 
+/** Each debt that has another side now, for both; and what a dead debtor's estate did not cover. */
+const debtsPassed = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] => {
+  const at = state.world.clock.now;
+  const { requestId, agreementEvents = [] } = commit;
+  const isGone = (id: string) => state.residents[id] !== undefined && !isAlive(state.world, id);
+  const passed = (one: Obligation, fromId: string, goesOn?: true): readonly Told[] =>
+    // A closed firm's went through the hands of its owner who died with it.
+    [one.debtorId, one.creditorId].some(isGone)
+      ? []
+      : [
+          ...new Set(
+            [one.debtorId, one.creditorId].map((partyId) => personOfParty(state.world, partyId)),
+          ),
+        ].map((residentId) => ({
+          residentId,
+          result: {
+            kind: 'debt-passed',
+            id: `${requestId}:debt-passed:${one.id}`,
+            at,
+            ref: one.id,
+            fromId,
+            debtorId: one.debtorId,
+            creditorId: one.creditorId,
+            what: one.content,
+            dueAt: one.dueAt,
+            ...(goesOn === undefined ? {} : { goesOn }),
+          },
+        }));
+  return agreementEvents.flatMap((event): readonly Told[] => {
+    if (event.type === 'AgreementChanged') {
+      const { change, agreement, fromId } = event;
+      if (change !== 'passed' || landlordAccountOf(state, agreement) !== undefined) return [];
+      const next = agreementEvents.find(
+        (one) =>
+          one.type === 'ObligationChanged' &&
+          one.change === 'passed' &&
+          one.obligation.source.id === agreement.id,
+      );
+      return next?.type === 'ObligationChanged' ? passed(next.obligation, fromId ?? '', true) : [];
+    }
+    if (event.type !== 'ObligationChanged') return [];
+    const { change, obligation: one, fromId, by } = event;
+    if (change === 'passed' && fromId !== undefined) return passed(one, fromId);
+    return change === 'discharged' &&
+      by === 'party-gone' &&
+      one.content.kind === 'money' &&
+      isGone(one.debtorId)
+      ? [
+          {
+            residentId: personOfParty(state.world, one.creditorId),
+            result: {
+              kind: 'debt-over',
+              id: `${requestId}:debt-over:${one.id}`,
+              at,
+              ref: one.id,
+              debtorId: one.debtorId,
+              cents: one.content.amountCents,
+            },
+          },
+        ]
+      : [];
+  });
+};
+
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
@@ -399,6 +484,7 @@ export function recordResultsToTell(
   for (const { residentId, result } of [
     ...paymentsOf(state, commit),
     ...landlordsChanged(state, commit),
+    ...debtsPassed(state, commit),
     ...resultsOf(state, commit),
   ]) {
     if (residentId === undefined || residentId === commit.actorId) continue;
@@ -519,6 +605,20 @@ export function resultText(
       const to = who(result.toId);
       return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
     }
+    case 'debt-passed': {
+      const { ref, what } = result;
+      const [from, debtor, creditor] = [result.fromId, result.debtorId, result.creditorId].map(who);
+      const sum =
+        what.kind === 'money'
+          ? `${yuanForDisplay(what.amountCents).toLocaleString('en-US')} 元`
+          : what.kind === 'goods'
+            ? `${labelOfGood(state.world, what.commodity)} ×${what.quantity}`
+            : '一件事';
+      const due = `${formatTownClock(result.dueAt, dayMs).label} 到期${result.goesOn ? '，后面各期也一样' : ''}`;
+      return `${when} ${from}不在了，这笔账由别人接着：${debtor}欠${creditor}${sum}（${ref}），${due}；日期和条件都不变`;
+    }
+    case 'debt-over':
+      return `${when} ${who(result.debtorId)}不在了，留下的钱还完了能还的，欠你的还差 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元（${result.ref}），到此了结`;
     case 'paid':
       return paidText(state, actorId, result, dayMs, who);
   }

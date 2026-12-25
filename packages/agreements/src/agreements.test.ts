@@ -16,6 +16,7 @@ import {
   paymentTotals,
   agreementsWithoutFirm,
   agreementsWithoutParty,
+  debtClosedByEstate,
   respondToAgreement,
   ruleCase,
   wagesSettled,
@@ -451,11 +452,13 @@ describe('agreements-v1 domain', () => {
         { id: 'li', pays: 10_000, receives: 30_000 },
         { id: 'wang', pays: 20_000, receives: 0 },
       ]);
-      // One of them is gone: what they owe is broken, and the others still owe each other.
-      s = applyAgreementEvents(s, agreementsWithoutParty(s, 'wang', DAY));
+      // One of them is gone: their estate pays what it can, and the others still owe each other.
+      s = applyAgreementEvents(s, agreementsWithoutParty(s, 'wang', DAY, ['public']));
       expect(s.agreements['a1']!.status).toBe('accepted');
       const status = (id: string) => s.obligations[id]!.status;
-      expect(['a1.2', 'a1.4'].map(status)).toEqual(['defaulted', 'defaulted']);
+      for (const id of ['a1.2', 'a1.4'])
+        s = applyAgreementEvents(s, debtClosedByEstate(s, s.obligations[id]!, 0, DAY));
+      expect(['a1.2', 'a1.4'].map(status)).toEqual(['discharged', 'discharged']);
       expect(['a1.1', 'a1.3.1', 'a1.3.2'].map(status)).toEqual(['open', 'open', 'open']);
       // A claim is about one payment, never about everybody at once.
       const file = (kind: 'agreement' | 'obligation', id: string) =>

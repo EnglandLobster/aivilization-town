@@ -8,6 +8,7 @@ import type { OpenToolResult } from '@aivilization/agent-runtime';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import {
   industryStateOf,
+  isAlive,
   isAgentOnOutwork,
   serviceStateOf,
   sharesOf,
@@ -232,7 +233,7 @@ export function withoutASide({
 }: State): readonly { readonly what: string; readonly id: string; readonly gone: string }[] {
   const isThere = (id: string) => {
     const firm = world.enterprises[id.replace(/^enterprise:/u, '')];
-    return id === 'public' || world.agents[id] !== undefined || (firm && firm.status !== 'closed');
+    return id === 'public' || isAlive(world, id) || (firm && firm.status !== 'closed');
   };
   return [
     ...Object.values(agreements?.agreements ?? {})
@@ -564,8 +565,12 @@ const goodsMove: Reckoning = async (trial, rng) => {
         '买不到',
         {
           who: buyer,
-          // Sold out, eaten or handed on meanwhile, there is nothing left to buy.
-          has: () => held(buyer, good) > had || offer() === undefined || held(seller, good) < 1,
+          // Sold out, eaten or handed on meanwhile, there is nothing left to buy; nor is a price
+          // the seller had set before that nobody can pay anybody's fault.
+          has: () =>
+            held(buyer, good) > had ||
+            held(seller, good) < 1 ||
+            (offer()?.unitPrice ?? Infinity) > (trial.state.world.agents[buyer]?.balance ?? 0),
           wants: (state) => {
             const place = offer()?.placeId;
             return place !== undefined && state.world.agents[buyer]!.locationId !== place

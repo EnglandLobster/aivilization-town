@@ -127,7 +127,7 @@ const WORDS: Dictionary = {
   }),
   'obligation:wages-are-settled-on-payday': {
     message: '工资在发薪日由企业发，不用单独付。',
-    next: '你挣到还没发的，可以 job_employment(action="claim_wage") 领。',
+    next: '店里的钱够发就行，到了发薪日镇上从店里的钱里发；不够就先往店里放钱。',
   },
   ...same(
     [

@@ -45,6 +45,7 @@ import {
 } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, type WorldProjection } from './projection';
+import { isAlive } from './civPresence';
 import { readStateOwnedState } from './stateOwned';
 import { residentLaborCommit } from './residentLabor';
 import {
@@ -104,6 +105,7 @@ export type ResidentEstateSettledPayload = {
   readonly populationEventId: string;
   readonly commerce: readonly CommerceEvent[];
   readonly bank: readonly CreditEvent[];
+  /** Pay no employer could give; since 2026-12-24 a debt of theirs instead (`wagesLeftOwing`). */
   readonly wageWriteOffs: readonly {
     readonly enterpriseId: string;
     readonly event: Extract<EnterpriseDomainEvent, { type: 'EnterpriseEarnedWageWrittenOff' }>;
@@ -141,15 +143,84 @@ function parcelEnterpriseId(
 }
 const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind);
 
+export type EarnedWageLeftOwingPayload = {
+  readonly enterpriseId: string;
+  readonly event: Extract<EnterpriseDomainEvent, { type: 'EnterpriseEarnedWageWrittenOff' }>;
+};
+
 /**
- * The settlement as one atomic batch, right after the death: first, with existing events, the
- * wages the dead resident earned are paid into the estate from what each employer has; then
- * `ResidentEstateSettled`:
+ * The pay somebody who goes for good (dead, or to live elsewhere) has earned and not had: each firm
+ * pays what it can now, and the rest leaves its payroll, which only pays its own people, to be an
+ * ordinary debt of the firm's (the application records it with the agreements).
+ */
+export function wagesLeftOwing(
+  input: Context & { readonly residentId: string },
+): readonly WorldEvent[] {
+  let w = input.projection;
+  const events: WorldEvent[] = [];
+  const append = (e: WorldEvent) => {
+    w = applyWorldEvent(w, e);
+    events.push(e);
+  };
+  for (const { enterpriseId, earnedPayroll } of Object.values(w.enterprises).sort((a, b) =>
+    cmp(a.enterpriseId, b.enterpriseId),
+  ))
+    for (const { id: claimId } of Object.values(earnedPayroll?.claims ?? {}).sort((a, b) =>
+      cmp(a.id, b.id),
+    )) {
+      const claim = () => w.enterprises[enterpriseId]!.earnedPayroll!.claims[claimId]!;
+      const { actorId, status } = claim();
+      if (actorId !== input.residentId || status !== 'ended') continue;
+      if (
+        unpaidEarnedCents(claim()) > 0 &&
+        Math.floor(w.enterprises[enterpriseId]!.balance) >= 1 &&
+        w.residentLabor?.process.sessions[claimId]
+      )
+        append(
+          residentLaborCommit({
+            projection: w,
+            simulationId: input.simulationId,
+            requestId: `${input.requestId}:wage:${events.length}`,
+            nextSequence: input.nextSequence + events.length,
+            actorId: 'system',
+            sessionId: claimId,
+            pay: true,
+          }),
+        );
+      const amountCents = unpaidEarnedCents(claim());
+      if (amountCents <= 0) continue;
+      append(
+        createEventEnvelope({
+          id: `${input.requestId}:wage-owing:${claimId}`,
+          simulationId: input.simulationId,
+          sequence: input.nextSequence + events.length,
+          occurredAt: w.clock.now,
+          type: 'EarnedWageLeftOwing' as const,
+          payload: {
+            enterpriseId,
+            event: {
+              type: 'EnterpriseEarnedWageWrittenOff' as const,
+              previousRevision: w.enterprises[enterpriseId]!.earnedPayroll!.revision,
+              claimId,
+              actorId,
+              amountCents,
+            },
+          },
+        }),
+      );
+    }
+  return events;
+}
+
+/**
+ * The settlement as one atomic batch, right after the death: first the wages the dead resident
+ * earned are paid into the estate from what each employer has, and the rest becomes a debt of the
+ * firm (`wagesLeftOwing`); then `ResidentEstateSettled`:
  *
  * 1. open dealings close by their rule (`closeCommerceOfDeceased`), paying the estate or the living;
  * 2. the bank deposit is paid into the estate; bank loans are repaid from it, interest first; what
  *    the estate cannot pay goes with the house it is pledged on, else it is written off as the
- *    creditor's recorded loss, as is the unpaid rest of the wages owed to it;
+ *    creditor's recorded loss;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
  *    its cash and goods join the estate (any other enterprise is kept, and reported);
  * 4. the rest passes to the heirs, else to the public, or leaves with whoever left.
@@ -179,22 +250,7 @@ export function prepareResidentEstateSettlement(
     w = applyWorldEvent(w, e);
     events.push(e);
   };
-  // Wages the dead resident earned, paid into the estate from what each employer has now, by the
-  // existing departed-creditor payments.
-  for (const e of Object.values(w.enterprises).sort((a, b) => cmp(a.enterpriseId, b.enterpriseId)))
-    for (const c of Object.values(e.earnedPayroll?.claims ?? {}).sort((a, b) => cmp(a.id, b.id))) {
-      const enterprise = w.enterprises[e.enterpriseId]!;
-      if (c.actorId !== id || c.status !== 'ended' || unpaidEarnedCents(c) <= 0) continue;
-      if (Math.floor(enterprise.balance) < 1) continue;
-      const context = {
-        projection: w,
-        simulationId: input.simulationId,
-        requestId: `${input.requestId}:wage:${events.length}`,
-        nextSequence: input.nextSequence + events.length,
-      };
-      if (w.residentLabor?.process.sessions[c.id])
-        append(residentLaborCommit({ ...context, actorId: 'system', sessionId: c.id, pay: true }));
-    }
+  for (const event of wagesLeftOwing({ ...input, projection: w })) append(event);
   const settled = settlementPayload(w, id, exit.populationEventId, input.householdSuccession);
   append(
     createEventEnvelope({
@@ -414,34 +470,6 @@ function settlementPayload(
     const idle = closeIdleDepositAccrualEvent(settled, asAgentId(id), at);
     if (idle) bank.push(idle);
   }
-  // Wages still owed to the dead resident that no employer could pay.
-  const wageWriteOffs: ResidentEstateSettledPayload['wageWriteOffs'][number][] = [];
-  for (const e of Object.values(w.enterprises).sort((a, b) =>
-    cmp(a.enterpriseId, b.enterpriseId),
-  )) {
-    let revision = e.earnedPayroll?.revision ?? 0;
-    for (const c of Object.values(e.earnedPayroll?.claims ?? {}).sort((a, b) => cmp(a.id, b.id))) {
-      const unpaid = unpaidEarnedCents(c);
-      if (c.actorId !== id || c.status !== 'ended' || unpaid <= 0) continue;
-      wageWriteOffs.push({
-        enterpriseId: e.enterpriseId,
-        event: {
-          type: 'EnterpriseEarnedWageWrittenOff',
-          previousRevision: revision++,
-          claimId: c.id,
-          actorId: asAgentId(id),
-          amountCents: unpaid,
-        },
-      });
-      losses.push({
-        kind: 'earned-wage',
-        id: c.id,
-        creditor: id,
-        debtor: e.enterpriseId,
-        amount: unpaid,
-      });
-    }
-  }
   // 3. Enterprises the dead resident founded and wholly own close when nobody works there and
   // nothing is owed; their cash and goods join the estate.
   const closing: string[] = [];
@@ -555,8 +583,7 @@ function settlementPayload(
       partnerIds: householdSuccession.partnerIds,
       kinIds: householdSuccession.kinIds,
       available: (residentId) =>
-        !householdSuccession.excludedIds?.includes(residentId) &&
-        Object.hasOwn(w.agents, residentId),
+        !householdSuccession.excludedIds?.includes(residentId) && isAlive(w, residentId),
     });
     // The plan splits integer cents; any sub-cent difference stays with the first beneficiary
     // (or custody) so the estate account empties to exactly zero and money is conserved.
@@ -605,7 +632,7 @@ function settlementPayload(
     populationEventId,
     commerce: [...commerce.events, ...enterpriseCommerceEvents],
     bank,
-    wageWriteOffs,
+    wageWriteOffs: [],
     closedEnterprises: closing,
     cash,
     goods,
@@ -632,6 +659,15 @@ export function applyResidentEstateProjection(
   w: WorldProjection,
   e: WorldEvent,
 ): WorldProjection | undefined {
+  if (e.type === 'EarnedWageLeftOwing') {
+    const { enterpriseId, event } = e.payload;
+    const firm = w.enterprises[enterpriseId];
+    if (firm === undefined) throw Error('wage-left-owing-by-no-firm');
+    return {
+      ...w,
+      enterprises: { ...w.enterprises, [enterpriseId]: applyEnterpriseDomainEvent(firm, event) },
+    };
+  }
   if (e.type !== 'ResidentEstateSettled') return undefined;
   const fail = (reason: string): never => {
     throw Error(reason);

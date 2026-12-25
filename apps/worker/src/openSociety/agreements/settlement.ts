@@ -120,7 +120,7 @@ export function settleTransfers(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly ref: string;
-  readonly reason: 'case' | 'filing-fee';
+  readonly reason: 'case' | 'filing-fee' | 'obligation';
   readonly transfers: readonly Transfer[];
   readonly requestId: string;
   readonly before: OpenSocietyEffects;

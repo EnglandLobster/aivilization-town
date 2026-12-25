@@ -4,7 +4,8 @@
  * caller's, through the town's ordinary commands, in the same commit as these events.
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
-import { agreementParties, isBetweenSeveral, unsignedIn } from './model';
+import { agreementParties, isBetweenSeveral, othersIn, unsignedIn } from './model';
+import { applyAgreementEvents } from './apply';
 import type {
   Agreement,
   AgreementEvent,
@@ -603,6 +604,12 @@ export function agreementPassed(
         obligation: { ...one, debtorId: side(one.debtorId), creditorId: side(one.creditorId) },
       };
     }),
+    ...(state.openSecurities ?? []).flatMap((id): AgreementEvent[] => {
+      const right = state.securities![id]!;
+      return right.agreementId === agreementId && right.holderId !== staysId
+        ? [{ type: 'SecurityChanged', change: 'assigned', security: { ...right, holderId: toId } }]
+        : [];
+    }),
     ...state.openCases.flatMap((id): AgreementEvent[] => {
       const one = state.cases[id]!;
       const { subject } = one;
@@ -639,49 +646,204 @@ export const offersWithoutParty = (
   at: number,
 ): AgreementEvent[] => endedWithoutParty(state, partyId, at, (one) => one.status === 'open');
 
+/** Who comes into what somebody, or a firm, had when they are no more. */
+type Succession = {
+  readonly partyId: string;
+  /** Who takes what cannot be divided. */
+  readonly headId: string;
+  readonly divide: (cents: number) => readonly { readonly id: string; readonly amount: number }[];
+  readonly at: number;
+};
+
 /**
- * A party is gone from the town (dead, or left for good): offers they are in lapse, their
- * agreements with one other end (nothing more falls due), what was owed to them is released, and
- * what they still owe is broken, a fact the creditor sees. A case they were a side of is over:
- * nobody could be paid by it or made to pay. What several others signed with them
- * goes on between those others. Their deposit was their own money: it is their heirs'.
+ * What somebody who is no more was owed (and, of a firm, owed) is their successors', on the terms it
+ * had: money by their shares; goods, deeds, what is pledged for and what is before a judge whole to
+ * one of them, and with it the pledge and the case. What a successor and the other side owed each
+ * other ends with it. A case over nothing that passes is over, but for a firm's, whose head answers.
+ */
+function sidePassed(
+  state: AgreementsState,
+  { partyId, headId, divide, at }: Succession,
+  passes: (one: Obligation) => boolean,
+  answersForAll: boolean,
+): AgreementEvent[] {
+  const side = (id: string) => (id === partyId ? headId : id);
+  const whole = new Set<string>();
+  const passed = state.openObligations.flatMap((id): AgreementEvent[] => {
+    const one = state.obligations[id]!;
+    if ((one.debtorId !== partyId && one.creditorId !== partyId) || !passes(one)) return [];
+    const { content } = one;
+    const owes = one.debtorId === partyId;
+    const parts =
+      content.kind === 'money' && !isBeforeAJudge(state, one) && !securityFor(state, id)
+        ? divide(content.amountCents).map(({ id: holder, amount }) => ({
+            holder,
+            content: { ...content, amountCents: amount },
+          }))
+        : [{ holder: headId, content }];
+    const [only] = parts;
+    if (parts.length !== 1 || only!.holder === (owes ? one.creditorId : one.debtorId))
+      return dividedAmong(one, parts, at, owes);
+    whole.add(id);
+    return [
+      {
+        type: 'ObligationChanged',
+        change: 'passed',
+        fromId: partyId,
+        obligation: {
+          ...one,
+          ...(owes ? { debtorId: only!.holder } : { creditorId: only!.holder }),
+        },
+      },
+    ];
+  });
+  const pledges = (state.openSecurities ?? []).flatMap((id): AgreementEvent[] => {
+    const right = state.securities![id]!;
+    return right.holderId === partyId && right.secures.some((one) => whole.has(one))
+      ? [{ type: 'SecurityChanged', change: 'assigned', security: { ...right, holderId: headId } }]
+      : [];
+  });
+  const cases = state.openCases.flatMap((id): AgreementEvent[] => {
+    const one = state.cases[id]!;
+    if (one.filerId !== partyId && one.respondentId !== partyId) return [];
+    const [filerId, respondentId] = [side(one.filerId), side(one.respondentId)];
+    const { subject } = one;
+    const goesOn =
+      answersForAll ||
+      (subject.kind === 'obligation' && whole.has(subject.id)) ||
+      (subject.kind === 'agreement' &&
+        [...whole].some((debt) => {
+          const { source } = state.obligations[debt]!;
+          return source.kind === 'agreement' && source.id === subject.id;
+        }));
+    return [
+      filerId === respondentId || !goesOn
+        ? { type: 'CaseChanged', change: 'withdrawn', case: { ...one, status: 'withdrawn' } }
+        : { type: 'CaseChanged', change: 'passed', case: { ...one, filerId, respondentId } },
+    ];
+  });
+  return [...passed, ...pledges, ...cases];
+}
+
+/** Whether an agreement only goes on paying `partyId`, or bringing them goods, for nothing more. */
+function onlyOwes(
+  state: AgreementsState,
+  agreement: Agreement,
+  partyId: string,
+  at: number,
+): boolean {
+  const goesOn = (leg: AgreementLeg) =>
+    'repeat' in leg &&
+    leg.repeat !== undefined &&
+    leg.due! + (leg.repeat.count - 1) * leg.repeat.everyMs > at;
+  return (
+    agreement.legs.some(
+      (leg) =>
+        (leg.kind === 'pay' || (leg.kind === 'deliver' && leg.priceCents === undefined)) &&
+        leg.to === partyId &&
+        goesOn(leg),
+    ) &&
+    agreement.legs.every(
+      (leg) =>
+        ['pay', 'deliver', 'pledge', 'act'].includes(leg.kind) &&
+        !('from' in leg && leg.from === partyId && goesOn(leg)),
+    ) &&
+    !state.openObligations.some((id) => {
+      const { source, debtorId } = state.obligations[id]!;
+      return source.kind === 'agreement' && source.id === agreement.id && debtorId === partyId;
+    })
+  );
+}
+
+/**
+ * A party is gone from the town (dead, or left for good): offers they are in lapse, and their
+ * agreements with one other end (nothing more falls due). What was owed to them is property like
+ * their house, and goes the way it goes: money and goods to their heirs, or to the town, and an
+ * agreement that only goes on paying them goes on paying the heir. What they were to be given only
+ * against a price, or to have done for them, is over. What they owe stays for their estate
+ * (`debtClosedByEstate`). What several others signed with them goes on between those others.
  */
 export function agreementsWithoutParty(
   state: AgreementsState,
   partyId: string,
   at: number,
-  heirIds: readonly string[] = [],
+  heirIds: readonly string[],
 ): AgreementEvent[] {
-  const ended = endedWithoutParty(
-    state,
-    partyId,
-    at,
-    (one) => one.status === 'open' || (one.status === 'accepted' && !isBetweenSeveral(one)),
+  const headId = heirIds[0]!;
+  const events: AgreementEvent[] = [];
+  let running = state;
+  const add = (more: readonly AgreementEvent[]) => {
+    running = applyAgreementEvents(running, more);
+    events.push(...more);
+  };
+  for (const { id } of Object.values(state.agreements)) {
+    const one = running.agreements[id]!;
+    if (one.status !== 'accepted' || isBetweenSeveral(one)) continue;
+    const [staysId] = othersIn(one, partyId);
+    if (
+      agreementParties(one).includes(partyId) &&
+      staysId !== undefined &&
+      staysId !== headId &&
+      onlyOwes(running, one, partyId, at)
+    )
+      add(agreementPassed(running, { agreementId: id, staysId, toId: headId, at }));
+  }
+  add(
+    endedWithoutParty(
+      running,
+      partyId,
+      at,
+      (one) => one.status === 'open' || (one.status === 'accepted' && !isBetweenSeveral(one)),
+    ),
   );
-  const owed = state.openObligations.flatMap((id): AgreementEvent[] => {
-    const one = state.obligations[id]!;
-    if (one.creditorId === partyId) {
-      const { content } = one;
-      return dividedAmong(
-        one,
-        content.kind === 'money' && content.deposit === true
-          ? heirIds.map((holder, index) => ({
-              holder,
-              content: { ...content, amountCents: evenPart(content.amountCents, heirIds, index) },
-            }))
-          : [],
+  add(
+    running.openObligations.flatMap((id): AgreementEvent[] => {
+      const { creditorId, content, priceCents } = running.obligations[id]!;
+      return creditorId === partyId && (priceCents !== undefined || !isGoods(content))
+        ? dividedAmong(running.obligations[id]!, [], at)
+        : [];
+    }),
+  );
+  add(
+    sidePassed(
+      running,
+      {
+        partyId,
+        headId,
+        divide: (cents) =>
+          heirIds.map((id, index) => ({ id, amount: evenPart(cents, heirIds, index) })),
         at,
-      );
-    }
-    return one.debtorId === partyId && one.status === 'open' ? [obligationDefaulted(one, at)] : [];
-  });
-  const sued = state.openCases.flatMap((id): AgreementEvent[] => {
-    const one = state.cases[id]!;
-    return one.filerId === partyId || one.respondentId === partyId
-      ? [{ type: 'CaseChanged', change: 'withdrawn', case: { ...one, status: 'withdrawn' } }]
-      : [];
-  });
-  return [...ended, ...owed, ...sued];
+      },
+      (one) => one.creditorId === partyId,
+      false,
+    ),
+  );
+  return events;
+}
+const isGoods = ({ kind }: ObligationContent) => kind === 'money' || kind === 'goods';
+
+/**
+ * A debt of somebody dead after their estate paid `paidCents` of it: met, or else over for the rest.
+ * What a house is pledged for stays a default, for the creditor to take the house.
+ */
+export function debtClosedByEstate(
+  state: AgreementsState,
+  one: Obligation,
+  paidCents: number,
+  at: number,
+): AgreementEvent[] {
+  const { content } = one;
+  const leftCents = content.kind === 'money' ? content.amountCents - paidCents : 0;
+  if (content.kind === 'money' && leftCents <= 0) return [obligationFulfilled(one, at, 'auto')];
+  const left: Obligation =
+    content.kind === 'money' && paidCents > 0
+      ? { ...one, content: { ...content, amountCents: leftCents } }
+      : one;
+  const reduced: AgreementEvent[] =
+    left === one ? [] : [{ type: 'ObligationChanged', change: 'reduced', obligation: left }];
+  if (securityFor(state, one.id)?.asset.kind === 'property')
+    return left.status === 'defaulted' ? reduced : [...reduced, obligationDefaulted(left, at)];
+  return [...reduced, ...dividedAmong(left, [], at)];
 }
 
 const endedWithoutParty = (
@@ -708,17 +870,8 @@ const endedWithoutParty = (
  * a side of goes on with the person who ran it, and so does, whole, what the case is over: the ruling
  * takes the place of that one debt. Their own case against it is over.
  */
-export function agreementsWithoutFirm(
-  state: AgreementsState,
-  input: {
-    /** Its account as a party. */
-    readonly partyId: string;
-    readonly headId: string;
-    readonly divide: (cents: number) => readonly { readonly id: string; readonly amount: number }[];
-    readonly at: number;
-  },
-): AgreementEvent[] {
-  const { partyId, headId, divide, at } = input;
+export function agreementsWithoutFirm(state: AgreementsState, input: Succession): AgreementEvent[] {
+  const { partyId, at } = input;
   const names = (leg: AgreementLeg) =>
     'from' in leg && 'to' in leg && (leg.from === partyId || leg.to === partyId);
   const ended = Object.values(state.agreements)
@@ -732,41 +885,7 @@ export function agreementsWithoutFirm(
         agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
       };
     });
-  const side = (id: string) => (id === partyId ? headId : id);
-  const passed = state.openObligations.flatMap((id): AgreementEvent[] => {
-    const one = state.obligations[id]!;
-    const owes = one.debtorId === partyId;
-    if (!owes && one.creditorId !== partyId) return [];
-    const [debtorId, creditorId] = [side(one.debtorId), side(one.creditorId)];
-    if (debtorId !== creditorId && isBeforeAJudge(state, one))
-      return [
-        {
-          type: 'ObligationChanged',
-          change: 'passed',
-          obligation: { ...one, debtorId, creditorId },
-        },
-      ];
-    const { content } = one;
-    const theirs =
-      content.kind === 'money'
-        ? divide(content.amountCents).map(({ id: holder, amount }) => ({
-            holder,
-            content: { ...content, amountCents: amount },
-          }))
-        : [{ holder: headId, content }];
-    return dividedAmong(one, theirs, at, owes);
-  });
-  const sued = state.openCases.flatMap((id): AgreementEvent[] => {
-    const one = state.cases[id]!;
-    if (one.filerId !== partyId && one.respondentId !== partyId) return [];
-    const [filerId, respondentId] = [side(one.filerId), side(one.respondentId)];
-    return [
-      filerId === respondentId
-        ? { type: 'CaseChanged', change: 'withdrawn', case: { ...one, status: 'withdrawn' } }
-        : { type: 'CaseChanged', change: 'passed', case: { ...one, filerId, respondentId } },
-    ];
-  });
-  return [...ended, ...passed, ...sued];
+  return [...ended, ...sidePassed(state, input, () => true, true)];
 }
 
 /** An obligation of somebody who is no more, over for them and owed by or to these from now on. */
@@ -790,7 +909,8 @@ function dividedAmong(
       return [
         {
           type: 'ObligationChanged',
-          change: 'created',
+          change: 'passed',
+          fromId: owes ? one.debtorId : one.creditorId,
           obligation: {
             ...one,
             id: `${one.id}.s${index + 1}`,
@@ -1197,7 +1317,7 @@ export function referCase(c: Case, actingJudgeId: string): AgreementEvent {
 function paysForWork(state: AgreementsState, id: string, workerId: string): boolean {
   const o = state.obligations[id];
   if (o === undefined) return false;
-  if (o.content.kind === 'wages') return o.creditorId === workerId;
+  if (o.content.kind === 'wages' || o.source.kind === 'wage') return o.creditorId === workerId;
   if (o.content.kind === 'deed') return o.priceCents !== undefined && o.debtorId === workerId;
   // The pay for a deed confirmed when its payer was short of money (`obligationPerformed`).
   const done = id.endsWith('.pay') ? state.obligations[id.slice(0, -'.pay'.length)] : undefined;

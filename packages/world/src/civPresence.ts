@@ -64,6 +64,18 @@ export function livesInTown(projection: WorldProjection, actorId: string): strin
   return record?.status === 'departed' ? record.townId : undefined;
 }
 
+/**
+ * Whether somebody with a record here lives, in this town or another: whoever died elsewhere, or
+ * left the county from there, keeps their record here and is in no town.
+ */
+export const isAlive = (projection: WorldProjection, actorId: string): boolean => {
+  const record = readCivPresence(projection)?.residents[actorId];
+  return (
+    Object.hasOwn(projection.agents, actorId) &&
+    (record?.status !== 'departed' || record.townId !== undefined)
+  );
+};
+
 /** Whether somebody's home is in this town, also while they are away for a while. */
 export const isAtHomeHere = (projection: WorldProjection, actorId: string): boolean =>
   readCivPresence(projection)?.residents[actorId]?.status !== 'departed';

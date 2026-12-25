@@ -240,6 +240,7 @@ function depart(
             going: journeys.map((one) => ({
               residentId: one.actorId,
               cause: 'lives-elsewhere' as const,
+              heirIds: [],
             })),
             worldEvents,
           }),

@@ -15,6 +15,7 @@
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import {
+  heirsOfTitles,
   leavingTownBlocker,
   planCrossDistrictRide,
   townDepartureEvents,
@@ -24,7 +25,7 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import { dueDebtOf, effectsOfGoing } from './gone';
+import { dueDebtOf, effectsOfGoing, successionOf } from './gone';
 import { depositsHeld, isBeforeAJudge } from '@aivilization/agreements';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { mergeStepEffects, performObligation } from './agreements/settlement';
@@ -153,7 +154,16 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
         state: without,
         manifest,
         requestId,
-        going: [{ residentId: actorId, cause: 'left-town' }],
+        going: [
+          {
+            residentId: actorId,
+            cause: 'left-town',
+            heirIds: heirsOfTitles({
+              projection: without.world,
+              ...successionOf(state, actorId, [actorId]),
+            }).toIds,
+          },
+        ],
         worldEvents,
       }),
     ),

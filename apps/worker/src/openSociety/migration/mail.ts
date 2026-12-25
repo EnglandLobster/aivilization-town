@@ -6,6 +6,8 @@
 import { refusalCodeOf, reasonOfError, type CivEnvelope } from '@aivilization/sim-core';
 import type { TownMailKind, TownMailPayload } from '@aivilization/society';
 import {
+  estateTitleFacts,
+  heirsOfTitles,
   livesInTown,
   readCivMigration,
   townMailCameEvent,
@@ -20,6 +22,7 @@ import { agreementRulesOf } from '../agreements/agreementPolicy';
 import {
   mergeStepEffects,
   performObligation,
+  propertyFacts,
   withSecurityReleases,
 } from '../agreements/settlement';
 import { effectsOfGoing } from '../gone';
@@ -138,6 +141,30 @@ export function receiveTownMail(
       break;
     }
     case 'people.gone': {
+      const gone = envelope.payload as TownMailPayload['people.gone'];
+      const { heirs = [] } = gone;
+      add(peopleKnownEffects(context(), heirs, federation.townId));
+      // A house of theirs here goes to the same people; what they were owed goes with it.
+      const succession = {
+        householdSuccession: {
+          order: ['partner' as const],
+          partnerIds: heirs.map(({ id }) => id),
+          kinIds: [],
+        },
+      };
+      add(
+        propertyFacts(
+          running,
+          manifest,
+          `${requestId}:title`,
+          estateTitleFacts({
+            projection: running.world,
+            residentId: personId,
+            populationEventId: envelope.envelopeId,
+            ...succession,
+          }),
+        ),
+      );
       const partnerships =
         running.households === undefined ? [] : activePartnershipsOf(running.households, personId);
       add(
@@ -148,7 +175,8 @@ export function receiveTownMail(
           going: [
             {
               residentId: personId,
-              cause: (envelope.payload as TownMailPayload['people.gone']).cause as GoneCause,
+              cause: gone.cause as GoneCause,
+              heirIds: heirsOfTitles({ projection: running.world, ...succession }).toIds,
             },
           ],
           worldEvents: [],

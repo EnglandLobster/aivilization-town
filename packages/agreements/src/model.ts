@@ -201,10 +201,11 @@ export type Obligation = {
   /**
    * The agreement it came from, the case whose ruling set it, or the town's opening (a debt that
    * existed before its records begin: the opening circumstances of the definition), or a lease of
-   * the town's land whose rent was not paid when it fell due (opening-tenure-v1).
+   * the town's land whose rent was not paid when it fell due (opening-tenure-v1), or pay for work a
+   * firm still owed somebody when they left it for good (`wage`, by its claim).
    */
   readonly source: {
-    readonly kind: 'agreement' | 'case' | 'opening' | 'lease' | 'utility' | 'support';
+    readonly kind: 'agreement' | 'case' | 'opening' | 'lease' | 'utility' | 'support' | 'wage';
     readonly id: string;
   };
   readonly debtorId: string;
@@ -333,6 +334,8 @@ export type AgreementEvent =
       readonly type: 'ObligationChanged';
       readonly change: ObligationChange;
       readonly obligation: Obligation;
+      /** `passed`: whose claim or debt it was. */
+      readonly fromId?: string;
       /**
        * fulfilled: who met it (`auto` is the agreed settlement at the due time); discharged:
        * `judge` by a ruling, `security` by the enforcement of the right that secured it, `unpaid`

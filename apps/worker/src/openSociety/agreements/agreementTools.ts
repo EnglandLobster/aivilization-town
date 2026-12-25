@@ -35,7 +35,7 @@ import {
   isStateOwnedEnterprise,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
-import { parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
+import { isAlive, parseEnterprisePartyId, type TownDefinition } from '@aivilization/world';
 import { stringArrayArg, ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
@@ -271,7 +271,7 @@ const isThere = ({ world }: OpenSocietyState, partyId: string): boolean => {
   const firm = world.enterprises[parseEnterprisePartyId(partyId) ?? partyId];
   return (
     partyId === PUBLIC_CREDITOR ||
-    world.agents[partyId] !== undefined ||
+    isAlive(world, partyId) ||
     (firm !== undefined && firm.status !== 'closed')
   );
 };

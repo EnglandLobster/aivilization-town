@@ -11,6 +11,7 @@
  */
 import { propertyShareOf, withShareMoved, type PropertyRecord } from '@aivilization/premises';
 import { propertyRegistryOf } from './handlers/property';
+import { isAlive } from './civPresence';
 import type { WorldProjection } from './projection';
 import type { HouseholdEstateSuccession } from './residentHouseholdSuccession';
 
@@ -39,7 +40,7 @@ export function heirsOfTitles(input: {
 }): { readonly toIds: readonly string[]; readonly basis: PropertyInheritedPayload['basis'] } {
   const household = input.householdSuccession;
   const living = (id: string) =>
-    Object.hasOwn(input.projection.agents, id) && !(household?.excludedIds ?? []).includes(id);
+    isAlive(input.projection, id) && !(household?.excludedIds ?? []).includes(id);
   for (const step of household?.order ?? []) {
     if (step === 'partner') {
       const partners = [...new Set(household!.partnerIds)].filter(living).sort(cmp);

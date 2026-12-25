@@ -34,7 +34,7 @@ import type { HousingOccupancyState, HousingVacated } from '@aivilization/societ
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState } from '@aivilization/society';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
-import type { ResidentEstateSettledPayload } from './residentEstate';
+import type { EarnedWageLeftOwingPayload, ResidentEstateSettledPayload } from './residentEstate';
 import type { TownSafeguardsEnabledPayload } from './townSafeguards';
 import type { ResidentOrdersAutoConfirmedPayload } from './residentCommerce';
 import type { EnterpriseCapitalDistribution } from '@aivilization/enterprise';
@@ -1117,6 +1117,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentOrdersAutoConfirmed: ResidentOrdersAutoConfirmedPayload;
   readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
   readonly ResidentEstateSettled: ResidentEstateSettledPayload;
+  readonly EarnedWageLeftOwing: EarnedWageLeftOwingPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
   readonly ResidentPublicEmploymentEnabled: { readonly state: PublicEmploymentState };
   readonly ResidentOpenLaborEnabled: { readonly policy: OpenLaborPolicy };

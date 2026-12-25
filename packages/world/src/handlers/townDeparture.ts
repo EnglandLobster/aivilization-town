@@ -16,7 +16,7 @@ import { heldBySeveral } from '@aivilization/enterprise';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
-import { prepareResidentEstateSettlement } from '../residentEstate';
+import { prepareResidentEstateSettlement, wagesLeftOwing } from '../residentEstate';
 import { jobsLeftByGoing } from '../residentEmploymentDeparture';
 import { affairsEndedByGoing, prepareResidentGoing } from '../residentVitality';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
@@ -81,7 +81,8 @@ export const settlingElsewhereBlocker = heldHereBlocker;
 
 /**
  * What a settler gives up here before they set off, in one batch: the work in their hands, their
- * share of a firm held with others (paid out to them), their open trade, their job.
+ * share of a firm held with others (paid out to them), their open trade, their job; the pay a firm
+ * cannot give them now is a debt that follows them.
  */
 export function settlingElsewhereEvents(input: {
   readonly projection: WorldProjection;
@@ -93,13 +94,22 @@ export function settlingElsewhereEvents(input: {
   const { projection, residentId, simulationId, requestId, nextSequence } = input;
   const ended = affairsEndedByGoing({ ...input, agentId: residentId });
   if (!ended.accepted) throw new RefusedError(ended.reason);
+  const without = ended.events.reduce(applyWorldEvent, projection);
+  const left = jobsLeftByGoing({
+    projection: without,
+    simulationId,
+    requestId,
+    nextSequence: nextSequence + ended.events.length,
+    residentId,
+  });
   return [
     ...ended.events,
-    ...jobsLeftByGoing({
-      projection: ended.events.reduce(applyWorldEvent, projection),
+    ...left,
+    ...wagesLeftOwing({
+      projection: left.reduce(applyWorldEvent, without),
       simulationId,
       requestId,
-      nextSequence: nextSequence + ended.events.length,
+      nextSequence: nextSequence + ended.events.length + left.length,
       residentId,
     }),
   ];

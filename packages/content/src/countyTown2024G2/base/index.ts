@@ -9,6 +9,5 @@ export * from './premises';
 export * from './recipes';
 export * from './shelfLife';
 export * from './society';
-export * from './spatial';
 export * from './types';
 export * from './w2';

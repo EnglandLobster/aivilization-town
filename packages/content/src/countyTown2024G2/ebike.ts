@@ -18,6 +18,7 @@ import {
   type CountyOpening,
 } from './base';
 import { deepFreeze } from '../deepFreeze';
+import { firmGroundSqm } from './townMap/places';
 
 const DAY_MS = 86_400_000;
 const YEAR_MS = 365 * DAY_MS;
@@ -223,7 +224,7 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
       version: 'land-tenure-v1' as const,
       parcelId: `parcel-e-${shopId}`,
       owner: 'public' as const,
-      areaSqm: 2_400,
+      areaSqm: firmGroundSqm(COUNTY_G2_EBIKE_TERMS.shopPlaceId),
       use: 'production',
     },
   ];

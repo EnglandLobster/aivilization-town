@@ -12,6 +12,7 @@ import {
 import { deepFreeze } from '../deepFreeze';
 import type { BuildingStyle } from './houseTypes';
 import { COUNTY_G2_POWER_ENTERPRISE_ID } from './stateOwned';
+import type { Facing, Landform } from './townMap/landforms';
 
 export type FirmPlan = {
   readonly id: string;
@@ -44,6 +45,15 @@ export type TownEndowment = {
   /** The town size the hands and posts are written for. */
   readonly headcount: number;
   readonly label: string;
+  /** The land it lies on, which with its id makes its map (`townMap/`), and what it is called by. */
+  readonly land: {
+    readonly name: string;
+    readonly form: Landform;
+    /** The side its road leaves by. */
+    readonly faces: Facing;
+    /** Its river. */
+    readonly water: string;
+  };
   readonly firms: readonly FirmPlan[];
   readonly posts: readonly PostPlan[];
   readonly trade?: PortAdvantage;
@@ -164,13 +174,14 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   [COUNTY_ENDOWMENT_ID]: {
     headcount: 150,
     label: '样样都有一点的县城',
+    land: { name: '县城', form: 'plain', faces: 'east', water: '南河' },
     firms: [
       ...COUNTY_ENTERPRISE_TEMPLATES.map(({ id, name }) =>
         id === COUNTY_G2_POWER_ENTERPRISE_ID
           ? power(name)
           : { id, name, hands: COUNTY_HANDS[id] ?? 1 },
       ),
-      { id: 'timber-farm', name: '北坡小林场', hands: 1, trade: NORTH_SLOPE },
+      { id: 'timber-farm', name: '小林场', hands: 1, trade: NORTH_SLOPE },
     ],
     posts: COUNTY_PUBLIC_TEMPLATES.flatMap(({ id, posts }) =>
       posts.map(({ occupationName, count }) => ({
@@ -183,6 +194,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   chengguan: {
     headcount: 40,
     label: '中央商贸与公共服务枢纽',
+    land: { name: '城关', form: 'plain', faces: 'west', water: '护城河' },
     firms: [
       { id: 'supermarket', name: '城关超市', hands: 2 },
       { id: 'grocery', name: '城关小卖部', hands: 1 },
@@ -239,6 +251,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   qingxi: {
     headcount: 40,
     label: '能源电力产地',
+    land: { name: '清溪', form: 'valley', faces: 'west', water: '清溪' },
     firms: [
       { id: 'transport', name: '清溪电力工程队', hands: 2 },
       { id: 'cement-works', name: '清溪坝基建材厂', hands: 2 },
@@ -263,6 +276,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   pingchuan: {
     headcount: 40,
     label: '粮油主食主产区',
+    land: { name: '平川', form: 'plain', faces: 'south', water: '平川河' },
     firms: [
       { id: 'farm-coop', name: '平川粮食合作社', hands: 6 },
       { id: 'mill', name: '平川大磨坊', hands: 2 },
@@ -287,6 +301,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   liuhe: {
     headcount: 40,
     label: '鲜蔬畜牧副食产区',
+    land: { name: '柳河', form: 'bend', faces: 'north', water: '柳河' },
     firms: [
       { id: 'farm-coop', name: '柳河菜蔬合作社', hands: 5 },
       { id: 'slaughter', name: '柳河肉联屠宰点', hands: 2 },
@@ -312,6 +327,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
     headcount: 40,
     builds: 'cn',
     label: '林木板材与家具产区',
+    land: { name: '河湾', form: 'bend', faces: 'east', water: '河湾大河' },
     firms: [
       { id: 'timber-yard', name: '河湾林场原木场', hands: 3, trade: TIMBER_YARD },
       { id: 'sawmill', name: '河湾锯材加工场', hands: 2, trade: SAWMILL },
@@ -338,6 +354,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
     headcount: 40,
     builds: 'jp',
     label: '矿石黏土与建材产区',
+    land: { name: '岭口', form: 'valley', faces: 'south', water: '岭溪' },
     firms: [
       { id: 'brickworks', name: '岭口砖瓦窑厂', hands: 4 },
       { id: 'sand-pit', name: '岭口采砂矿场', hands: 3, trade: SAND_PIT },
@@ -363,6 +380,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   jinxi: {
     headcount: 40,
     label: '棉纺服装轻工重镇',
+    land: { name: '锦溪', form: 'bend', faces: 'south', water: '锦溪' },
     firms: [
       { id: 'textile', name: '锦溪纺纱织布厂', hands: 3 },
       { id: 'garment', name: '锦溪成衣厂', hands: 3 },
@@ -387,6 +405,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   tieshan: {
     headcount: 40,
     label: '五金工具与机修加工镇',
+    land: { name: '铁山', form: 'valley', faces: 'east', water: '铁山溪' },
     firms: [
       { id: 'hardware', name: '铁山五金制造厂', hands: 4 },
       { id: 'repair-shop', name: '铁山综合机修站', hands: 2 },
@@ -411,6 +430,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   xinqiao: {
     headcount: 40,
     label: '家电总装工业园区',
+    land: { name: '新桥', form: 'plain', faces: 'north', water: '新桥河' },
     firms: [
       { id: 'hardware', name: '新桥家电配件厂', hands: 3 },
       { id: 'repair-shop', name: '新桥家电总装维修中心', hands: 2 },
@@ -448,6 +468,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   nandu: {
     headcount: 40,
     label: '对外口岸与大宗集散网关',
+    land: { name: '南渡', form: 'bend', faces: 'west', water: '南江' },
     firms: [
       { id: 'transport', name: '南渡口岸干线物流', hands: 4 },
       { id: 'supermarket', name: '南渡口岸批发市场', hands: 2 },

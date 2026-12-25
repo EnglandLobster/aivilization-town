@@ -242,7 +242,6 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
     publicWage: (occupation) => fishbowlDailyWage(occupation, 'public'),
     cashOf,
     monthlyRemittance: () => 0,
-    firmParcelSqm: 600,
     standingCrops: [
       {
         // Mid-season opening: a standing vegetable plot is two days from harvest (spoils after 7

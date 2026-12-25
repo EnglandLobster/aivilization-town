@@ -40,9 +40,21 @@ type AtlasRect = {
   readonly widthM: number;
   readonly heightM: number;
 };
+/** A piece of ground: its middle, and the way its front looks, to (sin, cos) of `facing`. */
+export type AtlasGround = {
+  readonly x: number;
+  readonly y: number;
+  readonly widthM: number;
+  readonly depthM: number;
+  readonly facing: number;
+};
 type DailyFootfall = { readonly passers: number; readonly visitors: number };
 
-/** Browser view of the founding road map. Places are centred, land and parcels start at the NW corner. */
+/**
+ * Browser view of the founding road map. Land and parcels are given by the corner towards the
+ * north-west before they are turned about their middle. What may be absent is absent in the map of
+ * a town founded before each town had its own (`city/record.ts` in the viewer).
+ */
 export type AtlasMap = {
   readonly version: 'town-road-network-v1';
   readonly mapId: string;
@@ -55,11 +67,13 @@ export type AtlasMap = {
   readonly places: readonly (Partial<AtlasRect> & {
     readonly locationId: string;
     readonly block?: string;
+    readonly ground?: AtlasGround;
   })[];
   readonly roadNodes: readonly {
     readonly nodeId: string;
     readonly x: number;
     readonly y: number;
+    readonly elevationM?: number;
   }[];
   readonly roadSegments: readonly {
     readonly fromNodeId: string;
@@ -67,6 +81,7 @@ export type AtlasMap = {
     readonly lengthM: number;
     readonly kind: string;
     readonly name?: string;
+    readonly widthM?: number;
   }[];
   readonly placeAccess: readonly {
     readonly locationId: string;
@@ -76,10 +91,21 @@ export type AtlasMap = {
   readonly parcels: readonly (AtlasRect & {
     readonly parcelId: string;
     readonly use: string;
+    readonly facing?: number;
     readonly block?: string;
     readonly areaSqm: number;
   })[];
   readonly landUses: readonly (AtlasRect & { readonly kind: string; readonly name: string })[];
+  readonly waters?: readonly {
+    readonly waterId: string;
+    readonly kind: string;
+    readonly name: string;
+    readonly widthM: number;
+    readonly points: readonly { readonly x: number; readonly y: number }[];
+  }[];
+  readonly square?: AtlasGround;
+  /** What was built up when the town opened. */
+  readonly oldTown?: { readonly x: number; readonly y: number; readonly radiusM: number };
   readonly transitLines: readonly {
     readonly name: string;
     readonly stops: readonly string[];

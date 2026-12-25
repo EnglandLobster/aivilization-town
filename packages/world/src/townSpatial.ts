@@ -218,6 +218,8 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
       if (nodeIds.has(node.nodeId)) fail(`duplicate-road-node:${node.nodeId}`);
       if (!finiteNonNegative(node.x) || !finiteNonNegative(node.y))
         fail(`road-node-coordinate:${node.nodeId}`);
+      if (node.elevationM !== undefined && !finiteNonNegative(node.elevationM))
+        fail(`road-node-elevation:${node.nodeId}`);
       if (!['intersection', 'frontage', 'end', 'stop'].includes(node.kind))
         fail(`road-node-kind:${node.nodeId}`);
       nodeIds.add(node.nodeId);
@@ -241,7 +243,7 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
         !(segment.lengthM > 0)
       )
         fail(`road-segment-length:${segment.segmentId}`);
-      if (!['street', 'lane', 'rural', 'path'].includes(segment.kind))
+      if (!['main', 'street', 'lane', 'rural', 'path'].includes(segment.kind))
         fail(`road-segment-kind:${segment.segmentId}`);
       const from = nodes.get(segment.fromNodeId)!;
       const to = nodes.get(segment.toNodeId)!;
@@ -249,6 +251,19 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
       if (Math.abs(actual - segment.lengthM) > 1)
         fail(`road-segment-distance:${segment.segmentId}`);
     }
+    // Every road still to come starts from one there is, or from another that comes before it.
+    const reached = new Set(nodeIds);
+    const toCome = road.growth?.roadSegments ?? [];
+    for (let grown = true; grown; ) {
+      grown = false;
+      for (const { fromNodeId, toNodeId } of toCome)
+        if (reached.has(fromNodeId) !== reached.has(toNodeId)) {
+          reached.add(fromNodeId).add(toNodeId);
+          grown = true;
+        }
+    }
+    for (const { segmentId, fromNodeId, toNodeId } of toCome)
+      if (!reached.has(fromNodeId) || !reached.has(toNodeId)) fail(`growth-unreached:${segmentId}`);
     for (const place of road.places) {
       if (!finiteNonNegative(place.x) || !finiteNonNegative(place.y))
         fail(`place-coordinate:${place.locationId}`);

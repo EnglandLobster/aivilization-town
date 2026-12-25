@@ -348,22 +348,22 @@ export function resolvePlaceWritten(
     return { kind: 'match', id: idStripped };
   const shortKey = key.replace(/^(?:county|town|g2)[-_]?/u, '').replace(/[-_]?\d+$/u, '');
   const quickAlias: Readonly<Record<string, string>> = {
-    square: 'county-gate',
-    plaza: 'county-gate',
-    townsquare: 'county-gate',
-    citysquare: 'county-gate',
-    towncenter: 'county-gate',
-    center: 'county-gate',
-    广场: 'county-gate',
-    镇广场: 'county-gate',
-    镇中心: 'county-gate',
+    square: 'county-market',
+    plaza: 'county-market',
+    townsquare: 'county-market',
+    citysquare: 'county-market',
+    towncenter: 'county-market',
+    center: 'county-market',
+    广场: 'county-market',
+    镇广场: 'county-market',
+    镇中心: 'county-market',
     townhall: 'county-office',
     towncenterhall: 'county-office',
     canteen: 'county-restaurant',
     bank: '',
     outside: '',
     outsidemarket: '',
-    countysquare: 'county-gate',
+    countysquare: 'county-market',
   };
   if (quickAlias[shortKey] !== undefined) {
     const target = quickAlias[shortKey];

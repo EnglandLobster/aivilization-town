@@ -11,7 +11,6 @@ import { openingEducationScore } from './base/schooling';
 import {
   COUNTY_ENTERPRISE_TEMPLATES,
   COUNTY_PUBLIC_TEMPLATES,
-  countyV2BlockOf,
   countyV2InventoryValue,
   countyV2OccupationWage,
   openingPartners,
@@ -40,7 +39,13 @@ import {
 } from './endowments';
 import { withoutFakeServiceOpening } from './fakeServices';
 import { g2Population, shuffled, type TownPerson, type TownPopulation } from './households';
-import { withStreetRentDefaults } from './map';
+import {
+  firmGroundSqm,
+  geographyOf,
+  STREET_TOWN,
+  withStreetRentDefaults,
+  type TownId,
+} from './townMap';
 import { applyG2OpeningTierCash } from './opening';
 import { COUNTY_G2_POWER_ENTERPRISE_ID, withG2StateOwnedOpening } from './stateOwned';
 import { withG2ValueLevelOpening } from './valueLevel';
@@ -79,6 +84,8 @@ export type StaffedEmployer = {
 export function writeOpening(town: {
   readonly n: number;
   readonly seed: string;
+  /** Whose map it opens on; absent: the street's. */
+  readonly town?: TownId;
   readonly population: TownPopulation;
   readonly rng: { nextFloat(): number };
   readonly firms: readonly StaffedFirm[];
@@ -86,7 +93,6 @@ export function writeOpening(town: {
   readonly publicWage: (occupation: string) => number;
   readonly cashOf: (person: TownPerson) => number;
   readonly monthlyRemittance: (members: number) => number;
-  readonly firmParcelSqm: number;
   readonly standingCrops: readonly CountyV2StandingCrop[];
   readonly pregnancies: readonly CountyV2Pregnancy[];
   readonly visitors: readonly CountyV2Visitor[];
@@ -243,9 +249,10 @@ export function writeOpening(town: {
         if (a < b) relationships.push({ fromId: a, toId: b, kind: 'colleague' });
   }
   const householdOf = new Map(population.people.map((person) => [person.id, person.householdId]));
+  const { sites } = geographyOf(town.town ?? STREET_TOWN);
   const byBlock = new Map<string, string[]>();
   for (const household of households) {
-    const block = countyV2BlockOf(household.residenceLocationId);
+    const { block } = sites.get(household.residenceLocationId)!;
     byBlock.set(
       block,
       [...(byBlock.get(block) ?? []), ...household.memberIds].slice(0, NEIGHBOURS),
@@ -294,8 +301,8 @@ export function writeOpening(town: {
       subleaseAllowed: use === 'production',
     });
   };
-  for (const { id, monthlyRent } of enterprises)
-    onTownLand(id, monthlyRent, 'production', town.firmParcelSqm);
+  for (const { id, placeId, monthlyRent } of enterprises)
+    onTownLand(id, monthlyRent, 'production', firmGroundSqm(placeId));
   for (const { householdId, monthlyRent } of households)
     onTownLand(householdId, monthlyRent, 'residence', 120);
 
@@ -613,9 +620,11 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
     rng,
   );
   const { firms, employers } = staffTown(townEndowment(endowmentId), n, adults);
+  const town: TownId = { endowment: endowmentId, idPrefix };
   const opening = writeOpening({
     n,
     seed,
+    town,
     population,
     rng,
     firms,
@@ -623,7 +632,6 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
     publicWage: countyV2OccupationWage,
     cashOf: () => 0, // set by station below, once everybody has their place
     monthlyRemittance: (members) => (members > 3 ? 60_000 : 0),
-    firmParcelSqm: 2_400,
     standingCrops: firms.some(({ template }) => template.id === 'farm-coop') ? cropsAt(n) : [],
     pregnancies: pregnanciesAt(n, population),
     visitors: visitorsAt(n, rng),
@@ -646,6 +654,7 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
       withoutFakeServiceOpening(
         withStreetRentDefaults(
           applyG2OpeningTierCash(withG2EbikeOpening(withG2StateOwnedOpening(opening), own), own),
+          town,
         ),
       ),
     ),

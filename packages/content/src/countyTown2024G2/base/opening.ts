@@ -162,7 +162,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
   },
   {
     id: 'grocery',
-    name: '镇口小卖部',
+    name: '便民小卖部',
     chain: 'services',
     industryTag: 'retail',
     placeId: 'county-grocery',
@@ -204,7 +204,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
   },
   {
     id: 'brickworks',
-    name: '南窑砖瓦作坊',
+    name: '大窑砖瓦作坊',
     chain: 'building',
     industryTag: 'building-materials',
     placeId: 'county-brickworks',
@@ -398,7 +398,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
   },
   {
     id: 'teahouse',
-    name: '河沿茶馆',
+    name: '清泉茶馆',
     chain: 'services',
     industryTag: 'services',
     placeId: 'county-teahouse',
@@ -462,7 +462,7 @@ export const COUNTY_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] 
   },
   {
     id: 'barber',
-    name: '东街理发店',
+    name: '顺心理发店',
     chain: 'services',
     industryTag: 'personal-service',
     placeId: 'county-barber',

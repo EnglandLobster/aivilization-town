@@ -22,6 +22,7 @@ import {
   type CountyOpeningTerms,
   type EquipmentTerms,
   type Gen2Terms,
+  type RoadNetworkSpatial,
   type TownDefinition,
 } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
@@ -70,7 +71,13 @@ import {
   withG2StateOwned,
   withG2WaterRecipe,
 } from './stateOwned';
-import { busRideSeconds, countyG2RoadNetworkSpatial } from './map';
+import {
+  busRideSeconds,
+  STREET_TOWN,
+  townMapOf,
+  withDistrictDistances,
+  type TownId,
+} from './townMap';
 import { withG2ValueLevel } from './valueLevel';
 import { withG2Transfers } from './transfers';
 import { withG2EbikeGoods, COUNTY_G2_EBIKE_TERMS } from './ebike';
@@ -190,34 +197,21 @@ function g2Institutions(base: TownDefinition['institutions']): TownDefinition['i
   return { ...base, offices: G2_OFFICES, logistics: base.logistics ?? G2_LOGISTICS };
 }
 
-/**
- * The g2 homes, with the beds the town's own families take (`households.ts`).
- * The g2 town uses the road-network county map (`map.ts`); generation-1 explicit layouts keep
- * their old places untouched.
- */
-function g2Spatial(
-  base: TownDefinition['spatial'],
-  opening: CountyOpening,
-): TownDefinition['spatial'] {
-  if (base.layout !== 'explicit-areas') return base;
-  const includeWater = opening.enterprises.some(
-    (enterprise) => enterprise.id === COUNTY_G2_WATER_ENTERPRISE_ID,
-  );
-  return countyG2RoadNetworkSpatial({
+/** The town's map, with the beds its own families take in its homes (`households.ts`). */
+const g2Spatial = (town: TownId, opening: CountyOpening): RoadNetworkSpatial =>
+  townMapOf({
+    town,
     opening,
     homeCapacity: g2HomeBeds(opening.residents),
-    includeWater,
+    includeWater: opening.enterprises.some(({ id }) => id === COUNTY_G2_WATER_ENTERPRISE_ID),
   });
-}
 
 /** The two bus lines' in-vehicle time comes from the map's road distance. */
 function g2Transit(
   w3: NonNullable<TownDefinition['w3']>,
-  spatial: TownDefinition['spatial'],
+  spatial: RoadNetworkSpatial,
 ): NonNullable<TownDefinition['w3']> {
   if (w3.transit === undefined) return w3;
-  if (spatial.layout !== 'explicit-areas' || spatial.version === 'town-explicit-areas-v1')
-    return w3;
   return {
     ...w3,
     transit: {
@@ -646,9 +640,11 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
   const { opening, tenancies, employment, passersBy, gen2 } = street
     ? streetOf(terms.seed)
     : endowedOf(terms);
+  const town: TownId = street ? STREET_TOWN : terms;
+  const spatial = g2Spatial(town, opening);
   const v3 = withG2Transfers(
     withoutFakeServiceGoods(
-      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, terms.seed, id), opening, id),
+      countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, terms.seed, id, spatial), id),
     ),
     opening,
   );
@@ -668,7 +664,6 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
     ]),
   );
   const { society, posts } = employment(v3);
-  const spatial = g2Spatial(base.spatial, opening);
   const { w3 } = base;
   const builds = (street ? undefined : townEndowment(terms.endowment).builds) ?? 'eu';
   const w2b = g2W2b(base.w2b);
@@ -678,9 +673,13 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
         ...base,
         ...(w3 === undefined
           ? {}
-          : { w3: { ...g2Transit(w3, spatial), houseTypes: HOUSE_TYPES[builds] } }),
+          : {
+              w3: {
+                ...withDistrictDistances(g2Transit(w3, spatial), spatial),
+                houseTypes: HOUSE_TYPES[builds],
+              },
+            }),
         ...(w2b === undefined ? {} : { w2b }),
-        spatial,
         industry: G2_INDUSTRY_TERMS,
         society: g2Society(society),
         institutions: {
@@ -714,17 +713,18 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
     ),
   );
   assertCountyG2UseSpaceAudit(clean);
-  const town = withG2GrowthClock(
+  const opened = withG2GrowthClock(
     withG2StandingCrops(
       withShopfronts(
         withOpeningTenure(withDurablesInUse(clean, opening), opening, tenancies, landRents),
         opening,
+        town,
       ),
       opening,
     ),
   );
   const hasUtilities = opening.enterprises.some(({ id }) => id === COUNTY_G2_POWER_ENTERPRISE_ID);
-  return deepFreeze(hasUtilities ? withG2StateOwned(town, opening) : town);
+  return deepFreeze(hasUtilities ? withG2StateOwned(opened, opening) : opened);
 }
 
 /** The g2 definition of a town that stands alone. */

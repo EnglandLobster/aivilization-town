@@ -7,11 +7,15 @@
  * compiled once into compressed walking links by `compileRoadNetworkLinks`: consecutive places
  * along the shortest road path are joined (junctions with no place in between are folded into one
  * edge). A route over those links therefore visits the street-front places it actually passes, and
- * its duration is the shortest road distance divided by the town's walking speed (~1.2 m/s).
+ * its duration is the shortest road distance divided by the town's walking speed.
+ *
+ * Roads, lots and houses are drawn one to one. A town of some hundred people is a small part of the
+ * one it stands for, so a map may say that its streets are walked slowly (`walkSpeedMPerSecond`).
  */
 import type { ExplicitSpatialPlace } from './townSpatial';
 
 export const TOWN_ROAD_NETWORK_VERSION = 'town-road-network-v1';
+/** How fast people walk, against which a bicycle or a bus is faster. */
 export const TOWN_WALKING_SPEED_M_PER_SECOND = 1.2;
 
 export type RoadNetworkBlock = {
@@ -20,14 +24,22 @@ export type RoadNetworkBlock = {
   readonly kind: 'street' | 'square' | 'lane' | 'riverside' | 'outer';
 };
 
+/** A piece of ground: its middle, and the way its front looks, to (sin, cos) of `facing`. */
+export type RoadNetworkGround = {
+  readonly x: number;
+  readonly y: number;
+  readonly widthM: number;
+  readonly depthM: number;
+  readonly facing: number;
+};
+
 export type RoadNetworkPlace = ExplicitSpatialPlace & {
-  /** Map coordinate of the place's street front / access point, metres from the map's top-left. */
+  /** Where one steps from the street to its door, metres from the map's top-left. */
   readonly x?: number;
   readonly y?: number;
   readonly block?: string;
-  /** Drawn building footprint (metres), centred on (x, y). */
-  readonly widthM?: number;
-  readonly heightM?: number;
+  /** What it stands on, beside the street. */
+  readonly ground?: RoadNetworkGround;
 };
 
 export type RoadNetworkNode = {
@@ -35,6 +47,8 @@ export type RoadNetworkNode = {
   readonly x: number;
   readonly y: number;
   readonly kind: 'intersection' | 'frontage' | 'end' | 'stop';
+  /** Above the lowest ground of the town, where it is not level. */
+  readonly elevationM?: number;
 };
 
 export type RoadNetworkSegment = {
@@ -43,7 +57,25 @@ export type RoadNetworkSegment = {
   readonly toNodeId: string;
   readonly lengthM: number;
   readonly name?: string;
-  readonly kind: 'street' | 'lane' | 'rural' | 'path';
+  readonly kind: 'main' | 'street' | 'lane' | 'rural' | 'path';
+  /** From the houses on one side to those on the other. */
+  readonly widthM?: number;
+  /** What may be built along it; absent: nothing. */
+  readonly zone?: 'home' | 'shop' | 'work';
+};
+
+export type RoadNetworkWater = {
+  readonly waterId: string;
+  readonly name: string;
+  readonly kind: 'river' | 'canal';
+  readonly widthM: number;
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+};
+
+/** Roads the land has room for and nobody has laid yet, in stretches that open one at a time. */
+export type RoadNetworkGrowth = {
+  readonly roadNodes: readonly RoadNetworkNode[];
+  readonly roadSegments: readonly (RoadNetworkSegment & { readonly stretchId: string })[];
 };
 
 export type RoadNetworkPlaceAccess = {
@@ -62,7 +94,8 @@ export type RoadNetworkParcel = {
   readonly use: string;
   readonly block?: string;
   readonly locationId?: string;
-  readonly frontage?: boolean;
+  /** The way its front looks, about its middle; absent: south. */
+  readonly facing?: number;
   readonly rentBand?: 'prime' | 'main' | 'side' | 'back' | 'outer';
 };
 
@@ -103,6 +136,11 @@ export type RoadNetworkMap = {
   readonly parcels: readonly RoadNetworkParcel[];
   readonly transitLines: readonly RoadNetworkTransitLine[];
   readonly landUses: readonly RoadNetworkLandUse[];
+  readonly waters?: readonly RoadNetworkWater[];
+  readonly square?: RoadNetworkGround;
+  /** What was built up when the town opened: a circle about its middle. Beyond lies open land. */
+  readonly oldTown?: { readonly x: number; readonly y: number; readonly radiusM: number };
+  readonly growth?: RoadNetworkGrowth;
 };
 
 export type CompiledRoadLink = {

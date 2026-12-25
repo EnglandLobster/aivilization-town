@@ -11,7 +11,7 @@
  * Homes are filled largest household first, each into the home with the most room, and are built
  * with the beds that takes (`g2HomeBeds`): a town always has room for the people it opens with.
  */
-import { COUNTY_RESIDENCE_LOCATIONS } from './base/spatial';
+import { TOWN_HOME_IDS } from './townMap/places';
 
 type Random = { nextFloat(): number };
 type Gender = 'female' | 'male';
@@ -207,8 +207,8 @@ export function g2Population(
   const houseId = numbered('h', households.length);
 
   // The largest household first, each into the home with the most room left.
-  const homes = [...new Set(houses.map((house) => house % COUNTY_RESIDENCE_LOCATIONS.length))].map(
-    (index) => COUNTY_RESIDENCE_LOCATIONS[index]!,
+  const homes = [...new Set(houses.map((house) => house % TOWN_HOME_IDS.length))].map(
+    (index) => TOWN_HOME_IDS[index]!,
   );
   const living = new Map(homes.map((home) => [home, 0]));
   const homeOf = new Map<number, string>();

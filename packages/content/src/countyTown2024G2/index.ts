@@ -16,7 +16,7 @@ export * from './onlineTrade';
 export * from './growthClock';
 export * from './industry';
 export * from './valueLevel';
-export * from './map';
+export * from './townMap';
 export * from './transfers';
 export * from './households';
 export * from './endowments';

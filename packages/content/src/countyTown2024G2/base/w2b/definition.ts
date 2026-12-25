@@ -159,9 +159,10 @@ export function countyTownV2bDefinitionOf(
   opening: CountyOpening,
   seed: string,
   id: string,
+  spatial: TownDefinition['spatial'],
   contactBook = true,
 ): TownDefinition {
-  const base = countyTownV2DefinitionOf(opening, id);
+  const base = countyTownV2DefinitionOf(opening, id, spatial);
   const goods = [...base.economy.goods.goods, COUNTY_V2B_SCRAP_GOOD];
   const w1 = base.w1!;
   return deepFreeze({

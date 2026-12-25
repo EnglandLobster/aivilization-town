@@ -3,7 +3,7 @@ import { IncidentIndex } from './incidents';
 import { observedResidentName, openAir, type AtlasEntry } from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
 import { isResidentPresent } from '@aivilization/world';
-import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
+import { exportTownMap } from '@aivilization/content/countyTown2024G2';
 import type {
   AtlasLately,
   AtlasMap,
@@ -191,7 +191,7 @@ export class ObservationHistory {
     this.days = new DayIndex(manifest);
     const spatial = manifest.townDefinition?.spatial;
     if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1')
-      this.map = exportCountyG2Map(spatial);
+      this.map = exportTownMap(spatial);
     this.foundingNames = new Map(
       manifest.residents.flatMap((r) => {
         const name = observedResidentName(r.displayName, r.id);

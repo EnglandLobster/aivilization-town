@@ -2,11 +2,11 @@
  * Block Ⅲ district, network and environment clauses for `county-town-2024-v3` (RFC W3 §4 D11–D12).
  *
  * Three functional districts over the county's 42 places: the old town centre (market, shops,
- * public services, the oldest courtyards), the west residential quarter (schools, newer and
- * village-style housing, small workshops) and the east industrial and logistics quarter (kiln,
- * mills, workshops, warehouse and the county gate onto the national road). The places, their links
- * and travel times are the v2 spatial layout unchanged: a district is a statistical, network and
- * distance boundary, never a wall.
+ * public services, the oldest courtyards), the residential quarter (schools, newer and
+ * village-style housing, small workshops) and the industrial and logistics quarter (kiln, mills,
+ * workshops, warehouse and the county gate onto the national road). Where each place lies and how
+ * far the districts are from each other is the town's map's to say (`withDistrictDistances`): a
+ * district is a statistical, network and distance boundary, never a wall.
  *
  * The founding rent gradient exists only as the opening slice's rent facts below (county
  * monitoring rents per square metre, 2024): the write side has no land-price score. Each district
@@ -65,7 +65,7 @@ export const COUNTY_DISTRICTS = deepFreeze({
     },
     {
       districtId: WEST,
-      name: '城西居住片区',
+      name: '居住片区',
       function: 'west-residential',
       areaId: 'area-west-residential',
       gatewayPlaceId: 'county-school',
@@ -89,7 +89,7 @@ export const COUNTY_DISTRICTS = deepFreeze({
     },
     {
       districtId: EAST,
-      name: '城东工业物流片区',
+      name: '工业物流片区',
       function: 'east-industrial-logistics',
       areaId: 'area-east-industrial-logistics',
       gatewayPlaceId: 'county-gate',

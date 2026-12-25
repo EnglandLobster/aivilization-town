@@ -23,7 +23,6 @@ import {
   COUNTY_SECTOR_TAX,
   COUNTY_SUPERIOR_GRANT,
 } from './society';
-import { COUNTY_SPATIAL } from './spatial';
 import { countyV2W2Terms } from './w2';
 import { countyV2RemittanceRules } from './opening';
 import type { CountyOpening } from './types';
@@ -68,7 +67,11 @@ export const COUNTY_PUBLIC_OCCUPATIONS: readonly string[] = [
  * The county-v2 definition built on any opening transcript (a v2 slice, or a later generation's
  * own opening such as the gen2 fishbowl): every part is a function of the opening's data.
  */
-export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): TownDefinition {
+export function countyTownV2DefinitionOf(
+  opening: CountyOpening,
+  id: string,
+  spatial: TownDefinition['spatial'],
+): TownDefinition {
   const n = opening.n;
   const v0 = COUNTY_BASE_DEFAULTS;
   const remittanceRules = countyV2RemittanceRules(opening);
@@ -160,7 +163,7 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         upgrade: COUNTY_RESIDENTIAL_UPGRADE_TERMS,
       },
     },
-    spatial: COUNTY_SPATIAL,
+    spatial,
     founding: {
       endowment: {
         treasury: n * COUNTY_OPENING_PURSE.treasury,

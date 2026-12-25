@@ -35,10 +35,10 @@ export const COUNTY_PERMITS = deepFreeze({
 /**
  * Land nobody has built on yet, in the order the town would open it up. The mayor puts lots on the
  * list by the town rule `land.releasedLots`; until then they are not to be had. Prices are those
- * of the lots beside them: a homestead's small fee, 300 元 a square metre for a shop site, 30 元
+ * of the lots beside them (where each lies is the map's to say, `townMap/geography.ts`): a homestead's small fee, 300 元 a square metre for a shop site, 30 元
  * for industrial land.
  */
-const homestead = (n: number, x: number, y: number) => ({
+const homestead = (n: number) => ({
   parcelId: `parcel-grant-west-${n}`,
   areaSqm: 200,
   districtId: 'district-west-residential',
@@ -46,9 +46,8 @@ const homestead = (n: number, x: number, y: number) => ({
   method: 'homestead-allocation' as const,
   floorPrice: 50_000,
   useRightTermMs: 70 * YEAR,
-  at: { x, y, widthM: 10, heightM: 20, block: '老巷', rentBand: 'back' as const },
 });
-const shopSite = (n: number, x: number) => ({
+const shopSite = (n: number) => ({
   parcelId: `parcel-grant-centre-${n}`,
   areaSqm: 150,
   districtId: 'district-old-town-center',
@@ -56,9 +55,8 @@ const shopSite = (n: number, x: number) => ({
   method: 'listed-floor-price' as const,
   floorPrice: 4_500_000,
   useRightTermMs: 40 * YEAR,
-  at: { x, y: 2470, widthM: 10, heightM: 15, block: '集市广场', rentBand: 'prime' as const },
 });
-const workshopSite = (n: number, x: number) => ({
+const workshopSite = (n: number) => ({
   parcelId: `parcel-grant-east-${n}`,
   areaSqm: 400,
   districtId: 'district-east-industrial-logistics',
@@ -66,21 +64,20 @@ const workshopSite = (n: number, x: number) => ({
   method: 'listed-floor-price' as const,
   floorPrice: 1_200_000,
   useRightTermMs: 50 * YEAR,
-  at: { x, y: 2680, widthM: 20, heightM: 20, block: '车站街', rentBand: 'main' as const },
 });
 export const COUNTY_LAND_RESERVE = deepFreeze([
-  workshopSite(2, 3470),
-  homestead(4, 1620, 2840),
-  shopSite(2, 2415),
-  homestead(5, 1760, 2860),
-  workshopSite(3, 3500),
-  homestead(6, 1900, 2840),
-  shopSite(3, 2430),
-  homestead(7, 1620, 2940),
-  workshopSite(4, 3530),
-  homestead(8, 1760, 2960),
-  shopSite(4, 2445),
-  homestead(9, 1900, 2940),
+  workshopSite(2),
+  homestead(4),
+  shopSite(2),
+  homestead(5),
+  workshopSite(3),
+  homestead(6),
+  shopSite(3),
+  homestead(7),
+  workshopSite(4),
+  homestead(8),
+  shopSite(4),
+  homestead(9),
 ]);
 
 export const COUNTY_LAND_GRANT = deepFreeze({
@@ -118,10 +115,7 @@ export const COUNTY_LAND_GRANT = deepFreeze({
       floorPrice: 50_000,
       useRightTermMs: 70 * YEAR,
     })),
-    ...COUNTY_LAND_RESERVE.map(({ at: _at, ...parcel }, index) => {
-      void _at;
-      return { ...parcel, reserve: index + 1 };
-    }),
+    ...COUNTY_LAND_RESERVE.map((parcel, index) => ({ ...parcel, reserve: index + 1 })),
   ],
   grantOfficeIds: ['mayor', 'office-mayor'],
   auctionStepBps: 1_000,

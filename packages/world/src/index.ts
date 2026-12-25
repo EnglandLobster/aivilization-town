@@ -21,6 +21,7 @@ export * from './policyReadViews';
 export * from './regionalMarkets';
 export * from './spatial';
 export { countAgentsAtLocation, countTransitReservations } from './locationOccupancy';
+export * from './roadLand';
 export * from './townRoadNetwork';
 export * from './streetFootfall';
 export * from './townPulse';

@@ -5,9 +5,9 @@
  * times what the empty shop holds. Its parcel joins the town's land and map. Data only.
  */
 import type { TownDefinition } from '@aivilization/world';
-import { COUNTY_PLACES, type CountyOpening } from './base';
+import type { CountyOpening } from './base';
 import { FISHBOWL_RENT_FLOOR } from './rentCalibration';
-import { parcelOnMap } from './map';
+import { TOWN_PLACES, withYards, type TownId } from './townMap';
 
 /** Nobody's shop: health, schools, the office, the gate, the market, utilities and the commons. */
 const PUBLIC_PLACES: ReadonlySet<string> = new Set([
@@ -26,10 +26,14 @@ const SQM_A_HEAD = 4;
 /** Whole 10 元. */
 const round = (cents: number) => Math.max(FISHBOWL_RENT_FLOOR, Math.round(cents / 1_000) * 1_000);
 
-export function withShopfronts(definition: TownDefinition, opening: CountyOpening): TownDefinition {
+export function withShopfronts(
+  definition: TownDefinition,
+  opening: CountyOpening,
+  town: TownId,
+): TownDefinition {
   const { w1, spatial } = definition;
   if (w1 === undefined) return definition;
-  const holds = new Map(COUNTY_PLACES.map((place) => [place.locationId, place.capacity]));
+  const holds = new Map(TOWN_PLACES.map((place) => [place.locationId, place.capacity]));
   const leaseOf = new Map(w1.land.leases.map((lease) => [lease.lesseeId, lease]));
   const taken = new Map(
     opening.enterprises.flatMap((firm) => {
@@ -62,15 +66,11 @@ export function withShopfronts(definition: TownDefinition, opening: CountyOpenin
     ...(!('parcels' in spatial)
       ? {}
       : {
-          spatial: {
-            ...spatial,
-            parcels: [
-              ...spatial.parcels,
-              ...empty.map(({ placeId, parcelId }) =>
-                parcelOnMap(placeId, parcelId, areaOf(placeId)),
-              ),
-            ],
-          },
+          spatial: withYards(
+            spatial,
+            town,
+            empty.map((shop) => ({ ...shop, areaSqm: areaOf(shop.placeId) })),
+          ),
         }),
     w1: {
       ...w1,

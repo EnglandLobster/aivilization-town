@@ -296,7 +296,7 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
   });
 }
 
-/** Attach `county-water` place, district membership, and `gen2.stateOwned` terms to county-g2. */
+/** Attach the district membership of `county-water` and the `gen2.stateOwned` terms to county-g2. */
 export function withG2StateOwned(
   definition: TownDefinition,
   opening: CountyOpening,
@@ -304,48 +304,6 @@ export function withG2StateOwned(
   const hasWater = opening.enterprises.some((e) => e.id === COUNTY_G2_WATER_ENTERPRISE_ID);
   const hasPower = opening.enterprises.some((e) => e.id === COUNTY_G2_POWER_ENTERPRISE_ID);
   if (!hasPower && !hasWater) return definition;
-
-  const spatial = definition.spatial;
-  const roadNetwork =
-    spatial.layout === 'explicit-areas' && spatial.version === TOWN_ROAD_NETWORK_VERSION;
-  const hasWaterPlace =
-    spatial.layout === 'explicit-areas' &&
-    spatial.places.some((p) => p.locationId === COUNTY_G2_WATER_LOCATION);
-  const nextSpatial =
-    !hasWater || spatial.layout !== 'explicit-areas'
-      ? spatial
-      : {
-          ...spatial,
-          placeTypes: {
-            ...spatial.placeTypes,
-            供水站: {
-              role: 'production' as const,
-              activityAffinities: ['work', 'produce', 'trade'] as const,
-            },
-          },
-          ...(hasWaterPlace
-            ? {}
-            : {
-                places: [
-                  ...spatial.places,
-                  {
-                    locationId: COUNTY_G2_WATER_LOCATION,
-                    name: '镇供水站',
-                    type: '供水站',
-                    capacity: 16,
-                    areaId: 'county-seat',
-                  },
-                ],
-              }),
-          ...(roadNetwork || hasWaterPlace
-            ? {}
-            : {
-                links: [
-                  ...spatial.links,
-                  { from: 'county-gate', to: COUNTY_G2_WATER_LOCATION, travelDurationSeconds: 300 },
-                ],
-              }),
-        };
 
   const activeEntries = COUNTY_G2_STATE_OWNED_TERMS.enterprises.filter((entry) =>
     opening.enterprises.some((firm) => firm.id === entry.enterpriseId),
@@ -392,7 +350,6 @@ export function withG2StateOwned(
 
   return {
     ...definition,
-    spatial: nextSpatial,
     ...(nextW3 === undefined ? {} : { w3: nextW3 }),
     gen2: {
       ...definition.gen2!,

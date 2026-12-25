@@ -18,9 +18,10 @@ import type {
   OpeningObligationKind,
   OpeningTenancy,
 } from '@aivilization/world';
-import { COUNTY_PLACES, type CountyOpening } from './base';
+import type { CountyOpening } from './base';
 import { FISHBOWL_PUBLIC_OPENINGS, fishbowlDailyWage } from './fishbowl';
 import { homeParcelOf } from './tenure';
+import { STREET_TOWN, townPlaceNames } from './townMap';
 
 const DAY_MS = 86_400_000;
 
@@ -217,8 +218,7 @@ function registered(
   const id = (role: string) => idOfRole[role] ?? absent(role);
   const firmOf = (firmId: string) =>
     opening.enterprises.find((one) => one.id === firmId) ?? absent(firmId);
-  const placeName = (placeId: string) =>
-    COUNTY_PLACES.find((one) => one.locationId === placeId)?.name ?? absent(placeId);
+  const placeName = townPlaceNames(STREET_TOWN, opening);
   return {
     id,
     person: (role) =>

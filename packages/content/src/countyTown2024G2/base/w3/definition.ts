@@ -37,45 +37,12 @@ function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'
   };
 }
 
-/**
- * Every opening firm's own place is a workplace (W3.F; W2b county soak P2-3). The v2 place types of
- * shops and eateries carry no `work` affinity, so a firm sited there (a noodle shop, a canteen) had
- * no place its own staff could work at and the runtime pointed its cook to the nearest workshop.
- * The v3 terms add `work` to exactly the place types an opening firm occupies; v2 and v2b terms are
- * unchanged.
- */
-function openingFirmsWorkWhereTheyStand(
-  base: TownDefinition,
-  opening: CountyOpening,
-): Partial<Pick<TownDefinition, 'spatial'>> {
-  const spatial = base.spatial;
-  if (spatial.layout !== 'explicit-areas') return {};
-  const firmPlaces = new Set(opening.enterprises.map((firm) => firm.placeId));
-  const firmTypes = new Set(
-    spatial.places.filter((place) => firmPlaces.has(place.locationId)).map((place) => place.type),
-  );
-  const placeTypes = Object.fromEntries(
-    Object.entries(spatial.placeTypes).map(([type, terms]) => [
-      type,
-      firmTypes.has(type) && !terms.activityAffinities.includes('work')
-        ? { ...terms, activityAffinities: [...terms.activityAffinities, 'work'] }
-        : terms,
-    ]),
-  );
-  return { spatial: { ...spatial, placeTypes } };
-}
-
 /** The v3 definition on any v2b definition and the opening it was built on. */
-export function countyTownV3DefinitionOf(
-  base: TownDefinition,
-  opening: CountyOpening,
-  id: string,
-): TownDefinition {
+export function countyTownV3DefinitionOf(base: TownDefinition, id: string): TownDefinition {
   return deepFreeze({
     ...base,
     id,
     ...publishedTariffNetwork(base),
-    ...openingFirmsWorkWhereTheyStand(base, opening),
     w3: COUNTY_W3,
   });
 }

@@ -6,9 +6,7 @@
 import {
   CIVILIZATION_DEFINITION_VERSION,
   CIVILIZATION_FEDERATION_VERSION,
-  compileRoadNetworkLinks,
   COUNTY_OPENING_VERSION,
-  TOWN_ROAD_NETWORK_VERSION,
   townDefinitionDigest,
   type CivilizationDefinition,
   type CivFederationTerms,
@@ -19,6 +17,7 @@ import type { KnownPerson } from '@aivilization/society';
 import { deepFreeze } from '../deepFreeze';
 import { g2TownDefinition } from '../countyTown2024G2/definition';
 import type { TownPerson } from '../countyTown2024G2/households';
+import { withStations, type TownId } from '../countyTown2024G2/townMap';
 import { endowedTownPeople } from '../countyTown2024G2/townOpening';
 import { threeTownsMap, ringMap, type CivilizationMap, type TownNode } from './map';
 
@@ -35,66 +34,21 @@ export const CIV_G2_EPOCH_MS = 3_600_000;
 export const CIV_G2_DAY_MS = 86_400_000;
 export const CIV_G2_STARTS_AT = 0;
 
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-
-/**
- * Attach the two inter-town stations at the seat's gateway. The station IDs and coordinates come
- * from the town's own federation terms and its spatial map (the seat area's gateway, its road
- * access and walking speed), so a later per-town map can replace the map data without touching
- * the world rules or hard-coding another town's place IDs here.
- */
-function withStations(definition: TownDefinition, federation: CivFederationTerms): TownDefinition {
-  const spatial = definition.spatial;
-  if (spatial.layout !== 'explicit-areas' || spatial.version !== TOWN_ROAD_NETWORK_VERSION)
-    throw new Error('civ-g2-county-layout');
-  const settlement = spatial.areas.find(
-    (area) => area.kind === 'settlement' && area.gatewayLocationId !== undefined,
-  );
-  const gatewayId = settlement?.gatewayLocationId ?? spatial.places[0]!.locationId;
-  const stationSpecs = [
-    { locationId: federation.passengerStationId, name: '客运站' },
-    { locationId: federation.freightStationId, name: '货运站' },
-  ];
-  {
-    const gateway =
-      spatial.places.find((place) => place.locationId === gatewayId) ?? spatial.places[0]!;
-    const access =
-      spatial.placeAccess.find((entry) => entry.locationId === gateway.locationId) ??
-      spatial.placeAccess[0];
-    if (access === undefined) throw new Error('civ-g2-map-no-place-access');
-    const basePosition = gateway.mapPosition ?? { x: 0.5, y: 0.5, width: 0.02, height: 0.02 };
-    const stationPlaces = stationSpecs.map((spec, index) => ({
-      ...spec,
-      type: '镇口',
-      areaId: gateway.areaId,
-      capacity: 200,
-      x: (gateway.x ?? 0) + 60 * (index + 1),
-      y: (gateway.y ?? 0) + 40 * (index + 1),
-      ...(gateway.block === undefined ? {} : { block: gateway.block }),
-      widthM: 36,
-      heightM: 28,
-      mapPosition: {
-        x: clamp01(basePosition.x + 0.01 * (index + 1)),
-        y: clamp01(basePosition.y + 0.01 * (index + 1)),
-        width: basePosition.width,
-        height: basePosition.height,
-      },
-    }));
-    const stationAccess = stationSpecs.map((spec, index) => ({
-      locationId: spec.locationId,
-      roadNodeId: access.roadNodeId,
-      accessM: access.accessM + 30 * (index + 1),
-    }));
-    const next = {
-      ...spatial,
-      places: [...spatial.places, ...stationPlaces],
-      placeAccess: [...spatial.placeAccess, ...stationAccess],
-    };
-    return deepFreeze({
-      ...definition,
-      spatial: { ...next, links: compileRoadNetworkLinks(next) },
-    });
-  }
+/** The town with its stations by its gate, where its map keeps their ground (`townMap/`). */
+function withTownStations(
+  definition: TownDefinition,
+  federation: CivFederationTerms,
+  town: TownId,
+): TownDefinition {
+  const { spatial } = definition;
+  if (!('parcels' in spatial)) throw new Error('civ-g2-county-layout');
+  return deepFreeze({
+    ...definition,
+    spatial: withStations(spatial, town, [
+      { site: 'passenger-station', locationId: federation.passengerStationId, name: '客运站' },
+      { site: 'freight-station', locationId: federation.freightStationId, name: '货运站' },
+    ]),
+  });
 }
 
 type Size = { readonly size: number; readonly seed: string };
@@ -202,12 +156,11 @@ function memberTown(
     coordinatesKm: node.coordinatesKm,
     borderDistanceKm: node.borderDistanceKm,
   };
-  const town = withStations(
-    g2TownDefinition(id, {
-      version: COUNTY_OPENING_VERSION,
-      ...openings.get(node.townId)!,
-    }),
+  const terms = openings.get(node.townId)!;
+  const town = withTownStations(
+    g2TownDefinition(id, { version: COUNTY_OPENING_VERSION, ...terms }),
     federation,
+    terms,
   );
   if (town.w1 === undefined) throw new Error('civ-g2-town-without-port');
   const elsewhere = relatives.get(node.townId)!;

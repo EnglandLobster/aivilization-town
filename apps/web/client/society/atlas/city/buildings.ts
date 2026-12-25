@@ -13,8 +13,8 @@ export type Building = {
   /** Which recorded addresses it can stand for: place ids, recipes, industries. */
   readonly kinds?: readonly string[];
   readonly variants: number;
-  /** How a background building is chosen: `row` abuts its neighbours, `corner` turns a street. */
-  readonly role?: 'row' | 'corner' | 'block' | 'house' | 'landmark' | 'works';
+  /** How a background building is chosen: `row` abuts its neighbours, `corner` turns a street, `yard` fills a block. */
+  readonly role?: 'row' | 'corner' | 'block' | 'house' | 'landmark' | 'works' | 'yard';
 };
 
 const b = (
@@ -35,6 +35,9 @@ export const buildings: readonly Building[] = [
   b('cafe', 10, 11, 3, 2, 'row'),
   b('bakery', 9, 11, 3, 2, 'row'),
   b('flower-book', 14, 11, 3, 2, 'row'),
+  b('row-e', 8, 12, 4, 3, 'row'),
+  b('row-f', 6, 11, 5, 3, 'row'),
+  b('row-g', 12, 12, 4, 3, 'row'),
   b('corner-a', 13, 13, 5, 2, 'corner'),
   b('apartment-c', 20, 20, 6, 2, 'corner'),
   b('apartment-a', 18, 13, 5, 3, 'block'),
@@ -61,6 +64,12 @@ export const buildings: readonly Building[] = [
   b('parking', 26, 20, 4, 1, 'landmark'),
   b('water-tower', 10, 10, 6, 1, 'landmark'),
   b('city-gate', 20, 10, 4, 1, 'landmark'),
+  b('yard-house', 9, 8, 2, 4, 'yard'),
+  b('yard-workshop', 14, 8, 2, 3, 'yard'),
+  b('garage-row', 18, 6, 1, 2, 'yard'),
+  b('yard-shed', 5, 4, 1, 3, 'yard'),
+  b('yard-garden', 14, 12, 1, 2, 'yard'),
+  b('playground', 14, 12, 1, 1, 'yard'),
   b('greenhouse', 24, 12, 1, 1, 'works'),
   b('barn', 16, 12, 1, 2, 'works'),
   b('town-hall', 24, 18, 3, 1, undefined, 'county-office', 'public-service'),

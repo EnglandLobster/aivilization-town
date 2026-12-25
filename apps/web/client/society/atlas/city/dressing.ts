@@ -163,14 +163,7 @@ export type Dressing = {
   readonly spill: readonly Lamp[];
 };
 
-const shrubs = [
-  'shrub_snow_ball',
-  'shrub_berry',
-  'shrub_evergreen',
-  'grass_snow',
-  'veggie_bed',
-  'fruit_tree_apple',
-];
+const shrubs = ['shrub_snow_ball', 'shrub_berry', 'shrub_evergreen', 'grass_snow', 'veggie_bed'];
 const furniture = [
   'bench',
   'bench',

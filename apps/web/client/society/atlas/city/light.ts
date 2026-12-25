@@ -103,7 +103,7 @@ export function dress<T extends Material>(
         ${
           painted
             ? `float window = smoothstep(0.02, 0.3, vPaint.a);
-               diffuseColor.rgb *= mix(vPaint.rgb, mix(vec3(0.05, 0.065, 0.09), vPaint.rgb * 0.5, vOn * 0.6), window);`
+               diffuseColor.rgb *= mix(vPaint.rgb, mix(vec3(0.05, 0.065, 0.09), vPaint.rgb * 0.5, vOn * 0.6 * lamps), window);`
             : ''
         }
         ${color}

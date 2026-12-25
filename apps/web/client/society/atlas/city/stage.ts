@@ -169,7 +169,7 @@ export class Stage {
         if (!pair || !this.alive) return;
         layer.dress([
           { ...plain(pair.near), from: 11 },
-          { ...plain(pair.far), from: 1.6 },
+          { ...plain(pair.far), from: 5 },
         ]);
       });
     }

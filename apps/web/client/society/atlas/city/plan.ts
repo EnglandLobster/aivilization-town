@@ -720,6 +720,50 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     }
   }
 
+  // Behind the street fronts a block is as full as its streets: small houses, workshops, sheds, gardens.
+  const yards = pool('yard');
+  const [yardHouse, workshop, garages, shed, garden, playground] = yards as [
+    Building,
+    Building,
+    Building,
+    Building,
+    Building,
+    Building,
+  ];
+  const core = streets.filter((s) => s.kind !== 'rural');
+  let playgrounds = 0;
+  for (let i = 0; i < 5200; i++) {
+    const p = { x: mix(town0.x, town1.x, rand()), z: mix(town0.z, town1.z, rand()) };
+    // The large ones go first, the small ones find what room is left.
+    const late = i / 5200,
+      roll = rand();
+    const one =
+      late < 0.3
+        ? roll < 0.12 && playgrounds < 4
+          ? playground
+          : roll < 0.45
+            ? garden
+            : roll < 0.75
+              ? workshop
+              : garages
+        : late < 0.75
+          ? roll < 0.8
+            ? yardHouse
+            : garden
+          : shed;
+    // Room to walk round it, checked before the streets are searched for the way it should face.
+    const gap = one === shed ? 1.2 : 2.6;
+    if (!ground.free({ ...p, w: one.w * 0.8, d: one.d * 0.8, angle: 0 })) continue;
+    const near = core
+      .map((street) => ({ street, ...street.line.nearest(p) }))
+      .sort((a, b) => a.distance - b.distance)[0]!;
+    const q = near.street.line.sample(near.s);
+    const angle = Math.atan2(q.x - p.x, q.z - p.z) + (Math.floor(rand() * 4) * Math.PI) / 2;
+    if (!ground.free({ ...p, w: one.w + gap, d: one.d + gap, angle })) continue;
+    if (one === playground) playgrounds++;
+    decor(one, { ...p, w: one.w, d: one.d, angle });
+  }
+
   const lands = map.landUses
     .filter((l) => l.kind !== 'water')
     .map((l): Land => {

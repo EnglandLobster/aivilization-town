@@ -100,6 +100,11 @@ function paint(
       for (const k of corners) {
         v.fromBufferAttribute(p, k);
         if (!skinned) v.applyMatrix4(mesh.matrixWorld);
+        if (pictured && lit && n) {
+          // Panes stand clear of the shell, or both would show through each other from far.
+          edge.fromBufferAttribute(n, k).applyMatrix4(turn).normalize();
+          v.addScaledVector(edge, 0.07);
+        }
         position.push(v.x, v.y, v.z);
         if (n) {
           v.fromBufferAttribute(n, k);

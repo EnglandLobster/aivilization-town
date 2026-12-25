@@ -498,7 +498,34 @@ export function standIn(
   const plain: Style = { w, d: d - 2.7, floors, wall: any(walls), roof: any(roofs), kind: 'gable' };
   const back = () => s.at();
   const signs = signed[id];
-  if (id === 'church' || id === 'chapel') {
+  if (id === 'yard-garden' || id === 'playground') {
+    fence(s, w, d);
+    s.box('#8b8a8c', 0, 0.02, 0, 1.3, 0.05, d - 0.6);
+    s.box('#8b8a8c', 0, 0.02, 0, w - 0.6, 0.05, 1.3);
+    if (id === 'playground') {
+      s.box('#b3262e', -w * 0.25, 0, -d * 0.2, 0.2, 2.6, 0.2);
+      s.at(-w * 0.25, 1.2, 0, 0, 0.6);
+      s.box('#c98a1b', 0, 0, 0, 0.8, 0.12, 3.6);
+      s.at();
+      for (const x of [1.4, 4.6]) s.box('#24507e', x, 0, d * 0.22, 0.14, 2.4, 0.14);
+      s.box('#24507e', 3, 2.4, d * 0.22, 3.4, 0.14, 0.14);
+    } else
+      for (const [x, z] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
+        s.box('#6b4a36', x * w * 0.25, 0, z * d * 0.25, w * 0.3, 0.3, d * 0.28);
+        s.box(snow, x * w * 0.25, 0.3, z * d * 0.25, w * 0.28, 0.08, d * 0.26);
+        if ((x + z + variant) % 2 === 0) pine(s, x * w * 0.25, z * d * 0.25, 3 + rand());
+      }
+  } else if (id === 'garage-row') {
+    s.box(any(bricks), 0, 0, 0, w - 0.4, 2.7, d - 0.6);
+    s.box(snow, 0, 2.7, 0, w, 0.25, d - 0.2);
+    for (let i = 0; i < 5; i++)
+      s.box(cloths[(i + variant) % cloths.length]!, (i - 2) * 3.4, 0, d / 2 - 0.28, 2.6, 2.2, 0.1);
+  } else if (id === 'church' || id === 'chapel') {
     const big = id === 'church';
     const [nw, nh] = big ? [w * 0.62, 11] : [w * 0.8, 5];
     s.box('#b9b0a2', 0, 0, -d * 0.06, nw, nh, d * 0.84);
@@ -829,10 +856,12 @@ export function standIn(
             : id === 'row-d' || (row && rand() < 0.3)
               ? 'front'
               : 'gable';
-    const yard = one.role === 'house';
+    const yard = one.role === 'house',
+      small = one.role === 'yard';
     const style: Style = {
       w: yard ? w - 2.4 : w - (row ? 0 : 0.5),
-      d: d - (yard ? 3.6 : 2.7),
+      high: id === 'yard-shed' ? 2.4 : 3,
+      d: d - (yard ? 3.6 : small ? 1 : 2.7),
       floors,
       wall,
       roof: any(roofs),

@@ -456,7 +456,7 @@ export function residentStakes(
           text: `换届投票：${officeTitle(seat.officeId)} 任期将满（${clockAt(seat.electionClosesAt)} 截止，每户一票）。候选人：${candidateIds
             .map((id) => {
               const sitting = seat.holder?.residentId === id ? seat.holder : undefined;
-              return `${name(id)}（${id}）「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
+              return `${name(id)}「${seat.candidates[id]!.statement}」${sitting === undefined ? '' : recordOf(seat.officeId, id, sitting.since)}`;
             })
             .join('；')}；用 vote(candidate_id="<候选人ID>") 投，投谁由你家定`,
         });
@@ -479,7 +479,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: seat.electionClosesAt,
-        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map((id) => `${name(id)}（${id}）`).join('、')}；${clockAt(seat.electionClosesAt)} 截止；想投就 vote(candidate_id="<候选人ID>")，投不投由你定）`,
+        text: `选举投票：${officeTitle(seat.officeId)} 正在选举（候选人：${candidateIds.map(name).join('、')}；${clockAt(seat.electionClosesAt)} 截止；想投就 vote(candidate_id="<候选人ID>")，投不投由你定）`,
       });
     }
   }

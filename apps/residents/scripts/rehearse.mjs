@@ -2,19 +2,33 @@
 // Lives some days in the town of a real run without a model, and checks what residents are told.
 //
 //   pnpm --filter @aivilization/residents verify:rehearsal [--seeds a,b] [--hours 48] [--residents 40]
-//        [--watch g2-r05] [--living] [--month] [--towns 3]
+//        [--watch g2-r05] [--living] [--month] [--towns 3] [--at CIV_DIR]
+//   … verify:rehearsal --books DIR     (a town, or several, as a run left them)
 //
 // --living: everybody minds their living instead of trying things at random. --month: they do so for
 // a day, the town goes on by itself to the 28th, and they live over the month's end and the first
 // rents after it. --towns: several towns side by side, each looked over like one alone, that trade
-// with each other and between which people move.
+// with each other and between which people move. --at: they live on in a directory of `civ init`, up
+// to --hours from the founding, and it stays as they leave it: a run with a model can go on from there.
+//
+// --books plays nothing: it reckons what fell due by the day, the month and the term in a town that is
+// not running, what of it happened, for how much, whether people read of it, and where the money went.
 //
 // Every finding names the seed, the resident, the instant and the call; the same flags repeat the
 // run call for call, and --watch prints all that one resident read and did.
 import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { findingText, rehearse, rehearseTowns, seenJson } from '../dist/index.js';
+import {
+  findingText,
+  monthOf,
+  monthText,
+  rehearse,
+  rehearseTowns,
+  seenJson,
+} from '../dist/index.js';
 import { leaveSeen } from './seen.mjs';
 
 const { values } = parseArgs({
@@ -24,6 +38,7 @@ const { values } = parseArgs({
     residents: { type: 'string', default: '40' },
     towns: { type: 'string', default: '1' },
     at: { type: 'string' },
+    books: { type: 'string' },
     watch: { type: 'string' },
     living: { type: 'boolean', default: false },
     month: { type: 'boolean', default: false },
@@ -31,8 +46,14 @@ const { values } = parseArgs({
   },
 });
 const print = (line) => process.stdout.write(`${line}\n`);
-const seeds = values.seeds.split(',');
-if (seeds.length > 1) {
+const seeds = (values.at === undefined ? values.seeds : values.seeds.split(',', 1)[0]).split(',');
+if (values.books !== undefined) {
+  const several = join(values.books, 'towns');
+  const roots = existsSync(several)
+    ? readdirSync(several).map((town) => join(several, town))
+    : [values.books];
+  for (const root of roots) print(`\n== ${basename(root)}\n${monthText(monthOf(root))}`);
+} else if (seeds.length > 1) {
   // A process each: the towns have nothing to do with each other. Beside each other only on CI's own
   // machines; the shared development machine has no room for several towns at once.
   const rest = process.argv

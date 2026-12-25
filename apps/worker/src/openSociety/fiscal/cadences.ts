@@ -610,6 +610,7 @@ export function advanceFiscalCadences(input: {
             const amount = Math.round(bill.amount);
             const canPay = payer.balance + 1e-9 >= amount;
             const payeeEnterpriseId = supplier?.enterpriseId;
+            // Whoever pays it reads of it, and finds it in their books: both go by the transaction.
             const transaction =
               canPay && payer.payerAccountId !== payeeEnterpriseId
                 ? createMoneyTransfer({

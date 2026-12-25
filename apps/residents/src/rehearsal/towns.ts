@@ -23,6 +23,7 @@ import {
 import { County, HOUR_MS } from '../county';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import { isAt, type Deal, type Step } from './dealers';
+import type { FollowerState } from './follower';
 import {
   playerOf,
   type RehearsalOptions,
@@ -63,8 +64,16 @@ export async function rehearseTowns(
   const each = <T>(what: (runtime: OpenSocietyRuntime, town: string) => T): Record<string, T> =>
     Object.fromEntries(county.names.map((town) => [town, what(county.town(town), town)]));
   try {
+    // Whoever minds their living goes to the neighbours by themselves (`affairs.ts`).
+    const followers = new Map<string, FollowerState>();
     const players = each((runtime, town) =>
-      playerOf(runtime, county.directory(town), options, [moversOf(runtime)]),
+      playerOf(
+        runtime,
+        county.directory(town),
+        options,
+        options.living === true ? [] : [moversOf(runtime)],
+        followers,
+      ),
     );
     await county.until(hours, (town, untilMs) => players[town]!.live(untilMs / HOUR_MS));
     const moves = each(({ state }, town) =>

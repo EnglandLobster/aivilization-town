@@ -707,7 +707,11 @@ export async function runResidentAgentWake(
           // is usually narration ("I'll wait now").
           const written = outcome.arguments?.summary;
           summary = (typeof written === 'string' && written) || text;
-        } else if (outcome.arguments?.action === 'leave_town' && outcome.ok) {
+        } else if (
+          outcome.capability === 'leave_town' &&
+          /^(?:migrate|leave_for_good)$/u.test(String(outcome.arguments?.action)) &&
+          outcome.ok
+        ) {
           // They are gone from the town: there is nothing more to do in it.
           stop = 'waiting';
           summary = text;

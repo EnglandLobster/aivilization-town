@@ -60,6 +60,8 @@ export type FollowerState = {
   /** What this wake opened with. */
   brief: string;
   last: Move | undefined;
+  /** What was done in this wake, as the town confirmed it. */
+  did: string[];
   ended: boolean;
 };
 const freshState = (): FollowerState => ({
@@ -73,6 +75,7 @@ const freshState = (): FollowerState => ({
   planned: 0,
   brief: '',
   last: undefined,
+  did: [],
   ended: false,
 });
 
@@ -94,6 +97,10 @@ export type FollowerOptions = {
   readonly think: () => Promise<void>;
 };
 export const newFollowerState = freshState;
+
+/** The note somebody living their life leaves: what they did, in the words of the receipts. */
+const diaryOf = (did: readonly string[]): string =>
+  did.length === 0 ? '这会儿没有要办的事，歇着。' : `刚才：${did.join('；')}。`.slice(0, 400);
 
 const goodsOf = ({ args }: Call) => args.item_or_offer_id ?? args.commodity ?? args.item;
 export const nextOf = (answer: string): string | undefined => /^Next: (.*)$/mu.exec(answer)?.[1];
@@ -256,7 +263,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     return {
       name: 'wait_until',
       args: {
-        summary: '照镇上说的办，办到这里',
+        summary: options.living === undefined ? '照镇上说的办，办到这里' : diaryOf(state.did),
         until_time: rng.chance(0.2)
           ? `${rng.int(1, 6) * 5} 分钟后`
           : (until ?? (night ? '明天 07:00' : `${rng.int(1, 5)} 小时后`)),
@@ -269,6 +276,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     if (last.role === 'user' && isWakeMessage(last.content)) {
       state.acts = 0;
       state.brief = last.content;
+      state.did = [];
       // Woken on the road or in the middle of something: errands wait.
       state.busy = /地点：路上|正在做：/u.test(last.content);
       state.planned = rng.int(2, 9);
@@ -284,6 +292,9 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       const move = state.last;
       const answer = last.content;
       if (succeeded(answer)) {
+        const [did] = answer.split(/[\n；。]/u, 1);
+        // A receipt that opens with a field of its record says nothing a person would write down.
+        if (move.name !== 'query_table' && !/^\w+=/u.test(did!)) state.did.push(did!);
         // The advice worked: now what it was for.
         const before = move.because?.after;
         if (
@@ -304,7 +315,8 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
             ...before,
             again: { advice: move.because, answer: move.because.source },
           });
-        state.agenda.push(...told(answer, move, rng).slice(0, 2));
+        // Whoever lives by their own lights takes from a receipt that it was done, no more.
+        if (options.living === undefined) state.agenda.push(...told(answer, move, rng).slice(0, 2));
         // Busy from here on: the rest of the agenda waits for the next wake.
         // Some forget it and carry on, as a real resident did.
         if (WAKES_LATER.test(answer) || answer.includes('到了会叫醒你')) {
@@ -378,7 +390,8 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       state.seen = messages.length + 1;
       await options.think();
       requests += 1;
-      if (wakePosition(messages).kind === 'closing') return text('照镇上说的办，办到这里');
+      if (wakePosition(messages).kind === 'closing')
+        return text(options.living === undefined ? '照镇上说的办，办到这里' : diaryOf(state.did));
       const rng = brainRng(`${seed}|${actorId}|${state.acts}|${messages.length}|${opening}`);
       const move = next(messages, rng);
       state.last = move;

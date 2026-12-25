@@ -1,8 +1,8 @@
 /**
  * Residents of a long rehearsal who mind their own living, so that a town is still at work after a
  * month: eat, sleep, find work and go to it, keep a shop in inputs, hands and money, find a home,
- * rent or build when they have the savings, and, as mayor, list more land once none is left. What
- * their brief writes out (an answer, a permit, a job, a home) they do as it is written; the rest
+ * rent or build when they have the savings, and, as mayor, list more land once none is left; the
+ * rest of a life with others is in `affairs.ts`. What their brief writes out (an answer, a permit, a job, a home) they do as it is written; the rest
  * they choose by plain rules of thumb. This walks the paths of the town. It says nothing about how
  * people who think would live, and no rule of it reaches the town.
  */
@@ -13,13 +13,14 @@ import {
   listedParcels,
   permitsOf,
   propertyRegistryOf,
-  readInterTownTradeState,
+  readCivMigration,
   readTownRule,
   unplacedStartupFallbackPlace,
   vacantShopfronts,
   w3PropertyStateOf,
   type WorldProjection,
 } from '@aivilization/world';
+import { Affairs, isDueNow, type Asked } from './affairs';
 import { holderOf, isAt } from './dealers';
 import type { Call, Move } from './follower';
 import { writtenCalls } from './writtenCalls';
@@ -30,7 +31,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** What a brief writes that a sensible resident does when it is there. */
 const DONE_AS_WRITTEN =
-  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay|start|complete)"|manage_property\(action="home_move"|build_on_land\(action="(?:permit_decide|build)"|job_employment|propose_agreement\(template="rent"|fulfill_order|vote\(candidate_id|civic_governance\(action="(?:decree|tax_pay)"|go_to)/u;
+  /^(?:respond_agreement\(.*answer="(?:accept|confirm|pay)"|court_case\(action="(?:file|rule)"|manage_property\(action="home_move"|build_on_land\(action="(?:permit_decide|build)"|job_employment|propose_agreement\(template="rent"|fulfill_order|vote\(candidate_id|civic_governance\(action="(?:decree|tax_pay)"|go_to)/u;
 /** What the rules of thumb are made of. */
 const THUMB = {
   daysOfInputs: 3,
@@ -44,6 +45,8 @@ const THUMB = {
   buildCentsPerSqm: 95_000,
   releaseLots: 2,
 };
+/** They go to court over what is worth the fee. */
+const SUES_FROM_CENTS = 10_000;
 const EDIBLE = ['熟食', '一碗面', '豆腐', '大米', '挂面', '鸡蛋', '蔬菜'];
 
 type Today = { readonly day: number; readonly done: Set<string>; idleDays: number };
@@ -57,10 +60,12 @@ type Recipe = {
 
 export class Livelihood {
   private readonly today = new Map<string, Today>();
+  private readonly affairs: Affairs;
   private readonly recipes: ReadonlyMap<string, Recipe>;
   private readonly priceOf: (good: string) => number;
   constructor(private readonly runtime: OpenSocietyRuntime) {
     const { w1, founding } = runtime.townDefinition;
+    this.affairs = new Affairs(runtime);
     this.recipes = new Map(
       ((w1?.production?.recipes ?? []) as readonly Recipe[]).map((one) => [one.id, one]),
     );
@@ -118,9 +123,12 @@ export class Livelihood {
       }
       return once(`sleep:${part}`, () => ({ name: 'sleep_or_rest', args: { action: 'sleep' } }));
     }
-    const written = this.asWritten(brief, me.balance, done);
+    const asked = { actorId, day, hour, once, at };
+    if (readCivMigration(world)?.sojourners[actorId] !== undefined)
+      return this.affairs.guest(asked);
+    const written = this.asWritten(brief, me.balance, done, actorId);
     if (written !== undefined) return written;
-    if (legalCapacityOf(state, actorId) !== 'full') return undefined;
+    if (legalCapacityOf(state, actorId) !== 'full') return this.affairs.pupil(asked);
     if (health < 60) {
       const doctor = at('county-clinic', 'doctor', () => ({
         name: 'health_or_study',
@@ -132,16 +140,34 @@ export class Livelihood {
       const land = once('land', () => this.listLand());
       if (land !== undefined) return land;
     }
+    const office = this.affairs.office(asked);
+    if (office !== undefined) return office;
     const firms = Object.values(world.enterprises).filter(
       (firm) => String(firm.ownerAgentId) === actorId && firm.status === 'active',
     );
     for (const firm of firms) {
-      const kept = this.keepShop(firm, me.balance, hour, once, at);
+      const kept =
+        this.affairs.firm(firm, asked, this.recipes.has(firm.productionRecipeId ?? '')) ??
+        this.keepShop(firm, me.balance, hour, once, at);
       if (kept !== undefined) return kept;
     }
     const savings = this.invest(actorId, me.balance, firms.length, once, at);
     if (savings !== undefined) return savings;
-    if (firms.length > 0) return undefined;
+    const work = this.work(asked, mine, firms.length > 0);
+    if (work !== undefined) return work;
+    return (
+      this.affairs.money(asked) ??
+      this.affairs.others(asked, firms.length === 0 && me.job === null) ??
+      this.affairs.leisure(asked)
+    );
+  }
+
+  /** A shift where they have a job; now and then away to work for those without. */
+  private work({ actorId, hour, once, at }: Asked, mine: Today, owns: boolean): Call | undefined {
+    const { state } = this.runtime;
+    const { world } = state;
+    const me = world.agents[actorId]!;
+    if (owns) return undefined;
     if (me.job !== null) {
       mine.idleDays = 0;
       if (hour < 7 || hour >= 16) return undefined;
@@ -159,7 +185,7 @@ export class Livelihood {
     if (state.lifeCourse?.retirements[actorId] !== undefined) return undefined;
     return once('out of work', () => {
       mine.idleDays += 1;
-      const [away] = (['prefecture-factory'] as const).filter(() => mine.idleDays % 4 === 0);
+      const [away] = (['prefecture-factory'] as const).filter(() => mine.idleDays % 6 === 0);
       return away === undefined
         ? undefined
         : {
@@ -170,18 +196,30 @@ export class Livelihood {
   }
 
   /** The first call of the brief that is there to be made and was not made today. */
-  private asWritten(brief: string, cash: number, done: Set<string>): Move | undefined {
+  private asWritten(
+    brief: string,
+    cash: number,
+    done: Set<string>,
+    actorId: string,
+  ): Move | undefined {
     for (const written of writtenCalls(brief)) {
       if (!DONE_AS_WRITTEN.test(written.text) || done.has(written.text)) continue;
       // Everybody met by chance is not an errand: they go where a home or a job is.
       if (written.name === 'go_to' && !/你没有住处|你租下了/u.test(brief)) continue;
+      // What is not due yet is left to its day.
+      if (/answer="(?:confirm|pay)"/u.test(written.text)) {
+        if (!isDueNow(this.runtime.state, written.args.ref_id)) continue;
+      }
+      if (/action="file"/u.test(written.text) && !this.worthSuing(actorId, written.args.against))
+        continue;
       const rent = /最近一份房租是一个月 ([\d,]+(?:\.\d+)?) 元/u.exec(brief)?.[1];
       const fills: Readonly<Record<string, unknown>> = {
         amount_yuan: Math.min(
           rent === undefined ? 200 : Number(rent.replaceAll(',', '')),
           Math.floor(cash / 200),
         ),
-        until_time: '30 天后',
+        until_time: `${20 + 10 * (actorId.length % 2)} 天后`,
+        candidate_id: this.candidate(actorId),
         every_days: 30,
         quantity: 1,
         text: '照镇上说的办。',
@@ -199,6 +237,23 @@ export class Livelihood {
       };
     }
     return undefined;
+  }
+
+  /** Money past its day, and enough of it. */
+  private worthSuing(actorId: string, against: unknown): boolean {
+    const one = this.runtime.state.agreements?.obligations[String(against)];
+    return (
+      one?.status === 'defaulted' &&
+      one.debtorId !== actorId &&
+      one.content.kind === 'money' &&
+      one.content.amountCents >= SUES_FROM_CENTS
+    );
+  }
+  /** Somebody who stands, not the same for everybody. */
+  private candidate(actorId: string): string | undefined {
+    const { seats = {} } = this.runtime.state.world.publicGovernance?.authority.offices ?? {};
+    const standing = Object.values(seats).flatMap((seat) => Object.keys(seat.candidates).sort());
+    return standing[Number(actorId.replace(/\D/gu, '')) % Math.max(1, standing.length)];
   }
 
   private meal(
@@ -314,7 +369,7 @@ export class Livelihood {
       // Where the shelves are full, the rest goes to the port before more is made.
       for (const good of Object.keys(recipe.outputs)) {
         const spare = Math.floor((firm.inventory[good] ?? 0) - kept);
-        if (spare < 1) continue;
+        if (spare < 1 || !this.portTakes(good)) continue;
         const sold = once(`export:${id}:${good}`, () => trade('export', good, spare));
         if (sold !== undefined) return sold;
       }
@@ -413,7 +468,9 @@ export class Livelihood {
         if (got !== undefined) return got;
       }
     }
-    if (firms > 0 || cash < THUMB.toRentCents) return undefined;
+    // Whoever tried it once and closed goes back to work.
+    const tried = Object.values(world.enterprises).some((one) => one.ownerAgentId === actorId);
+    if (firms > 0 || tried || cash < THUMB.toRentCents) return undefined;
     const taken = new Set(
       Object.values(world.enterprises)
         .filter((one) => one.status !== 'closed')
@@ -422,11 +479,14 @@ export class Livelihood {
     const [shop] = [...vacantShopfronts(world, townDefinition.w1?.land.shopfronts ?? [])].sort(
       (a, b) => a.rentPerPeriod - b.rentPerPeriod || (a.placeId < b.placeId ? -1 : 1),
     );
-    const [trade] = [...this.recipes.values()]
+    // Not everybody opens the same shop: each takes the next best trade nobody is in.
+    const trades = [...this.recipes.values()]
       .filter((one) => !taken.has(one.id) && one.industryTag !== undefined)
+      .filter((one) => Object.keys(one.outputs).every((good) => this.portTakes(good)))
       .map((one) => ({ one, gain: this.gainOf(one) }))
       .filter(({ gain }) => gain > 0)
       .sort((a, b) => b.gain - a.gain);
+    const trade = trades[Number(actorId.replace(/\D/gu, '')) % Math.max(1, trades.length)];
     if (shop === undefined || trade === undefined) return undefined;
     return at(shop.placeId, 'found', () => ({
       name: 'manage_enterprise',
@@ -438,6 +498,11 @@ export class Livelihood {
         place_id: shop.placeId,
       },
     }));
+  }
+
+  private portTakes(good: string): boolean {
+    const goods = this.runtime.townDefinition.w1?.port?.goods;
+    return goods === undefined || goods.some(({ commodity }) => commodity === good);
   }
 
   /** What an hour at a recipe brings in, in cents, bought at the port and sold there. */

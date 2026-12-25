@@ -182,6 +182,8 @@ export function playerOf(
   options: RehearsalOptions,
   /** What its people see through besides, each asked for as the town goes on. */
   errands: readonly (() => readonly Deal[])[] = [],
+  /** What each of them remembers: of several towns one book, for whoever moves between them. */
+  followers: Map<string, FollowerState> = new Map(),
 ): TownPlayer {
   const { seed } = options;
   const { policy } = runtime.manifest;
@@ -276,8 +278,10 @@ export function playerOf(
   const resident = (actorId: string): Resident => {
     let one = residents.get(actorId);
     if (one === undefined) {
+      const follower = followers.get(actorId) ?? newFollowerState();
+      followers.set(actorId, follower);
       one = {
-        follower: newFollowerState(),
+        follower,
         ownCommits: 0,
         acts: 0,
         move: undefined,

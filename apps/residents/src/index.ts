@@ -19,6 +19,7 @@ export * from './verifyLoops';
 export { nothingSeen, noteTown, seenJson, type Seen } from './offlineSeen';
 export * from './rehearsal/rehearsal';
 export { rehearseTowns } from './rehearsal/towns';
+export { monthOf, monthText } from './rehearsal/month';
 export { findingText } from './rehearsal/findings';
 export {
   faultText,

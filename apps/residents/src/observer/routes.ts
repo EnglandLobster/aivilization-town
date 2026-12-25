@@ -48,18 +48,19 @@ function queryOf(params: URLSearchParams): ObservationQuery {
 /** The answers about one civilization; each read of a town is of its records as they stand. */
 export function civilizationReader(root: string, keyframeEveryCommits?: number) {
   const county = createCountyReader(root);
-  // One town is held in memory at a time, however large its replay.
-  let held: { readonly id: string; readonly observer: TownObserver } | undefined;
+  // Every town stays in memory once it was read: reading one again from its first record takes many
+  // seconds, and whoever looks at three towns goes to and fro between them.
+  const held = new Map<string, TownObserver>();
   const member = (id: string): TownObserver => {
-    if (held?.id !== id)
-      held = {
-        id,
-        observer: createTownObserver({
-          root: join(root, 'towns', id),
-          ...(keyframeEveryCommits === undefined ? {} : { keyframeEveryCommits }),
-        }),
-      };
-    return held.observer;
+    let observer = held.get(id);
+    if (observer === undefined) {
+      observer = createTownObserver({
+        root: join(root, 'towns', id),
+        ...(keyframeEveryCommits === undefined ? {} : { keyframeEveryCommits }),
+      });
+      held.set(id, observer);
+    }
+    return observer;
   };
   return { county, member };
 }

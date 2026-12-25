@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { countyMembers } from '@aivilization/worker/observation';
 import { civilizationReader, OBSERVER_PREFIX, ObserverRequestError, readObserver } from './routes';
 
 export type ObserverAsset = {
@@ -130,6 +131,22 @@ export async function startObserverServer(options: {
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('invalid-listen-address');
+  // Each town is read before anybody asks for it, one at a time so that others are answered between.
+  const waiting: string[] = [...countyMembers];
+  const readNext = () => {
+    const town = waiting.shift();
+    if (town === undefined || !server.listening) return;
+    try {
+      readObserver(reader, new URL(`${OBSERVER_PREFIX}atlas?town=${town}`, 'http://127.0.0.1'));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      process.stderr.write(
+        `${JSON.stringify({ event: 'observer-read-ahead', town, error: reason })}\n`,
+      );
+    }
+    setTimeout(readNext, 100).unref();
+  };
+  setTimeout(readNext, 100).unref();
   return {
     url: `http://127.0.0.1:${address.port}`,
     close: () =>

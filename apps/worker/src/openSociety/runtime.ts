@@ -50,7 +50,9 @@ import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
+import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { effectsOfDeaths } from './deaths';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomers/outsiders';
 import { nextVotingCount, votingStandings } from './newcomers/votingStandings';
 import { performAgreedAct } from './agreements/actPort';
@@ -120,6 +122,7 @@ import type {
   WorldProjection,
 } from '@aivilization/world';
 import {
+  livesHere,
   planDefinitionTransferEvents,
   withOverlayDrafts,
   withPreciseBatchNarrowing,
@@ -1336,11 +1339,22 @@ export class OpenSocietyRuntime {
       schedule: transfers,
       from: start,
       at: now,
-      eligiblePeople: Object.keys(working.world.agents).length,
+      eligiblePeople: Object.keys(working.world.agents).filter((id) => livesHere(working.world, id))
+        .length,
       filledOffices: Object.keys(working.world.publicGovernance?.authority.offices ?? {}).length,
       nextSequence: working.worldSequence + 1,
-      // A recipient who has died since founding is skipped, not credited into a missing account.
+      // What is sent to a family goes on coming to whoever is left of it, the grown first.
       projection: working.world,
+      householdMembers: (householdId) =>
+        [
+          ...(countyOpeningOfDefinition(this.townDefinition)?.households.find(
+            (one) => one.householdId === householdId,
+          )?.memberIds ?? []),
+        ].sort(
+          (a, b) =>
+            Number(legalCapacityOf(working, b) === 'full') -
+              Number(legalCapacityOf(working, a) === 'full') || a.localeCompare(b, 'en'),
+        ),
     });
     return planned.length === 0 ? {} : { worldEvents: planned };
   }

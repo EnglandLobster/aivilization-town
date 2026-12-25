@@ -48,6 +48,8 @@ export type DefinitionTransferHandlerInput = {
    * instead of producing an event the applier must refuse; the rest of the period still posts.
    */
   readonly projection?: WorldProjection;
+  /** Who else of a household receives what is sent to it once its named recipient is no more. */
+  readonly householdMembers?: (householdId: string) => readonly string[];
 };
 
 /**
@@ -70,9 +72,20 @@ export function planDefinitionTransferEvents(
             ),
           ),
         ].sort((left, right) => left - right);
+  const isOpen = (residentId: string) =>
+    definitionTransferAccountOpen(input.projection!, `agent:${residentId}`);
+  const rules =
+    input.projection === undefined
+      ? input.schedule.rules
+      : input.schedule.rules.map((rule) => {
+          const { householdId, recipientResidentId: named } = rule;
+          if (named === undefined || householdId === undefined || isOpen(named)) return rule;
+          const next = input.householdMembers?.(householdId).find(isOpen);
+          return next === undefined ? rule : { ...rule, recipientResidentId: next };
+        });
   const postings = boundaries.flatMap((at) =>
     postDefinitionTransfers({
-      schedule: input.schedule,
+      schedule: { ...input.schedule, rules },
       at,
       eligiblePeople: input.eligiblePeople,
       filledOffices: input.filledOffices,

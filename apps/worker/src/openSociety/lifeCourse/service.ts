@@ -23,7 +23,7 @@ import {
 } from '@aivilization/society';
 import {
   isAtHomeHere,
-  visitorsHomeOf,
+  livesHere,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
@@ -200,8 +200,7 @@ export function checkpointLifeCourse(
     if (
       retirementDue(state.terms, ageDays) &&
       state.retirements[residentId] === undefined &&
-      atHome(residentId) &&
-      visitorsHomeOf(input.world, residentId) === undefined
+      livesHere(input.world, residentId)
     ) {
       const retirement = decideRetirement({
         terms: state.terms,

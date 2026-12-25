@@ -285,7 +285,7 @@ export function monthOf(root: string): MonthBooks {
         }
         break;
       case 'NetworkUsageBilled': {
-        const bills = of('水电费（每 2 天）');
+        const bills = of(event.payload.carrier === '水' ? '水费（每 2 天）' : '电费（每 2 天）');
         bills.due += 1;
         if (event.payload.unpaid === true) but(bills, '付不起，记成欠账');
         else
@@ -429,8 +429,11 @@ export function monthOf(root: string): MonthBooks {
     const until = endedAt.get(agreement.id) ?? Infinity;
     agreement.legs.forEach((leg, index) => {
       for (const { at, id } of paymentsIn(agreement.id, leg, index)) {
-        if (at > now || at > until) continue;
         const one = obligations[id];
+        // Paid before its day: by hand, or out of the estate of whoever owed it.
+        const early = one?.status === 'fulfilled' && (at > now || at > until);
+        if (early) but(of(kindOf(state, one)), '提前还清');
+        if (!early && (at > now || at > until)) continue;
         const due = of(one === undefined ? '约定的付款没有立账' : kindOf(state, one));
         due.due += 1;
         if (one?.status === 'open') but(due, '宽限期里还没付');

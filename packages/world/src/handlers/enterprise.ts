@@ -964,6 +964,8 @@ export function handleAgentCloseEnterpriseCommand(input: {
 export type EnterpriseAutoRestockAlertReason =
   | 'supplier-short'
   | 'price-above-cap'
+  /** Bought to sell again, it would cost no less than the shop's own price. */
+  | 'no-margin'
   | 'cash-reserve'
   | 'port-quota-exhausted'
   | 'price-band-clamped';

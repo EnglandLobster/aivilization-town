@@ -213,6 +213,12 @@ export function townMailDue(
 export const visitorsHomeOf = (projection: WorldProjection, personId: string): string | undefined =>
   readCivMigration(projection)?.sojourners[personId]?.homeTown;
 
+/** Whether this is the town somebody lives in: one town counts each of them, and pays for them. */
+export const livesHere = (projection: WorldProjection, personId: string): boolean =>
+  projection.agents[personId] !== undefined &&
+  isAtHomeHere(projection, personId) &&
+  visitorsHomeOf(projection, personId) === undefined;
+
 /** The debts elsewhere of somebody who lives here, and those of which the money is on its way. */
 export function affairsElsewhereOf(
   projection: WorldProjection,

@@ -552,7 +552,11 @@ export function playerOf(
       },
       {
         ...input,
-        connection: inProcessConnection(runtime, actorId, () => `rehearsal-${++requests}`),
+        connection: inProcessConnection(
+          runtime,
+          actorId,
+          () => `rehearsal-${runtime.state.revision}-${++requests}`,
+        ),
         invoke: (request) => Promise.resolve(ask(actorId, request)),
       },
     );

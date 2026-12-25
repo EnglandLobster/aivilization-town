@@ -45,6 +45,8 @@ export function townSupplyOn(
   const failed = new Set<string>();
   for (const alert of Object.values(readEnterpriseRestockAlerts(w))) {
     if (alert.at < from || alert.at >= to || alert.reason === 'price-band-clamped') continue;
+    // A shop that asks less than the good costs could have it: that is its price, not a want.
+    if (alert.reason === 'no-margin') continue;
     if (alert.reason !== 'cash-reserve') failed.add(alert.commodity);
     // A maker without the money for its material: none of its goods can be counted on.
     else

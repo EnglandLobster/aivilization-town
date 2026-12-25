@@ -14,7 +14,7 @@
  *   4. Auto-opens or refills active counters from enterprise warehouse stock -> escrow via
  *      `ResidentCommerceCommitted`.
  *   5. Emits deduplicated `EnterpriseAutoRestockAlerted` events only when a restock is blocked
- *      (`supplier-short`, `price-above-cap`, `cash-reserve`, `port-quota-exhausted`,
+ *      (`supplier-short`, `price-above-cap`, `no-margin`, `cash-reserve`, `port-quota-exhausted`,
  *      `price-band-clamped`), waking the owner/manager via `interrupts/sources.ts`.
  */
 import { nextOfferWithRevision } from '@aivilization/commerce';
@@ -243,6 +243,16 @@ export function runEnterpriseAutoRestock(
             `${slotIndex}:${firm.enterpriseId}:${commodity}:cash-reserve`,
           );
         } else {
+          // Bought to be sold again, a good costs less than the shop asks for it, freight and all:
+          // two shops with one price would else buy the same goods from each other for ever.
+          const forResale =
+            soRecord === undefined &&
+            sku.maxBuyPriceCents === undefined &&
+            targetShelf > 0 &&
+            effectiveRetailPriceCents !== undefined;
+          const maxBuyPriceCents = forResale
+            ? Math.max(0, effectiveRetailPriceCents! - 1)
+            : sku.maxBuyPriceCents;
           const plan = planMarketProcurement({
             projection: working,
             buyerId: firm.enterpriseId,
@@ -250,9 +260,9 @@ export function runEnterpriseAutoRestock(
             actorAgentId: firm.ownerAgentId,
             needs: { [commodity]: deficit },
             buyFrom: policy.buyFrom,
-            ...(sku.maxBuyPriceCents === undefined
+            ...(maxBuyPriceCents === undefined
               ? {}
-              : { maxUnitPriceByGood: { [commodity]: sku.maxBuyPriceCents } }),
+              : { maxUnitPriceByGood: { [commodity]: maxBuyPriceCents } }),
             maxTotalCents: availableCash,
             ...(port === undefined ? {} : { port }),
             at: boundary,
@@ -268,7 +278,11 @@ export function runEnterpriseAutoRestock(
 
           if (!plan.ok) {
             const alertReason: EnterpriseAutoRestockAlertReason =
-              plan.reason === 'budget-exceeded' ? 'cash-reserve' : plan.reason;
+              plan.reason === 'budget-exceeded'
+                ? 'cash-reserve'
+                : forResale && plan.reason === 'price-above-cap'
+                  ? 'no-margin'
+                  : plan.reason;
             emitAlert(
               {
                 enterpriseId: firm.enterpriseId,
@@ -278,9 +292,7 @@ export function runEnterpriseAutoRestock(
                 ...(plan.observedUnitPriceCents === undefined
                   ? {}
                   : { observedUnitPriceCents: plan.observedUnitPriceCents }),
-                ...(sku.maxBuyPriceCents === undefined
-                  ? {}
-                  : { maxBuyPriceCents: sku.maxBuyPriceCents }),
+                ...(maxBuyPriceCents === undefined ? {} : { maxBuyPriceCents }),
                 availableCashCents: Math.floor(Math.max(0, firm.balance)),
                 cashReserveCents: policy.cashReserveCents,
                 dayIndex,

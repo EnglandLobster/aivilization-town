@@ -103,6 +103,9 @@ export function countyTownV2DefinitionOf(opening: CountyOpening, id: string): To
         depositDailyInterestRate: 0.015 / 365,
         loanDailyInterestRate: 0.045 / 365,
         loanTermDays: 180,
+        // Rural banks lend for building one's own house for 7 to 15 years (顺德农商银行「建房贷」,
+        // 广西农商联合银行「农村自建房按揭贷款」, 2024).
+        mortgageTermDays: 3_650,
         maxLoansPerAgent: 2,
         baseLoanLimit: 3_000_000,
         source,

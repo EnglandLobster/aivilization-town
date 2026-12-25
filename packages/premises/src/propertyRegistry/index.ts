@@ -229,12 +229,45 @@ export function decideLienRegistration(input: {
 
 // --- appliers over committed facts -----------------------------------------------------------
 
+/**
+ * The title of a finished house takes the land it stands on with it (房地一体): one property from
+ * then on, held, shared and pledged as the land was. What is sold, inherited or pledged later is
+ * both.
+ */
+export const houseOnLand = (land: PropertyRecord, at: number): PropertyRecord => ({
+  ...land,
+  propertyId: propertyIdFor(land.parcelId, 'building-title'),
+  rightKind: 'building-title',
+  registeredAt: at,
+});
+
+/** The property a right is part of now: a use right whose land has a house on it is the house's. */
+export function propertyIdNow(state: PropertyRegistryState, propertyId: string): string {
+  if (state.records[propertyId] !== undefined) return propertyId;
+  const house = Object.values(state.records).find(
+    (one) =>
+      one.rightKind === 'building-title' && propertyIdFor(one.parcelId, 'use-right') === propertyId,
+  );
+  return house?.propertyId ?? propertyId;
+}
+
+/** `landId`: the use right that becomes part of what is registered. */
 export function withRegisteredProperty(
-  state: PropertyRegistryState,
+  before: PropertyRegistryState,
   record: PropertyRecord,
   price?: PropertyPriceFact,
+  landId?: string,
 ): PropertyRegistryState {
   assertPropertyRecord(record);
+  let state = before;
+  if (landId !== undefined) {
+    const { [landId]: land, ...records } = before.records;
+    if (land === undefined) throw new Error(`property-land-missing:${landId}`);
+    const { [propertyParcelKey(land.parcelId, land.rightKind)]: _slot, ...byParcel } =
+      before.byParcel;
+    void _slot;
+    state = { ...before, records, byParcel };
+  }
   const slot = propertyParcelKey(record.parcelId, record.rightKind);
   if (state.records[record.propertyId] !== undefined || state.byParcel[slot] !== undefined)
     throw new Error(`property-already-registered:${record.propertyId}`);

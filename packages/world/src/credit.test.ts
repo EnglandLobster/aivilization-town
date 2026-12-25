@@ -24,6 +24,7 @@ const creditPolicy: CreditPolicy = {
   depositDailyInterestRate: 0.001,
   loanDailyInterestRate: 0.01,
   loanTermDays: 3,
+  mortgageTermDays: 60,
   accrualCadenceMs: DAY_MS,
   reserveRatio: 0.2,
   maxLoansPerAgent: 1,

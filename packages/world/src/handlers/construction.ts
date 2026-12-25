@@ -23,10 +23,10 @@ import {
 import {
   completeBuiltStockProcess,
   constructionWorkMs,
-  decidePropertyRegistration,
   emptyBuiltStockLedger,
   floorActivities,
   homesOn,
+  houseOnLand,
   newPropertyRecord,
   parcelRightHolder,
   permitCovers,
@@ -51,6 +51,7 @@ import { applyWorldEvent, type WorldProjection } from '../projection';
 import { residentLaborCommit, stopUnavailableResidentLabor } from '../residentLabor';
 import { builtLocationId } from '../townFacilities';
 import { nominalConstructionMaterials } from '../useSpace';
+import { TOWN_PARTY } from '../goodsAccounts';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import type {
   BuildingPlace,
@@ -115,9 +116,6 @@ export function handleConstructionStart(input: {
   const { parcelId } = parcel;
   const state = w3PropertyStateOf(projection);
   const registry = propertyRegistryOf(projection);
-  const holder = parcelRightHolder(registry, parcelId, 'use-right');
-  if (holder === undefined) return w3Refused(refusal('construction:parcel-not-held'));
-  if (holder !== principalId) return w3Refused(refusal('construction:builder-not-holder'));
   // A parcel carries one building.
   if (
     parcelRightHolder(registry, parcelId, 'building-title') !== undefined ||
@@ -125,6 +123,12 @@ export function handleConstructionStart(input: {
     builtStockLedgerOf(projection)?.buildings[input.buildingId] !== undefined
   )
     return w3Refused(refusal('construction:building-exists'));
+  const holder = parcelRightHolder(registry, parcelId, 'use-right');
+  // Land nobody was given is the town's: having a house of its own built there takes it.
+  const isTowns = principalId === TOWN_PARTY && holder === undefined;
+  if (holder === undefined && !isTowns) return w3Refused(refusal('construction:parcel-not-held'));
+  if (!isTowns && holder !== principalId)
+    return w3Refused(refusal('construction:builder-not-holder'));
   const spec = input.law.specs.find((entry) => entry.specId === input.specId);
   if (spec === undefined) return w3Refused(refusal('construction:unknown-spec'));
   const areaSqm = totalArea(floors);
@@ -182,7 +186,24 @@ export function handleConstructionStart(input: {
     },
     at,
   };
-  return w3Accepted([{ type: 'ConstructionStarted', payload: site }]);
+  return w3Accepted([
+    { type: 'ConstructionStarted', payload: site },
+    ...(isTowns
+      ? [
+          {
+            type: 'PropertyRegistered' as const,
+            payload: {
+              record: newPropertyRecord({
+                parcelId,
+                rightKind: 'use-right',
+                holderId: TOWN_PARTY,
+                at,
+              }),
+            },
+          },
+        ]
+      : []),
+  ]);
 }
 
 /** Has another firm go on with a building that was left standing: the holder of the parcel's say. */
@@ -379,12 +400,16 @@ export function handleConstructionComplete(input: {
     durationMs: at - site.at,
   });
   const ownerId = siteOwner(projection, site);
-  const title = newPropertyRecord({ parcelId, rightKind: 'building-title', holderId: ownerId, at });
-  const registration = decidePropertyRegistration({
-    state: propertyRegistryOf(projection),
-    record: title,
-  });
-  if (!registration.accepted) return w3Refused(registration.reason);
+  const registry = propertyRegistryOf(projection);
+  const land = Object.values(registry.records).find(
+    (one) => one.parcelId === parcelId && one.rightKind === 'use-right',
+  );
+  const title =
+    land === undefined
+      ? newPropertyRecord({ parcelId, rightKind: 'building-title', holderId: ownerId, at })
+      : houseOnLand(land, at);
+  if (registry.records[title.propertyId] !== undefined)
+    return w3Refused(refusal('construction:building-exists'));
   const { type: _type, ...builtPayload } = completion.event;
   void _type;
   return w3Accepted([
@@ -400,7 +425,10 @@ export function handleConstructionComplete(input: {
       },
     },
     { type: 'BuiltStockCompleted', payload: builtPayload },
-    { type: 'PropertyRegistered', payload: { record: title } },
+    {
+      type: 'PropertyRegistered',
+      payload: { record: title, ...(land === undefined ? {} : { landId: land.propertyId }) },
+    },
   ]);
 }
 

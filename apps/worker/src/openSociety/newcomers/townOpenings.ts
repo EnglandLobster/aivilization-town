@@ -14,6 +14,7 @@ import {
   type TownDefinition,
   type WorldProjection,
 } from '@aivilization/world';
+import { personOfParty } from '../agreements/agreementPolicy';
 import { homeBedsOf } from '../housing/homeBeds';
 import type { OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
@@ -111,6 +112,46 @@ export const lastRentText = (home: HomeWithRoom): string =>
     ? '没有房租记录，租金和房主谈'
     : `那里最近一份房租是一个月 ${yuanText(home.lastMonthlyRentCents)}（${home.lastRentFor}）`;
 
+/** Every rent known to have been paid for a home, by the month; one for beds says for how many. */
+function homeRents(world: WorldProjection) {
+  return [
+    ...Object.values(readW3CityProjection(world)?.rents ?? {}).map((rent) => ({
+      placeId: rent.placeId,
+      at: rent.at,
+      cents: rent.monthlyRent,
+      beds: undefined,
+      what: '一户',
+    })),
+    ...Object.values(serviceStateOf(world).useRights)
+      .filter(({ locationId }) => world.locations[locationId ?? '']?.kind === 'residence')
+      .map((right) => ({
+        placeId: right.locationId!,
+        at: right.grantedAt,
+        cents: Math.round((right.priceCents * MONTH_MS) / (right.to - right.from)),
+        beds: right.capacityUnits,
+        what: right.capacityUnits === undefined ? '整处' : `${right.capacityUnits} 张床`,
+      })),
+  ];
+}
+
+const middle = (values: readonly number[]): number | undefined =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/** What a bed and what a household's home bring their holders a month here, the middle of each. */
+export function goingRents(world: WorldProjection) {
+  const rents = homeRents(world).filter(({ cents }) => cents > 0);
+  const beds = rents.flatMap(({ beds: count, cents }) =>
+    count === undefined ? [] : [Math.round(cents / count)],
+  );
+  const homes = rents.flatMap(({ beds: count, cents }) => (count === undefined ? [cents] : []));
+  return {
+    bedCents: middle(beds),
+    bedRents: beds.length,
+    homeCents: middle(homes),
+    homeRents: homes.length,
+  };
+}
+
 /**
  * Homes with a bed somebody could rent if its holder agrees: the holder lives there with beds to
  * spare, or nobody does but those who rent a bed. A home where others live is theirs.
@@ -147,27 +188,17 @@ export function homesWithRoom(
       lettableBy.set(firm.placeId, [String(firm.ownerAgentId)]);
       inns.add(firm.placeId);
     }
-  const { useRights } = serviceStateOf(world);
+  const rents = homeRents(world);
   return [...lettableBy]
     .flatMap(([placeId, holderIds]): HomeWithRoom[] => {
       const beds = homes.free(placeId, { from: world.clock.now, to: Infinity });
       if (beds <= 0) return [];
-      const paid = [
-        ...Object.values(readW3CityProjection(world)?.rents ?? {})
-          .filter((rent) => rent.placeId === placeId)
-          .map((rent) => ({ at: rent.at, cents: rent.monthlyRent, what: '一户' })),
-        ...Object.values(useRights)
-          .filter((right) => right.locationId === placeId)
-          .map((right) => ({
-            at: right.grantedAt,
-            cents: Math.round((right.priceCents * MONTH_MS) / (right.to - right.from)),
-            what: right.capacityUnits === undefined ? '整处' : `${right.capacityUnits} 张床`,
-          })),
-      ].sort((a, b) => b.at - a.at)[0];
+      const paid = rents.filter((rent) => rent.placeId === placeId).sort((a, b) => b.at - a.at)[0];
       return [
         {
           placeId,
-          holderIds,
+          // The town's own house is let by whoever answers for the town.
+          holderIds: holderIds.map((id) => personOfParty(world, id)),
           ...(inns.has(placeId) ? { inn: true as const } : {}),
           beds,
           ...(paid === undefined || paid.cents <= 0

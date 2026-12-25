@@ -115,6 +115,8 @@ export function legProblem(
   if (problem !== undefined) return problem;
   const [proposerId] = signers;
   const parties = new Set(signers);
+  // The town's money is promised only for an act of an institution, which has its own limits on it.
+  const townOrders = forTownId !== undefined && legs.some((leg) => leg.kind === 'act');
   for (const [index, leg] of legs.entries()) {
     const at_ = `agreement:leg-${index + 1}`;
     if (leg.kind === 'act') {
@@ -136,7 +138,7 @@ export function legProblem(
       for (const personId of [payer, other])
         if (
           !parties.has(personId) &&
-          ((personId === payer && !givesBack) ||
+          ((personId === payer && !givesBack && !(personId === TOWN && townOrders)) ||
             !(personId.startsWith('enterprise:') || isTownsBy(personId, forTownId)))
         )
           return refusal('agreement:payment-between-others', { personId });

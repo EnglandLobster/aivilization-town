@@ -36,7 +36,9 @@ export function permitParcelFacts(
     parcelId: parcel.parcelId,
     areaSqm: parcel.areaSqm,
     ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
-    holderId: parcelRightHolder(propertyRegistryOf(projection), parcel.parcelId, 'use-right'),
+    holderId:
+      parcelRightHolder(propertyRegistryOf(projection), parcel.parcelId, 'use-right') ??
+      parcelRightHolder(propertyRegistryOf(projection), parcel.parcelId, 'building-title'),
   };
 }
 

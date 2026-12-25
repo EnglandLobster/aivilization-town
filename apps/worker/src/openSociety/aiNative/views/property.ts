@@ -2,6 +2,7 @@
  * The `property` and `utilities` tables.
  */
 import {
+  homesOn,
   landAuctionAsk,
   parcelRightHolder,
   propertyShareOf,
@@ -30,8 +31,13 @@ import { townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
-import { homesWithRoom } from '../../newcomers/townOpenings';
-import { buildNeeds, goingDailyWageCents, materialOffers } from '../../property/buildCost';
+import { goingRents, homesWithRoom } from '../../newcomers/townOpenings';
+import {
+  buildCost,
+  buildNeeds,
+  goingDailyWageCents,
+  materialOffers,
+} from '../../property/buildCost';
 import { officeHolder } from '../../property/context';
 import { buildInfrastructureProjectsView } from '../../publicInfra';
 import type { QueryContext } from '../queryContext';
@@ -304,7 +310,23 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     maxFloorAreaM2: spec.maxFloorAreaM2,
     estimates: [40, 60, 100]
       .filter((sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors)
-      .map((areaSqm) => ({ areaSqm, ...buildNeeds(c, spec, areaSqm) })),
+      .map((areaSqm) => {
+        const { materials, workDays } = buildNeeds(c, spec, areaSqm);
+        const cost = buildCost(c, { materials, workDays });
+        return {
+          areaSqm,
+          sleepsIfHome: homesOn([{ level: 1, use: 'residential', areaM2: areaSqm }]),
+          ...(cost === undefined
+            ? {}
+            : {
+                totalYuan: Math.round((cost.materialCents + cost.wagesCents) / 100),
+                materialYuan: Math.round(cost.materialCents / 100),
+                wagesYuan: Math.round(cost.wagesCents / 100),
+              }),
+          personDays: workDays,
+          materials,
+        };
+      }),
   }));
   const cents = (value: number | undefined) => (value === undefined ? null : centsToYuan(value));
   const buildMaterials = [...new Set(specs.flatMap((spec) => Object.keys(spec.materialCosts)))]
@@ -328,6 +350,16 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
         !hasActiveFormalEmployment(w, id),
     ).length,
     goingDailyWageYuan: cents(goingDailyWageCents(w)),
+    // A person-day is a practised hand's; who never built does this much of it.
+    beginnerShareOfPersonDay:
+      input.manifest.townDefinition?.gen2?.proficiency?.steps[0]?.output ?? null,
+  };
+  const rents = goingRents(w);
+  const monthlyRents = {
+    perBedYuan: cents(rents.bedCents),
+    bedLeases: rents.bedRents,
+    perHomeYuan: cents(rents.homeCents),
+    homeLeases: rents.homeRents,
   };
 
   const me = w.agents[actorId];
@@ -401,6 +433,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     buildSpecs,
     buildMaterials,
     buildHands,
+    monthlyRents,
     grants,
     permits,
     properties,

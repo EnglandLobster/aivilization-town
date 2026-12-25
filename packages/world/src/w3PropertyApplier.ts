@@ -262,6 +262,7 @@ export function applyW3PropertyEvent(
           state.property ?? emptyPropertyRegistry(),
           p.record,
           p.price,
+          p.landId,
         ),
       }));
     }

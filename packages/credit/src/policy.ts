@@ -13,6 +13,8 @@ export type CreditPolicy = {
   /** Daily interest rate charged on outstanding loan principal. */
   readonly loanDailyInterestRate: number;
   readonly loanTermDays: number;
+  /** How long a loan on a house or on land to build on runs. */
+  readonly mortgageTermDays: number;
   /** Simulation ms per credit "day" (accrual cadence boundary spacing). */
   readonly accrualCadenceMs: number;
   /** Fraction of total deposits the bank must keep as cash after issuing a loan. */
@@ -40,6 +42,9 @@ export function validateCreditPolicy(policy: CreditPolicy): void {
   assertNonNegativeFinite(policy.loanDailyInterestRate, 'loanDailyInterestRate');
   if (!Number.isInteger(policy.loanTermDays) || policy.loanTermDays < 1) {
     throw new Error('loanTermDays must be a positive integer');
+  }
+  if (!Number.isInteger(policy.mortgageTermDays) || policy.mortgageTermDays < 1) {
+    throw new Error('mortgageTermDays must be a positive integer');
   }
   if (!Number.isInteger(policy.accrualCadenceMs) || policy.accrualCadenceMs < 1) {
     throw new Error('accrualCadenceMs must be a positive integer');

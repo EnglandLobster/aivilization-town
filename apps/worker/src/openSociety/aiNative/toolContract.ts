@@ -884,7 +884,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['land_grant', 'permit_apply', 'permit_decide', 'build', 'build_contract'],
           description:
-            'build: open a site with a crew of your own, which buys and works as you set here. build_contract: offer a firm the whole job at a price. Either also goes on with a building left unfinished. permit_decide: for the officer in charge',
+            'build: open a site with a crew of your own, which buys and works as you set here. build_contract: offer a firm the whole job at a price; the mayor does so for the town on land nobody holds. Either also goes on with an unfinished building. permit_decide: for the officer in charge',
         },
         parcel_id: { type: 'string', description: 'Parcel ID' },
         permit_id: { type: 'string', description: 'Permit ID (permit_decide)' },

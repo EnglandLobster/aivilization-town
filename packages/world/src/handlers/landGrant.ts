@@ -12,8 +12,10 @@ import {
   decideLandGrant,
   decidePropertyRegistration,
   newPropertyRecord,
+  parcelRightHolder,
   type GrantableParcel,
 } from '@aivilization/premises';
+import { TOWN_PARTY } from '../goodsAccounts';
 import type { WorldProjection } from '../projection';
 import type { LandGrantTerms } from '../w3Terms';
 import { readTownRule } from '../townRules';
@@ -36,14 +38,22 @@ export function landFundIdOf(terms: LandGrantTerms): string {
   return terms.landFundAccountId ?? DEFAULT_LAND_FUND_ID;
 }
 
-/** The parcels the town has on its list: all but the reserve lots the mayor has not released. */
+/**
+ * The parcels the town has on its list: all but the reserve lots the mayor has not released and
+ * those it builds on itself.
+ */
 export function listedParcels(
   projection: WorldProjection,
   terms: LandGrantTerms,
 ): readonly GrantableParcel[] {
+  const registry = propertyRegistryOf(projection);
   const released = Number(readTownRule(projection, 'land.releasedLots') ?? 0);
   return (terms.parcels ?? []).filter(
-    ({ reserve }) => reserve === undefined || reserve <= released,
+    ({ parcelId, reserve }) =>
+      (reserve === undefined || reserve <= released) &&
+      !(['use-right', 'building-title'] as const).some(
+        (right) => parcelRightHolder(registry, parcelId, right) === TOWN_PARTY,
+      ),
   );
 }
 

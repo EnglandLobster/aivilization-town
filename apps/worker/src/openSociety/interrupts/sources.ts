@@ -1,3 +1,4 @@
+import { personOfParty } from '../agreements/agreementPolicy';
 import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
 import {
   enterpriseRestockAlertKey,
@@ -501,8 +502,8 @@ const buildingFinishedSource: InterruptSource = {
         state.residents[id] === undefined ? [] : [detected(id, at, parcelId, text, [processId])];
       return [
         ...tell(
-          ownerId,
-          `你的楼完工了：${place.name}。${!crew ? '' : after?.world.enterprises[firm.enterpriseId]?.status === 'closed' ? '工钱结清了，工地班子散了，剩的钱和料都退给你了。' : '工地班子还欠着工钱，还没散：给它加钱，工人就能领。'}`,
+          personOfParty(state.world, ownerId),
+          `${state.residents[ownerId] === undefined ? '镇上' : '你'}的楼完工了：${place.name}。${!crew ? '' : after?.world.enterprises[firm.enterpriseId]?.status === 'closed' ? '工钱结清了，工地班子散了，剩的钱和料都退给你了。' : '工地班子还欠着工钱，还没散：给它加钱，工人就能领。'}`,
         ),
         ...(firm === undefined || firm.ownerAgentId === ownerId
           ? []

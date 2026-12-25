@@ -34,6 +34,10 @@ declare module '@aivilization/sim-core' {
     'collateral-not-held': null;
     'construction:advance-below-price': null;
     'construction:own-firm': null;
+    'construction:town-money-short': {
+      readonly treasuryCents: number;
+      readonly advanceCents: number;
+    };
     'construction:unknown-parcel': null;
     'contacts:not-face-to-face': { readonly residentId: string };
     'contacts:self': null;

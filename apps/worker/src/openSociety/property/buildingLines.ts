@@ -20,6 +20,7 @@ import {
   type ConstructionStall,
   type WorkProficiencyTerms,
 } from '@aivilization/world';
+import { personOfParty } from '../agreements/agreementPolicy';
 import { formatTownTime } from '../aiNative/selfHeal';
 import { yuanText } from '../units/humanUnits';
 import type { OpenSocietyState } from '../types';
@@ -69,11 +70,12 @@ function siteLine(
   proficiency: WorkProficiencyTerms | undefined,
 ) {
   const w = state.world;
-  const owner = siteOwner(w, site) === actorId;
+  const holderId = siteOwner(w, site);
+  const owner = personOfParty(w, holderId) === actorId;
   const firm = w.enterprises[site.enterpriseId];
   const { locationId } = site.place;
   const percent = Math.floor((site.workedMs / site.workMs) * 100);
-  const head = `${owner ? `你在 ${site.parcelId} 盖的楼` : `「${firm?.name}」包的楼（${site.parcelId}）`}盖了 ${percent}%，工地在 ${locationId}`;
+  const head = `${owner ? `${holderId === actorId ? '你' : '镇上'}在 ${site.parcelId} 盖的楼` : `「${firm?.name}」包的楼（${site.parcelId}）`}盖了 ${percent}%，工地在 ${locationId}`;
   const again = `要接着盖，${buildCalls(site.parcelId)}`;
   if (firm === undefined || !isEnterpriseOperational(firm))
     return owner ? `${head}。承建的班子已经散了，没人在盖。${again}` : undefined;
@@ -147,7 +149,9 @@ export function buildingLines(
     const firm = firmAt(w, placeId);
     const tenancy = tenancyAt(w, placeId, now);
     const rents = tenancy?.customerId === actorId ? tenancy : undefined;
-    const holds = parcelRightHolder(propertyRegistryOf(w), parcelId, 'building-title') === actorId;
+    const holderId = parcelRightHolder(propertyRegistryOf(w), parcelId, 'building-title');
+    const holds = holderId !== undefined && personOfParty(w, holderId) === actorId;
+    const isTowns = holds && holderId !== actorId;
     if (rents !== undefined && firm !== undefined && isMine(firm)) {
       // The firm is out of the building when the lease is.
       if (rents.to - now <= NEW_FOR_DAYS * dayMs)
@@ -161,7 +165,7 @@ export function buildingLines(
     // A firm built it for a price: the rest is paid once whoever ordered it says it is there.
     const unpaid = Object.values(state.agreements?.obligations ?? {}).find(
       (one) =>
-        one.creditorId === actorId &&
+        one.creditorId === (isTowns ? holderId : actorId) &&
         (one.status === 'open' || one.status === 'defaulted') &&
         one.content.kind === 'deed' &&
         one.content.placeId === placeId,
@@ -183,7 +187,7 @@ export function buildingLines(
       ...(homes === 0 || lived || rents !== undefined
         ? []
         : [
-            `能住 ${homes} 人：自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；想出租就跟人提租约：propose_agreement(template="rent", my_side="provide", place_id="${placeId}", …)，quantity 写几张床，不写就是整处`,
+            `能住 ${homes} 人：${isTowns ? '' : `自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；`}想出租就跟人提租约${isTowns ? '，租金进镇公账' : ''}：propose_agreement(template="rent", my_side="provide", place_id="${placeId}", …)，quantity 写几张床，不写就是整处`,
           ]),
       ...(!mayTrade
         ? []
@@ -198,7 +202,7 @@ export function buildingLines(
     if (uses.length > 0)
       lines.push(
         rents === undefined
-          ? `你在 ${parcelId} 盖的楼完工了，是「${place.name}」（${placeId}）。${uses.join('。')}。`
+          ? `${isTowns ? '镇上' : '你'}在 ${parcelId} 盖的楼完工了，是「${place.name}」（${placeId}）。${uses.join('。')}。`
           : `你租下了「${place.name}」（${placeId}），到 ${formatTownTime(rents.to, dayMs)}。${uses.join('。')}。`,
       );
   }

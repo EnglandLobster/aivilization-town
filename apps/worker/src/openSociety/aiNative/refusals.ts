@@ -341,6 +341,7 @@ const WORDS: Dictionary = {
   ),
   ...same(['collateral-already-mortgaged', 'property:lien-blocks-transfer'], {
     message: '这处产业还押着，要先还清贷款解押。',
+    next: '欠多少见 query_table(topic="bank")；还钱用 bank_account(action="repay", amount_yuan=<元>)，还清自动解押。',
   }),
   ...same(['insufficient-down-payment', 'exceeds-mortgage-ltv'], {
     message: '借得太多，超过了抵押物能借的成数。',
@@ -722,6 +723,10 @@ const WORDS: Dictionary = {
   'construction:under-contract': ({ firmName, dueAt }, { time }) => ({
     message: `「${firmName}」答应 ${time(dueAt)} 前盖好，还没到期，不能换人。`,
     next: '等到期，或跟对方商量。',
+  }),
+  'construction:town-money-short': ({ treasuryCents, advanceCents }, { yuan }) => ({
+    message: `镇上盖房，总价不能超过公账现有的 ${yuan(treasuryCents)}，先付的不能超过今天还能拨的 ${yuan(advanceCents)}。`,
+    next: '盖小一点、先付少一点，尾款盖好了你确认才付；或等公账有了钱再来。',
   }),
   'construction:own-firm': {
     message: '那是你自己的店，不用跟自己签约。',

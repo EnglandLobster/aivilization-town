@@ -8,6 +8,7 @@
 import { BUY_FROM, type BuyFrom } from '@aivilization/enterprise';
 import {
   buildingFloors,
+  parcelRightHolder,
   workLeftMs,
   type DevelopmentPermit,
   type LandUseClass,
@@ -21,8 +22,10 @@ import {
   handleConstructionStart,
   handleConstructionTakeOver,
   industryUseSpaceConfigOf,
+  listedParcels,
   permitsOf,
   planSiteCrew,
+  propertyRegistryOf,
   siteOnParcel,
   w3PropertyStateOf,
   type ConstructionSite,
@@ -31,6 +34,9 @@ import {
   type W3PropertyFact,
   type WorldProjection,
 } from '@aivilization/world';
+import { townRepresentativeOf } from '../agreements/agreementPolicy';
+import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { publicMoneyToday } from '../publicInfra';
 import {
   consentGate,
   envelopes,
@@ -67,10 +73,12 @@ function openSite(
   context: FeatureOperationContext,
   enterpriseId: string,
   dueAt: number | undefined,
+  /** Whose building it will be. */
+  principalId: string = context.actorId,
 ):
   | { readonly ok: true; readonly facts: readonly W3PropertyFact[]; readonly site: SiteHead }
   | { readonly ok: false; readonly outcome: FeatureOperationOutcome } {
-  const { definition, payload: p, actorId } = context;
+  const { definition, payload: p } = context;
   const world = context.state.world;
   const no = (reason: Parameters<typeof refuse>[0]) =>
     ({ ok: false, outcome: refuse(reason) }) as const;
@@ -87,17 +95,19 @@ function openSite(
     const over = handleConstructionTakeOver({
       projection: world,
       site: standing,
-      actorId,
+      actorId: principalId,
       enterpriseId,
       ...due,
       at,
     });
     return over.accepted ? { ok: true, facts: over.facts, site: standing } : no(over.reason);
   }
-  const permitTerms = definition.w3.permits;
-  const permit = unusedPermit(world, parcel.parcelId, actorId);
+  // What the town has built is ordered by the very office that grants permits.
+  const permitTerms = principalId === PUBLIC_CREDITOR ? undefined : definition.w3.permits;
+  const permit = unusedPermit(world, parcel.parcelId, principalId);
   // What is built, and how much of it, is what the permit says.
-  const use: LandUseClass = permit?.use ?? permitTerms?.defaultUse ?? 'residential';
+  const use: LandUseClass =
+    permit?.use ?? permitTerms?.defaultUse ?? listedUse(context, parcel.parcelId) ?? 'residential';
   const areaSqm = p['floorAreaSqm'] ?? permit?.floorAreaSqm ?? DEFAULT_MIN_FLOOR_AREA_SQM;
   if (!isPositive(areaSqm)) return no('construction:floorAreaSqm');
   const spec = law.specs.find((one) => one.specId === (p['specId'] ?? law.specs[0]?.specId));
@@ -114,7 +124,7 @@ function openSite(
     processId: `build:${parcel.parcelId}`,
     buildingId,
     parcel,
-    principalId: actorId,
+    principalId,
     enterpriseId,
     ...due,
     specId: spec.specId,
@@ -126,6 +136,35 @@ function openSite(
   return { ok: true, facts: started.facts, site: started.facts[0]!.payload as SiteHead };
 }
 type SiteHead = Pick<ConstructionSite, 'processId' | 'parcelId' | 'place' | 'workMs'>;
+
+/** The land the town still has to give, and what it is meant for. */
+const listedUse = (
+  { state, definition }: FeatureOperationContext,
+  parcelId: unknown,
+): LandUseClass | undefined => {
+  const terms = definition.w3?.landGrant;
+  return terms === undefined
+    ? undefined
+    : listedParcels(state.world, terms).find((one) => one.parcelId === parcelId)?.use;
+};
+
+/**
+ * For whom somebody orders a building: themselves, or the town, where whoever answers for it orders
+ * one on land the town has given to nobody or builds on already.
+ */
+function orderedFor(context: FeatureOperationContext): string {
+  const { state, actorId, payload } = context;
+  if (townRepresentativeOf(state.world) !== actorId) return actorId;
+  const holder = parcelRightHolder(
+    propertyRegistryOf(state.world),
+    String(payload['parcelId']),
+    'use-right',
+  );
+  return holder === PUBLIC_CREDITOR ||
+    (holder === undefined && listedUse(context, payload['parcelId']) !== undefined)
+    ? PUBLIC_CREDITOR
+    : actorId;
+}
 
 /** The facts of a start, and the first look at what the site needs. */
 function begin(
@@ -231,14 +270,26 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
   if (typeof due !== 'number') return refuse('construction:due');
   const parcelId = String(p['parcelId']);
   const builder = enterprisePartyId(enterpriseId);
+  const payerId = orderedFor(context);
+  // Asked when it is offered: by the time it is accepted the advance is on its way.
+  if (payerId === PUBLIC_CREDITOR && context.agreementId === undefined) {
+    // What the officer in charge may order with the town's money: no more than it has, and in
+    // advance no more than may leave the treasury today.
+    const treasuryCents = Math.max(0, Math.floor(state.world.treasury ?? 0));
+    const today = publicMoneyToday(state.world);
+    const advanceCents =
+      today === undefined ? treasuryCents : Math.max(0, today.capCents - today.paidCents);
+    if (price > treasuryCents || advance > advanceCents)
+      return refuse(refusal('construction:town-money-short', { treasuryCents, advanceCents }));
+  }
   const legs: readonly AgreementLeg[] = [
     ...(advance > 0
-      ? [{ kind: 'pay' as const, from: actorId, to: builder, amountCents: advance }]
+      ? [{ kind: 'pay' as const, from: payerId, to: builder, amountCents: advance }]
       : []),
     {
       kind: 'deed',
       from: builder,
-      to: actorId,
+      to: payerId,
       text: `在 ${parcelId} 把楼盖好：材料和人工都由「${firm.name}」负责`,
       placeId: builtLocationId(buildingIdOf(parcelId)),
       priceCents: price - advance,
@@ -247,6 +298,6 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
   ];
   const gate = consentGate(context, 'building.contract', firm.ownerAgentId, p, legs);
   if (!gate.ready) return gate.outcome;
-  const opened = openSite(context, enterpriseId, due);
+  const opened = openSite(context, enterpriseId, due, payerId);
   return opened.ok ? begin(context, opened.site.processId, opened.facts) : opened.outcome;
 }

@@ -3,17 +3,15 @@
  * port ask for it and have of it, and the work, with what people are paid here. Facts for whoever
  * builds, lends or sells; the choice of whom to pay is theirs.
  */
-import {
-  constructionWorkMs,
-  type BuiltStockLaw,
-  type BuiltStockSpec,
-} from '@aivilization/premises';
+import { constructionWorkMs, type BuiltStockSpec } from '@aivilization/premises';
 import {
   industryUseSpaceConfigOf,
   nominalConstructionMaterials,
+  planMarketProcurement,
   type WorldProjection,
 } from '@aivilization/world';
 import type { QueryContext } from '../aiNative/queryContext';
+import { outsidePortOf } from '../outside';
 import {
   localLowestCounterPriceCents,
   outsideAskCents,
@@ -68,20 +66,53 @@ export function materialOffers(c: QueryContext, commodity: string) {
   };
 }
 
-/** What it comes to with each good where it is cheaper today and the hands at the going wage. */
-export function estimateBuildCents(
+/** What a building comes to now, in money. */
+export type BuildCost = { readonly materialCents: number; readonly wagesCents: number };
+
+/**
+ * The material as a site would buy it today (`planMarketProcurement`: counters here and next
+ * door and the port, each as far as it goes) and the work at the going wage. Undefined where a good is not to be had.
+ */
+export function buildCost(
   c: QueryContext,
-  areaSqm: number,
-  specId?: string,
-): number | undefined {
-  const law: BuiltStockLaw | undefined = c.manifest.townDefinition?.w2?.builtStock;
-  const spec = law?.specs.find((one) => one.specId === specId) ?? law?.specs[0];
-  if (spec === undefined) return undefined;
-  const { materials, workDays } = buildNeeds(c, spec, areaSqm);
-  let cents = workDays * (goingDailyWageCents(c.state.world) ?? 0);
-  for (const [good, quantity] of Object.entries(materials)) {
+  { materials, workDays }: BuildNeeds,
+): BuildCost | undefined {
+  const port = outsidePortOf(c.state, c.manifest);
+  const plan = planMarketProcurement({
+    projection: c.state.world,
+    buyerId: c.actorId,
+    buyerKind: 'agent',
+    needs: materials,
+    buyFrom: 'cheapest',
+    maxTotalCents: Number.MAX_SAFE_INTEGER,
+    ...(port === undefined ? {} : { port }),
+    at: c.state.world.clock.now,
+    // Used up evenly over one hand's hours: what a lorry brings from a neighbour town is in time.
+    stock: Object.fromEntries(
+      Object.entries(materials).map(([good, quantity]) => [
+        good,
+        { has: 0, perHour: quantity / Math.max(1, workDays * 8) },
+      ]),
+    ),
+    definition: c.manifest.townDefinition,
+  });
+  let materialCents = (plan.ok ? plan : plan.available).totalSpendCents;
+  // What is not to be had today is bought on the days after, at today's price.
+  for (const [good, short] of Object.entries(plan.ok ? {} : plan.shortByCommodity)) {
     const { townCents = Infinity, portCents = Infinity } = materialOffers(c, good);
-    cents += quantity * Math.min(townCents, portCents);
+    materialCents += short * Math.min(townCents, portCents);
   }
-  return Number.isFinite(cents) ? Math.round(cents) : undefined;
+  return Number.isFinite(materialCents)
+    ? {
+        materialCents: Math.round(materialCents),
+        wagesCents: Math.round(workDays * (goingDailyWageCents(c.state.world) ?? 0)),
+      }
+    : undefined;
+}
+
+/** The whole of it, for so much floor of the first kind of building there is. */
+export function estimateBuildCents(c: QueryContext, areaSqm: number): number | undefined {
+  const [spec] = c.manifest.townDefinition?.w2?.builtStock?.specs ?? [];
+  const cost = spec === undefined ? undefined : buildCost(c, buildNeeds(c, spec, areaSqm));
+  return cost === undefined ? undefined : cost.materialCents + cost.wagesCents;
 }

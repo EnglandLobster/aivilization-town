@@ -127,6 +127,7 @@ export type ScenarioCreditPolicyConfig = {
   readonly depositDailyInterestRate: number;
   readonly loanDailyInterestRate: number;
   readonly loanTermDays: number;
+  readonly mortgageTermDays: number;
   /** Simulation ms per credit accrual "day" boundary. */
   readonly accrualCadenceMs: number;
   readonly reserveRatio: number;
@@ -758,6 +759,7 @@ export const aivilizationCreditPolicyDefaults = {
   depositDailyInterestRate: 0.001,
   loanDailyInterestRate: 0.01,
   loanTermDays: 30,
+  mortgageTermDays: 60,
   accrualCadenceMs: 86_400_000,
   reserveRatio: 0.2,
   maxLoansPerAgent: 1,

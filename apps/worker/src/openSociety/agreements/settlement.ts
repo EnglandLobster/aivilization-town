@@ -5,7 +5,7 @@
  * goods through the world's hand-over (`AgentGiveResource`, both parties at one place), rights
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
-import { propertyShareOf } from '@aivilization/premises';
+import { propertyIdNow, propertyShareOf } from '@aivilization/premises';
 import {
   obligationPerformed,
   securitiesToRelease,
@@ -531,7 +531,10 @@ export function withSecurityReleases(input: {
   for (const event of released) {
     if (event.type !== 'SecurityChanged' || event.security.asset.kind !== 'property') continue;
     const r = event.security;
-    const propertyId = (r.asset as { propertyId: string }).propertyId;
+    const propertyId = propertyIdNow(
+      propertyRegistryOf(running.world),
+      (r.asset as { propertyId: string }).propertyId,
+    );
     const registered = propertyRegistryOf(running.world).records[propertyId]?.liens.find(
       (entry) => entry.lienId === securityLienId(r.id),
     );
@@ -589,9 +592,10 @@ export function enforcementEffects(input: {
       taken: { commodity: r.asset.commodity, quantity },
     };
   }
+  const propertyId = propertyIdNow(propertyRegistryOf(running.world), r.asset.propertyId);
   const foreclosed = handlePropertySecurityForeclosure({
     projection: running.world,
-    propertyId: r.asset.propertyId,
+    propertyId,
     lienId: securityLienId(r.id),
     holderId: r.holderId,
     transferId: `${input.requestId}:foreclosure`,
@@ -603,6 +607,6 @@ export function enforcementEffects(input: {
   ]);
   return {
     effects: mergeStepEffects(input.before, step),
-    taken: { property: r.asset.propertyId },
+    taken: { property: propertyId },
   };
 }

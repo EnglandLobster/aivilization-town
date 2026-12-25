@@ -11,7 +11,7 @@ import {
   nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
-import { sitesOfFirm } from '@aivilization/world';
+import { CONSTRUCTION_TRADE, sitesOfFirm } from '@aivilization/world';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -234,6 +234,8 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
       'service',
       'catering',
       'logistics',
+      // Builds for others by contract: a site is its workplace, so it needs no recipe and no shop.
+      CONSTRUCTION_TRADE,
       ...(input.policies.firmRecipes ?? []).flatMap((recipe) =>
         recipe.industryTag === undefined ? [] : [recipe.industryTag],
       ),

@@ -38,6 +38,8 @@ import {
   handlePropertyLien,
   handlePropertyLienRelease,
   handlePropertySale,
+  listedParcels,
+  permitsOf,
   propertyRegistryOf,
   w3PropertyStateOf,
   writeW3PropertyProjection,
@@ -74,7 +76,6 @@ function wrapFacts(
 export const MORTGAGE_DOWN_PAYMENT_RATIO = 0.3;
 export const MORTGAGE_MAX_LTV_RATIO = 0.7;
 export const MORTGAGE_RATE_MULTIPLIER = 0.75;
-export const MORTGAGE_TERM_MULTIPLIER = 2;
 
 export type MortgagePlan = {
   readonly ref: string;
@@ -111,7 +112,8 @@ export function resolveHeldMortgageCollateral(
 
 /**
  * What a property comes to: the land at its highest known price and a house on it at what building
- * one costs now. Land to build on counts with a 60㎡ house, since the loan is what builds it;
+ * one costs now. Land to build on counts with the house that is permitted there (else a common
+ * one, `toBuildSqm`), since the loan is what builds it;
  * `asItStands` counts only a house that is there. A house that was sold is worth what it sold for.
  */
 export function estimateCollateralValueCents(input: {
@@ -120,7 +122,6 @@ export function estimateCollateralValueCents(input: {
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
   readonly record: PropertyRecord;
-  readonly areaSqm?: number;
   readonly asItStands?: true;
 }): number {
   const w = input.state.world;
@@ -142,9 +143,28 @@ export function estimateCollateralValueCents(input: {
   const areaSqm =
     (input.asItStands
       ? standing?.floors.reduce((sum, { areaM2 }) => sum + areaM2, 0)
-      : undefined) ?? Math.min(Math.max(input.areaSqm ?? landTerm?.areaSqm ?? 60, 40), 100);
+      : undefined) ?? toBuildSqm(input, input.record.parcelId);
   const buildEstimate = estimateBuildCents(input, areaSqm) ?? 0;
   return Math.max(landValue + buildEstimate, 1);
+}
+
+/** The floor of the house a parcel is for: as built, as permitted, else a common one that fits. */
+function toBuildSqm(
+  { state, manifest }: { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest },
+  parcelId: string,
+): number {
+  const { world } = state;
+  const standing = Object.values(world.premises?.builtStock?.buildings ?? {}).find(
+    (building) => building.parcelId === parcelId,
+  );
+  if (standing !== undefined) return standing.floors.reduce((sum, { areaM2 }) => sum + areaM2, 0);
+  const permit = Object.values(permitsOf(world)).find(
+    (one) => one.parcelId === parcelId && one.status === 'granted',
+  );
+  const w3 = manifest.townDefinition?.w3;
+  const land = w3?.landGrant?.parcels?.find((one) => one.parcelId === parcelId)?.areaSqm;
+  const common = w3?.permits?.defaultFloorAreaSqm ?? 100;
+  return permit?.floorAreaSqm ?? Math.min(land ?? 60, common);
 }
 
 export function mortgageTermsOf(policy: CreditPolicy): {
@@ -154,10 +174,7 @@ export function mortgageTermsOf(policy: CreditPolicy): {
   return {
     dailyInterestRate:
       Math.round(policy.loanDailyInterestRate * MORTGAGE_RATE_MULTIPLIER * 1e9) / 1e9,
-    termDays: Math.max(
-      policy.loanTermDays,
-      Math.round(policy.loanTermDays * MORTGAGE_TERM_MULTIPLIER),
-    ),
+    termDays: policy.mortgageTermDays,
   };
 }
 
@@ -212,17 +229,13 @@ export function buildMortgagePlans(input: {
   for (const record of Object.values(registry.records)) {
     if (record.holderId !== input.actorId) continue;
     const ownCents = estimateCollateralValueCents({ ...input, record, asItStands: true });
-    const areaSqm =
-      input.manifest.townDefinition?.w3?.landGrant?.parcels?.find(
-        (entry) => entry.parcelId === record.parcelId,
-      )?.areaSqm ?? 60;
+    const areaSqm = toBuildSqm(input, record.parcelId);
     const totalCents = estimateCollateralValueCents({
       state: input.state,
       manifest: input.manifest,
       policies: input.policies,
       actorId: input.actorId,
       record,
-      areaSqm,
     });
     const downRequiredCents = Math.ceil(totalCents * MORTGAGE_DOWN_PAYMENT_RATIO);
     const maxLtvCents = Math.floor(totalCents * MORTGAGE_MAX_LTV_RATIO);
@@ -270,9 +283,13 @@ export function buildMortgagePlans(input: {
   // 2. Illustrative 60㎡ build+land plan when resident holds no unliened property yet.
   if (plans.length === 0) {
     const sampleBuild = estimateBuildCents(input, 60) ?? 3_000_000;
-    const sampleParcel = (input.manifest.townDefinition?.w3?.landGrant?.parcels ?? []).find(
-      (entry) => p.landGrants?.[entry.parcelId] === undefined,
-    );
+    // A home goes up on land for homes, not on whatever lot stands first on the list.
+    const landTerms = input.manifest.townDefinition?.w3?.landGrant;
+    const [sampleParcel] = (landTerms === undefined ? [] : listedParcels(w, landTerms))
+      .filter(
+        (entry) => entry.use === 'residential' && p.landGrants?.[entry.parcelId] === undefined,
+      )
+      .sort((a, b) => a.floorPrice - b.floorPrice);
     const totalCents = sampleBuild + (sampleParcel?.floorPrice ?? 0);
     const downRequiredCents = Math.ceil(totalCents * MORTGAGE_DOWN_PAYMENT_RATIO);
     const maxLoanCents = Math.min(Math.floor(totalCents * MORTGAGE_MAX_LTV_RATIO), reserveCap);

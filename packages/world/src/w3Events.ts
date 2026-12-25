@@ -39,6 +39,8 @@ export type LandGrantedPayload = {
 };
 export type PropertyRegisteredPayload = {
   readonly record: PropertyRecord;
+  /** The land under a finished house, part of the house's title from now on. */
+  readonly landId?: string;
 };
 export type PropertyTransferredPayload = {
   readonly transfer: PropertyTransfer;

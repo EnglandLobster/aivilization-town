@@ -144,7 +144,8 @@ export class AtlasAddresses {
     const property = w3PropertyStateOf(state.world);
     const holders = new Map(
       Object.values(property.property?.records ?? {})
-        .filter((r) => r.rightKind === 'use-right')
+        // Land, or a house that has the land it stands on in its title.
+        .filter((r) => r.rightKind === 'use-right' || r.remainingTermMs !== undefined)
         .map((r) => [r.parcelId, r.holderId]),
     );
     function land(parcel: string) {

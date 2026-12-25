@@ -28,7 +28,7 @@ import { balanceOfPaymentsReportOf } from '../boundary/committed';
 import { createTownManifest, townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
-import { MORTGAGE_RATE_MULTIPLIER, MORTGAGE_TERM_MULTIPLIER } from './mortgage';
+import { MORTGAGE_RATE_MULTIPLIER } from './mortgage';
 
 const tempDirs: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -388,7 +388,7 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const creditPolicy = runtime.manifest.townDefinition!.credit.bank;
     const unsecuredAnnualPct = Math.round(creditPolicy.loanDailyInterestRate * 365 * 1000) / 10;
     expect(plan!.annual_rate_pct).toBeLessThan(unsecuredAnnualPct);
-    expect(plan!.term_days).toBe(Math.round(creditPolicy.loanTermDays * MORTGAGE_TERM_MULTIPLIER));
+    expect(plan!.term_days).toBe(creditPolicy.mortgageTermDays);
 
     // 3. bank(borrow, collateral_id="<parcelId>") issues loan + registers lien atomically
     const borrowYuan = Math.min(20_000, Math.floor(plan!.max_loan_yuan));

@@ -2654,6 +2654,17 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       const facts = (await ctx.mustOk(owner, 'query_table', { topic: 'property' })).content;
       need(/^修缮耗材\t150\t4\t/mu.test(facts), `the counter is not in the table: ${facts}`);
+      // For so many people, on this lot: what there is, what it comes to and how long it takes.
+      const offered = await ctx.mustOk(client, 'build_on_land', {
+        action: 'house_types',
+        people: 2,
+        budget_yuan: 100_000,
+        parcel_id: HOUSE_LOT,
+      });
+      need(
+        /「.+」.*住 [2-9] 人.*总价 \d+ 元.*天盖好/u.test(offered.content),
+        `no house for two is offered: ${offered.content}`,
+      );
 
       // A crew with money for part of what is left: it buys here what is cheaper here.
       const begin = { action: 'build', parcel_id: SHOP_LOT, daily_wage_yuan: 170, open_slots: 3 };
@@ -2757,6 +2768,16 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
             one.holderId === client,
         ),
         'the house is not whose it should be',
+      );
+      const built = world().premises?.builtStock?.buildings[`bldg:${HOUSE_LOT}`];
+      const type = runtime.townDefinition.w3?.houseTypes?.find(
+        ({ houseTypeId }) => houseTypeId === built?.houseTypeId,
+      );
+      need(
+        type !== undefined &&
+          world().locations[`built-bldg:${HOUSE_LOT}`]!.name === `${type.name}（${HOUSE_LOT}）` &&
+          built!.floors.reduce((sum, { areaM2 }) => sum + areaM2, 0) === type.areaSqm,
+        'the house is not the one that was picked',
       );
       const owed = Object.values(runtime.state.agreements!.obligations).find(
         (one) => one.source.id === job && one.status === 'open',

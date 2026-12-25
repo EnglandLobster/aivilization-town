@@ -73,9 +73,22 @@ export function handlePermitApply(input: {
       heightM: input.heightM,
     },
     existing: permitsOf(input.projection),
+    used: w3PropertyStateOf(input.projection).construction?.usedPermits ?? {},
+    at: input.projection.clock.now,
   });
   if (!decision.accepted) return w3Refused(decision.reason);
-  return w3Accepted([{ type: 'DevelopmentPermitApplied', payload: { permit: decision.permit } }], {
+  const facts = [
+    ...(decision.replaces === undefined
+      ? []
+      : [
+          {
+            type: 'DevelopmentPermitDecided' as const,
+            payload: { permit: decision.replaces, at: input.projection.clock.now },
+          },
+        ]),
+    { type: 'DevelopmentPermitApplied' as const, payload: { permit: decision.permit } },
+  ];
+  return w3Accepted(facts, {
     permitId: input.permitId,
     status: 'applied',
   });

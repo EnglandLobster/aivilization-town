@@ -263,6 +263,17 @@ describe('public life', () => {
       const [, picked, sleeps, total] = /^(\S+?)「.*住 (\d+) 人.*总价 (\d+) 元/u.exec(first!) ?? [];
       expect(Number(sleeps)).toBeGreaterThanOrEqual(2);
       expect(Number(total)).toBeLessThanOrEqual(100_000);
+      // Whoever thinks better of it applies again; the first application is over then.
+      const earlier = runtime.invoke(resident!, {
+        name: 'build_on_land',
+        arguments: {
+          action: 'permit_apply',
+          parcel_id: selfServe.parcel_id,
+          house_type: 'eu-shop-home-2-v1',
+        },
+        requestId: 'prop-permit-first',
+      });
+      expect(earlier.ok, JSON.stringify(earlier)).toBe(true);
       const permitRes = runtime.invoke(resident!, {
         name: 'build_on_land',
         arguments: {
@@ -274,7 +285,7 @@ describe('public life', () => {
       });
       expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
       const permitId = Object.values(w3PropertyStateOf(runtime.state.world).permits ?? {}).find(
-        (p) => p.parcelId === selfServe.parcel_id && p.applicantId === resident,
+        (p) => p.parcelId === selfServe.parcel_id && p.status === 'applied',
       )?.permitId;
       expect(permitId).toBeDefined();
 

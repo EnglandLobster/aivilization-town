@@ -42,7 +42,12 @@ export type PermitApplication = {
 };
 
 export type PermitDecision =
-  | { readonly accepted: true; readonly permit: DevelopmentPermit }
+  | {
+      readonly accepted: true;
+      readonly permit: DevelopmentPermit;
+      /** The applicant's own earlier one for this parcel, which this takes the place of. */
+      readonly replaces?: DevelopmentPermit;
+    }
   | { readonly accepted: false; readonly reason: RefusalReason };
 
 const refuse = (reason: RefusalReason): PermitDecision => ({ accepted: false, reason });
@@ -87,16 +92,24 @@ export function decidePermitApplication(input: {
   readonly parcel: PermitParcelFacts;
   readonly application: PermitApplication;
   readonly existing: Readonly<Record<string, DevelopmentPermit>>;
+  /** The permits something is built on already. */
+  readonly used: Readonly<Record<string, unknown>>;
+  readonly at: number;
 }): PermitDecision {
   const { application, parcel } = input;
   if (!isName(application.permitId)) return refuse('permit:permitId');
   if (input.existing[application.permitId] !== undefined) return refuse('permit:duplicate-id');
-  const open = Object.values(input.existing).some(
+  const open = Object.values(input.existing).find(
     (permit) =>
       permit.parcelId === parcel.parcelId &&
       (permit.status === 'applied' || permit.status === 'granted'),
   );
-  if (open) return refuse(refusal('permit:parcel-has-open-permit'));
+  // Whoever thinks better of it before the first brick applies again.
+  if (
+    open !== undefined &&
+    (open.applicantId !== application.applicantId || input.used[open.permitId] !== undefined)
+  )
+    return refuse(refusal('permit:parcel-has-open-permit'));
   const violation = permitRuleViolation(input.terms, parcel, application);
   if (violation !== undefined) return refuse(violation);
   const permit: DevelopmentPermit = {
@@ -112,7 +125,13 @@ export function decidePermitApplication(input: {
     status: 'applied',
   };
   assertDevelopmentPermit(permit, input.terms);
-  return { accepted: true, permit };
+  return {
+    accepted: true,
+    permit,
+    ...(open === undefined
+      ? {}
+      : { replaces: { ...open, status: 'expired', decidedAt: input.at } }),
+  };
 }
 
 /**

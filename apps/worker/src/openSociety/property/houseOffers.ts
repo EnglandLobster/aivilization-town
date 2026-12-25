@@ -88,11 +88,17 @@ const rowText = (row: HouseTypeRow, cashYuan: number): string =>
     `${HANDS} 个熟手约 ${row.daysToBuild} 天盖好`,
   ].join('；');
 
+/** One type and whether its price is in this person's hands. */
+export const houseLine = (c: QueryContext, type: HouseType): string =>
+  rowText(houseTypeRows(c, [type])[0]!, cashOf(c));
+const cashOf = (c: QueryContext): number =>
+  Math.floor((c.state.world.agents[c.actorId]?.balance ?? 0) / 100);
+
 /** What there is for so many people and so much money, on this lot; and what stands in the way. */
 export function housesFor(c: QueryContext, wish: HouseWish): readonly string[] {
   const { people, budgetYuan, lot } = wish;
   const use = wish.use ?? 'home';
-  const cashYuan = Math.floor((c.state.world.agents[c.actorId]?.balance ?? 0) / 100);
+  const cashYuan = cashOf(c);
   const all = houseTypesOf(c.manifest.townDefinition).filter((type) => houseKind(type) === use);
   const fitting = lot === undefined ? all : all.filter((type) => houseFits(type, lot));
   const rows = houseTypeRows(c, fitting);

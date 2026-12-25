@@ -191,7 +191,10 @@ export function applyW3PropertyEvent(
         const before = permits[p.permit.permitId];
         if (type === 'DevelopmentPermitApplied' && before !== undefined)
           throw new Error(`permit-duplicate:${p.permit.permitId}`);
-        if (type === 'DevelopmentPermitDecided' && before?.status !== 'applied')
+        const pending =
+          before?.status === 'applied' ||
+          (before?.status === 'granted' && p.permit.status === 'expired');
+        if (type === 'DevelopmentPermitDecided' && !pending)
           throw new Error(`permit-not-pending:${p.permit.permitId}`);
         return { ...state, permits: { ...permits, [p.permit.permitId]: p.permit } };
       });

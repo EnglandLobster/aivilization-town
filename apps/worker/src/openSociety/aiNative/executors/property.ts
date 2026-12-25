@@ -16,7 +16,7 @@ import { tenanciesInForce } from '../../housing/residencePermit';
 import { bedTakenLines, homeRentedBy } from '../../newcomers/withoutHomeOrWork';
 import type { BuildingBegun } from '../../property/building';
 import { stallText } from '../../property/buildingLines';
-import { housesFor } from '../../property/houseOffers';
+import { houseLine, housesFor } from '../../property/houseOffers';
 import { houseTypeNamed } from '../../property/houseTypes';
 import { publishedParcel } from '../../property/parcels';
 import { readTime, yuanText } from '../../units/humanUnits';
@@ -222,7 +222,7 @@ export function execBuildOnLand(
       const named = houseTypeNamed(input.manifest.townDefinition, args.house_type!);
       return wrapResult(
         result,
-        `为地块 ${args.parcel_id} 申请开发许可：${named.ok ? `「${named.type.name}」${named.type.areaSqm}㎡` : args.house_type}`,
+        `为地块 ${args.parcel_id} 申请开发许可：${named.ok ? houseLine(input, named.type) : args.house_type}。开工前想换，再申请一次就行`,
         refusedFor(result, 'permit:parcel-not-held') === undefined
           ? undefined
           : `你没有地块「${args.parcel_id}」的使用权。${held.length > 0 ? `你名下的地块：${held.map((parcel) => parcel.id).join('、')}。` : '先用 build_on_land(action="land_grant", parcel_id="<地块ID>") 拿地，公地见 query_table(topic="property")。'}`,

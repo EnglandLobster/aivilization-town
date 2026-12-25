@@ -28,6 +28,7 @@ import {
 import {
   applyEnterpriseCommerceCash,
   applyEnterpriseDomainEvent,
+  firmInherited,
   hasProtectedEarnedLabor,
   isEnterpriseOperational,
   isStateOwnedEnterprise,
@@ -222,7 +223,8 @@ export function wagesLeftOwing(
  *    the estate cannot pay goes with the house it is pledged on, else it is written off as the
  *    creditor's recorded loss;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
- *    its cash and goods join the estate (any other enterprise is kept, and reported);
+ *    its cash and goods join the estate. One where people work goes on as it stands with the heirs
+ *    who can run it (`firmHeirIds`); with none it is kept, and reported;
  * 4. the rest passes to the heirs, else to the public, or leaves with whoever left.
  *
  * Money and goods are only moved; the totals and the money supply are asserted unchanged.
@@ -232,6 +234,10 @@ export function prepareResidentEstateSettlement(
     readonly residentId: string;
     /** household-registry-v1: present only when the town recorded the household policy. */
     readonly householdSuccession?: HouseholdEstateSuccession;
+    /** They were here for a while: the town holds their money until it is sent home. */
+    readonly settledAtHome?: boolean;
+    /** The heirs who are grown and live here. */
+    readonly firmHeirIds?: readonly string[];
   },
 ): readonly WorldEvent[] {
   const id = input.residentId;
@@ -251,7 +257,33 @@ export function prepareResidentEstateSettlement(
     events.push(e);
   };
   for (const event of wagesLeftOwing({ ...input, projection: w })) append(event);
-  const settled = settlementPayload(w, id, exit.populationEventId, input.householdSuccession);
+  const { firmHeirIds = [] } = input;
+  if (firmHeirIds.length > 0)
+    for (const firm of Object.values(w.enterprises).sort((a, b) =>
+      cmp(a.enterpriseId, b.enterpriseId),
+    )) {
+      if (firm.status === 'closed' || firm.ownerAgentId !== id || isStateOwnedEnterprise(firm))
+        continue;
+      if (enterpriseClosureBlocker(w, firm) === undefined) continue;
+      const { type, ...change } = firmInherited(firmHeirIds);
+      append(
+        createEventEnvelope({
+          id: `${input.requestId}:firm:${firm.enterpriseId}`,
+          simulationId: input.simulationId,
+          sequence: input.nextSequence + events.length,
+          occurredAt: w.clock.now,
+          type,
+          payload: { enterpriseId: firm.enterpriseId, ...change },
+        }),
+      );
+    }
+  const settled = settlementPayload(
+    w,
+    id,
+    exit.populationEventId,
+    input.householdSuccession,
+    input.settledAtHome,
+  );
   append(
     createEventEnvelope({
       id: `${input.requestId}:estate`,
@@ -291,6 +323,7 @@ function settlementPayload(
   id: string,
   populationEventId: string,
   householdSuccession?: HouseholdEstateSuccession,
+  settledAtHome = false,
 ): ResidentEstateSettledPayload {
   const at = w.clock.now;
   const exits = w.residentExits!;
@@ -576,7 +609,7 @@ function settlementPayload(
         });
       delete estateGoods[commodity];
     }
-  if (estateCash > 0 && householdSuccession) {
+  if (estateCash > 0 && householdSuccession && !settledAtHome) {
     const plan = planHouseholdEstateCash({
       total: estateCash,
       order: householdSuccession.order,
@@ -612,7 +645,12 @@ function settlementPayload(
       });
     estateCash = 0;
   } else if (estateCash > 0)
-    cash.push({ from: estate, to: { kind: 'treasury' }, amount: estateCash, reason: 'escheat' });
+    cash.push({
+      from: estate,
+      to: { kind: 'treasury' },
+      amount: estateCash,
+      reason: settledAtHome ? 'held-for-home' : 'escheat',
+    });
   // Goods nobody inherits.
   const townFirm = Object.keys(readStateOwnedState(w)?.enterprises ?? {})
     .sort(cmp)

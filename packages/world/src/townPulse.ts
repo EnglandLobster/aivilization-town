@@ -71,6 +71,7 @@ function describeTownPulseEvent(
 ): WorldTownPulseRecord | undefined {
   switch (event.type) {
     case 'AgentDied': {
+      if (event.payload.homeTown !== undefined) return undefined;
       const displayName = input.resolveAgentDisplayName(event.payload.agentId);
       return {
         sequence: event.sequence,
@@ -82,6 +83,7 @@ function describeTownPulseEvent(
       };
     }
     case 'AgentEmigrated': {
+      if (event.payload.homeTown !== undefined) return undefined;
       const displayName = input.resolveAgentDisplayName(event.payload.agentId);
       return {
         sequence: event.sequence,

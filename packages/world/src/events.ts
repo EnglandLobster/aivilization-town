@@ -1009,6 +1009,8 @@ export type AgentDiedPayload = {
   /** Present for lifecycle deaths; starvation can be enabled independently. */
   readonly lifespanDays?: number;
   readonly retired: boolean;
+  /** The town they had their home in, when not this one: it counts them among its dead. */
+  readonly homeTown?: string;
   readonly policyVersion: string;
   /** Explicit preservation facts; absent on all legacy population events. */
   readonly exitPreservation?: ResidentExitCapture;
@@ -1042,6 +1044,8 @@ export type AgentEmigratedPayload = {
   readonly wellbeing?: number;
   /** Age at departure in simulation days; present only with a lifecycle policy. */
   readonly ageDays?: number;
+  /** The town they had their home in, when not this one. */
+  readonly homeTown?: string;
   readonly policyVersion: string;
   /** Explicit preservation facts; absent on all legacy population events. */
   readonly exitPreservation?: ResidentExitCapture;

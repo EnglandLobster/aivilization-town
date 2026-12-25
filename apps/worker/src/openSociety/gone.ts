@@ -7,6 +7,7 @@
  * wake and reminders are over. A home their family goes on living in stays rented in their name. One set of effects for both, in the commit that takes them away.
  */
 import {
+  agreementPassed,
   agreementsWithoutFirm,
   agreementsWithoutParty,
   applyAgreementEvents,
@@ -18,14 +19,15 @@ import type { AgreementEvent } from '@aivilization/agreements';
 import { applyGroupEvent, groupsWithoutDeceased, type GroupEvent } from '@aivilization/information';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
+  affairsElsewhereOf,
   civNeighbours,
   enterprisePartyId,
-  isResidentPresent,
   livesInTown,
   readCivMigration,
   resolveAgentResidenceLocationId,
   serviceStateOf,
   townMailSentEvent,
+  visitorsHomeOf,
   type HouseholdEstateSuccession,
   type EarnedWageLeftOwingPayload,
   type WorldEvent,
@@ -100,7 +102,7 @@ function familyStaysAt(
   );
 }
 
-export function effectsOfGoing(input: {
+type Going = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly requestId: string;
@@ -109,10 +111,14 @@ export function effectsOfGoing(input: {
     readonly cause: NonNullable<ResidentRuntimeState['gone']>['cause'];
     /** Who comes into what was theirs, as into their house; nobody: the town. */
     readonly heirIds: readonly string[];
+    /** The towns to tell; absent: whom this town tells of its own accord. */
+    readonly tells?: readonly string[];
   }[];
   /** The world facts of their going, before these effects. */
   readonly worldEvents: readonly WorldEvent[];
-}): OpenSocietyEffects {
+};
+
+export function effectsOfGoing(input: Going): OpenSocietyEffects {
   const { state, manifest, requestId } = input;
   const at = state.world.clock.now;
   const gone = new Map(input.going.map(({ residentId, cause }) => [residentId, cause]));
@@ -150,6 +156,20 @@ export function effectsOfGoing(input: {
       }
     }
   }
+  // A firm they ran goes on with somebody else in charge: so do the contracts of its staff.
+  if (agreements !== undefined)
+    for (const event of input.worldEvents) {
+      if (event.type !== 'EnterprisePartnersChanged') continue;
+      const { enterpriseId, managerAgentId } = event.payload;
+      for (const { id, status, legs } of Object.values(agreements.agreements)) {
+        const job = legs.find((leg) => leg.kind === 'employ' && leg.enterpriseId === enterpriseId);
+        if (status !== 'accepted' || job?.kind !== 'employ' || !gone.has(job.from)) continue;
+        const to = { agreementId: id, staysId: job.to, toId: String(managerAgentId), at };
+        const contract = job.to === to.toId ? [] : agreementPassed(agreements, to);
+        agreements = applyAgreementEvents(agreements, contract);
+        agreementEvents.push(...contract);
+      }
+    }
   for (const { residentId: id, cause, heirIds } of input.going) {
     const left = groupsWithoutDeceased(groups, id);
     groups = left.reduce(applyGroupEvent, groups);
@@ -204,49 +224,12 @@ export function effectsOfGoing(input: {
         payload: { grantId, at },
       }),
     );
-  // The other towns that know them hear of it; whoever does not, forgets it.
-  const { federation, enabled } = readCivMigration(state.world) ?? {};
-  const told =
-    federation === undefined || enabled?.migration !== true
-      ? []
-      : [...gone]
-          .filter(
-            ([id, cause]) => cause !== 'lives-elsewhere' && isResidentPresent(state.world, id),
-          )
-          .flatMap(([personId, cause]) => {
-            const heirs = input.going
-              .find(({ residentId }) => residentId === personId)!
-              .heirIds.filter((id) => state.world.agents[id] !== undefined)
-              .map((id) => ({
-                ...introduced({ state, manifest }, id),
-                townId: livesInTown(state.world, id) ?? federation.townId,
-              }));
-            return civNeighbours(federation).map((toTown) => ({
-              personId,
-              cause,
-              ...(heirs.length === 0 ? {} : { heirs }),
-              toTown,
-            }));
-          })
-          .map(({ toTown, ...payload }, index) =>
-            townMailSentEvent({
-              projection: state.world,
-              federation,
-              simulationId: manifest.simulationId,
-              requestId: `${requestId}:gone`,
-              nextSequence:
-                state.worldSequence + input.worldEvents.length + rooms.length + index + 1,
-              kind: 'people.gone',
-              toTown,
-              payload,
-            }),
-          );
   const residents = [...gone].flatMap(([id, cause]): ResidentRuntimeState[] => {
     const resident = state.residents[id];
     return resident === undefined ? [] : [{ ...resident, gone: { at, cause } }];
   });
   const effects: OpenSocietyEffects = {
-    worldEvents: [...input.worldEvents, ...rooms, ...told],
+    worldEvents: [...input.worldEvents, ...rooms],
     residents,
     turns: residents.flatMap(({ activeTurnId }) => {
       const turn = activeTurnId === undefined ? undefined : state.turns[activeTurnId];
@@ -258,19 +241,60 @@ export function effectsOfGoing(input: {
     ...(groupEvents.length ? { groupEvents } : {}),
     ...(agreementEvents.length ? { agreementEvents } : {}),
   };
-  if (agreements === undefined) return effects;
-  return withSecurityReleases({
-    state,
-    manifest,
-    requestId,
-    before: input.going
-      .filter(({ cause }) => cause !== 'lives-elsewhere')
-      .reduce(
-        (before, { residentId }) =>
-          debtsPaidByEstate({ state, manifest, requestId, residentId, before }),
-        effects,
-      ),
-  });
+  const paid =
+    agreements === undefined
+      ? effects
+      : withSecurityReleases({
+          state,
+          manifest,
+          requestId,
+          before: input.going
+            .filter(({ cause }) => cause !== 'lives-elsewhere')
+            .reduce(
+              (before, { residentId }) =>
+                debtsPaidByEstate({ state, manifest, requestId, residentId, before }),
+              effects,
+            ),
+        });
+  return mergeStepEffects(paid, otherTownsTold(input, applyOpenSocietyEffects(state, paid)));
+}
+
+/** The other towns that know them hear that they are gone, after any money that goes there. */
+function otherTownsTold(input: Going, running: OpenSocietyState): OpenSocietyEffects {
+  const { state, manifest, requestId } = input;
+  const { federation, enabled } = readCivMigration(state.world) ?? {};
+  if (federation === undefined || enabled?.migration !== true) return {};
+  const letters = input.going
+    .filter(({ cause }) => cause !== 'lives-elsewhere')
+    .flatMap(({ residentId: personId, cause, heirIds, tells }) => {
+      const home = visitorsHomeOf(state.world, personId);
+      const heirs = heirIds
+        .filter((id) => state.world.agents[id] !== undefined)
+        .map((id) => ({
+          ...introduced({ state, manifest }, id),
+          townId: livesInTown(state.world, id) ?? federation.townId,
+        }));
+      // Whoever was only here for a while: their own town knows whom to tell.
+      return (tells ?? (home === undefined ? civNeighbours(federation) : [home])).map((toTown) => ({
+        toTown,
+        payload: { personId, cause, ...(heirs.length === 0 ? {} : { heirs }) },
+      }));
+    });
+  return letters.length === 0
+    ? {}
+    : {
+        worldEvents: letters.map((letter, index) =>
+          townMailSentEvent({
+            projection: running.world,
+            federation,
+            simulationId: manifest.simulationId,
+            requestId: `${requestId}:gone`,
+            nextSequence: running.worldSequence + index + 1,
+            kind: 'people.gone',
+            ...letter,
+          }),
+        ),
+      };
 }
 
 /** The pay a firm still owed somebody who is gone, as a debt of its own, due now. */
@@ -296,9 +320,12 @@ const wageOwed = (
 });
 
 /**
- * What somebody dead owed people, firms and the town is paid by whoever inherited their money, up to
- * what each came into (the bank was paid before them, in the settlement), the earliest due first.
- * What that does not cover is over.
+ * What somebody dead owed people, firms and the town, here and in other towns, is paid by whoever
+ * inherited their money, up to what each came into (the bank here was paid before them, in the
+ * settlement), the earliest due first. Money for another town goes there as theirs, and that town
+ * pays with it (`migration/mail.ts`). What all of it does not cover is over. Where they were only
+ * out for a while, what is left once the debts of that town are paid goes home, to the town that
+ * settles their estate.
  */
 function debtsPaidByEstate(input: {
   readonly state: OpenSocietyState;
@@ -318,26 +345,50 @@ function debtsPaidByEstate(input: {
         )
       : [],
   );
+  /** So much of a debt, from each heir as far as their share goes. */
+  const from = (cents: number) =>
+    inherited.flatMap((share) => {
+      const amountCents = Math.min(cents, share.left);
+      if (amountCents <= 0) return [];
+      share.left -= amountCents;
+      cents -= amountCents;
+      return [{ from: share.id, amountCents }];
+    });
   let effects = input.before;
   let running = applyOpenSocietyEffects(state, effects);
   const { obligations, openObligations } = running.agreements!;
-  const debts = openObligations
+  const here = openObligations
     .map((id) => obligations[id]!)
     .filter(({ debtorId }) => debtorId === residentId)
-    .sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'));
-  for (const debt of debts) {
-    let owed = debt.content.kind === 'money' ? debt.content.amountCents : 0;
-    let paid = 0;
-    const transfers = inherited.flatMap((share) => {
-      const amountCents = Math.min(owed, share.left);
-      if (amountCents <= 0) return [];
-      share.left -= amountCents;
-      owed -= amountCents;
-      paid += amountCents;
-      return share.id === debt.creditorId
-        ? []
-        : [{ from: share.id, to: debt.creditorId, amountCents }];
-    });
+    .map((debt) => ({ id: debt.id, dueAt: debt.dueAt, debt }));
+  const home = visitorsHomeOf(state.world, residentId);
+  const elsewhere =
+    home !== undefined
+      ? []
+      : affairsElsewhereOf(state.world, residentId).flatMap(({ townId, affair, moneySent }) =>
+          affair.kind === 'debt' && !moneySent
+            ? [{ id: affair.id, dueAt: affair.dueAt, townId, affair }]
+            : [],
+        );
+  const toSend = new Map<string, Map<string, number>>();
+  const send = (townId: string, payerId: string, cents: number) => {
+    const byPayer = toSend.get(townId) ?? new Map<string, number>();
+    toSend.set(townId, byPayer.set(payerId, (byPayer.get(payerId) ?? 0) + cents));
+  };
+  for (const one of [...here, ...elsewhere].sort(
+    (a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id, 'en'),
+  )) {
+    if ('affair' in one) {
+      const { amountCents, wholeCents = amountCents } = one.affair;
+      for (const part of from(wholeCents)) send(one.townId, part.from, part.amountCents);
+      continue;
+    }
+    const { debt } = one;
+    const parts = from(debt.content.kind === 'money' ? debt.content.amountCents : 0);
+    const paid = parts.reduce((sum, { amountCents }) => sum + amountCents, 0);
+    const transfers = parts
+      .filter((part) => part.from !== debt.creditorId)
+      .map((part) => ({ ...part, to: debt.creditorId }));
     const step: OpenSocietyEffects = {
       agreementEvents: debtClosedByEstate(running.agreements!, debt, paid, running.world.clock.now),
     };
@@ -356,5 +407,26 @@ function debtsPaidByEstate(input: {
     effects = mergeStepEffects(effects, settled);
     running = applyOpenSocietyEffects(running, settled);
   }
+  if (home !== undefined) for (const { id, left } of inherited) if (left > 0) send(home, id, left);
+  const { federation } = readCivMigration(state.world) ?? {};
+  for (const [toTown, byPayer] of toSend)
+    for (const [fromId, amountCents] of byPayer) {
+      const mail: OpenSocietyEffects = {
+        worldEvents: [
+          townMailSentEvent({
+            projection: running.world,
+            federation: federation!,
+            simulationId: manifest.simulationId,
+            requestId: `${requestId}:estate`,
+            nextSequence: running.worldSequence + 1,
+            kind: 'people.money',
+            toTown,
+            payload: { personId: residentId, amountCents, fromId },
+          }),
+        ],
+      };
+      effects = mergeStepEffects(effects, mail);
+      running = applyOpenSocietyEffects(running, mail);
+    }
   return effects;
 }

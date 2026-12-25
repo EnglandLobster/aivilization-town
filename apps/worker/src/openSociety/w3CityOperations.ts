@@ -19,6 +19,7 @@ import {
   leavingTownBlocker,
   planCrossDistrictRide,
   townDepartureEvents,
+  visitorsHomeOf,
 } from '@aivilization/world';
 import {
   envelopes,
@@ -136,12 +137,14 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
     return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
   const given = depositsBack(context);
   const without = applyOpenSocietyEffects(state, given);
+  const home = visitorsHomeOf(without.world, actorId);
   const worldEvents = townDepartureEvents({
     projection: without.world,
     simulationId: manifest.simulationId,
     requestId,
     nextSequence: without.worldSequence + 1,
     residentId: actorId,
+    ...(home === undefined ? {} : { homeTown: home }),
   });
   const settled = worldEvents.find((event) => event.type === 'ResidentEstateSettled');
   const taken = settled?.type === 'ResidentEstateSettled' ? settled.payload.takenOut : undefined;

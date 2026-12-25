@@ -1445,7 +1445,7 @@ function applyWorldEventUnobserved(
             deathsByCause: incrementMetric(
               projection.survivalOutcomes?.deathsByCause,
               event.payload.cause,
-              1,
+              event.payload.homeTown === undefined ? 1 : 0,
             ),
             emigrated: projection.survivalOutcomes?.emigrated ?? 0,
           },

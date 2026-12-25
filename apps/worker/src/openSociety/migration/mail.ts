@@ -3,13 +3,19 @@
  * has moved on, and then it is sent after them. Money for a debt here settles it at once, the way
  * they would settle it themselves.
  */
-import { refusalCodeOf, reasonOfError, type CivEnvelope } from '@aivilization/sim-core';
-import type { TownMailKind, TownMailPayload } from '@aivilization/society';
 import {
-  estateTitleFacts,
+  canonicalJsonDigest,
+  refusalCodeOf,
+  reasonOfError,
+  type CivEnvelope,
+} from '@aivilization/sim-core';
+import type { ResidentDeathCause, TownMailKind, TownMailPayload } from '@aivilization/society';
+import {
+  civNeighbours,
   heirsOfTitles,
   livesInTown,
   readCivMigration,
+  townDepartureEvents,
   townMailCameEvent,
   townMailDue,
   townMailSentEvent,
@@ -22,20 +28,15 @@ import { agreementRulesOf } from '../agreements/agreementPolicy';
 import {
   mergeStepEffects,
   performObligation,
-  propertyFacts,
   withSecurityReleases,
 } from '../agreements/settlement';
-import { effectsOfGoing } from '../gone';
+import { effectsOfDeaths, succeededBy } from '../deaths';
+import { effectsOfGoing, successionOf } from '../gone';
 import { activePartnershipsOf } from '../household/householdRegistry';
 import { deliveredMessages } from '../informationTools';
 import { applyOpenSocietyEffects } from '../state';
 import { townDefinitionOf } from '../townDefinition';
-import type {
-  OpenSocietyEffects,
-  OpenSocietyManifest,
-  OpenSocietyState,
-  ResidentRuntimeState,
-} from '../types';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { affairsHereOf, paidByOf, peopleKnownEffects } from './people';
 
 type Input = {
@@ -44,8 +45,6 @@ type Input = {
   readonly policies: WorldCommandPolicies;
   readonly envelope: CivEnvelope;
 };
-
-type GoneCause = NonNullable<ResidentRuntimeState['gone']>['cause'];
 
 /** Whether they have their home here and were only out for a while. */
 const wasHere = (state: OpenSocietyState, id: string) =>
@@ -141,46 +140,43 @@ export function receiveTownMail(
       break;
     }
     case 'people.gone': {
-      const gone = envelope.payload as TownMailPayload['people.gone'];
-      const { heirs = [] } = gone;
+      const { cause, heirs = [] } = envelope.payload as TownMailPayload['people.gone'];
       add(peopleKnownEffects(context(), heirs, federation.townId));
-      // A house of theirs here goes to the same people; what they were owed goes with it.
-      const succession = {
-        householdSuccession: {
-          order: ['partner' as const],
-          partnerIds: heirs.map(({ id }) => id),
-          kinIds: [],
-        },
-      };
-      add(
-        propertyFacts(
-          running,
-          manifest,
-          `${requestId}:title`,
-          estateTitleFacts({
-            projection: running.world,
-            residentId: personId,
-            populationEventId: envelope.envelopeId,
-            ...succession,
-          }),
-        ),
-      );
       const partnerships =
         running.households === undefined ? [] : activePartnershipsOf(running.households, personId);
+      const livedElsewhere = wasHere(state, personId)
+        ? undefined
+        : { town: movedTo ?? envelope.fromTown, heirIds: heirs.map(({ id }) => id) };
+      // The estate's own books take no envelope ID.
+      const goneId = `gone-elsewhere:${canonicalJsonDigest(envelope.envelopeId).slice(0, 24)}`;
+      // Where they lived tells the others; whoever wrote has heard.
+      const tells =
+        livedElsewhere === undefined
+          ? civNeighbours(federation).filter((town) => town !== envelope.fromTown)
+          : [];
       add(
-        effectsOfGoing({
-          state: running,
-          manifest,
-          requestId,
-          going: [
-            {
-              residentId: personId,
-              cause: gone.cause as GoneCause,
-              heirIds: heirsOfTitles({ projection: running.world, ...succession }).toIds,
-            },
-          ],
-          worldEvents: [],
-        }),
+        cause === 'left-town'
+          ? leftFromElsewhere({
+              ...input,
+              state: running,
+              requestId: goneId,
+              personId,
+              tells,
+              livedElsewhere,
+            })
+          : effectsOfDeaths({
+              state: running,
+              manifest,
+              definition: townDefinitionOf(manifest),
+              requestId: goneId,
+              exhaustionEnergyThreshold: 0,
+              dead: [personId],
+              elsewhere: {
+                cause: cause as ResidentDeathCause,
+                tells,
+                ...(livedElsewhere === undefined ? {} : { livedElsewhere }),
+              },
+            }).effects,
       );
       add({
         householdEvents: partnerships.map((one) => ({
@@ -192,6 +188,46 @@ export function receiveTownMail(
     }
   }
   return { effects };
+}
+
+/** Somebody left the county from another town: what they had here is closed, and the rest is theirs. */
+function leftFromElsewhere(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly requestId: string;
+  readonly personId: string;
+  readonly tells: readonly string[];
+  readonly livedElsewhere:
+    | { readonly town: string; readonly heirIds: readonly string[] }
+    | undefined;
+}): OpenSocietyEffects {
+  const { state, manifest, requestId, personId, tells, livedElsewhere } = input;
+  const succession =
+    livedElsewhere === undefined
+      ? successionOf(state, personId, [personId])
+      : { householdSuccession: succeededBy(livedElsewhere.heirIds) };
+  return effectsOfGoing({
+    state,
+    manifest,
+    requestId,
+    going: [
+      {
+        residentId: personId,
+        cause: 'left-town',
+        heirIds: heirsOfTitles({ projection: state.world, ...succession }).toIds,
+        tells,
+      },
+    ],
+    worldEvents: townDepartureEvents({
+      projection: state.world,
+      simulationId: manifest.simulationId,
+      requestId,
+      nextSequence: state.worldSequence + 1,
+      residentId: personId,
+      ...succession,
+      ...(livedElsewhere === undefined ? {} : { homeTown: livedElsewhere.town }),
+    }),
+  });
 }
 
 /** The debt here that money came for is paid now; what the bank takes daily stays in the purse. */

@@ -369,6 +369,7 @@ export function applyTownStatsWorldEvent(
       break;
     }
     case 'AgentDied': {
+      if (event.payload.homeTown !== undefined) break;
       deaths += 1;
       changed = true;
       break;

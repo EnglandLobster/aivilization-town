@@ -50,7 +50,7 @@ import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
-import { effectsOfGoing, successionOf } from './gone';
+import { effectsOfDeaths } from './deaths';
 import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomers/outsiders';
 import { nextVotingCount, votingStandings } from './newcomers/votingStandings';
 import { performAgreedAct } from './agreements/actPort';
@@ -3326,90 +3326,15 @@ export class OpenSocietyRuntime {
       return `${actorId}:${cause}`;
     });
     const requestId = `death-${at}:${digest(deathKeys).slice(0, 24)}`;
-    let running = this.state;
-    let effects: OpenSocietyEffects = {};
-    const add = (step: OpenSocietyEffects) => {
-      effects = mergeStepEffects(effects, step);
-      running = applyOpenSocietyEffects(running, step);
-    };
-    const estateEvents: WorldEvent[] = [];
-    const deaths: { residentId: string; cause: ResidentDeathCause }[] = [];
-    // One after the other: what one of them owed another is in the other's estate.
-    for (const actorId of due) {
-      const { cause, events: died } = prepareResidentDeath({
-        projection: running.world,
-        agentId: actorId,
-        exhaustionEnergyThreshold: threshold,
-        simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:${actorId}`,
-        nextSequence: running.worldSequence + 1,
-      });
-      const world = died.reduce(applyWorldEvent, running.world);
-      // All simultaneous deaths are one eligibility snapshot.
-      const succession = successionOf(this.state, actorId, due);
-      const estate = prepareResidentEstateSettlement({
-        projection: world,
-        residentId: actorId,
-        simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:${actorId}`,
-        nextSequence: running.worldSequence + died.length + 1,
-        ...succession,
-      });
-      estateEvents.push(...estate);
-      add(
-        effectsOfGoing({
-          state: running,
-          manifest: this.manifest,
-          requestId: `${requestId}:${actorId}`,
-          going: [
-            {
-              residentId: actorId,
-              cause,
-              heirIds: heirsOfTitles({ projection: world, ...succession }).toIds,
-            },
-          ],
-          worldEvents: [...died, ...estate],
-        }),
-      );
-      deaths.push({ residentId: actorId, cause });
-    }
-    const dead = new Set(due);
-    // A guardian who dies hands their wards over in the same instant, as a registered fact: to the
-    // family's next adult in the family's order, else to the town.
-    const guardianships = this.state.lifeCourse?.guardianships.records ?? {};
-    for (const wardId of Object.keys(guardianships).sort()) {
-      if (
-        dead.has(wardId) ||
-        this.state.world.agents[wardId] === undefined ||
-        !dead.has(guardianships[wardId]!.guardianId)
-      )
-        continue;
-      const next = guardianOfWard(this.state, this.townDefinition, wardId, dead);
-      if (next === undefined || next.recorded) continue;
-      add({
-        worldEvents: [
-          guardianshipEvent({
-            state: this.state,
-            manifest: this.manifest,
-            id: `${requestId}:guardianship:${wardId}`,
-            sequence: running.worldSequence + 1,
-            wardId,
-            guardianId: next.guardianId,
-            succeeds: guardianships[wardId]!.guardianId,
-          }),
-        ],
-      });
-    }
-    this.systemCommit(
-      'system',
+    const { effects, deaths } = effectsOfDeaths({
+      state: this.state,
+      manifest: this.manifest,
+      definition: this.townDefinition,
       requestId,
-      'system.death',
-      {
-        ...effects,
-        experiences: worldExperiences(this.state, estateEvents).filter((x) => !dead.has(x.ownerId)),
-      },
-      { at, deaths: deaths.map(({ residentId, cause }) => ({ residentId, cause })) },
-    );
+      exhaustionEnergyThreshold: threshold,
+      dead: due,
+    });
+    this.systemCommit('system', requestId, 'system.death', effects, { at, deaths });
   }
   /**
    * public-offices-v1: at an office boundary (a daily salary settlement or an election close), or

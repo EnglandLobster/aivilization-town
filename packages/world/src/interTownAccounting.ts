@@ -150,19 +150,24 @@ export function interTownArrival(journey: MigrationJourney): readonly Accounting
   ]);
 }
 
-type Remittance = { readonly personId: string; readonly amountCents: number };
+type Remittance = {
+  readonly personId: string;
+  readonly amountCents: number;
+  /** Out of whose purse, when they have none any more. */
+  readonly fromId?: string;
+};
 
 /** Money leaves the purse somebody has here for the one they have in another town. */
 export const interTownMoneyOut = (
   mailId: string,
-  { personId, amountCents }: Remittance,
+  { personId, amountCents, fromId = personId }: Remittance,
   toTown: string,
 ): readonly AccountingTransaction[] =>
   transfers([
     {
       transactionId: `${mailId}:out`,
       reason: REASON.carried,
-      from: economicAccount('agent', personId),
+      from: purseOf(fromId === 'public' ? undefined : { kind: 'agent', id: fromId }),
       to: neighbour(toTown),
       amount: amountCents,
     },

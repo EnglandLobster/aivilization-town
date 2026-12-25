@@ -4,7 +4,7 @@
  * cases and the bank.
  */
 import type { Obligation } from '@aivilization/agreements';
-import { dueInstallment } from '@aivilization/credit';
+import { dueInstallment, outstandingLoanDebt } from '@aivilization/credit';
 import type {
   AffairElsewhere,
   Expecting,
@@ -192,6 +192,7 @@ export function affairsHereOf(
         id: `loan:${loan.loanId}@${dueAt}`,
         withName: '镇银行',
         amountCents: Math.ceil(dueInstallment(loan, credit, dueAt).due),
+        wholeCents: Math.ceil(outstandingLoanDebt(loan)),
         dueAt,
       },
     ];

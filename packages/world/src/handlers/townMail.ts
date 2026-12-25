@@ -209,6 +209,10 @@ export function townMailDue(
   return events;
 }
 
+/** The town somebody lives in who is here only for a while. */
+export const visitorsHomeOf = (projection: WorldProjection, personId: string): string | undefined =>
+  readCivMigration(projection)?.sojourners[personId]?.homeTown;
+
 /** The debts elsewhere of somebody who lives here, and those of which the money is on its way. */
 export function affairsElsewhereOf(
   projection: WorldProjection,
@@ -230,10 +234,15 @@ export function affairsElsewhereOf(
     );
 }
 
-/** Whoever of these this town has no record of yet, and does not live here. */
+/** Whoever of these this town has no record of yet, and does not live here; nor died, as it knows. */
 export const strangersOf = (
   projection: WorldProjection,
   known: readonly KnownPerson[],
   townId: string,
 ): readonly KnownPerson[] =>
-  known.filter((one) => projection.agents[one.id] === undefined && one.townId !== townId);
+  known.filter(
+    (one) =>
+      projection.agents[one.id] === undefined &&
+      projection.residentExits?.records[one.id] === undefined &&
+      one.townId !== townId,
+  );

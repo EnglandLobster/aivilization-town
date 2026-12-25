@@ -230,6 +230,20 @@ export function partnerGone(
   };
 }
 
+/**
+ * Whoever held a firm alone is gone and people work there: it goes on as it stands, with its cash,
+ * goods, staff and debts, with these holders in equal shares; the first of them runs it.
+ */
+export function firmInherited(heirIds: readonly string[]): EnterprisePartnersChanged {
+  return {
+    type: 'EnterprisePartnersChanged',
+    shares: Object.fromEntries(heirIds.map((id) => [id, 1 / heirIds.length])),
+    managerAgentId: asAgentId(heirIds[0]!),
+    moves: [],
+    profitTaken: 0,
+  };
+}
+
 /** Rebuilds what the change says: who holds it, who runs it, what went in and out. */
 export function applyPartnersChanged(
   e: EnterpriseState,

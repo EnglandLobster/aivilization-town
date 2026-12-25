@@ -17,6 +17,7 @@ import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
 import { prepareResidentEstateSettlement, wagesLeftOwing } from '../residentEstate';
+import type { HouseholdEstateSuccession } from '../residentHouseholdSuccession';
 import { jobsLeftByGoing } from '../residentEmploymentDeparture';
 import { affairsEndedByGoing, prepareResidentGoing } from '../residentVitality';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
@@ -122,8 +123,11 @@ export function townDepartureEvents(input: {
   readonly requestId: string;
   readonly nextSequence: number;
   readonly residentId: string;
+  readonly homeTown?: string;
+  /** Who comes into a house of theirs: they can still have one where they are not. */
+  readonly householdSuccession?: HouseholdEstateSuccession;
 }): readonly WorldEvent[] {
-  const { projection, simulationId, requestId, nextSequence, residentId } = input;
+  const { projection, simulationId, requestId, nextSequence, residentId, homeTown } = input;
   const at = projection.clock.now;
   const going = prepareResidentGoing({
     projection,
@@ -142,6 +146,7 @@ export function townDepartureEvents(input: {
           agentId: asAgentId(residentId),
           cause: 'own-decision',
           emigratedAt: at,
+          ...(homeTown === undefined ? {} : { homeTown }),
           policyVersion: TOWN_DEPARTURE_VERSION,
           estate: {
             burnedCurrency: 0,
@@ -161,6 +166,9 @@ export function townDepartureEvents(input: {
       simulationId,
       requestId,
       nextSequence: nextSequence + going.events.length,
+      ...(input.householdSuccession === undefined
+        ? {}
+        : { householdSuccession: input.householdSuccession }),
     }),
   ];
 }

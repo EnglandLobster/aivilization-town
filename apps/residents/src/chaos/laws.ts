@@ -31,7 +31,7 @@ export const LAWS = {
   home: '住户进得了自己家',
   agreed: '都答应了的事，不因为一方不在场就办不成',
   out: '一直生效的约束，不靠对方点头也有办法了结',
-  sides: '有效的约定和欠账，两边都还在',
+  sides: '有效的约定和欠账两边都还在，钱、货、存款、贷款和店都有主',
   paid: '付了钱的东西拿得到，不然拿得回钱',
   goods: '有的东西卖得掉、买得到、用得上',
 } as const;
@@ -230,11 +230,13 @@ export const codeIn = (words: string): string =>
 export function withoutASide({
   world,
   agreements,
+  residents,
 }: State): readonly { readonly what: string; readonly id: string; readonly gone: string }[] {
   const isThere = (id: string) => {
     const firm = world.enterprises[id.replace(/^enterprise:/u, '')];
     return id === 'public' || isAlive(world, id) || (firm && firm.status !== 'closed');
   };
+  const { deposits = {}, loans = {} } = world.bank ?? {};
   return [
     ...Object.values(agreements?.agreements ?? {})
       .filter(({ status, counterpartyIds }) => status === 'accepted' && counterpartyIds.length < 2)
@@ -254,6 +256,22 @@ export function withoutASide({
     ...(agreements?.openCases ?? [])
       .map((id) => agreements!.cases[id]!)
       .map(({ id, filerId, respondentId }) => ({ what: '案子', id, on: [filerId, respondentId] })),
+    ...Object.values(world.agents)
+      .filter(({ balance, inventory }) => balance >= 1 || Object.keys(inventory).length > 0)
+      .map(({ agentId }) => ({ what: '钱包', id: agentId, on: [agentId] })),
+    ...Object.entries(deposits)
+      .filter(([, cents]) => cents >= 1)
+      .map(([id]) => ({ what: '存款', id, on: [id] })),
+    ...Object.values(loans)
+      .filter(({ status }) => status === 'active')
+      .map(({ loanId, borrowerAgentId }) => ({ what: '贷款', id: loanId, on: [borrowerAgentId] })),
+    ...Object.values(world.enterprises)
+      .filter(({ status, ownerAgentId }) => status === 'active' && residents[ownerAgentId])
+      .map(({ enterpriseId, ownerAgentId }) => ({
+        what: '店',
+        id: enterpriseId,
+        on: [ownerAgentId],
+      })),
   ].flatMap(({ what, id, on }) =>
     on.filter((one) => !isThere(one)).map((gone) => ({ what, id, gone })),
   );

@@ -28,6 +28,8 @@ export type AffairElsewhere =
       readonly withName: string;
       readonly amountCents: number;
       readonly dueAt: number;
+      /** Of a bank loan: all that is left of it, not the next day's payment. */
+      readonly wholeCents?: number;
       /** A judgment takes what there is; any other debt is paid whole or not at all. */
       readonly anyPart?: true;
       /** Past its grace: a fact by now, paid only when they decide to. */
@@ -64,6 +66,11 @@ export type TownMailPayload = {
     readonly amountCents: number;
     /** The debt in the town it goes to that it is meant for. */
     readonly affairId?: string;
+    /**
+     * They are dead: what they had with them goes to the town they lived in ("public": the town
+     * they died in held it), and an heir there pays what they owed elsewhere.
+     */
+    readonly fromId?: string;
     /** Who gave it to them there. */
     readonly paidBy?: readonly PaidBy[];
   };

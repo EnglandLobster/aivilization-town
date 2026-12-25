@@ -120,15 +120,20 @@ export function prepareResidentDeath(
     readonly agentId: string;
     /** The town's exhaustion threshold (sleep deprivation), for the cause. */
     readonly exhaustionEnergyThreshold: number;
+    /** What another town says they died of there: the body here is a record. */
+    readonly diedElsewhereOf?: ResidentDeathCause;
+    readonly homeTown?: string;
   },
 ): { readonly cause: ResidentDeathCause; readonly events: readonly WorldEvent[] } {
   const w = input.projection;
   const a = w.agents[input.agentId],
     policy = w.residentVitality?.policy;
-  if (!policy || !a || !residentBodyDead(a.physiology.health))
+  const elsewhere = input.diedElsewhereOf;
+  if (!policy || !a || (elsewhere === undefined && !residentBodyDead(a.physiology.health)))
     throw Error('resident-not-due-to-die');
   const at = w.clock.now;
-  const cause = a.deathCause ?? residentDeathCause(a.physiology, input.exhaustionEnergyThreshold);
+  const cause =
+    elsewhere ?? a.deathCause ?? residentDeathCause(a.physiology, input.exhaustionEnergyThreshold);
   const going = prepareResidentGoing({
     ...input,
     departure: (sequence) =>
@@ -145,6 +150,7 @@ export function prepareResidentDeath(
           // Ageing is not modelled; this is the time since the body entered the world.
           ageDays: (at - resolveAgentAgeAnchorMs(a)) / 86_400_000,
           retired: false,
+          ...(input.homeTown === undefined ? {} : { homeTown: input.homeTown }),
           policyVersion: policy.version,
           estate: {
             burnedCurrency: 0,

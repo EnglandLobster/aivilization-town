@@ -84,6 +84,8 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly cents: number;
       readonly goods?: Readonly<Record<string, number>>;
     }
+  /** A firm of somebody who died is theirs, or theirs and others', and goes on as it stood. */
+  | { readonly kind: 'firm-inherited'; readonly firmName: string; readonly runs: boolean }
   /** A dealing with a neighbour town came through, or came back. */
   | {
       readonly kind: 'with-town';
@@ -131,6 +133,8 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly cents: number;
       /** Whom it pays there; absent: it came. */
       readonly paidTo?: string;
+      /** It pays there what somebody owed whose heir they are. */
+      readonly ofTheDead?: true;
       readonly paidBy?: readonly PaidBy[];
     }
 );
@@ -347,13 +351,26 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             result: fromFirm(event.payload.enterpriseId, 'closed', balance, inventory),
           }),
         );
-      case 'EnterprisePartnersChanged':
+      case 'EnterprisePartnersChanged': {
+        const { enterpriseId, shares, managerAgentId, moves, signedBy } = event.payload;
+        const firmName = state.world.enterprises[enterpriseId]?.name ?? enterpriseId;
+        if (signedBy === undefined && moves.length === 0)
+          return Object.keys(shares).map((residentId) => ({
+            residentId,
+            result: {
+              ...of,
+              kind: 'firm-inherited',
+              firmName,
+              runs: residentId === String(managerAgentId),
+            },
+          }));
         return event.payload.moves
           .filter(({ takenOut }) => takenOut > 0)
           .map(({ agentId, takenOut, goodsOut }) => ({
             residentId: agentId,
             result: fromFirm(event.payload.enterpriseId, 'partners', takenOut, goodsOut),
           }));
+      }
       case 'InterTownOrderArrived':
         return withTown(state, orderOf(event.payload.orderId), 'buyer', { ...of, came: 'goods' });
       case 'InterTownOrderSent':
@@ -382,8 +399,23 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       }
       case 'TownMailSent': {
         const { envelope, settles } = event.payload;
-        if (settles === undefined) return [];
+        if (envelope.kind !== 'people.money') return [];
         const mail = envelope.payload as TownMailPayload['people.money'];
+        const { fromId } = mail;
+        if (fromId !== undefined && fromId !== 'public')
+          return [
+            {
+              residentId: fromId,
+              result: {
+                ...of,
+                kind: 'purse-elsewhere',
+                town: civTownText(state.world, envelope.toTown),
+                cents: mail.amountCents,
+                ofTheDead: true,
+              },
+            },
+          ];
+        if (settles === undefined) return [];
         const debt = affairsElsewhereOf(state.world, mail.personId).find(
           ({ affair, townId }) => townId === envelope.toTown && affair.id === mail.affairId,
         )?.affair;
@@ -691,8 +723,12 @@ export function resultText(
       };
       return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
     }
+    case 'firm-inherited':
+      return `${when} 「${result.firmName}」的老板去世，店传给了你${result.runs ? '，由你来管' : '一份'}，雇的人和账都照旧`;
     case 'purse-elsewhere': {
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
+      if (result.ofTheDead)
+        return `${when} 从你继承的钱里汇了 ${money}去${result.town}，还去世的人在那边欠的账`;
       if (result.paidTo !== undefined)
         return `${when} 从你手里汇了 ${money}去${result.town}，还你欠 ${result.paidTo} 的钱`;
       const from = (result.paidBy ?? []).map(

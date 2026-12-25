@@ -11,9 +11,11 @@ import {
   parseEnterprisePartyId,
   readInterTownTradeState,
   type RecipeMakingEndedPayload,
+  type WorldEvent,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
 import { landlordAccountOf } from './housing/residencePermit';
+import { accountingTransactions } from './moneyTrace';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
 import { labelOfGood } from './industry/goodNames';
 import { makingEndText } from './industry/ownRecipes';
@@ -48,6 +50,13 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
   | {
       readonly kind: 'spoiled';
       readonly goods: Readonly<Record<string, { readonly before: number; readonly left: number }>>;
+    }
+  /** The body helped itself when hungry: of what it had, or of what it went and bought. */
+  | {
+      readonly kind: 'ate';
+      readonly since: number;
+      readonly goods: Readonly<Record<string, number>>;
+      readonly cents: number;
     }
   /** Somebody of the family ate at home of what is theirs, or cooked with it. */
   | {
@@ -163,6 +172,14 @@ function withTown(
   ];
 }
 
+/** What somebody paid at a counter in these events. */
+const spentBy = (events: readonly WorldEvent[], residentId: string): number =>
+  events
+    .filter(({ type }) => type === 'ResidentCommerceCommitted')
+    .flatMap((event) => accountingTransactions(event.payload).flatMap(({ entries }) => entries))
+    .filter(({ account, amount }) => amount < 0 && account.accountId === `agent:${residentId}`)
+    .reduce((sum, { amount }) => sum - amount, 0);
+
 function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const events = commit.worldEvents ?? [];
   const orderOf = (id: string) => readInterTownTradeState(state.world)?.orders[id];
@@ -191,9 +208,27 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         ];
       case 'InventoryChanged': {
         const { agentId, eatenById, itemName, delta } = event.payload;
+        const eaterId = eatenById ?? agentId;
+        const meal: readonly Told[] =
+          commit.capability === 'body.daily-meal' && event.payload.reason === 'eat'
+            ? [
+                {
+                  residentId: eaterId,
+                  result: {
+                    ...of,
+                    id: `${event.id}:ate`,
+                    kind: 'ate',
+                    since: of.at,
+                    goods: { [itemName]: -delta },
+                    cents: spentBy(events, eaterId),
+                  },
+                },
+              ]
+            : [];
         return eatenById === undefined
-          ? []
+          ? meal
           : [
+              ...meal,
               {
                 residentId: agentId,
                 result: {
@@ -503,6 +538,23 @@ function withResult(
   reading: readonly string[],
   result: ToldResult,
 ): readonly ToldResult[] {
+  if (result.kind === 'ate') {
+    // One line for all the meals since they last read.
+    const index = waiting.findIndex((one) => one.kind === 'ate' && !reading.includes(one.id));
+    const before = waiting[index];
+    if (before?.kind !== 'ate') return [...waiting, result];
+    const goods: Record<string, number> = { ...before.goods };
+    for (const [good, quantity] of Object.entries(result.goods))
+      goods[good] = (goods[good] ?? 0) + quantity;
+    const sum = {
+      ...result,
+      id: before.id,
+      since: before.since,
+      goods,
+      cents: before.cents + result.cents,
+    };
+    return waiting.map((one, at) => (at === index ? sum : one));
+  }
   if (result.kind !== 'paid') return [...waiting, result];
   const firmOf = (one: PaidTogether) =>
     one.payments.map(({ from }) => from).find((id) => parseEnterprisePartyId(id) !== undefined);
@@ -670,6 +722,19 @@ export function resultText(
           ? `没有人当选${votes === '' ? '，没人报名' : `（${votes}）`}，再选一次，${formatTownClock(count.electionClosesAt, dayMs).label} 截止`
           : `${who(won)}当选（${votes}）${seatsAt > count.at ? `，${formatTownClock(seatsAt, dayMs).label} 上任` : '，已经上任'}；表上 ${formatTownClock(count.electionClosesAt, dayMs).label} 截止的是下一届的选举，不是这次重来`
       }`;
+    }
+    case 'ate': {
+      const what = Object.entries(result.goods)
+        .map(
+          ([good, quantity]) =>
+            `${labelOfGood(state.world, good)} ×${Math.round(quantity * 100) / 100}`,
+        )
+        .join('、');
+      const at =
+        result.since === result.at
+          ? when
+          : `${formatTownClock(result.since, dayMs).label} 到 ${when}`;
+      return `${at} 饿了，身体自己吃了：${what}${result.cents > 0 ? `，其中现买的花了 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元` : ''}。要留着的吃食挂上去卖或交给别人，就不会被吃掉`;
     }
     case 'spoiled': {
       const units = (quantity: number) => Math.round(quantity * 100) / 100;

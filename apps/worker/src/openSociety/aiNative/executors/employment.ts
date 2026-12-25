@@ -185,7 +185,7 @@ function hire(
     return aiErr(
       'already-on-the-staff',
       `${person.name} 已经是「${firm.name}」的人，这里只能跟本人改上班的钟点。`,
-      '只填 employee_id、work_from 和 work_until。',
+      `改钟点只填 employee_id、work_from 和 work_until。改工钱要重新签：先 job_employment(action="layoff", employee_id="${person.id}")，再 job_employment(action="hire", employee_id="${person.id}", daily_wage_yuan=<新日薪>)，本人答应才算；先跟本人说好再办。`,
     );
   const text = args.text ?? `以后 ${args.work_from} 到 ${args.work_until} 上班`;
   return offerAndTell(input, call, [person], text, () =>

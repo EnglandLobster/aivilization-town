@@ -26,6 +26,9 @@ export type HomeFood = {
   readonly recovery: number;
 };
 
+/** Satiety below which what is left in the pot is nothing to call somebody to the table for. */
+const A_BITE = 3;
+
 type HomeGood = Pick<HomeFood, 'holderId' | 'commodity' | 'quantity'>;
 
 /** What the family has at the home somebody is in now, not laid out for sale; theirs is not in it. */
@@ -56,7 +59,7 @@ export function goodsOfTheHome(state: OpenSocietyState, actorId: string): readon
     });
 }
 
-/** The food in it, whole portions, the most filling first. */
+/** The food in it, whole portions or what is left of one, the most filling first. */
 export function foodOfTheHome({ state, policies }: Table, actorId: string): readonly HomeFood[] {
   return goodsOfTheHome(state, actorId)
     .flatMap(({ holderId, commodity, quantity: held }) => {
@@ -67,8 +70,8 @@ export function foodOfTheHome({ state, policies }: Table, actorId: string): read
           commodity,
           policies.useSpace,
         ) ?? 0;
-      const quantity = Math.floor(held);
-      return quantity >= 1 && recovery > 0 ? [{ holderId, commodity, quantity, recovery }] : [];
+      const quantity = held >= 1 ? Math.floor(held) : Math.floor(held * 100) / 100;
+      return quantity * recovery >= A_BITE ? [{ holderId, commodity, quantity, recovery }] : [];
     })
     .sort(
       (a, b) =>

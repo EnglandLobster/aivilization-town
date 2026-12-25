@@ -294,7 +294,14 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   if (isMedicineTarget(commodityName)) {
     return executeConsume(input, call, commodityName, quantity, agent);
   }
-  const eatQty = resolveEatOrConsumeQuantity(myInv[commodityName] ?? 0, quantity, true);
+  const atTheTable = foodOfTheHome(input, input.actorId).find(
+    (one) => one.commodity === commodityName,
+  );
+  const eatQty = resolveEatOrConsumeQuantity(
+    (myInv[commodityName] ?? 0) > 0 ? myInv[commodityName]! : (atTheTable?.quantity ?? 0),
+    quantity,
+    true,
+  );
   const family = mealFromFamily(input, input.actorId, commodityName, eatQty);
   if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
     return aiErr(

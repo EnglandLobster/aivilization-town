@@ -20,7 +20,7 @@ const wave = (x: number, z: number) =>
 
 /** Hills rise where nothing was built, streets and fields lie on the level. */
 export function relief(plan: TownPlan) {
-  const rural = plan.streets.filter((s) => s.kind === 'rural').flatMap((s) => s.line.points);
+  const rural = plan.streets.flatMap((s) => s.line.points);
   if (plan.rail) rural.push(...plan.rail.line.points);
   const water = plan.river?.line.points ?? [];
   const cache = new Map<string, number>();
@@ -366,7 +366,7 @@ export function groundwork(plan: TownPlan) {
     roads = new Strips();
   const code = (s: Street) =>
     [
-      kinds.indexOf(s.kind),
+      s.kind === 'avenue' ? 0 : kinds.indexOf(s.kind),
       // An alley or a country road meets the street without a crossing of its own.
       plan.junctions.get(s.from)!.arms.length > 2 ? s.clear[0] : 0,
       plan.junctions.get(s.to)!.arms.length > 2 ? s.clear[1] : 0,

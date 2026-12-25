@@ -1,5 +1,5 @@
 import type { AtlasJourney, AtlasMap, AtlasSite, TownAtlas } from '@aivilization/observability';
-import { profile, type Lot, type StreetKind, type TownPlan } from './plan';
+import { driving, profile, type Lot, type StreetKind, type TownPlan } from './plan';
 import { Line, seed, type P } from './shape';
 
 /** An address of the record on its lot. */
@@ -98,8 +98,14 @@ export function journeysOf(plan: TownPlan, map: AtlasMap) {
     return found;
   }
   const aside = (kind: StreetKind, ride: boolean) => {
-    const { road, walk, parking } = profile[kind];
-    return ride ? (road / 2 - parking) / 2 : road / 2 + (walk ? walk / 2 : 0.9);
+    const { road, walk } = profile[kind];
+    return ride ? driving(kind) : road / 2 + (walk ? walk / 2 : 0.9);
+  };
+  /** What a road of the record has become in this town. */
+  const drawn = (kind: StreetKind, a: { x: number; y: number }, b: { x: number; y: number }) => {
+    if (kind === 'rural') return kind;
+    const middle = plan.at((a.x + b.x) / 2, (a.y + b.y) / 2);
+    return plan.streets.find((s) => s.line.nearest(middle).distance < 0.8)?.kind ?? kind;
   };
   const lotOf = (location: string) => plan.places.get(location);
   /** From a door along its street to the node the record knows the address by. */
@@ -125,13 +131,14 @@ export function journeysOf(plan: TownPlan, map: AtlasMap) {
       for (let k = 1; k < leg.length; k++) {
         const a = nodes.get(leg[k - 1]!.id)!,
           b = nodes.get(leg[k]!.id)!;
+        const kind = drawn(leg[k]!.kind, a, b);
         const p = plan.at(a.x, a.y),
           q = plan.at(b.x, b.y);
         const n = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / 4));
         for (let t = centre.length ? 1 : 0; t <= n; t++)
           centre.push({
             ...plan.at(a.x + ((b.x - a.x) * t) / n, a.y + ((b.y - a.y) * t) / n),
-            kind: leg[k]!.kind,
+            kind,
           });
       }
     }

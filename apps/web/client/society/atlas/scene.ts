@@ -289,10 +289,14 @@ export function winterScene(
 
   function whole() {
     if (!stage || !plan) return;
+    // All of the town's streets, both banks of the river where both are built.
+    const built = plan.streets.filter((s) => s.kind !== 'rural').flatMap((s) => s.line.points);
+    const [xs, zs] = [built.map((p) => p.x), built.map((p) => p.z)];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     Object.assign(goal, {
-      x: 0,
-      z: plan.core.d * 0.05,
-      distance: stage.fit(plan.core.w * 1.12, plan.core.d * 1.5),
+      x: (x0 + x1) / 2,
+      z: (z0 + z1) / 2 + (z1 - z0) * 0.03,
+      distance: stage.fit((x1 - x0) * 1.12, (z1 - z0) * 1.4),
     });
     turn = Math.round(turn / 4) * 4;
   }

@@ -68,6 +68,8 @@ export class Lens {
     blur: { value: 0 },
     /** 1 leaves colours as they are; strong ones give way first. */
     vivid: { value: 1 },
+    /** The light of the place, day and night. */
+    air: { value: new Vector3(1, 1, 1) },
     cool: { value: new Vector3(1, 1, 1) },
     time: { value: 0 },
   };
@@ -76,13 +78,13 @@ export class Lens {
     depthTest: false,
     depthWrite: false,
     vertexShader,
-    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float vivid; uniform vec3 cool; uniform float time; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D map; uniform sampler2D bloom; uniform sampler2D soft; uniform float exposure; uniform float strength; uniform float focus; uniform float blur; uniform float vivid; uniform vec3 cool; uniform vec3 air; uniform float time; varying vec2 vUv;
       vec3 film(vec3 x){ x *= 0.72; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
       void main(){
         float away = smoothstep(0.2, 0.62, abs(vUv.y - focus)) * blur;
         vec3 c = mix(texture2D(map, vUv).rgb, texture2D(soft, vUv).rgb, away);
         c += max(vec3(0.0), texture2D(bloom, vUv).rgb - 0.1) * strength;
-        c *= exposure;
+        c *= exposure * air;
         float grey = dot(c, vec3(0.25, 0.6, 0.15));
         c = mix(c * cool, c, smoothstep(0.05, 0.85, grey));
         c = film(c);

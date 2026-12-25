@@ -1,6 +1,6 @@
 import { Color, type BufferGeometry } from 'three';
 import type { Lamp } from './light';
-import { profile, type TownPlan } from './plan';
+import { isMain, profile, type TownPlan } from './plan';
 import { Sculpt } from './sculpt';
 import { mix, stream, within, type Box, type P } from './shape';
 
@@ -208,7 +208,7 @@ export function furnish(
   const glow: [number, number, number] = [1.5, 0.78, 0.3];
   for (const street of plan.streets) {
     const { road, walk } = profile[street.kind];
-    const every = street.kind === 'street' ? 19 : street.kind === 'rural' ? 46 : 25;
+    const every = isMain(street.kind) ? 19 : street.kind === 'rural' ? 46 : 25;
     let side = 1;
     const [c0, c1] = street.clear;
     for (let s = c0 + 5; s < street.line.length - c1 - 3; s += every / 2) {
@@ -217,12 +217,12 @@ export function furnish(
       const p = street.line.sample(s, off);
       if (plan.river && plan.river.line.nearest(p).distance < plan.river.width / 2 + 4) continue;
       const along = Math.atan2(p.tx, p.tz);
-      put(street.kind === 'street' ? 'lamp_double' : 'lamp_classic', {
+      put(isMain(street.kind) ? 'lamp_double' : 'lamp_classic', {
         x: p.x,
         z: p.z,
         angle: along + Math.PI / 2,
       });
-      spill.push({ x: p.x, z: p.z, r: street.kind === 'street' ? 13.5 : 11.5, color: glow });
+      spill.push({ x: p.x, z: p.z, r: isMain(street.kind) ? 13.5 : 11.5, color: glow });
       if (walk > 3 && rand() < 0.6) {
         const q = street.line.sample(s + every / 4, off * 1.01);
         bare.push({ x: q.x, z: q.z, angle: rand() * 6, size: 1.35 + rand() * 0.5 });
@@ -243,7 +243,7 @@ export function furnish(
         put('manhole', { x: q.x, y: 0.015, z: q.z, angle: along });
       }
     }
-    if (street.kind === 'street')
+    if (isMain(street.kind))
       for (let s = c0 + 14; s < street.line.length - c1 - 10; s += 27) {
         const p = street.line.sample(s);
         const w = Math.round(road + walk * 2);
@@ -253,6 +253,19 @@ export function furnish(
         ]);
         spill.push({ x: p.x, z: p.z, r: 11, color: [0.9, 0.42, 0.16] });
       }
+  }
+  for (const street of plan.streets) {
+    if (!profile[street.kind].median) continue;
+    for (let t = street.clear[0] + 11; t < street.line.length - street.clear[1] - 9; t += 8) {
+      const p = street.line.sample(t);
+      const turned = Math.atan2(p.tx, p.tz);
+      const k = Math.round(t / 8) % 3;
+      if (k === 0) {
+        put('lamp_double', { x: p.x, y: 0.3, z: p.z, angle: turned });
+        spill.push({ x: p.x, z: p.z, r: 13, color: glow });
+      } else if (k === 1) bare.push({ x: p.x, y: 0.3, z: p.z, angle: turned, size: 1.7 });
+      else trees[0]!.push({ x: p.x, y: 0.3, z: p.z, angle: turned, size: 6.5 });
+    }
   }
   const parked: Stand[][] = [[], [], []];
   for (const street of plan.streets) {
@@ -266,7 +279,7 @@ export function furnish(
         s + 5.6 < street.line.length - c1 - 6;
         s += 5.6
       ) {
-        if (rand() > (street.kind === 'street' ? 0.72 : 0.5)) continue;
+        if (rand() > (isMain(street.kind) ? 0.72 : 0.5)) continue;
         const p = street.line.sample(
           s + 2.8 + (rand() - 0.5) * 0.5,
           side * (road / 2 - parking / 2),
@@ -308,7 +321,7 @@ export function furnish(
   for (const j of plan.junctions.values()) {
     if (j.arms.some((a) => profile[a.street.kind].walk))
       spill.push({ x: j.x, z: j.z, r: 13, color: [0.85, 0.46, 0.2] });
-    const signals = j.arms.length >= 4 && j.arms.some((a) => a.street.kind === 'street');
+    const signals = j.arms.length >= 4 && j.arms.some((a) => isMain(a.street.kind));
     j.arms.forEach((arm, i) => {
       const { road, walk } = profile[arm.street.kind];
       if (!walk || arm.street.clear[arm.end] < 1) return;
@@ -522,6 +535,19 @@ export function landwork(plan: TownPlan): BufferGeometry {
         s.lathe(earth, x, 0, z, r, r * 0.12, r * 0.85, 9);
         s.lathe(snow, x, r * 0.42, z, r * 0.6, r * 0.14, r * 0.47, 9, {}, 0.2);
       }
+    }
+  }
+  // The planted strip of an avenue, open where another street crosses.
+  for (const street of plan.streets) {
+    const { median } = profile[street.kind];
+    if (!median) continue;
+    const from = street.clear[0] + 7,
+      to = street.line.length - street.clear[1] - 7;
+    for (let t = from; t < to; t += 2) {
+      const p = street.line.sample(t + 1);
+      s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
+      s.box('#8f8f92', 0, 0, 0, median, 0.22, 2.04);
+      s.box('#e9eff8', 0, 0.22, 0, median - 0.6, 0.12, 2.04);
     }
   }
   if (plan.park) {

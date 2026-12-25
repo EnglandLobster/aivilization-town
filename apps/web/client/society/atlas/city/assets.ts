@@ -402,13 +402,22 @@ export function house(name: string): Promise<House | undefined> {
 }
 async function detail(dir: string) {
   surfaces ??= stack();
-  const [{ known, material }, model] = await Promise.all([
+  const [{ known, material }, model, snow] = await Promise.all([
     surfaces,
     loader.loadAsync(`${root}${dir}/near.glb`),
+    // The model's own snow lies in steps; this is the same snow with soft edges.
+    loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined),
   ]);
   const all = primitives(model.scene);
   const sign = all.find(({ mesh }) => mesh.name === 'sign' || mesh.parent?.name === 'sign');
-  const body = all.filter((one) => one !== sign && one.material.name !== 'glass');
+  const stepped = ({ mesh, material: { name } }: Primitive) =>
+    snow &&
+    name === 'snow' &&
+    !/^Proto_/u.test(mesh.name) &&
+    !/^Proto_/u.test(mesh.parent?.name ?? '');
+  const body = all.filter((one) => one !== sign && one.material.name !== 'glass' && !stepped(one));
   const parts: Part[] = [{ geometry: paint(body, none, true, known), material }];
+  if (snow)
+    parts.push({ geometry: paint(primitives(snow.scene), none, false), material: paintwork });
   return { parts, sign: sign && joined([sign]) };
 }

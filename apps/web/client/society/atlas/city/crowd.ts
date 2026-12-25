@@ -1,6 +1,6 @@
 import { Color } from 'three';
 import type { Troupe } from './figures';
-import { profile, type Lot, type Street, type TownPlan } from './plan';
+import { isMain, liveliness, profile, type Lot, type Street, type TownPlan } from './plan';
 import { smooth, stream, within, type P } from './shape';
 import type { View } from './stock';
 import { bustle } from './traffic';
@@ -78,7 +78,7 @@ export class Crowd {
       const near = Math.exp(-(((mid.x - centre.x) ** 2 + (mid.z - centre.z) ** 2) / 190 ** 2));
       this.streets.push({
         street,
-        weight: street.line.length * (0.18 + near) * (street.kind === 'street' ? 1.7 : 1),
+        weight: street.line.length * (0.18 + near) * (isMain(street.kind) ? 1.9 : 1),
       });
     }
     for (const lot of plan.lots) {
@@ -210,7 +210,9 @@ export class Crowd {
   /** `fair`: the record says today is a market day. */
   step(dt: number, hour: number, fair: boolean) {
     const busy = bustle(hour);
-    this.count = Math.round(60 + 940 * Math.min(1, busy * 1.15));
+    this.count = Math.round(
+      1000 * Math.min(1, liveliness(this.plan.streets) * (0.06 + 0.94 * Math.min(1, busy * 1.15))),
+    );
     for (let i = 0; i < this.count; i++) {
       const w = this.walkers[i]!;
       if (w.rest > 0) {

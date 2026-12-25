@@ -489,6 +489,7 @@ export class Stage {
     look.exposure.value = 1.18 - day * 0.26;
     look.strength.value = 0.1 + lamps * 0.3;
     look.cool.value.set(1 - lamps * 0.08, 1 - lamps * 0.01, 1 + lamps * 0.06);
+    look.air.value.set(...this.plan.character.air);
     look.vivid.value = 1.12 - day * 0.2;
     look.focus.value = 1 - this.aim.y;
     look.blur.value = 0.85 * smooth(420, 110, this.distance);

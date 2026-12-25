@@ -1,7 +1,7 @@
 import { Color, type BufferGeometry } from 'three';
 import { lies, type Lamp } from './light';
 import { themes } from './theme';
-import { isMain, openWater, waterline, profile, type TownPlan } from './plan';
+import { crossings, isMain, openWater, waterline, profile, type TownPlan } from './plan';
 import { Sculpt } from './sculpt';
 import { mix, stream, within, type Box, type Line, type P } from './shape';
 
@@ -11,6 +11,8 @@ export type Stand = P & {
   readonly angle: number;
   readonly size?: number;
   readonly dye?: readonly [number, number, number];
+  /** Wider, taller or longer than it was made. */
+  readonly stretch?: readonly [number, number, number];
   /** Tilts with the slope, as a car does. */
   readonly leans?: boolean;
 };
@@ -65,19 +67,6 @@ export function bareTree(): BufferGeometry {
   s.box('#6e6a66', 0, 0, 0, 1.2, 0.18, 1.2);
   return s.build();
 }
-export function lampPost(): BufferGeometry {
-  const s = new Sculpt();
-  const iron = '#232b33';
-  s.lathe(iron, 0, 0, 0, 0.2, 0.12, 0.7, 8);
-  s.lathe(iron, 0, 0.7, 0, 0.07, 0.055, 3.3, 6);
-  s.box(iron, 0, 3.55, 0, 0.9, 0.07, 0.07);
-  s.lathe('#ffd894', 0, 4, 0, 0.17, 0.25, 0.46, 6, { glow: 1 });
-  s.lathe(iron, 0, 4.46, 0, 0.32, 0.05, 0.24, 6);
-  s.lathe(snow, 0, 4.58, 0, 0.27, 0.02, 0.2, 6);
-  s.lathe('#24603f', 0, 3, 0, 0.27, 0.27, 0.14, 8);
-  s.box('#b3262e', 0, 2.8, 0.12, 0.22, 0.24, 0.1);
-  return s.build();
-}
 /** Lights hung over a street from one side to the other. */
 export function garland(
   width: number,
@@ -121,48 +110,6 @@ export function garland(
   }
   return s.build();
 }
-/** A wooden stall of the Christmas market. */
-export function chalet(kind: number): BufferGeometry {
-  const s = new Sculpt();
-  const cloth = ['#b3262e', '#1f6b4a', '#c98a1b'][kind]!;
-  s.box('#7c5230', 0, 0, 0, 3.2, 1, 2.2);
-  s.box('#8f6238', 0, 1, -0.95, 3.2, 1.5, 0.2);
-  for (const x of [-1.5, 1.5]) s.box('#5b3c26', x, 1, 0.95, 0.16, 1.5, 0.16);
-  s.box('#ffd28a', 0, 1.05, -0.8, 2.8, 1.3, 0.1, { glow: 0.95 });
-  for (let i = 0; i < 6; i++)
-    s.lathe(
-      ['#d98a2b', '#c9423a', '#e6d9bf'][i % 3]!,
-      -1.2 + i * 0.48,
-      1,
-      0.6,
-      0.16,
-      0.12,
-      0.26,
-      6,
-    );
-  s.gable(cloth, '#7c5230', 0, 2.5, 0, 3.4, 1, 2.4, 0.4);
-  s.gable(snow, snow, 0, 2.95, 0, 3.2, 0.7, 1.6, 0);
-  for (let i = 0; i <= 8; i++)
-    s.lathe(i % 2 ? '#ff5a3c' : '#ffd27a', -1.7 + i * 0.425, 2.2, 1.62, 0.09, 0.04, 0.17, 4, {
-      glow: 1,
-    });
-  return s.build();
-}
-export function rink(): BufferGeometry {
-  const s = new Sculpt();
-  s.box('#e9edf2', 0, 0, 0, 17, 0.3, 12.5);
-  s.box('#9cc4dd', 0, 0.02, 0, 16.4, 0.3, 11.9);
-  return s.build();
-}
-export function bench(): BufferGeometry {
-  const s = new Sculpt();
-  for (const x of [-0.7, 0.7]) s.box('#232b33', x, 0, 0, 0.09, 0.45, 0.5);
-  s.box('#7c5230', 0, 0.45, 0, 1.8, 0.09, 0.5);
-  s.box('#7c5230', 0, 0.6, -0.25, 1.8, 0.4, 0.07);
-  s.box(snow, 0, 0.54, 0.02, 1.7, 0.07, 0.42);
-  return s.build();
-}
-
 export type Dressing = {
   /** Pieces of the delivered packs, by pack and name. */
   readonly things: ReadonlyMap<string, readonly Stand[]>;
@@ -381,14 +328,36 @@ export function furnish(
       });
     }
   }
+  // An old tree at the bridgehead, where there is ground for it.
+  if (theme.bridgehead && plan.river)
+    for (const { street, at } of crossings(plan)) {
+      const { road, walk } = profile[street.kind];
+      const spot = [1, -1]
+        .flatMap((end) => [1, -1].map((side) => [end, side] as const))
+        .flatMap(([end, side]) =>
+          [10, 16, 22, 28].map((far) =>
+            street.line.sample(
+              at + end * (plan.river!.width / 2 + far),
+              side * (road / 2 + walk + 3),
+            ),
+          ),
+        )
+        .find((p) => plan.ground.free({ x: p.x, z: p.z, w: 4, d: 4, angle: 0 }));
+      if (spot) put(theme.bridgehead, { x: spot.x, z: spot.z, angle: rand() * 6, size: 0.9 });
+    }
   for (const p of plan.bridges)
     if (theme.bridge) put(theme.bridge.piece, { ...p, size: theme.bridge.size });
   // Lanterns in long lines: along the quays and under the eaves on the far side of the water.
   const lines: Stand[] = [];
+  const spans = new Set(crossings(plan).map(({ street }) => street));
   const string = (line: Line, from: number, to: number, off: number) => {
     for (let s = from + 6; s <= to - 6; s += 12) {
       const p = line.sample(s, off);
       if (plan.bridges.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 8)) continue;
+      if (
+        plan.streets.some((x) => x.line !== line && spans.has(x) && x.line.nearest(p).distance < 10)
+      )
+        continue;
       lines.push({ x: p.x, z: p.z, angle: Math.atan2(p.tx, p.tz), leans: true });
       for (const k of [-3, 3]) {
         const q = line.sample(s + k, off);

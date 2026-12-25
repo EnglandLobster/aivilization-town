@@ -9,7 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { dress, lies } from './light';
-import { openWater, profile, waterline, type Street, type TownPlan } from './plan';
+import { crossings, openWater, profile, waterline, type Street, type TownPlan } from './plan';
 import { themes, type Theme } from './theme';
 import { Sculpt } from './sculpt';
 
@@ -506,10 +506,7 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
   if (!plan.river) return undefined;
   const { line, width } = plan.river;
   const s = new Sculpt();
-  const crossing = plan.streets.flatMap((street) => {
-    const hit = street.line.points.findIndex((p) => line.nearest(p).distance < 6);
-    return hit < 0 ? [] : [{ street, at: street.line.at[hit]! }];
-  });
+  const crossing = crossings(plan);
   const canals = plan.streets.filter((street) => street.kind === 'canal');
   const town = plan.core.w / 2 + 70;
   for (let i = 1; i < line.points.length; i++) {
@@ -525,37 +522,15 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
       s.at(p.x, 0, p.z, yaw);
       const built = Math.abs(p.x) < town;
       const open = crossing.some((c) => c.street.line.nearest(p).distance < 7);
-      s.box(built ? '#7f8087' : '#8d98a8', 0, -2.6, 0, l + 0.4, built ? 2.95 : 2.7, 0.9);
-      s.box('#e9f0fa', 0, built ? 0.35 : 0.1, 0, l + 0.4, 0.14, 1);
-      if (!built || open || plan.character.quays) continue;
+      // The wall ends below the roadway where a street goes over it.
+      const top = open ? -0.25 : built ? 0.35 : 0.1;
+      s.box(built ? '#7f8087' : '#8d98a8', 0, -2.6, 0, l + 0.4, 2.6 + top, 0.9);
+      if (open) continue;
+      s.box('#e9f0fa', 0, top, 0, l + 0.4, 0.14, 1);
+      if (!built || plan.character.quays) continue;
       for (const x of [-l / 3, 0, l / 3]) s.box('#2b3138', x, 0.4, -side * 0.1, 0.1, 1, 0.1);
       s.box('#2b3138', 0, 1.35, -side * 0.1, l + 0.1, 0.09, 0.09);
       s.box('#2b3138', 0, 0.9, -side * 0.1, l + 0.1, 0.05, 0.05);
-    }
-  }
-  for (const { street, at } of crossing) {
-    const half = profile[street.kind].road / 2 + 0.5,
-      reach = width / 2 + 4;
-    for (let t = -reach; t < reach; t += 2) {
-      const p = street.line.sample(at + t + 1);
-      s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
-      // Three arches: the masonry is deep over the piers and thin over the middle of each span.
-      const phase = (((t + 1 + reach) / (reach * 2)) * 3) % 1,
-        deep = 0.7 + 2.1 * Math.pow(Math.abs(phase * 2 - 1), 2.4);
-      s.box('#8f8a82', 0, -deep, 0, half * 2 + 0.7, deep - 0.06, 2.02);
-      for (const side of [1, -1]) {
-        s.box('#a39c90', side * (half + 0.12), 0, 0, 0.42, 0.95, 2.02);
-        s.box('#eef3fb', side * (half + 0.12), 0.95, 0, 0.54, 0.13, 2.02);
-      }
-    }
-    for (let k = 0; k <= 4; k++) {
-      const p = street.line.sample(at - reach + (k * reach) / 2);
-      s.at(p.x, 0, p.z, Math.atan2(p.tx, p.tz));
-      for (const side of [1, -1]) {
-        s.box('#8f8a82', side * (half + 0.12), 0, 0, 0.75, 1.35, 0.75);
-        s.box('#2b3138', side * (half + 0.12), 1.35, 0, 0.13, 2, 0.13);
-        s.lathe('#ffd58c', side * (half + 0.12), 3.3, 0, 0.28, 0.2, 0.5, 6, { glow: 1 });
-      }
     }
   }
   return s.build();

@@ -18,7 +18,7 @@ export function pose(out: Matrix4, p: Stand): Matrix4 {
   out.compose(
     new Vector3(p.x, (p.y ?? 0) + lies(p.x, p.z), p.z),
     new Quaternion().setFromAxisAngle(up, p.angle),
-    new Vector3(k, k, k),
+    p.stretch ? new Vector3(...p.stretch).multiplyScalar(k) : new Vector3(k, k, k),
   );
   if (p.leans) out.elements[9] = grade(p.x, p.z, p.angle) * k;
   return out;

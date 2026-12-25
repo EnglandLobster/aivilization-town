@@ -27,11 +27,12 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { meanwhile, type Building, type Style } from './buildings';
 import { dress, paintwork } from './light';
 import { seed } from './shape';
 import type { Part } from './stock';
 
-/** The models delivered so far. A page without them draws the stand-ins. */
+/** The models delivered so far. What has none is not drawn. */
 const root = '/models/';
 const loader = new GLTFLoader();
 export type Delivered = { readonly id: string; readonly dir: string };
@@ -108,7 +109,7 @@ function paint(
       const most = Math.max(tone.r, tone.g, tone.b);
       if (most > 0) tone.multiplyScalar(1 / most);
       else tone.copy(material.color);
-    } else tone.copy(material.color);
+    } else tone.copy(decks[material.name] ?? material.color);
     const picture = lit ? (material.emissiveMap ?? material.map) : null;
     const stained = picture ? pixels(picture) : undefined,
       on = g.getAttribute('uv');
@@ -202,6 +203,8 @@ function share(geometry: BufferGeometry): BufferGeometry {
   own.boundingSphere = geometry.boundingSphere;
   return own;
 }
+/** Bridges are paved like the street that comes to them. */
+const decks: Record<string, Color> = { cn_deck: new Color(0.27, 0.285, 0.29) };
 const dyed = new Set(['paint', 'cloth_a']);
 const none = new Set<string>();
 export type Pair = { readonly near: BufferGeometry; readonly far: BufferGeometry };
@@ -417,6 +420,16 @@ export function house(name: string): Promise<House | undefined> {
     houses.set(name, made);
   }
   return made;
+}
+/** The model of a building, or one like it in the same style. */
+export async function modelOf(
+  style: Style,
+  one: Building,
+  variant: number,
+): Promise<House | undefined> {
+  const own = await house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
+  const other = own ? undefined : meanwhile(style, one);
+  return own ?? (other && modelOf(style, other, variant));
 }
 async function detail(dir: string) {
   // On these roofs the snow is a film over the tiles, which the light lays on them.

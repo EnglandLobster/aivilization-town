@@ -2,8 +2,7 @@ import type { AtlasSite } from '@aivilization/observability';
 
 /**
  * What stands in the town: footprint in metres, storeys and what each building is for. The models
- * delivered in the asset directory carry the same ids; until one is there `standIn.ts` draws the
- * same footprint, so a delivery never moves a street.
+ * in the asset directory carry the same ids and keep to the footprint.
  */
 /** What a town is built like: a European winter town, a water town of Jiangnan, a Japanese one in the snow. */
 export type Style = 'eu' | 'cn' | 'jp';
@@ -40,7 +39,9 @@ const european: readonly Building[] = [
   b('row-e', 8, 12, 4, 3, 'row'),
   b('row-f', 6, 11, 5, 3, 'row'),
   b('row-g', 12, 12, 4, 3, 'row'),
-  b('tenement', 14, 16, 7, 4, 'row'),
+  b('tenement-b', 14, 16, 7, 4, 'row'),
+  b('row-h', 6, 11, 5, 4, 'row'),
+  b('corner-b', 13, 13, 5, 2, 'corner'),
   b('corner-a', 13, 13, 5, 2, 'corner'),
   b('apartment-c', 20, 20, 6, 2, 'corner'),
   b('apartment-a', 18, 13, 5, 3, 'block'),
@@ -83,11 +84,7 @@ const european: readonly Building[] = [
   b('mine-headframe', 20, 18, 4, 1, 'landmark'),
   b('spoil-heap', 26, 20, 1, 1, 'landmark'),
   b('ore-plant', 28, 20, 5, 1, 'landmark'),
-  b('factory-a', 34, 22, 2, 2, 'landmark'),
-  b('factory-b', 30, 20, 3, 1, 'landmark'),
   b('depot', 30, 18, 1, 1, 'landmark'),
-  b('mountain-lodge', 18, 14, 3, 1, 'landmark'),
-  b('windmill', 11, 11, 4, 1, 'landmark'),
   b('kiosk-cafe', 10, 8, 1, 2, 'landmark'),
   b('school-hall', 20, 26, 2, 1, 'landmark'),
   b('hospital-big', 34, 20, 5, 1, 'landmark'),
@@ -213,6 +210,10 @@ const buildings: readonly Building[] = [
   b('cn-row-b', 8, 11, 2, 4, 'row'),
   b('cn-row-c', 10, 12, 3, 3, 'row'),
   b('cn-shop-row', 24, 11, 2, 3, 'row'),
+  b('cn-row-d', 7, 12, 2, 4, 'row'),
+  b('cn-row-e', 10, 12, 2, 3, 'row'),
+  b('cn-corner', 11, 11, 3, 2, 'corner'),
+  b('cn-home-c', 13, 16, 2, 3, 'house', 'residence'),
   b('cn-home-a', 13, 14, 2, 4, 'house', 'residence'),
   b('cn-home-b', 11, 11, 3, 3, 'house', 'residence'),
   b('cn-yard-house', 8, 7, 1, 3, 'yard'),
@@ -226,6 +227,9 @@ const buildings: readonly Building[] = [
   ...abroad('jp'),
   b('jp-row-a', 8, 12, 2, 4, 'row'),
   b('jp-row-b', 9, 12, 2, 3, 'row'),
+  b('jp-row-c', 9, 12, 3, 3, 'row'),
+  b('jp-home-c', 12, 12, 2, 3, 'house', 'residence'),
+  b('jp-fire-tower', 4, 4, 1, 1, 'landmark'),
   b('jp-gassho', 13, 16, 3, 3, 'house', 'residence'),
   b('jp-home-a', 12, 12, 2, 4, 'house', 'residence'),
   b('jp-home-b', 10, 11, 2, 3, 'house', 'residence'),
@@ -255,11 +259,21 @@ const homes: Record<Style, readonly string[]> = {
 };
 
 const everyday: Record<Style, readonly string[]> = {
-  eu: [],
+  eu: [
+    'block-a',
+    'apartment-a',
+    'corner-a',
+    'home-4',
+    'row-c',
+    'home-1',
+    'row-b',
+    'row-f',
+    'yard-shed',
+  ],
   cn: ['cn-shop-row', 'cn-home-a', 'cn-row-c', 'cn-row-a', 'cn-yard-house'],
   jp: ['jp-gassho', 'jp-row-b', 'jp-row-a', 'jp-home-b', 'jp-yard-house'],
 };
-/** What a town puts up in its own style while the right building is still on its way. */
+/** What a town puts up in its own style where the right building has not been made. */
 export function meanwhile(style: Style, one: Building): Building | undefined {
   return everyday[style].map(building).find((b) => b !== one && b.w <= one.w && b.d <= one.d);
 }

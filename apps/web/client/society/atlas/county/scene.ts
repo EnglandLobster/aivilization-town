@@ -8,12 +8,12 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { CountyAtlas } from '@aivilization/observability';
-import { building } from '../city/buildings';
+import { modelOf } from '../city/assets';
+import { building, type Style } from '../city/buildings';
 import { spruce, type Stand } from '../city/dressing';
 import { shared } from '../city/light';
 import { Sculpt } from '../city/sculpt';
 import { stream } from '../city/shape';
-import { standIn } from '../city/standIn';
 import { plain, Scatter } from '../city/stock';
 import { towns } from './model';
 import { route } from './routes';
@@ -23,20 +23,60 @@ const tilt = 0.8;
 const depth = (y: number) => y / tilt;
 const river = (y: number) => 475 + 104 * Math.cos((y - 160) * 0.007) - 0.34 * y;
 /** What each town looks like from far away: its trades and its skyline. */
-const characters = new Map([
-  ['lingkou', ['woodlot', 'chapel', 'home-1', 'home-2', 'barn', 'water-tower', 'row-a', 'villa']],
-  ['hewan', ['textile', 'cement', 'church', 'warehouse', 'row-b', 'row-c', 'home-4', 'corner-a']],
+const characters = new Map<string, { style: Style; kinds: readonly string[] }>([
+  [
+    'lingkou',
+    {
+      style: 'jp',
+      kinds: [
+        'jp-ryokan',
+        'jp-pagoda',
+        'jp-shrine',
+        'jp-gassho',
+        'jp-row-a',
+        'jp-home-a',
+        'jp-row-b',
+      ],
+    },
+  ],
+  [
+    'hewan',
+    {
+      style: 'cn',
+      kinds: [
+        'cn-pagoda',
+        'cn-temple',
+        'cn-garden',
+        'cn-row-a',
+        'cn-shop-row',
+        'cn-home-a',
+        'cn-row-c',
+      ],
+    },
+  ],
   [
     'chengguan',
-    ['church', 'town-hall', 'corner-a', 'apartment-a', 'office-a', 'row-a', 'row-b', 'row-c'],
+    {
+      style: 'eu',
+      kinds: [
+        'church',
+        'town-hall',
+        'theatre',
+        'corner-a',
+        'block-a',
+        'row-g',
+        'apartment-a',
+        'row-c',
+      ],
+    },
   ],
 ]);
 
-function settlements() {
-  const stands = new Map<string, Stand[]>();
+async function settlements(): Promise<Scatter[]> {
+  const stands = new Map<string, { style: Style; list: Stand[] }>();
   for (const [id, t] of towns) {
     const rand = stream('county/' + id);
-    const kinds = characters.get(id)!;
+    const { style, kinds } = characters.get(id)!;
     const size = 1.55;
     const placed: { x: number; z: number; r: number }[] = [];
     kinds.forEach((kind, k) => {
@@ -54,17 +94,20 @@ function settlements() {
         )
           continue;
         placed.push({ x, z, r });
-        stands.set(kind, [
-          ...(stands.get(kind) ?? []),
-          { x: t.x + x, y: 3, z: depth(t.y) + z, angle: (rand() - 0.5) * 0.5, size },
-        ]);
+        const there = stands.get(kind) ?? { style, list: [] };
+        there.list.push({ x: t.x + x, y: 3, z: depth(t.y) + z, angle: (rand() - 0.5) * 0.5, size });
+        stands.set(kind, there);
         n++;
       }
     });
   }
-  return [...stands].map(
-    ([kind, list]) => new Scatter(list, [plain(standIn(building(kind), 0).geometry)]),
+  const made = await Promise.all(
+    [...stands].map(async ([kind, { style, list }]) => {
+      const model = await modelOf(style, building(kind), 0);
+      return model && new Scatter(list, [{ parts: model.low() }]);
+    }),
   );
+  return made.filter((one) => one !== undefined);
 }
 
 function valley(roads: CountyAtlas['roads']) {
@@ -142,7 +185,7 @@ function valley(roads: CountyAtlas['roads']) {
 }
 
 // A fixed orthographic projection keeps the overlay aligned at every aspect ratio.
-// Render once per mount. Only the route markings and the falling snow move.
+// Rendered when mounted and again when the towns have come. Only the route markings and the falling snow move.
 export function countyScene(canvas: HTMLCanvasElement, roads: CountyAtlas['roads']) {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.setSize(1800, 1260, false);
@@ -163,13 +206,23 @@ export function countyScene(canvas: HTMLCanvasElement, roads: CountyAtlas['roads
   light.shadow.bias = -0.0004;
   scene.add(light, light.target, new HemisphereLight('#a9bdf0', '#6b6a94', 1.9));
   shared.lamps.value = 0.75;
-  const layers = [...valley(roads), ...settlements()];
-  for (const layer of layers) {
-    layer.show({ x: 500, z: 400, r: 2000, scale: 1 });
-    scene.add(layer.group);
-  }
-  renderer.render(scene, camera);
+  const layers: Scatter[] = [];
+  let mounted = true;
+  const draw = (more: readonly Scatter[]) => {
+    for (const layer of more) {
+      layer.show({ x: 500, z: 400, r: 2000, scale: 1 });
+      scene.add(layer.group);
+    }
+    layers.push(...more);
+    renderer.render(scene, camera);
+  };
+  draw(valley(roads));
+  void settlements().then((more) => {
+    if (mounted) draw(more);
+    else for (const layer of more) layer.dispose();
+  });
   return () => {
+    mounted = false;
     light.shadow.dispose();
     for (const layer of layers) layer.dispose();
     renderer.dispose();

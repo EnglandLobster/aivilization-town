@@ -47,6 +47,8 @@ export type Theme = {
   readonly boat: Piece;
   /** Over the narrow water in the town, every so many metres. */
   readonly bridge: { readonly piece: Piece; readonly size: number } | undefined;
+  /** Over the river; its deck is level with the street. */
+  readonly crossing: { readonly piece: Piece; readonly long: number; readonly wide: number };
   readonly country: { readonly open: readonly Piece[]; readonly wooded: readonly Piece[] };
   /** Three sorts of trees with their height in metres; `leafy` ones are round from far away. */
   readonly trees: readonly {
@@ -55,6 +57,8 @@ export type Theme = {
   }[];
   /** Beside the water of the town. */
   readonly waterside: Piece | undefined;
+  /** An old tree where a street comes to the river. */
+  readonly bridgehead?: Piece;
   readonly people: readonly string[];
   readonly garage: Fleetlist;
   /** What goes up and down the river. */
@@ -144,6 +148,7 @@ export const themes: Record<Style, Theme> = {
     banks: ['nature/reeds', 'nature/reeds', 'nature/rock_cluster'],
     boat: 'street-props/boat',
     bridge: undefined,
+    crossing: { piece: 'bridges/bridge_eu', long: 60, wide: 13 },
     country: { open: ['nature/haystack'], wooded: ['nature/rock_crag', 'nature/rock_boulder'] },
     trees: [
       {
@@ -274,25 +279,27 @@ export const themes: Record<Style, Theme> = {
     banks: ['nature/reeds'],
     boat: 'props-cn/boat_wupeng',
     bridge: { piece: 'props-cn-2/bridge_arch_8', size: 0.95 },
+    crossing: { piece: 'bridges/bridge_cn', long: 60, wide: 11 },
     country: { open: ['nature/veggie_bed', 'nature/haystack'], wooded: ['props-cn/bamboo_grove'] },
     trees: [
       { kinds: [['props-cn/bamboo_grove', 5.8]], leafy: true },
       {
         kinds: [
-          ['props-cn/camphor', 7.9],
-          ['nature/tree_elm', 11.9],
+          ['props-cn-3/camphor_tall', 8.2],
+          ['props-cn-3/camphor_spreading', 7.2],
         ],
         leafy: true,
       },
       {
         kinds: [
           ['props-cn/willow_snow', 6.7],
-          ['nature/tree_oak', 10.8],
+          ['props-cn-3/persimmon_fruit', 5.4],
         ],
         leafy: true,
       },
     ],
     waterside: 'props-cn-2/willow_snow_lean',
+    bridgehead: 'props-cn-3/banyan_bridgehead',
     people: ['people-cn'],
     garage: {
       car: { common: cars, rare: ['vehicles/taxi'] },
@@ -366,6 +373,7 @@ export const themes: Record<Style, Theme> = {
     banks: ['props-jp/rock_snow_1', 'props-jp/rock_snow_2', 'props-jp/rock_snow_3'],
     boat: 'props-jp/rock_snow_2',
     bridge: { piece: 'props-jp/red_bridge', size: 0.62 },
+    crossing: { piece: 'bridges/bridge_jp', long: 44, wide: 10 },
     country: {
       open: ['props-jp/rock_snow_2'],
       wooded: ['props-jp/rock_snow_1', 'props-jp/rock_snow_3'],

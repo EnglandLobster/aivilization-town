@@ -233,8 +233,19 @@ const characters: Record<string, Character> = {
     tall: 1.15,
     apart: [2, 6],
     detached: 0.12,
-    rows: ['tenement', 'tenement', 'tenement', 'row-g', 'row-e', 'row-c', 'row-f', 'row-b', 'cafe'],
-    corners: ['corner-a', 'apartment-c', 'office-c'],
+    rows: [
+      'tenement-b',
+      'tenement-b',
+      'row-h',
+      'row-h',
+      'row-g',
+      'row-e',
+      'row-c',
+      'row-f',
+      'row-b',
+      'cafe',
+    ],
+    corners: ['corner-a', 'corner-b', 'apartment-c', 'office-c'],
     blocks: [
       'grand-block',
       'grand-block',
@@ -298,10 +309,19 @@ const characters: Record<string, Character> = {
     tall: 0.6,
     apart: [0.3, 1.2],
     detached: 0.12,
-    rows: ['cn-row-a', 'cn-row-a', 'cn-row-a', 'cn-row-c', 'cn-row-c', 'cn-shop-row', 'cn-row-b'],
-    corners: ['cn-row-c'],
+    rows: [
+      'cn-row-a',
+      'cn-row-a',
+      'cn-row-d',
+      'cn-row-d',
+      'cn-row-c',
+      'cn-row-e',
+      'cn-shop-row',
+      'cn-row-b',
+    ],
+    corners: ['cn-corner'],
     blocks: ['cn-shop-row', 'cn-home-a'],
-    houses: ['cn-home-a', 'cn-home-a', 'cn-home-a', 'cn-home-b'],
+    houses: ['cn-home-a', 'cn-home-a', 'cn-home-c', 'cn-home-b'],
     farms: ['cn-home-b', 'cn-home-a', 'cn-yard-house'],
     yards: { large: ['cn-home-a', 'cn-yard-house'], small: ['cn-yard-house'] },
     onSquare: [['cn-opera-stage', 'west', -8]],
@@ -339,6 +359,7 @@ const characters: Record<string, Character> = {
     clustered: true,
     stream: [
       'jp-row-b',
+      'jp-row-c',
       'jp-inn',
       'jp-teahouse',
       'jp-row-b',
@@ -356,7 +377,7 @@ const characters: Record<string, Character> = {
     rows: ['jp-row-a', 'jp-row-a', 'jp-row-b', 'jp-row-b'],
     corners: ['jp-row-b'],
     blocks: ['jp-apartment', 'jp-gassho'],
-    houses: ['jp-home-a', 'jp-home-a', 'jp-gassho', 'jp-home-b'],
+    houses: ['jp-home-a', 'jp-home-c', 'jp-gassho', 'jp-home-b'],
     farms: ['jp-gassho', 'jp-gassho', 'jp-home-a'],
     yards: { large: ['jp-home-b', 'jp-yard-house'], small: ['jp-yard-house'] },
     onSquare: [['jp-bathhouse', 'west', -8]],
@@ -369,6 +390,7 @@ const characters: Record<string, Character> = {
       ['jp-onsen-pool', 0.42, 0.25],
       ['jp-onsen-pool', 0.6, 0.45],
       ['jp-bathhouse', 0.25, 0.8],
+      ['jp-fire-tower', 0.44, 0.62],
       ['jp-ropeway-station', 0.03, 0.05],
       ['mine-headframe', 0.97, 0.05],
       ['ore-plant', 0.97, 0.3],
@@ -1118,7 +1140,8 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     blocks = of(character.blocks),
     houses = of(character.houses),
     works = of(character.farms);
-  const narrow = [...rows].sort((a, b) => a.w - b.w)[0]!;
+  const least = Math.min(...rows.map((one) => one.w)),
+    slim = rows.filter((one) => one.w === least);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
   const inside = (p: P) =>
     p.x > town0.x + 8 && p.x < town1.x - 8 && p.z > town0.z + 8 && p.z < town1.z - 8;
@@ -1144,7 +1167,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     for (const street of order.filter((x) => x.kind === 'canal'))
       for (const side of [1, -1])
         for (let s = street.clear[0], n = side > 0 ? 0 : 3; s < street.line.length; ) {
-          const box = [along[n % along.length]!, along[0]!, narrow]
+          const box = [along[n % along.length]!, along[0]!, pick(slim)]
             .map((one) => ({ one, box: beside(street, s + one.w / 2, side, one.w, one.d) }))
             .find((x) => x.box && s + x.one.w < street.line.length);
           if (box) {
@@ -1186,7 +1209,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
           if (row.id === last && row.role !== 'row') row = pick(rows);
           choices.push(row);
         }
-        if (!rural) choices.push(narrow);
+        if (!rural) choices.push(pick(slim));
         let placed = false;
         for (const one of choices) {
           const house = one.role === 'house' || one.role === 'works';
@@ -1315,4 +1338,24 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     character,
     level,
   };
+}
+
+/** Where streets cross the river. */
+export function crossings(plan: TownPlan) {
+  const { river } = plan;
+  if (!river) return [];
+  return plan.streets
+    .filter((street) => street.kind !== 'canal')
+    .flatMap((street) => {
+      const hit = street.line.points.findIndex((p) => river.line.nearest(p).distance < 6);
+      if (hit < 0) return [];
+      // The middle of the bridge is where the two middles meet.
+      let at = street.line.at[hit]!;
+      for (let k = -14; k <= 14; k++) {
+        const s = street.line.at[hit]! + k * 0.5;
+        const near = (x: number) => river.line.nearest(street.line.sample(x)).distance;
+        if (near(s) < near(at)) at = s;
+      }
+      return [{ street, at }];
+    });
 }

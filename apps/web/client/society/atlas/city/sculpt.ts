@@ -17,8 +17,6 @@ export type Paint = {
   readonly cell?: number;
   /** Takes the colour of the instance. */
   readonly tint?: boolean;
-  /** 0.25 and 0.5 the legs, 0.75 and 1 the arms of someone walking. */
-  readonly limb?: number;
 };
 
 /** Flat-shaded parts put together into one geometry: one draw for everything of a kind. */
@@ -56,7 +54,7 @@ export class Sculpt {
         this.position.push(p.x, p.y, p.z);
         this.normal.push(n.x, n.y, n.z);
         this.color.push(r, g, b, paint.glow ?? 0);
-        this.part.push(paint.tint ? 1 : 0, paint.cell ?? 0, paint.limb ?? 0);
+        this.part.push(paint.tint ? 1 : 0, paint.cell ?? 0, 0);
       }
     return this;
   }

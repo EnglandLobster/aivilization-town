@@ -1,6 +1,6 @@
 /**
  * One town, or several under the coordinator of `civ run`, founded for a check and thrown away after
- * it. It can be stopped, gone on with and copied: a copy is the same town to the last commit, so
+ * it; or several that stay (`open`), in the directory `civ init` founded them in. It can be stopped, gone on with and copied: a copy is the same town to the last commit, so
  * what somebody could do about something is tried out there and nowhere else.
  */
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -15,6 +15,7 @@ import {
   openCivLedger,
   OpenSocietyRuntime,
   openSocietyTownHandle,
+  readCivilizationManifest,
   recoverCivCoordinator,
   runCivEpoch,
   townOutboxFromJournal,
@@ -22,6 +23,7 @@ import {
   type OpenSocietyManifest,
 } from '@aivilization/worker';
 import { civMemberManifest } from './civilization/civInit';
+import { journeyOfEnvelope, migrationHandoff } from './civilization/migrationHandoff';
 import { townManifest } from './operator/init';
 
 export const HOUR_MS = 3_600_000;
@@ -53,7 +55,20 @@ export class County {
   private constructor(
     private readonly root: string,
     private readonly coordinator: Coordinator | undefined,
+    /** Stays on the disk when it is closed. */
+    private readonly stays = false,
   ) {}
+
+  /** The towns of a directory of `civ init`, as they were left. */
+  static open(root: string): County {
+    const { towns, foundedAt, epochMs, definitionDigest } = readCivilizationManifest(root);
+    const genesisHash = civLedgerGenesisHash(definitionDigest);
+    const county = new County(root, { startsAt: foundedAt, epochMs, genesisHash }, true);
+    for (const town of Object.keys(towns).sort())
+      county.runtimes.set(town, new OpenSocietyRuntime(county.directory(town)));
+    county.openLedger();
+    return county;
+  }
 
   static found({ seed, residents, towns, opening }: CountyOptions): County {
     const root = mkdtempSync(join(tmpdir(), 'county-'));
@@ -171,7 +186,7 @@ export class County {
 
   close(): void {
     for (const runtime of this.runtimes.values()) runtime.close();
-    rmSync(this.root, { recursive: true, force: true });
+    if (!this.stays) rmSync(this.root, { recursive: true, force: true });
   }
 
   private openLedger(): void {
@@ -192,6 +207,20 @@ export class County {
           townId,
           runtime,
           drive: async (_town, untilMs) => this.drive?.(townId, untilMs),
+          // Their conversation goes with them, as in `civ run`.
+          onReceived: (envelope) => {
+            const journey = journeyOfEnvelope(envelope);
+            const [commit] = runtime.journal.readCommits(runtime.state.revision, 1);
+            if (
+              journey !== undefined &&
+              commit?.worldEvents?.some(({ type }) => type === 'ResidentArrivedFromTown') === true
+            )
+              migrationHandoff({
+                journey,
+                fromRoot: this.directory(journey.fromTown),
+                toRoot: this.directory(townId),
+              });
+          },
         })),
       );
     return known;

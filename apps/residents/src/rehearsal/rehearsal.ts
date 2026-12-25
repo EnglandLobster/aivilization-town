@@ -21,7 +21,7 @@ import { townManifest } from '../operator/init';
 import { askOutsiders, populationLimitOf } from '../outsiders';
 import { runResidentOpportunities, type ResidentDriverFactory } from '../opportunityRunner';
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
-import { createResidentDriver } from '../residentDriver';
+import { createResidentDriver, residentDriverDirectory } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
@@ -713,7 +713,7 @@ export function playerOf(
       runtime,
       endpoint: 'in-process://town',
       token: (actorId) => actorId,
-      directory: (actorId) => join(root, 'rehearsal-agent', actorId),
+      directory: (actorId) => residentDriverDirectory(root, 'agent', actorId),
       createDriver,
       concurrency: options.concurrency ?? 6,
       untilMs: Math.round(hours * 3_600_000),

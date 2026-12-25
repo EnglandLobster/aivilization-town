@@ -48,11 +48,18 @@ export type TownsReport = {
 };
 
 export async function rehearseTowns(
-  options: RehearsalOptions & { readonly towns: number },
+  options: RehearsalOptions & {
+    readonly towns: number;
+    /** The directory of `civ init` to live on in; without it they are founded and thrown away. */
+    readonly at?: string;
+  },
 ): Promise<TownsReport> {
   const started = Date.now();
   const { seed, towns, residents = 40, hours } = options;
-  const county = County.found({ seed, towns, residents, opening: (manifest) => manifest });
+  const county =
+    options.at === undefined
+      ? County.found({ seed, towns, residents, opening: (manifest) => manifest })
+      : County.open(options.at);
   const each = <T>(what: (runtime: OpenSocietyRuntime, town: string) => T): Record<string, T> =>
     Object.fromEntries(county.names.map((town) => [town, what(county.town(town), town)]));
   try {

@@ -23,6 +23,7 @@ const { values } = parseArgs({
     hours: { type: 'string', default: '48' },
     residents: { type: 'string', default: '40' },
     towns: { type: 'string', default: '1' },
+    at: { type: 'string' },
     watch: { type: 'string' },
     living: { type: 'boolean', default: false },
     month: { type: 'boolean', default: false },
@@ -88,6 +89,7 @@ if (seeds.length > 1) {
     const { towns, trade, moves, debts, ledgerFaults } = await rehearseTowns({
       ...options,
       towns: Number(values.towns),
+      ...(values.at === undefined ? {} : { at: values.at }),
     });
     for (const [town, report] of Object.entries(towns)) say(report, ` ${town}`);
     for (const [town, books] of Object.entries(trade)) print(`${town} ${JSON.stringify(books)}`);

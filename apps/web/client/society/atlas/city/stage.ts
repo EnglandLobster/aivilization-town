@@ -737,6 +737,8 @@ function signboard(name: string | undefined) {
     ctx.fillText(name, 256, 51, 470);
   }
   const map = new CanvasTexture(canvas);
+  // The board was laid out as in a glTF file, where pictures begin at the top.
+  map.flipY = false;
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 4;
   return dress(

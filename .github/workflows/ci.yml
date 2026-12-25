@@ -24,7 +24,7 @@ jobs:
           - task: lint
             run: pnpm lint
           - task: typecheck
-            run: pnpm typecheck
+            run: pnpm typecheck && pnpm build
           # The slowest test runs beside the others instead of after them.
           - task: test 1/2
             run: pnpm test --shard=1/2 --exclude '**/g2MoneyConservation.test.ts'
@@ -35,7 +35,7 @@ jobs:
           # The residents' tools through every loop of town life; each town is audited at the end
           # (money to the cent, replay from the first commit).
           - task: loops
-            run: pnpm build && pnpm verify:loops
+            run: pnpm --filter @aivilization/residents... build && pnpm verify:loops
           # A town lived in without a model: what residents are told is so and works; same audit.
           - task: rehearsal
             run: pnpm --filter @aivilization/residents... build && pnpm --filter @aivilization/residents verify:rehearsal

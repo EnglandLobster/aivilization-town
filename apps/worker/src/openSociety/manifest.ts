@@ -286,7 +286,7 @@ export function createOpenSocietyManifest(input: {
   routines?: boolean | typeof RESIDENT_ROUTINES_POLICY_VERSION | OpenAgentRoutinesPolicy;
   /**
    * The one hook that may wake a resident early (resident-interrupts-v1): deduplicated signals
-   * delivered immediately or at the next checkpoint. Requires messagePacing and wakeGrid; absent:
+   * delivered immediately or at the next checkpoint. Absent:
    * the historical wake paths are unchanged.
    */
   interrupts?: boolean | typeof RESIDENT_INTERRUPTS_POLICY_VERSION | OpenAgentInterruptsPolicy;

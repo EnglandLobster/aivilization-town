@@ -26,6 +26,10 @@ type Dictionary = { readonly [C in PlainRefusalCode]: Words } & {
   readonly [C in StatedRefusalCode]: WordsOf<C>;
 };
 
+/** Where money is shared by parts of what comes in, not in fixed sums. */
+const SHARED_BY_PARTS =
+  '几个人凑本钱、出力，赚了按几成分：manage_enterprise(action="found", firm_name="<名字>", amount_yuan=<你出多少>, partners=[{"person":"<谁>","amount_yuan":<出多少，只出力写 0>,"share_percent":<占几成的百分数>}], solo_limit_yuan=<一个人一次最多动多少>)，不用铺面，集日用它的名义摆摊；分钱用 action="dividend"，没分的留作周转';
+
 const same = <C extends PlainRefusalCode>(codes: readonly C[], words: Words) =>
   Object.fromEntries(codes.map((code) => [code, words])) as Record<C, Words>;
 
@@ -220,7 +224,7 @@ const WORDS: Dictionary = {
   }),
   'agreement:signer-without-payment': ({ personId }) => ({
     message: `${personId} 在签约的人里，付款表里却没有这个人的一笔。`,
-    next: '补上漏掉的那一行，或把这个人从 to_person 里去掉；还没有提出。',
+    next: `付款表只写得下定好的数目。${SHARED_BY_PARTS}。只是漏了一行就补上；还没有提出。`,
   }),
   'agreement:already-signed': ({ waitingFor }) => ({
     message: `你已经签过这一份了，还差 ${waitingFor.join('、')} 没签。`,
@@ -1371,7 +1375,7 @@ const WORDS: Dictionary = {
     next: '取件点见 query_table(topic="places")。',
   }),
   'capital-out-of-range': ({ fromCents, toCents }, { yuan }) => ({
-    message: `开店的本钱要在 ${yuan(fromCents)} 到 ${yuan(toCents)} 之间，几个人出的合起来算。`,
+    message: `有铺面的店，本钱要在 ${yuan(fromCents)} 到 ${yuan(toCents)} 之间，几个人出的合起来算；不要铺面就没有下限。`,
     next: '改 amount_yuan，或用 partners 写上别人出多少。',
   }),
   'logistics-tier-closed': { message: '这种寄法现在停了。' },

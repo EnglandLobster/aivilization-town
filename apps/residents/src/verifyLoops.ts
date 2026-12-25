@@ -1504,8 +1504,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // What the clock pays at its due time, both sides read of once.
       ctx.advance(3 * DAY_MS + HOUR_MS);
-      once(other, '52 元。钱已经付过了，不用再付');
-      once(cook, '52 元。钱已经收到了');
+      once(other, '52 元。这些钱镇上已经替你付出去了，不用再付');
+      once(cook, '52 元。这些钱已经到你手里了');
     },
   },
   {

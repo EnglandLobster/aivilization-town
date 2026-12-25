@@ -44,8 +44,11 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
     }
   /** The count of an election they stood in, or whose seat they held. */
   | { readonly kind: 'election'; readonly count: PublicOfficeElection; readonly seatsAt: number }
-  /** What of theirs went bad overnight, whole portions. */
-  | { readonly kind: 'spoiled'; readonly goods: Readonly<Record<string, number>> }
+  /** What of theirs went bad overnight, as far as it leaves them a portion less. */
+  | {
+      readonly kind: 'spoiled';
+      readonly goods: Readonly<Record<string, { readonly before: number; readonly left: number }>>;
+    }
   /** Somebody of the family ate at home of what is theirs, or cooked with it. */
   | {
       readonly kind: 'eaten';
@@ -242,13 +245,14 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           }));
         });
       case 'GoodsSpoiled': {
-        const lost = new Map<string, Record<string, number>>();
+        const lost = new Map<string, Record<string, { before: number; left: number }>>();
         for (const { holder, id, commodity, quantity } of event.payload.items) {
           if (holder !== 'agent') continue;
-          // A tenth of a cabbage a night is not news; a portion less on the shelf at home is.
+          // A tenth of a cabbage a night is not news; a portion less in the kitchen is.
           const left = state.world.agents[id]?.inventory[commodity] ?? 0;
-          const portions = Math.floor(left + quantity + 1e-6) - Math.floor(left + 1e-6);
-          if (portions > 0) lost.set(id, { ...lost.get(id), [commodity]: portions });
+          const before = left + quantity;
+          if (Math.floor(before + 1e-6) > Math.floor(left + 1e-6))
+            lost.set(id, { ...lost.get(id), [commodity]: { before, left } });
         }
         return [...lost].map(([residentId, goods]) => ({
           residentId,
@@ -667,13 +671,15 @@ export function resultText(
           : `${who(won)}当选（${votes}）${seatsAt > count.at ? `，${formatTownClock(seatsAt, dayMs).label} 上任` : '，已经上任'}；表上 ${formatTownClock(count.electionClosesAt, dayMs).label} 截止的是下一届的选举，不是这次重来`
       }`;
     }
-    case 'spoiled':
-      return `${when} 你手里的吃食放坏了，不能要了：${Object.entries(result.goods)
+    case 'spoiled': {
+      const units = (quantity: number) => Math.round(quantity * 100) / 100;
+      return `${when} 夜里放坏了一些吃食：${Object.entries(result.goods)
         .map(
-          ([good, portions]) =>
-            `${labelOfGood(state.world, good)} ×${portions}（还剩 ${Math.floor((state.world.agents[actorId]?.inventory[good] ?? 0) + 1e-6)}）`,
+          ([good, { before, left }]) =>
+            `${labelOfGood(state.world, good)}从 ${units(before)} 份剩 ${units(left)} 份`,
         )
-        .join('、')}`;
+        .join('、')}。没有人拿走，是放着的损耗`;
+    }
     case 'eaten': {
       const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
       return `${when} ${who(result.byId)}在家${result.cooked ? '做饭用了' : '吃了'}你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;

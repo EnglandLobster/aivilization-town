@@ -257,7 +257,13 @@ function isPocketMoney(
 /** Children swap contacts with whoever they meet, and take the bus. */
 const isEverydayFeature = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
   name === 'feature.invoke' &&
-  (args.operation === 'contacts.exchange' || args.operation === 'transit-line.board');
+  (args.operation === 'contacts.exchange' ||
+    args.operation === 'transit-line.board' ||
+    args.operation === 'industry.stop' ||
+    // A child cooks at home; for a firm it would be work.
+    (args.operation === 'industry.make' &&
+      (args.payload as { readonly enterpriseId?: unknown } | undefined)?.enterpriseId ===
+        undefined));
 
 /** Local errand delivery gigs are light work allowed for working-stage minors (16–17), not <16. */
 function isLightDeliveryGig(name: string, args: Readonly<Record<string, unknown>>): boolean {

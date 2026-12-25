@@ -408,7 +408,7 @@ export function planPublicInfraUpgrade(input: {
           ? refusal('public-office-daily-pay-limit')
           : 'public-infra-budget-exceeded',
         message: isDailyCap
-          ? `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过今日剩余可拨限额 ${toYuan(remainingCapCents)} 元（国库余额 ${toYuan(treasuryCents)} 元）。`
+          ? `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元（公账每 24 小时最多拨一成，按过去 24 小时算，不是到半夜清零；国库余额 ${toYuan(treasuryCents)} 元）。`
           : `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过可用预算上限 ${toYuan(Math.max(0, budgetCap))} 元（国库余额 ${toYuan(treasuryCents)} 元）。`,
         detail: {
           requiredYuan,
@@ -429,7 +429,7 @@ export function planPublicInfraUpgrade(input: {
     return {
       ok: false,
       error: refusal('public-office-daily-pay-limit'),
-      message: `「${spec.label}」本期采购需 ${toYuan(plan.totalSpendCents)} 元，超过今日剩余可拨限额 ${toYuan(remainingCapCents)} 元。`,
+      message: `「${spec.label}」本期采购需 ${toYuan(plan.totalSpendCents)} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元。`,
       detail: {
         requiredYuan: toYuan(plan.totalSpendCents),
         remainingDailyCapYuan: toYuan(remainingCapCents),

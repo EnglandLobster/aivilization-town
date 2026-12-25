@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
@@ -465,6 +466,9 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         kind: 'neighbour',
         detail: `运到这里每份 ${centsToYuan(one.quote(1).totalCents)} 元 · 剩 ${one.left} 份 · ${formatTownTime(one.quote(1).arrivesAt, dayLengthOfState(input.state))} 到`,
       }));
+    const kind = exactOffer === undefined ? goodByAnotherName(input, item) : undefined;
+    if (kind !== undefined)
+      return aiErr('unknown-commodity', `${kind}。没有买。`, '换成类名再买；价钱是现在的。');
     const whereText =
       placeIdFilter === undefined ? '当前市场' : `${placeNameOf(input.state, placeIdFilter)}`;
     const message =

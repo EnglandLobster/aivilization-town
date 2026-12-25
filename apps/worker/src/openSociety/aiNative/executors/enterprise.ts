@@ -250,14 +250,13 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     (sum, row) => sum + (row.amount_yuan ?? 0),
     args.amount_yuan!,
   );
-  const purse = args.solo_limit_yuan === 0 && args.partners !== undefined;
-  if (!purse && together < minimumYuan)
+  if (args.place_id !== undefined && together < minimumYuan)
     return aiErr(
       'initial-capital-too-low',
-      `注册资金 ${together} 元不够，本镇开办企业至少要 ${minimumYuan} 元。`,
+      `注册资金 ${together} 元不够，本镇开铺面至少要 ${minimumYuan} 元。`,
       (input.state.world.agents[input.actorId]?.balance ?? 0) >= minimumYuan * 100
         ? `例如 manage_enterprise(action="found", firm_name="${name}", amount_yuan=${Math.ceil(minimumYuan)})。`
-        : '你手上的钱还不够：攒够了再来，或请人合伙，用 partners 写明各出多少。',
+        : '不要铺面就没有这个限制：去掉 place_id，在集市摆摊、在家做；或请人合伙，用 partners 写明各出多少。',
     );
   const tag = industryTagOf(input, args.industry_tag ?? name);
   if (args.industry_tag !== undefined && tag === undefined)

@@ -48,7 +48,7 @@ describe('public life', () => {
     const govData = (govQuery as unknown as AiToolOk<Record<string, unknown>>).data;
     expect(govData.treasury_balance_yuan).toBe(100_000);
     expect((govData.public_spend as Record<string, unknown>).enabled).toBe(true);
-    expect((govData.public_spend as Record<string, unknown>).daily_cap_yuan).toBe(10_000);
+    expect((govData.public_spend as Record<string, unknown>).cap_per24h_yuan).toBe(10_000);
     expect(govData.relief).toBeDefined();
 
     // 2. Leaving out who gets it is refused by name.

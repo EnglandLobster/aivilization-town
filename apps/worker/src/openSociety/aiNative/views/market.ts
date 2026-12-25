@@ -1,6 +1,7 @@
 /**
  * The `market` table.
  */
+import { goodByAnotherName } from '../goodsCover';
 import { portQuote as portQuoteOf, type PortQuote } from '@aivilization/economy';
 import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
@@ -326,8 +327,11 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           ...(args.filter === undefined ? {} : { target: args.filter }),
         });
 
+  const otherName =
+    args.filter === undefined || rows.length > 0 ? undefined : goodByAnotherName(c, args.filter);
   return {
     topic: 'market',
+    ...(otherName === undefined ? {} : { whatItIsHere: otherName }),
     ...(args.filter === undefined ? {} : { commodity: args.filter }),
     asOf: formatTownTime(now, dayMs),
     hotPromosAndMovers: reputationIndex.hotPromosAndMovers,

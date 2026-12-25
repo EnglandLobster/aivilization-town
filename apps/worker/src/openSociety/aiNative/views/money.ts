@@ -5,6 +5,12 @@ import { buildBankMortgageView, buildHouseholdLedgerSection } from '../../mortga
 import { centsToYuan, formatTownTime } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
 
+/** Which bill a payment was: 水费, 电费. */
+const utilityOf = (reason: string): string | undefined => {
+  const [, carrier] = /^utility-bill:(.+)$/u.exec(reason) ?? [];
+  return carrier === undefined ? undefined : `${carrier}费`;
+};
+
 export function queryBank(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
   const w = state.world;
@@ -69,7 +75,7 @@ export function queryLedger(input: AiQueryInput) {
       with: ledgerPartyName(state, input.manifest, one.counterparty),
       purpose: one.purposeLabel,
       ref: one.ref,
-      note: one.note,
+      note: one.note ?? utilityOf(one.reason),
     }));
   const household = buildHouseholdLedgerSection({
     state,

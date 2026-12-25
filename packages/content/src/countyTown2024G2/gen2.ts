@@ -4,6 +4,7 @@
  * tolerance caps, the human-units port, overhearing and the stakes feed. Every generation-2 definition mounts these (a size
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
+import { G2_GOODS_COVER } from './goodsCover';
 import type {
   AgreementSide,
   AgreementTemplate,
@@ -271,6 +272,8 @@ export const GEN2_CLAUSES: Gen2Terms = {
       ]),
     ),
   },
+
+  goodsCover: G2_GOODS_COVER,
 
   // work-proficiency-v1 (by ROI, one scale): a newcomer to a trade makes 70% of a practised hand
   // in an hour and, where no wage was agreed, is paid 80% of the going rate; a week of full shifts

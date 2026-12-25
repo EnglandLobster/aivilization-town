@@ -12,6 +12,7 @@ import { industryStateOf, isTownsOwnGood } from '@aivilization/world';
 import { foodOfTheHome } from '../household/homeTable';
 import { labelOfGood } from '../industry/goodNames';
 import { madeGoodFacts } from '../industry/ownRecipes';
+import { goodByAnotherName } from './goodsCover';
 import { liveOfferAvailable, type ToolContext } from './executors/shared';
 import {
   aiErr,
@@ -236,7 +237,13 @@ export function withGoodsMeant(
       return { ...value, commodity: meant(value.commodity) };
     if (typeof value !== 'string') return value;
     const found = goodMeant(context, value, search);
-    if (typeof found === 'string') return found;
+    if (typeof found === 'string') {
+      // Material by a name no good has: what it is here, before anything is tried.
+      const kind = name === 'cook_or_craft' ? goodByAnotherName(context, found) : undefined;
+      if (kind !== undefined)
+        err ??= aiErr('unknown-commodity', `${kind}。没有动手做。`, '换成类名再试。');
+      return found;
+    }
     err ??= found.length === 0 ? noneOfIt(value) : whichGood(context, value, found);
     return value;
   };

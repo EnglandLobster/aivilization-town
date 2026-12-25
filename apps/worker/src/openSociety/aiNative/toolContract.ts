@@ -768,7 +768,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end_rent: end a lease early. promise: you do something unpaid. joint: who pays whom among several. marriage, child, divorce: you two marry, have a child, part',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end_rent: end a lease early. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found. marriage, child, divorce: you two marry, have a child, part',
         },
         to_person: {
           type: 'string',

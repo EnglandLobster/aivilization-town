@@ -133,9 +133,9 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
             ? {}
             : {
                 dailyPayShare: today.share,
-                dailyCapYuan: centsToYuan(today.capCents),
-                paidTodayYuan: centsToYuan(today.paidCents),
-                remainingCapYuan: centsToYuan(Math.max(0, today.capCents - today.paidCents)),
+                capPer24hYuan: centsToYuan(today.capCents),
+                paidInLast24hYuan: centsToYuan(today.paidCents),
+                mayPayNowYuan: centsToYuan(Math.max(0, today.capCents - today.paidCents)),
               }),
           ...(holdsPayOffice(state, actorId)
             ? {

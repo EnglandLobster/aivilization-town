@@ -1164,7 +1164,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             handled.error,
             handled.message,
-            '先调用 query_table(topic="gov") 或 query_table(topic="utilities") 查看可投资的公共工程和今天剩余的拨款限额。',
+            '先调用 query_table(topic="gov") 或 query_table(topic="utilities") 查看可投资的公共工程和现在还能拨多少。',
             handled.detail === undefined ? undefined : { current: handled.detail },
           );
         }

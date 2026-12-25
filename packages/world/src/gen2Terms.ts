@@ -651,6 +651,8 @@ export type Gen2Terms = {
   readonly needs?: LivingNeedsTerms;
   readonly standingCrops?: StandingCropsTerms;
   readonly perishables?: PerishableLossTerms;
+  /** What each good stands for, in examples: a town trades in kinds, people ask for things. */
+  readonly goodsCover?: Readonly<Record<string, string>>;
   readonly proficiency?: WorkProficiencyTerms;
   readonly equipment?: EquipmentTerms;
   readonly ebikes?: EbikeTerms;
@@ -722,6 +724,7 @@ export const GEN2_TERM_CLAUSES = [
   'needs',
   'standingCrops',
   'perishables',
+  'goodsCover',
   'proficiency',
   'equipment',
   'ebikes',
@@ -1187,6 +1190,7 @@ export function passersByGoods(terms: Gen2Terms | undefined): string[] {
       ),
       ...(terms?.standingCrops?.crops ?? []).map((crop) => crop.commodity),
       ...Object.keys(terms?.perishables?.dailyLoss ?? {}),
+      ...Object.keys(terms?.goodsCover ?? {}),
       ...(terms?.ebikes === undefined ? [] : [terms.ebikes.commodity]),
     ]),
   ];

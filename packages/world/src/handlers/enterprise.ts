@@ -379,7 +379,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
       occupationName: payload.occupationName,
       initialCapital: payload.initialCapital,
       partnersCapital,
-      purse: partners?.soloLimit === 0,
       occurredAt: input.projection.clock.now,
       policy: input.policy,
       ...(payload.placeId === undefined ? {} : { placeId: payload.placeId }),

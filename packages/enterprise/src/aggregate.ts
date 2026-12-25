@@ -122,8 +122,6 @@ export function decideFoundEnterprise(input: {
   readonly initialCapital: number;
   /** What the others who open it put in, beside `initialCapital`. */
   readonly partnersCapital?: number;
-  /** A purse kept together does no business, and needs no capital to start one. */
-  readonly purse?: boolean;
   readonly occurredAt: number;
   readonly policy: EnterprisePolicy;
   readonly placeId?: string;
@@ -137,7 +135,8 @@ export function decideFoundEnterprise(input: {
   }
   const together = input.initialCapital + (input.partnersCapital ?? 0);
   if (
-    (input.purse !== true && together < input.policy.minimumInitialCapital) ||
+    // Who sells from a stall or works from home starts with what they have; a shop takes capital.
+    (input.placeId !== undefined && together < input.policy.minimumInitialCapital) ||
     together > input.policy.maximumInitialCapital
   ) {
     return rejected(

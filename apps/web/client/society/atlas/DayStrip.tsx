@@ -21,6 +21,7 @@ import type { AtlasEntry, TownAtlas } from '@aivilization/observability';
 import { simClock } from '../logic/format';
 import { partner, describe } from './day';
 import type { Chronicle } from './chronicle';
+import { Thought } from './Thought';
 import './day.css';
 import { placeName } from './labels';
 
@@ -53,6 +54,8 @@ export function DayStrip({
   follow,
   toggle,
   error,
+  token,
+  town,
 }: {
   id: string;
   data: TownAtlas;
@@ -69,6 +72,8 @@ export function DayStrip({
   follow: boolean;
   toggle: () => void;
   error: string;
+  token: string;
+  town: string;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const doc = data.activityDay;
@@ -134,6 +139,7 @@ export function DayStrip({
           <X />
         </button>
       </header>
+      <Thought id={id} commit={data.commit} token={token} town={town} open={mind} />
       <div className="ad-hours" aria-hidden="true">
         {['00', '06', '12', '18', '24'].map((h) => (
           <small key={h}>{h}</small>

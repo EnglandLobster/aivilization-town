@@ -13,6 +13,21 @@ export class Labels {
     private readonly ctx: CanvasRenderingContext2D,
     private readonly bounds: { width: number; height: number },
   ) {}
+  /** Keeps a place free for something, where it lies wholly in view and nothing else is. */
+  take(x: number, y: number, w: number, h: number): boolean {
+    if (
+      x < w / 2 ||
+      x > this.bounds.width - w / 2 ||
+      y < h / 2 + 12 ||
+      y > this.bounds.height - h / 2 ||
+      this.used.some(
+        (u) => Math.abs(u.y - y) < (u.h + h) / 2 + 3 && Math.abs(u.x - x) < (u.w + w) / 2 + 4,
+      )
+    )
+      return false;
+    this.used.push({ x, y, w, h });
+    return true;
+  }
   put(
     text: string,
     x: number,
@@ -24,15 +39,7 @@ export class Labels {
     ctx.font = `600 ${size}px system-ui, 'Noto Sans CJK SC', sans-serif`;
     const w = ctx.measureText(text).width + size * 1.6,
       h = size * 2;
-    if (x < w / 2 || x > this.bounds.width - w / 2 || y < h || y > this.bounds.height - h / 2)
-      return undefined;
-    if (
-      this.used.some(
-        (u) => Math.abs(u.y - y) < (u.h + h) / 2 + 3 && Math.abs(u.x - x) < (u.w + w) / 2 + 4,
-      )
-    )
-      return undefined;
-    this.used.push({ x, y, w, h });
+    if (!this.take(x, y, w, h)) return undefined;
     ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2);

@@ -219,7 +219,8 @@ export class Stage {
         piece,
         list,
         grand.test(piece) ? 4 : 13,
-        0,
+        // From where the whole town is seen a bench would be two pixels.
+        grand.test(piece) || piece.includes('lamp') ? 0 : 2.4,
         !small.has(piece.slice(piece.indexOf('/') + 1)),
       );
     (['car', 'wagon', 'van'] as const).forEach((family, k) => {
@@ -712,7 +713,7 @@ export class Stage {
         x: p.x,
         z: p.z,
         angle: p.angle,
-        size: 1.1 * figure(this.scale),
+        size: 1.22 * figure(this.scale),
         dye: coats[n % coats.length]!,
         walked: p.walked,
         walks: p.walked > 0,

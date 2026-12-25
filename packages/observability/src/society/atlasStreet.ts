@@ -66,6 +66,26 @@ export type AtlasFlow = {
   })[];
 };
 
+/** Words anybody there could hear or read, whole and as they were said: face to face, or put up for all. */
+export type AtlasSaying = AtlasSource & {
+  readonly resident: string;
+  readonly text: string;
+  /** Who was spoken to; none for what was posted. */
+  readonly to: readonly string[];
+  readonly title?: string;
+};
+/** One committed movement of money of a resident, in cents: above zero what came in. */
+export type AtlasPayment = AtlasSource & {
+  readonly resident: string;
+  readonly amount: number;
+  readonly other: AtlasParty;
+};
+/** What the last minutes before a commit brought, for the street as it was at that moment. */
+export type AtlasLately = {
+  readonly sayings: readonly AtlasSaying[];
+  readonly payments: readonly AtlasPayment[];
+};
+
 export type AtlasStreet = {
   readonly schema: 'atlas-street-v1';
   readonly day: number;

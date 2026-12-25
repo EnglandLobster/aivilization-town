@@ -352,3 +352,21 @@ test('the day index gives both parties the same speech reference without any con
   expect(d.entries).toEqual([talk]);
   expect(o.history.day({ resident: a }, 2, d.commit).entries).toEqual([]);
 });
+
+test('the street hears what was said aloud in its minutes, and no letters', () => {
+  const { root, a, b, runtime, call } = foundedTown();
+  call(b, 'world.move', { targetLocationId: 'county-woodlot' });
+  runtime.advanceTime(60 * 60_000, 'back');
+  call(a, 'nearby.speak', { recipientIds: [b], content: '你回来了。' });
+  const o = createTownObserver({ root });
+  o.refresh();
+  const heard = o.atlas().lately.sayings;
+  expect(heard).toMatchObject([
+    { resident: a, to: [b], text: '你回来了。', commit: heard[0]!.commit },
+  ]);
+  expect(o.atlas({ commit: heard[0]!.commit - 1 }).lately.sayings).toEqual([]);
+  const first = o.atlas({ at: 7 * HOUR });
+  expect(first.lately.sayings.map((s) => s.text)).toEqual(['我先去市场，回来再聊。']);
+  // The letters of the same minute are in the record and not in the street.
+  expect(JSON.stringify(first)).not.toMatch(/晚上一起|看完医生/);
+});

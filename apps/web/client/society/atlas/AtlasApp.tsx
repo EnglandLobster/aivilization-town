@@ -36,6 +36,7 @@ import { winterScene, type Scenery } from './scene';
 import { winterLight } from './city/light';
 import { styleOf } from './city/plan';
 import { StreetNotes } from './StreetNotes';
+import { Heard } from './Heard';
 import { playbackDuration, playbackTime } from './playback';
 import { readAtlas, readLot, readSteps } from './source';
 import { StreetPanel } from './StreetPanel';
@@ -431,7 +432,17 @@ export default function AtlasApp({ member }: { member: Member }) {
         aria-label="三维小镇，拖动平移，滚轮缩放。可从名录选择任意居民或地点。"
       />
       <canvas ref={overlay} className="at-overlay" aria-hidden="true" />
-      {scenery && (
+      {scenery && typeof scenery.what !== 'string' && (
+        <Heard
+          said={scenery.what}
+          x={scenery.x}
+          y={scenery.y}
+          name={news.name}
+          close={() => touch(null)}
+          visit={(id) => select({ kind: 'person', id })}
+        />
+      )}
+      {scenery && typeof scenery.what === 'string' && (
         <p className="at-scenery at-glass" style={{ left: scenery.x, top: scenery.y }}>
           <b>布景</b>这{scenery.what === '楼' ? '栋楼' : scenery.what === '车' ? '辆车' : '位行人'}
           是为了热闹加的背景，不在镇上的记录里。
@@ -550,6 +561,8 @@ export default function AtlasApp({ member }: { member: Member }) {
             stop();
             setLens({ frame: data, mode: '多方视角', pair: { commit, other } });
           }}
+          token={token}
+          town={member.town.id}
           mind={() => {
             stop();
             setLens({ frame: data, mode: '内心世界' });
@@ -787,7 +800,8 @@ export default function AtlasApp({ member }: { member: Member }) {
         </button>
       </section>
       <footer>
-        {data.map ? '居民、店铺和行程来自镇上记录 · 其余楼、车、行人是布景' : '路线为示意'} · 只读
+        {data.map ? '居民、店铺和行程来自镇上记录 · 其余楼、车、行人和摆设是布景' : '路线为示意'} ·
+        只读
       </footer>
     </main>
   );

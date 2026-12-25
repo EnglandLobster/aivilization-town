@@ -5,8 +5,10 @@ import { foundingTemperament } from '../../identity/temperament';
 import { isResidentPresent } from '@aivilization/world';
 import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
 import type {
+  AtlasLately,
   AtlasMap,
   AtlasMoment,
+  AtlasSaying,
   AtlasSubject,
   SocietyLedgerLine,
   SocietyQuote,
@@ -69,6 +71,7 @@ export type ObservationCounters = {
 };
 
 const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
+const LATELY_MS = 20 * 60_000;
 
 const messagesOf = (commit: OpenSocietyCommit) =>
   (commit.informationEvents ?? []).flatMap((event) =>
@@ -158,6 +161,8 @@ export class ObservationHistory {
   private readonly transitions: ObservationTransition[] = [];
   private readonly ledger = new Map<string, ObservationLedgerLine[]>();
   private readonly quotes = new Map<string, ObservationQuote[]>();
+  /** What was said to people's faces and posted where all can read. Letters and whispers are not. */
+  private readonly public: AtlasSaying[] = [];
   private readonly interactions: ObservationInteraction[] = [];
   private readonly stages = new Map<string, StageRecord>();
   private readonly balances = new Map<string, number>();
@@ -365,6 +370,7 @@ export class ObservationHistory {
     this.recordStages(next, residents, commit.sequence, at);
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
+    this.recordPublic(commit, next);
     this.recordCounters(commit, next);
     const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
     const day: AtlasEntry[] = [];
@@ -498,6 +504,53 @@ export class ObservationHistory {
         this.pushInteraction(seq, review.at, 'review', review.authorId, review.subjectId, factId);
       }
     }
+  }
+
+  private recordPublic(commit: OpenSocietyCommit, state: OpenSocietyState): void {
+    const { sequence } = commit;
+    for (const [i, said] of (commit.inPersonStatements ?? []).entries())
+      if (!said.whisper)
+        this.public.push({
+          commit: sequence,
+          at: said.at,
+          ref: 'inPersonStatements/' + i,
+          resident: said.speakerId,
+          text: said.content,
+          to: said.recipientIds,
+        });
+    for (const [i, event] of (commit.informationEvents ?? []).entries()) {
+      if (event.type !== 'DocumentCreated' && event.type !== 'DocumentUpdated') continue;
+      const { document } = event;
+      if (
+        document.deleted ||
+        !Object.hasOwn(state.residents, document.authorId) ||
+        state.information.spaces[document.spaceId]?.visibility !== 'public'
+      )
+        continue;
+      this.public.push({
+        commit: sequence,
+        at: document.updatedAt,
+        ref: 'informationEvents/' + i,
+        resident: document.authorId,
+        text: document.content,
+        to: [],
+        ...(document.title ? { title: document.title } : {}),
+      });
+    }
+  }
+
+  /** The words and the money of the last minutes before a commit. */
+  lately(commit: number, state: OpenSocietyState): AtlasLately {
+    const at = this.times[commit]!,
+      from = at - LATELY_MS;
+    const sayings: AtlasSaying[] = [];
+    for (let i = this.public.length - 1; i >= 0; i--) {
+      const said = this.public[i]!;
+      if (said.commit > commit) continue;
+      if (said.at < from) break;
+      sayings.unshift(said);
+    }
+    return { sayings, payments: this.street.payments(from, at, commit, state) };
   }
 
   private rememberReviewAuthors(commit: OpenSocietyCommit): void {

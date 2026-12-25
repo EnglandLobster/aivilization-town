@@ -4,6 +4,7 @@ import type {
   AtlasOccupant,
   AtlasOrigin,
   AtlasParty,
+  AtlasPayment,
   AtlasSource,
   AtlasStreet,
   AtlasTrade,
@@ -36,6 +37,8 @@ type Sale = AtlasSource & {
 };
 type MoveIn = AtlasSource & { readonly location: string; readonly origin: AtlasOrigin };
 
+/** Somebody's own money coming or going with them, which nobody paid. */
+const carried = new Set(['moved-in-with-savings', 'inter-town-moved-money']);
 const FLOW_LIMIT = 160;
 const REF_LIMIT = 8;
 
@@ -265,6 +268,31 @@ export class StreetIndex {
     if (layer === 'homes') return { ...base, homes: this.homes(state, commit) };
     if (layer === 'shops') return { ...base, trades: this.trades(day, commit) };
     return { ...base, ...this.flows(day, commit, state) };
+  }
+
+  /** What residents were paid and paid themselves from an instant up to a commit; a bank account is their own. */
+  payments(from: number, at: number, commit: number, state: OpenSocietyState): AtlasPayment[] {
+    const found: AtlasPayment[] = [];
+    for (let day = this.dayAt(from); day <= this.dayAt(at); day++)
+      for (const t of this.transfers.get(day) ?? []) {
+        if (t.commit > commit) break;
+        if (t.at < from || carried.has(t.reason) || t.from === 'b' || t.to === 'b') continue;
+        const { commit: sequence, at: when, ref } = t;
+        for (const [own, other, amount] of [
+          [t.from, t.to, -t.amount],
+          [t.to, t.from, t.amount],
+        ] as const)
+          if (own.startsWith('a:'))
+            found.push({
+              commit: sequence,
+              at: when,
+              ref,
+              resident: own.slice(2),
+              amount,
+              other: partyOf(other, state),
+            });
+      }
+    return found;
   }
 
   private occupant(id: string, location: string, commit: number): Omit<AtlasOccupant, 'away'> {

@@ -39,6 +39,8 @@ export type Theme = {
   readonly lines: string | undefined;
   /** At the kerb between two lamps, named as often as they are to be met. */
   readonly furniture: readonly Piece[];
+  /** What stands beside the door of a shop that is scenery. */
+  readonly doors: readonly Piece[];
   /** Snow pushed aside from the carriageway, and how much of the kerb it takes. */
   readonly drift?: { readonly piece: Piece; readonly share: number; readonly size: number };
   readonly signals: boolean;
@@ -154,6 +156,13 @@ export const themes: Record<Style, Theme> = {
       'street-props/phone_booth',
       'street-props/fire_hydrant',
       'street-props/parking_sign',
+    ],
+    doors: [
+      'street-props/planter',
+      'street-props/planter',
+      'street-props/bench',
+      'street-props/newsstand',
+      'street-props/firewood',
     ],
     signals: true,
     parked: 1,
@@ -311,6 +320,13 @@ export const themes: Record<Style, Theme> = {
       'props-cn/lantern_pole',
       'props-cn/taihu_rock',
     ],
+    doors: [
+      'props-cn/lantern_single',
+      'props-cn/lantern_single',
+      'props-cn/plum_red',
+      'props-cn/wintersweet',
+      'props-cn/trike',
+    ],
     signals: false,
     parked: 0.3,
     wash: 1,
@@ -448,6 +464,13 @@ export const themes: Record<Style, Theme> = {
       'props-jp/stone_lantern',
     ],
     drift: { piece: 'props-jp/snow_wall_6m', share: 0.95, size: 0.8 },
+    doors: [
+      'props-jp/noren_rack',
+      'props-jp/noren_rack',
+      'props-jp/kadomatsu',
+      'props-jp/yakiimo_cart',
+      'props-jp/snowman',
+    ],
     signals: false,
     parked: 0.45,
     wash: 0,

@@ -1,4 +1,4 @@
-import type { TownAtlas } from '@aivilization/observability';
+import type { AtlasSaying, TownAtlas } from '@aivilization/observability';
 import { buildingOfPlace, buildingOfSite, building, type Style } from './city/buildings';
 import { winterLight } from './city/light';
 import { Labels, mapInk, parcelInk, pathInk, type Layer } from './city/overlay';
@@ -14,6 +14,7 @@ import {
 import { seed, smooth, type P } from './city/shape';
 import { themes } from './city/theme';
 import { Stage, type Standing } from './city/stage';
+import { Purse, speak, type Bubble } from './city/voices';
 import { buildingUse, type Chronicle } from './chronicle';
 import { parcelName } from './labels';
 import type { Selection } from './selection';
@@ -22,8 +23,12 @@ import { streetInk } from './streetInk';
 import { stageLabel } from '../logic/stage';
 
 export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels' | 'core';
-/** Something put there for the picture alone. */
-export type Scenery = { readonly what: string; readonly x: number; readonly y: number };
+/** What was clicked and has no page of its own: something put there for the picture, or somebody's words. */
+export type Scenery = {
+  readonly what: string | AtlasSaying;
+  readonly x: number;
+  readonly y: number;
+};
 const nearest = 42,
   furthest = 1500;
 
@@ -56,6 +61,8 @@ export function winterScene(
   let turn = 0;
   // The view eases towards where it was sent.
   const goal = { x: 0, z: 0, distance: 500 };
+  const purse = new Purse();
+  let bubbles: Bubble[] = [];
   let pins: { x: number; y: number; w: number; h: number; s: Selection }[] = [];
   let notices:
     | { since: number; list: NonNullable<TownAtlas['keyframes'][number]['changes']> }
@@ -149,6 +156,7 @@ export function winterScene(
   function annotate() {
     ctx.clearRect(0, 0, width, height);
     pins = [];
+    bubbles = [];
     if (!data || !stage || !plan || !journeys || !data.map) return;
     const { scale } = stage;
     const project = stage.project.bind(stage);
@@ -207,6 +215,22 @@ export function winterScene(
       if (box) pins.push({ ...box, s });
     }
     if (chosen && (chosen.kind === 'person' || labelled)) pin(chosen, 'chosen');
+    const head = {
+      name: (id: string) => news.name(id),
+      over(id: string) {
+        const lot = where?.indoors.get(id),
+          at = people.get(id) ?? lot;
+        if (!at) return undefined;
+        const top = lot ? (stage!.heights.get(lot.id) ?? 5) + 1 : 3.9;
+        const v = project(at, top);
+        return v.x < 0 || v.x > width || v.y < 0 || v.y > height
+          ? undefined
+          : { ...v, indoors: !!lot };
+      },
+    };
+    // Words come before names, and whose words are up needs no other label.
+    if (layer === 'streets')
+      bubbles = speak(ctx, labels, data.lately.sayings, simulated, scale, head);
     if (hover && hover.id !== chosen?.id) pin(hover, 'chosen');
     if (notices && performance.now() - notices.since < 6000)
       for (const change of notices.list)
@@ -241,7 +265,10 @@ export function winterScene(
           );
       }
     // Close enough to tell people apart, everyone of the record on the street has a name.
-    if (scale > 5.5) for (const [id, p] of people) if (!p.bus) pin({ kind: 'person', id }, 'plain');
+    const heard = new Set(bubbles.map((b) => b.said.resident));
+    if (scale > 5.5)
+      for (const [id, p] of people)
+        if (!p.bus && !heard.has(id)) pin({ kind: 'person', id }, 'plain');
     const riders = new Map<string, string[]>();
     for (const [id, p] of people) if (p.bus) riders.set(p.bus, [...(riders.get(p.bus) ?? []), id]);
     for (const ids of riders.values())
@@ -250,6 +277,7 @@ export function winterScene(
       for (const { site } of plots)
         if (labelled || site.firms.some((f) => f.status === 'active') || scale > 6)
           pin({ kind: 'site', id: site.id }, 'plain');
+    purse.draw(ctx, scale, performance.now(), head, bubbles);
   }
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -322,8 +350,12 @@ export function winterScene(
     Object.assign(goal, { x: plan.square.x, z: plan.square.z + 22, distance: stage.fit(235, 170) });
   }
 
-  type Found = { s: { kind: 'person' | 'site'; id: string } } | { scenery: string };
+  type Found = { s: { kind: 'person' | 'site'; id: string } } | { scenery: Scenery['what'] };
   function pick(x: number, y: number): Found | undefined {
+    const said = bubbles.find(
+      (b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2,
+    )?.said;
+    if (said) return { scenery: said };
     const pinned = pins.find((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(y - p.y) < p.h / 2);
     if (pinned) return { s: pinned.s as { kind: 'person' | 'site'; id: string } };
     if (!stage || !plan) return undefined;
@@ -370,7 +402,10 @@ export function winterScene(
       if (!drag) {
         const found = pick(e.offsetX, e.offsetY);
         hover = found && 's' in found ? found.s : null;
-        canvas.style.cursor = hover ? 'pointer' : 'grab';
+        canvas.style.cursor =
+          hover || (found && 'scenery' in found && typeof found.scenery !== 'string')
+            ? 'pointer'
+            : 'grab';
         return;
       }
       if (!drag.moved && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) < 4) return;
@@ -399,7 +434,7 @@ export function winterScene(
       if (drag && !drag.moved) {
         const found = pick(e.offsetX, e.offsetY);
         if (found && 'scenery' in found) {
-          onSelect(null);
+          if (typeof found.scenery === 'string') onSelect(null);
           onScenery({ what: found.scenery, x: e.offsetX, y: e.offsetY });
         } else {
           onScenery(null);
@@ -466,6 +501,9 @@ export function winterScene(
           resize();
         }
         simulated = next.at;
+        // From frame to frame every sum shows once; after a jump, those of the last minutes.
+        const onward = before && next.commit > before.commit && next.at - before.at < 20 * 60_000;
+        purse.turn(next.lately.payments, onward ? before.commit : undefined);
         plots = plotsOf(plan, next.sites);
         occupied.clear();
         for (const p of next.people)

@@ -1,7 +1,7 @@
 import type { TownIncident } from './perspectives';
 import type { AtlasDay } from './atlasDay';
 import type { SocietyMarketDay } from './marketDay';
-import type { AtlasStreet } from './atlasStreet';
+import type { AtlasLately, AtlasStreet } from './atlasStreet';
 import type {
   SocietyOverview,
   SocietyPersonFrame,
@@ -372,6 +372,7 @@ export type TownAtlas = {
   readonly activityDay?: AtlasDay;
   /** One street layer at this commit, when asked for. */
   readonly street?: AtlasStreet;
+  readonly lately: AtlasLately;
   readonly keyframes: readonly AtlasMoment[];
   /** Periodic Town Statistics Bulletin layer, when published on this town. */
   readonly townStats?: SocietyTownStatsLayer;

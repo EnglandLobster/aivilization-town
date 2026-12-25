@@ -345,6 +345,7 @@ export function observationAtlas(
             .length - people.length,
       },
     },
+    lately: history.lately(commit, state),
     keyframes,
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
     sites: history.addresses.sites(state, keyframes, history.map),

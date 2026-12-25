@@ -513,6 +513,10 @@ export function furnish(
         ? [glow[0] * 0.63, glow[1] * 0.64, glow[2] * 0.66]
         : [glow[0] * 0.3, glow[1] * 0.3, glow[2] * 0.33],
     });
+    // Beside the door of a shop that is scenery, never of one in the record: it would look like its goods.
+    if (!shop || !lot.id.startsWith('decor:') || lot.w < 7 || rand() > 0.45) continue;
+    const beside = within(lot, (rand() < 0.5 ? -1 : 1) * (lot.w / 2 - 1.4), lot.d / 2 + 0.8);
+    put(theme.doors[Math.floor(rand() * theme.doors.length)]!, { ...beside, angle: lot.angle });
   }
   // On the slope a stone lantern stands by the steps of a house, so that they lead up in lines.
   if (plan.character.climb)

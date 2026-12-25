@@ -100,6 +100,7 @@ export const NEVER_OFFLINE = [
       'PublicProposalWithdrawn',
       'PublicReliefSettled',
       'SectorSubsidyPaid',
+      'SectorSubsidyRefused',
       'StateOwnedSubsidySettled',
       'WorldProjection.publicInventory',
     ],

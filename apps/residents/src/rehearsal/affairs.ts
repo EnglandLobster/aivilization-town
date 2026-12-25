@@ -31,7 +31,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const STAY_HOURS = 20;
 /** The days on which somebody moves to another town for good. */
-const MOVING_DAYS = [6, 13, 20, 27, 34];
+const MOVING_DAYS = [1, 6, 13, 20, 27, 34];
 
 export type Asked = {
   readonly actorId: string;
@@ -443,7 +443,7 @@ export class Affairs {
         (![...this.past].includes(`moved:${day}`) &&
           settlingElsewhereBlocker({ projection: world, residentId: actorId }) === undefined &&
           this.grownFamily(actorId).length > 0 &&
-          this.isOne(actorId, MOVING_DAYS.indexOf(day), 6));
+          this.isOne(actorId, MOVING_DAYS.indexOf(day), MOVING_DAYS.length));
       if (moves) {
         const { passengerStationId: station } = federation;
         this.past.add(`moved:${day}`).add(`station:${actorId}`);
@@ -454,7 +454,7 @@ export class Affairs {
           : once(`station:${hour}`, () => call('go_to', { destination: station }));
       }
     }
-    if (day < 2 || cash < 40_000 || !this.isOne(actorId, day % 12, 12)) return undefined;
+    if (day < 1 || cash < 40_000 || !this.isOne(actorId, day % 12, 12)) return undefined;
     return once('visit', () =>
       call('go_to', {
         destination: this.townName(near),

@@ -30,9 +30,6 @@ export const COUNTY_PERMITS = deepFreeze({
   changeOfUseFee: 5000,
   authorityOfficeIds: ['mayor', 'office-mayor'],
   permitValidityMs: 180 * DAY,
-  // A common small village/town self-built home (100㎡; 2020 census town housing ~42㎡/person ×
-  // a 2.7-person household ≈114㎡). Residents can still write any area up to the parcel ceiling.
-  defaultFloorAreaSqm: 100,
 } satisfies NonNullable<W3Terms['permits']>);
 
 /**

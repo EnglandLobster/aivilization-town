@@ -321,6 +321,12 @@ const signs: readonly [RegExp, string][] = [
 /** The look of what a parcel carries: what is built there, then who trades there. */
 export function buildingOfSite(style: Style, site: AtlasSite): Building {
   if (site.building?.status === 'under-construction') return styled(style, 'worksite');
+  // Built from the town's catalogue: the model has the name of the type, whoever trades in it.
+  const type = site.building?.houseType;
+  if (type) {
+    const { w, d } = styled(style, 'new-building');
+    return b(type.id, w, d, site.building.floors ?? 1, 1);
+  }
   const firm = site.firms.find((f) => f.status === 'active');
   for (const kind of [firm?.productionRecipeId, firm?.industryTag]) {
     const found = kind && byKind.get(kind);

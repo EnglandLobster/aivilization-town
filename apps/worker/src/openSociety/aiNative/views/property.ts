@@ -2,7 +2,6 @@
  * The `property` and `utilities` tables.
  */
 import {
-  homesOn,
   landAuctionAsk,
   parcelRightHolder,
   propertyShareOf,
@@ -32,13 +31,11 @@ import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
 import { goingRents, homesWithRoom } from '../../newcomers/townOpenings';
-import {
-  buildCost,
-  buildNeeds,
-  goingDailyWageCents,
-  materialOffers,
-} from '../../property/buildCost';
+import { goingDailyWageCents, materialOffers } from '../../property/buildCost';
+import { houseTypeRows } from '../../property/houseOffers';
+import { houseTypesOf } from '../../property/houseTypes';
 import { officeHolder } from '../../property/context';
+import { publishedParcel } from '../../property/parcels';
 import { buildInfrastructureProjectsView } from '../../publicInfra';
 import type { QueryContext } from '../queryContext';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
@@ -92,10 +89,24 @@ function shopsToLet(c: QueryContext) {
   ];
 }
 
+/** Asked for as `filter`, the whole catalogue is what is shown. */
+const HOUSE_TYPES = '房型';
+
 export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
+  const houseTypes = houseTypesOf(input.manifest.townDefinition);
+  if (args.filter === HOUSE_TYPES)
+    return {
+      topic: 'property',
+      asOf: formatTownTime(w.clock.now, dayMs),
+      houseTypes: houseTypeRows(input, houseTypes),
+    };
+  /** The type of the building on a parcel, where it was built from the catalogue. */
+  const typeOn = (parcelId: string) =>
+    Object.values(w.premises?.builtStock?.buildings ?? {}).find((one) => one.parcelId === parcelId)
+      ?.houseTypeId ?? null;
   const p = w3PropertyStateOf(w);
   const called = (id: string): string => propertyName(w, input.manifest.townDefinition, id);
 
@@ -138,7 +149,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       permitId: entry.permitId,
       parcelId: entry.parcelId,
       applicantId: entry.applicantId,
-      use: entry.use,
+      houseType: entry.houseTypeId ?? null,
       floorAreaSqm: entry.floorAreaSqm,
       status: entry.status,
       used: p.construction?.usedPermits?.[entry.permitId] !== undefined,
@@ -161,6 +172,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       propertyId: entry.propertyId,
       propertyName: called(entry.propertyId),
       parcelId: entry.parcelId,
+      houseType: entry.rightKind === 'building-title' ? typeOn(entry.parcelId) : null,
       holderId: entry.holderId,
       holderName:
         w.enterprises[entry.holderId]?.name ??
@@ -190,7 +202,8 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       processId: id,
       parcelId: proj.parcelId,
       ownerId: siteOwner(w, proj),
-      specId: proj.specId,
+      houseType: proj.houseTypeId,
+      houseName: proj.houseName,
       floorAreaSqm: proj.floors.reduce((sum, f) => sum + f.areaM2, 0),
       status: 'under-construction',
       uses: [...new Set(proj.floors.map((f) => f.use))],
@@ -213,8 +226,15 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     }));
 
   const permitTerms = input.manifest.townDefinition?.w3?.permits;
-  const minFloorAreaSqm =
-    (permitTerms as { readonly minFloorAreaSqm?: number } | undefined)?.minFloorAreaSqm ?? 40;
+  /** How wide a lot is along its street and how deep: what a house type has to fit into. */
+  const lotOf = (parcelId: string) => {
+    const { townDefinition } = input.manifest;
+    const lot =
+      townDefinition === undefined ? undefined : publishedParcel(townDefinition, parcelId);
+    return lot === undefined
+      ? {}
+      : { lotWidthM: Math.floor(lot.widthM), lotDepthM: Math.floor(lot.depthM) };
+  };
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
   const grantedMap = p.landGrants ?? {};
   const myBalance = w.agents[actorId]?.balance ?? 0;
@@ -245,6 +265,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
             return {
               parcelId: parcel.parcelId,
               areaSqm: parcel.areaSqm,
+              ...lotOf(parcel.parcelId),
               use: parcel.use,
               ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
               method: parcel.method,
@@ -296,6 +317,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       return {
         parcelId: entry.parcelId,
         areaSqm: entry.areaSqm,
+        ...lotOf(entry.parcelId),
         use: entry.use,
         ...(entry.districtId === undefined ? {} : { districtId: entry.districtId }),
         permitStatus: activePermit?.status ?? 'none',
@@ -304,30 +326,6 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     });
 
   const specs = input.manifest.townDefinition?.w2?.builtStock?.specs ?? [];
-  const buildSpecs = specs.map((spec) => ({
-    specId: spec.specId,
-    maxFloors: spec.maxFloors,
-    maxFloorAreaM2: spec.maxFloorAreaM2,
-    estimates: [40, 60, 100]
-      .filter((sqm) => sqm >= minFloorAreaSqm - 1e-6 && sqm <= spec.maxFloorAreaM2 * spec.maxFloors)
-      .map((areaSqm) => {
-        const { materials, workDays } = buildNeeds(c, spec, areaSqm);
-        const cost = buildCost(c, { materials, workDays });
-        return {
-          areaSqm,
-          sleepsIfHome: homesOn([{ level: 1, use: 'residential', areaM2: areaSqm }]),
-          ...(cost === undefined
-            ? {}
-            : {
-                totalYuan: Math.round((cost.materialCents + cost.wagesCents) / 100),
-                materialYuan: Math.round(cost.materialCents / 100),
-                wagesYuan: Math.round(cost.wagesCents / 100),
-              }),
-          personDays: workDays,
-          materials,
-        };
-      }),
-  }));
   const cents = (value: number | undefined) => (value === undefined ? null : centsToYuan(value));
   const buildMaterials = [...new Set(specs.flatMap((spec) => Object.keys(spec.materialCosts)))]
     .sort((a, b) => a.localeCompare(b, 'zh'))
@@ -409,7 +407,6 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   return {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
-    minFloorAreaSqm,
     homesWithRoom: homesWithRoom(state, input.manifest.townDefinition).map((home) => ({
       placeId: home.placeId,
       placeName: placeNameOf(state, home.placeId),
@@ -430,7 +427,11 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     mortgagePlans,
     availableParcels,
     heldUnbuiltParcels,
-    buildSpecs,
+    ...(houseTypes.length === 0
+      ? {}
+      : {
+          houseTypesToBuild: `${houseTypes.length} 种。按人数和钱找：build_on_land(action="house_types", people=<住几个人>, budget_yuan=<花多少钱>, parcel_id="<地块ID>")；全部：query_table(topic="property", filter="${HOUSE_TYPES}")`,
+        }),
     buildMaterials,
     buildHands,
     monthlyRents,

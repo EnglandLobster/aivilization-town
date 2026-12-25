@@ -14,6 +14,9 @@ export type Construction = {
   readonly parcelId: string;
   readonly buildingId: string;
   readonly specId: string;
+  /** Which of the town's house types it is. */
+  readonly houseTypeId: string;
+  readonly houseName: string;
   readonly floors: readonly BuiltFloor[];
   /** Everything the building takes, from the first brick to the last. */
   readonly materials: Goods;

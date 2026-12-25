@@ -70,6 +70,7 @@ export type BuiltStockFact = {
   readonly recoveredGoods?: Readonly<Record<string, number>>;
   readonly wasteGoods?: Readonly<Record<string, number>>;
   readonly specId?: string;
+  readonly houseTypeId?: string;
   readonly processId?: string;
 };
 
@@ -257,6 +258,7 @@ export function applyBuiltStockEvent(
         buildingId: fact.buildingId,
         parcelId: fact.parcelId,
         specId: buildingSpec.specId,
+        ...(fact.houseTypeId === undefined ? {} : { houseTypeId: fact.houseTypeId }),
         floors: fact.floors.map((floor) => ({ ...floor })),
         state,
       };

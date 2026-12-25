@@ -33,6 +33,7 @@ export type BuiltStockProcessPlan =
   | {
       readonly kind: 'new-build';
       readonly specId: string;
+      readonly houseTypeId: string;
       readonly floors: readonly BuiltFloor[];
     }
   | { readonly kind: 'renovate'; readonly targetCondition: number }
@@ -159,6 +160,7 @@ function planFact(
           floors: plan.floors.map((floor) => ({ ...floor })),
           condition: 1,
           specId: spec.specId,
+          houseTypeId: plan.houseTypeId,
           processId: process.processId,
         },
       };

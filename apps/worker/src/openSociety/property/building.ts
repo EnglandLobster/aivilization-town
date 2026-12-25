@@ -7,7 +7,6 @@
  */
 import { BUY_FROM, type BuyFrom } from '@aivilization/enterprise';
 import {
-  buildingFloors,
   parcelRightHolder,
   workLeftMs,
   type DevelopmentPermit,
@@ -17,7 +16,6 @@ import type { AgreementLeg } from '@aivilization/agreements';
 import { refusal } from '@aivilization/sim-core';
 import {
   builtLocationId,
-  DEFAULT_MIN_FLOOR_AREA_SQM,
   enterprisePartyId,
   handleConstructionStart,
   handleConstructionTakeOver,
@@ -46,7 +44,8 @@ import {
 import { outsidePortOf } from '../outside';
 import { applyOpenSocietyEffects } from '../state';
 import { isCount, isName, isPositive, nowOf, refuse } from './context';
-import { BUILDING_OF, publishedParcel } from './land';
+import { houseTypeNamed, houseTypesOf } from './houseTypes';
+import { publishedParcel } from './parcels';
 import { materialsReach, supplySite } from './siteSupply';
 
 /** The permit a parcel's holder may build on, if one is granted and not used. */
@@ -90,8 +89,13 @@ function openSite(
   if (parcel === undefined) return no(refusal('construction:unknown-parcel'));
   const at = nowOf(context);
   const due = dueAt === undefined ? {} : { dueAt };
+  const wish = p['houseType'];
+  const asked = isName(wish) ? houseTypeNamed(definition, wish) : undefined;
+  if (asked?.ok === false) return no(asked.reason);
   const standing = siteOnParcel(world, parcel.parcelId);
   if (standing !== undefined) {
+    if (asked !== undefined && asked.type.houseTypeId !== standing.houseTypeId)
+      return no(refusal('construction:not-as-permitted', { permitted: standing.houseName }));
     const over = handleConstructionTakeOver({
       projection: world,
       site: standing,
@@ -105,15 +109,23 @@ function openSite(
   // What the town has built is ordered by the very office that grants permits.
   const permitTerms = principalId === PUBLIC_CREDITOR ? undefined : definition.w3.permits;
   const permit = unusedPermit(world, parcel.parcelId, principalId);
-  // What is built, and how much of it, is what the permit says.
-  const use: LandUseClass =
-    permit?.use ?? permitTerms?.defaultUse ?? listedUse(context, parcel.parcelId) ?? 'residential';
-  const areaSqm = p['floorAreaSqm'] ?? permit?.floorAreaSqm ?? DEFAULT_MIN_FLOOR_AREA_SQM;
-  if (!isPositive(areaSqm)) return no('construction:floorAreaSqm');
-  const spec = law.specs.find((one) => one.specId === (p['specId'] ?? law.specs[0]?.specId));
-  if (spec === undefined) return no(refusal('construction:unknown-spec'));
-  const floors = buildingFloors(areaSqm, BUILDING_OF[use].use, spec);
-  if (floors === undefined) return no(refusal('construction:floor-area-above-spec'));
+  // What is built is what the permit says.
+  const permitted = houseTypesOf(definition).find(
+    ({ houseTypeId }) => houseTypeId === permit?.houseTypeId,
+  );
+  if (permitted !== undefined && asked !== undefined && asked.type !== permitted)
+    return no(refusal('construction:not-as-permitted', { permitted: permitted.name }));
+  const houseType = permitted ?? asked?.type;
+  if (houseType === undefined) {
+    const holder = parcelRightHolder(propertyRegistryOf(world), parcel.parcelId, 'use-right');
+    return no(
+      permitTerms === undefined
+        ? refusal('house-type:missing')
+        : holder === principalId
+          ? refusal('construction:permit-required')
+          : refusal('construction:parcel-not-held'),
+    );
+  }
   const useSpace = industryUseSpaceConfigOf(definition.industry);
   const buildingId = buildingIdOf(parcel.parcelId);
   const started = handleConstructionStart({
@@ -127,8 +139,7 @@ function openSite(
     principalId,
     enterpriseId,
     ...due,
-    specId: spec.specId,
-    floors,
+    houseType,
     ...(useSpace === undefined ? {} : { useSpace }),
     at,
   });
@@ -192,6 +203,7 @@ function begin(
     data: {
       enterpriseId: site.enterpriseId,
       placeId: site.place.locationId,
+      houseName: site.houseName,
       hours: workLeftMs(site) / 3_600_000,
       coveredPercent: materialsReach(supplied.world, site),
       ...spendCents(supplied.events),
@@ -204,6 +216,7 @@ function begin(
 export type BuildingBegun = {
   readonly enterpriseId: string;
   readonly placeId: string;
+  readonly houseName: string;
   /** People's time still to go into it. */
   readonly hours: number;
   /** How far the building gets on the material the firm has now. */
@@ -282,6 +295,16 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
     if (price > treasuryCents || advance > advanceCents)
       return refuse(refusal('construction:town-money-short', { treasuryCents, advanceCents }));
   }
+  const standing = siteOnParcel(state.world, parcelId);
+  const permit = unusedPermit(state.world, parcelId, payerId);
+  const wish = permit?.houseTypeId ?? p['houseType'];
+  const named = isName(wish) ? houseTypeNamed(context.definition, wish) : undefined;
+  if (named?.ok === false) return refuse(named.reason);
+  const houseName = standing?.houseName ?? named?.type.name;
+  if (houseName === undefined)
+    return refuse(
+      refusal(payerId === actorId ? 'construction:permit-required' : 'house-type:missing'),
+    );
   const legs: readonly AgreementLeg[] = [
     ...(advance > 0
       ? [{ kind: 'pay' as const, from: payerId, to: builder, amountCents: advance }]
@@ -290,7 +313,7 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
       kind: 'deed',
       from: builder,
       to: payerId,
-      text: `在 ${parcelId} 把楼盖好：材料和人工都由「${firm.name}」负责`,
+      text: `在 ${parcelId} 把「${houseName}」盖好：材料和人工都由「${firm.name}」负责`,
       placeId: builtLocationId(buildingIdOf(parcelId)),
       priceCents: price - advance,
       due,

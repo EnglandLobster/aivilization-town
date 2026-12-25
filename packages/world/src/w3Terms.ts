@@ -2,6 +2,7 @@ import { assertConstructionLedger } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
   assertGrantableParcel,
+  type HouseType,
   type GrantableParcel,
   assertFieldDiffusionTerms,
   assertLandGrant,
@@ -131,6 +132,8 @@ export type W3Terms = {
   /** When somebody who moved here gets the vote; absent: at once. */
   readonly votingQualification?: VotingQualificationTerms;
   readonly constructionLedger?: ConstructionLedgerTerms;
+  /** What may be built here, each kind in this town's own manner. */
+  readonly houseTypes?: readonly HouseType[];
 };
 
 const W3_KEYS = [
@@ -144,6 +147,7 @@ const W3_KEYS = [
   'outsideCandidates',
   'votingQualification',
   'constructionLedger',
+  'houseTypes',
 ] as const satisfies readonly (keyof W3Terms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -318,9 +322,6 @@ export function assertW3Terms(terms: W3Terms): void {
     part('permits', () => {
       if (!isRecord(terms.permits) || terms.permits.version !== 'development-permit-v1')
         throw new Error('version');
-      const area = terms.permits.defaultFloorAreaSqm;
-      if (area !== undefined && (typeof area !== 'number' || !Number.isFinite(area) || area <= 0))
-        throw new Error('default-floor-area');
     });
   if (terms.landGrant !== undefined)
     part('landGrant', () => assertLandGrantTerms(terms.landGrant!));

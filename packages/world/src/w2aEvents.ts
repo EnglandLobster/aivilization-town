@@ -43,6 +43,7 @@ export type BuiltStockEventPayload = {
    * replay recompute the exact condition remainder and refuse a second completion of one process.
    */
   readonly specId?: string;
+  readonly houseTypeId?: string;
   readonly processId?: string;
 };
 

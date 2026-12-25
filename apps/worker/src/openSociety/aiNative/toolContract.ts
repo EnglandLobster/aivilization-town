@@ -17,6 +17,7 @@
 
 import { createHash } from 'node:crypto';
 import { BUY_FROM } from '@aivilization/enterprise';
+import { HOUSE_KINDS } from '@aivilization/premises';
 
 type StringSchema = {
   readonly type: 'string';
@@ -876,33 +877,37 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'build_on_land',
-    description: 'Put up a building: get the land, then the permit, then build.',
+    description: 'Put up a building: pick a house type, get the land, the permit, then build.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['land_grant', 'permit_apply', 'permit_decide', 'build', 'build_contract'],
+          enum: [
+            'house_types',
+            'land_grant',
+            'permit_apply',
+            'permit_decide',
+            'build',
+            'build_contract',
+          ],
           description:
-            'build: open a site with a crew of your own, which buys and works as you set here. build_contract: offer a firm the whole job at a price; the mayor does so for the town on land nobody holds. Either also goes on with an unfinished building. permit_decide: for the officer in charge',
+            'house_types: what can be built for so many people and so much money. build: with a crew of your own, which buys and works as you set here. build_contract: offer a firm the whole job at a price; the mayor does so for the town on land nobody holds. Either also goes on with an unfinished building. permit_decide: for the officer in charge',
         },
-        parcel_id: { type: 'string', description: 'Parcel ID' },
-        permit_id: { type: 'string', description: 'Permit ID (permit_decide)' },
+        parcel_id: { type: 'string' },
+        house_type: { type: 'string', description: 'ID or name' },
+        people: { ...COUNT, description: 'To live there (house_types)' },
         building_use: {
           type: 'string',
-          enum: ['residential', 'commercial', 'mixed-use', 'industrial', 'civic'],
-          description: 'What the building is for (land_grant/permit_apply)',
+          enum: HOUSE_KINDS,
+          description: 'Default home (house_types)',
         },
-        area_sqm: {
-          type: 'number',
-          description: 'Floor area in ㎡ (default: as permitted)',
-        },
-        building_spec: { type: 'string', description: 'e.g. old-brick, new-frame, workshop-shed' },
+        permit_id: { type: 'string', description: 'Permit ID (permit_decide)' },
         decision: { type: 'string', enum: ['grant', 'refuse'] },
         reason: { type: 'string', maxLength: 300, description: 'Why (permit_decide)' },
         budget_yuan: {
           ...YUAN,
-          description: 'For material and wages; the rest comes back (build)',
+          description: 'For material and wages (build); the rest comes back',
         },
         daily_wage_yuan: { ...YUAN, description: 'Pay for a day (build)' },
         open_slots: { type: 'integer', minimum: 0, description: 'How many to hire (build)' },
@@ -1337,16 +1342,17 @@ export const TOOL_ACTIONS: ActionTable = {
   build_on_land: {
     by: 'action',
     actions: {
-      land_grant: { required: ['parcel_id'], optional: ['price_yuan', 'building_use'] },
-      permit_apply: { required: ['parcel_id'], optional: ['building_use', 'area_sqm'] },
+      house_types: { optional: ['people', 'budget_yuan', 'parcel_id', 'building_use'] },
+      land_grant: { required: ['parcel_id'], optional: ['price_yuan'] },
+      permit_apply: { required: ['parcel_id', 'house_type'] },
       permit_decide: { required: ['permit_id', 'decision'], optional: ['reason'] },
       build: {
         required: ['parcel_id', 'budget_yuan', 'daily_wage_yuan', 'open_slots', 'buy_from'],
-        optional: ['area_sqm', 'building_spec'],
+        optional: ['house_type'],
       },
       build_contract: {
         required: ['parcel_id', 'firm_id', 'price_yuan', 'due_time'],
-        optional: ['area_sqm', 'building_spec', 'advance_yuan'],
+        optional: ['house_type', 'advance_yuan'],
       },
     },
   },

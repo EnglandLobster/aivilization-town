@@ -54,6 +54,8 @@ export {
 } from './openSociety/standing/residentStanding';
 export * from './openSociety/roundSchedule';
 export { auditTown, domesticMoney } from './openSociety/townAudit';
+export { fittingTypes } from './openSociety/property/houseTypes';
+export { publishedParcel } from './openSociety/property/parcels';
 export {
   withStandingBuildings,
   type StandingBuilding,

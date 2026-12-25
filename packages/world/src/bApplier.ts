@@ -53,6 +53,7 @@ function builtStockFactOf(event: BuiltStockWorldEvent) {
     ...(payload.recoveredGoods === undefined ? {} : { recoveredGoods: payload.recoveredGoods }),
     ...(payload.wasteGoods === undefined ? {} : { wasteGoods: payload.wasteGoods }),
     ...(payload.specId === undefined ? {} : { specId: payload.specId }),
+    ...(payload.houseTypeId === undefined ? {} : { houseTypeId: payload.houseTypeId }),
     ...(payload.processId === undefined ? {} : { processId: payload.processId }),
   };
 }

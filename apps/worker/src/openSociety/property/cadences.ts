@@ -43,7 +43,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { workLeftMs } from '@aivilization/premises';
-import { publishedParcel } from './land';
+import { publishedParcel } from './parcels';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;

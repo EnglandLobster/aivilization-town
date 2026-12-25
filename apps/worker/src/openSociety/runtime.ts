@@ -15,7 +15,8 @@ import {
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
 import { inPeoplesWords } from './industry/goodNames';
 import { isIndustryFeatureOperation, runIndustryFeatureOperation } from './industryOperations';
-import { END_A_LEASE, endLease, RENT_A_PLACE, rentPlace } from './housing/renting';
+import { endLease, rentPlace } from './housing/renting';
+import { END_A_LEASE, RENT_A_PLACE } from './housing/rentingCatalog';
 import { isW3FeatureOperation, runW3FeatureOperation } from './w3FeatureOperations';
 import {
   healthDeclinePerDay,

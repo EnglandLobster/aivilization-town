@@ -182,10 +182,7 @@ describe('county-g2 opening tune', () => {
 
   test('a local household gets a home plot at a small allocation fee; commercial and industrial land stay market-priced', () => {
     const definition = countyTownG2DefinitionFor(150, DEFAULT_SEED);
-    const permits = definition.w3?.permits;
     const landGrant = definition.w3?.landGrant;
-    expect(permits?.defaultFloorAreaSqm).toBeGreaterThan(40);
-    expect(permits?.defaultFloorAreaSqm).toBeLessThan(200);
     const homesteads = (landGrant?.parcels ?? []).filter(
       (parcel) => parcel.method === 'homestead-allocation',
     );
@@ -198,7 +195,6 @@ describe('county-g2 opening tune', () => {
     const homesteadFee = Math.max(...homesteads.map((parcel) => parcel.floorPrice));
     const cheapestMarket = Math.min(...market.map((parcel) => parcel.floorPrice));
     expect(homesteadFee * 20).toBeLessThanOrEqual(cheapestMarket);
-    expect(permits?.defaultFloorAreaSqm).toBeLessThanOrEqual(homesteads[0]!.areaSqm);
   });
 
   test('opening is deterministic per seed and varies with the seed', () => {

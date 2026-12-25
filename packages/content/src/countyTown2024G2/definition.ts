@@ -44,6 +44,7 @@ import {
 } from './fishbowl';
 import { G2_LIVING_NEEDS, withDurablesInUse } from './living';
 import { COUNTY_ENDOWMENT_ID, townEndowment, type PortAdvantage } from './endowments';
+import { HOUSE_TYPES } from './houseTypes';
 import { g2HomeBeds, isG2TownSize, SINGLE_TOWN_ID_PREFIX } from './households';
 import { endowedTownOpening } from './townOpening';
 import { assertCountyG2UseSpaceAudit, withG2UseSpace } from './useSpace';
@@ -669,12 +670,15 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
   const { society, posts } = employment(v3);
   const spatial = g2Spatial(base.spatial, opening);
   const { w3 } = base;
+  const builds = (street ? undefined : townEndowment(terms.endowment).builds) ?? 'eu';
   const w2b = g2W2b(base.w2b);
   const clean = withoutFakeServiceGoods(
     withG2UseSpace(
       withG2Commons({
         ...base,
-        ...(w3 === undefined ? {} : { w3: g2Transit(w3, spatial) }),
+        ...(w3 === undefined
+          ? {}
+          : { w3: { ...g2Transit(w3, spatial), houseTypes: HOUSE_TYPES[builds] } }),
         ...(w2b === undefined ? {} : { w2b }),
         spatial,
         industry: G2_INDUSTRY_TERMS,

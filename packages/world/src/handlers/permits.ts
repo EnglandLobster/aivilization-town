@@ -56,6 +56,7 @@ export function handlePermitApply(input: {
   readonly applicantId: string;
   readonly workKind: DevelopmentWorkKind;
   readonly use: LandUseClass;
+  readonly houseTypeId?: string;
   readonly floorAreaSqm: number;
   readonly heightM: number;
 }): W3PropertyHandlerResult {
@@ -67,6 +68,7 @@ export function handlePermitApply(input: {
       applicantId: input.applicantId,
       workKind: input.workKind,
       use: input.use,
+      ...(input.houseTypeId === undefined ? {} : { houseTypeId: input.houseTypeId }),
       floorAreaSqm: input.floorAreaSqm,
       heightM: input.heightM,
     },

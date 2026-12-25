@@ -38,6 +38,8 @@ const GOV = '现任官员、候选人、议案和政策见 query_table(topic="go
 const MARKET = '最新报价见 query_table(topic="market")。';
 const PEOPLE = '居民 ID 见 query_table(topic="people")。';
 const ONLINE = '你的网购单见 query_table(topic="online", scope="mine")。';
+const HOUSES =
+  '放得下的见 build_on_land(action="house_types", parcel_id="<地块ID>", people=<住几个人>, budget_yuan=<花多少钱>)。';
 const RECIPES = '能用的配方见 query_table(topic="business", scope="mine")。';
 const TIME_UNREADABLE: Words = {
   message: '时间没看懂。',
@@ -420,7 +422,7 @@ const WORDS: Dictionary = {
   }),
   'construction:permit-required': {
     message: '这块地还没有可用的开发许可。',
-    next: '先申请：build_on_land(action="permit_apply", parcel_id="<地块ID>", area_sqm=<面积>)。',
+    next: '先申请：build_on_land(action="permit_apply", parcel_id="<地块ID>", house_type="<房型ID>")。',
   },
   'no-contact-from-away': {
     message: '你还没有对方的联系方式，不能发私信；你人在外地，也没法当面说。',
@@ -709,16 +711,31 @@ const WORDS: Dictionary = {
   'trade:not-authorized': { message: '你不能用这个账户做跨镇买卖。' },
   'land-grant:grantee-cannot-pay': { message: '你的钱不够付这块地的价款。', next: MONEY },
   'construction:builder-not-holder': { message: '只有这块地的持有人能在上面盖房。' },
-  ...same(['construction:floor-area-above-spec', 'construction:area-below-minimum'], {
-    message: '面积不合这种建筑的要求。',
-    next: '改 area_sqm，或换 building_spec。',
+  'house-type:missing': {
+    message: '没说盖哪一种房型。',
+    next: `用 house_type 写房型ID。${HOUSES}`,
+  },
+  'house-type:unknown': ({ asked, like }) => ({
+    message:
+      like.length === 0
+        ? `没有叫「${asked}」的房型。`
+        : `「${asked}」有几种样子：${like.join('、')}。`,
+    next: like.length === 0 ? HOUSES : '挑一个房型ID写进 house_type。',
+  }),
+  'house-type:lot-too-small': ({ name, needs, lot }) => ({
+    message: `「${name}」要占宽 ${needs.widthM} 米、深 ${needs.depthM} 米，这块地宽 ${lot.widthM} 米、深 ${lot.depthM} 米，放不下。`,
+    next: `换一种小的，或换一块地。${HOUSES}`,
+  }),
+  'construction:not-as-permitted': ({ permitted }) => ({
+    message: `这块地批的是「${permitted}」，只能盖这一种。`,
+    next: '不写 house_type 就照批的盖。',
   }),
   ...same(['construction:building-exists', 'construction:permit-already-used'], {
     message: '这块地上已经有房子，或正在盖。',
   }),
   'construction:above-parcel-ceiling': ({ ceilingSqm }) => ({
     message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
-    next: '把 area_sqm 降到这个数以内。',
+    next: `换一种小的房型。${HOUSES}`,
   }),
   'construction:crew-at-work': ({ firmName, enterpriseId }) => ({
     message: `你自己的「${firmName}」正在盖这栋楼。`,
@@ -742,11 +759,11 @@ const WORDS: Dictionary = {
   },
   'permit:floor-area-above-ratio': ({ ceilingSqm }) => ({
     message: `这块地上最多能盖 ${ceilingSqm} ㎡。`,
-    next: '把 area_sqm 降到这个数以内。',
+    next: `换一种小的房型。${HOUSES}`,
   }),
   'permit:industrial-outside-industrial-district': {
     message: '工业用的楼只能盖在工业片区。',
-    next: '换一种 building_use，或去工业片区拿地：query_table(topic="property")。',
+    next: '换一种房型，或去工业片区拿地：query_table(topic="property")。',
   },
   'permit:parcel-has-open-permit': {
     message: '这块地已经有一份许可了：在等批，或已经批准。',
@@ -840,10 +857,6 @@ const WORDS: Dictionary = {
     next: '能立哪些约定，见 propose_agreement 的 template。',
   },
   'agreement:unknown-arbitrator': { message: '找不到你指定的仲裁人。', next: PEOPLE },
-  'construction:unknown-spec': {
-    message: '没有这种建筑。',
-    next: '能盖什么见 query_table(topic="property")。',
-  },
   'spouse-insufficient-balance': { message: '伴侣的钱不够付这一份。' },
   'loan-not-defaulted': { message: '这笔贷款没有逾期。' },
   'online-order-not-ready': { message: '包裹还在路上。', next: ONLINE },

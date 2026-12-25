@@ -75,7 +75,7 @@ function siteLine(
   const firm = w.enterprises[site.enterpriseId];
   const { locationId } = site.place;
   const percent = Math.floor((site.workedMs / site.workMs) * 100);
-  const head = `${owner ? `${holderId === actorId ? '你' : '镇上'}在 ${site.parcelId} 盖的楼` : `「${firm?.name}」包的楼（${site.parcelId}）`}盖了 ${percent}%，工地在 ${locationId}`;
+  const head = `${owner ? `${holderId === actorId ? '你' : '镇上'}在 ${site.parcelId} 盖的「${site.houseName}」` : `「${firm?.name}」包的「${site.houseName}」（${site.parcelId}）`}盖了 ${percent}%，工地在 ${locationId}`;
   const again = `要接着盖，${buildCalls(site.parcelId)}`;
   if (firm === undefined || !isEnterpriseOperational(firm))
     return owner ? `${head}。承建的班子已经散了，没人在盖。${again}` : undefined;

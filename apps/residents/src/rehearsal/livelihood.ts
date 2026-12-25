@@ -6,7 +6,12 @@
  * they choose by plain rules of thumb. This walks the paths of the town. It says nothing about how
  * people who think would live, and no rule of it reaches the town.
  */
-import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  fittingTypes,
+  legalCapacityOf,
+  publishedParcel,
+  type OpenSocietyRuntime,
+} from '@aivilization/worker';
 import {
   enterpriseWorkRoom,
   isAgentOnOutwork,
@@ -450,14 +455,15 @@ export class Livelihood {
       const { parcelId } = land;
       const terms = townDefinition.w3?.landGrant?.parcels?.find((one) => one.parcelId === parcelId);
       const asked = Object.values(permitsOf(world)).some((one) => one.parcelId === parcelId);
-      if (!asked)
+      const lot = publishedParcel(townDefinition, parcelId)!;
+      const [smallest] = fittingTypes(townDefinition, lot, terms?.use ?? 'residential');
+      if (!asked && smallest !== undefined)
         return once(`permit:${parcelId}`, () => ({
           name: 'build_on_land',
           args: {
             action: 'permit_apply',
             parcel_id: parcelId,
-            building_use: terms?.use ?? 'residential',
-            area_sqm: THUMB.buildSqm,
+            house_type: smallest.houseTypeId,
           },
         }));
     }

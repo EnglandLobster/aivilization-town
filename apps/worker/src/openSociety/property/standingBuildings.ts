@@ -5,7 +5,6 @@
  */
 import {
   applyConstructionWork,
-  buildingFloors,
   CONSTRUCTION_STEP_MS,
   materialsForWork,
   type LandUseClass,
@@ -22,20 +21,17 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { OpenSocietyManifest } from '../types';
+import { fittingTypes } from './houseTypes';
+import { publishedParcel } from './parcels';
 
 export type StandingBuilding = {
   readonly ownerId: string;
   readonly parcelId: string;
+  /** It is the smallest there is for this use. */
   readonly use: LandUseClass;
-  readonly areaSqm: number;
   /** Hours of one person's work still to do. */
   readonly hoursLeft: number;
 };
-const FLOOR = {
-  residential: 'residential',
-  commercial: 'commercial',
-  industrial: 'industrial',
-} as const;
 /** What the land costs, and more: it is put into the owner's pocket for it. */
 const FOR_THE_LAND_CENTS = 10_000_000;
 
@@ -47,7 +43,6 @@ export function withStandingBuildings(
   const law = town?.w2?.builtStock;
   const land = town?.w3?.landGrant;
   if (law === undefined || land === undefined || initialWorld === undefined) return manifest;
-  const spec = law.specs[0]!;
   let world: WorldProjection = initialWorld;
   const accept = (id: string, result: W3PropertyHandlerResult) => {
     if (!result.accepted) throw new Error(`standing-building:${id}:${refusalLine(result.reason)}`);
@@ -65,7 +60,7 @@ export function withStandingBuildings(
       );
     });
   };
-  for (const { ownerId, parcelId, use, areaSqm, hoursLeft } of standing) {
+  for (const { ownerId, parcelId, use, hoursLeft } of standing) {
     const owner = world.agents[ownerId]!;
     world = {
       ...world,
@@ -89,6 +84,7 @@ export function withStandingBuildings(
         at: 0,
       }),
     );
+    const lot = publishedParcel(town!, parcelId)!;
     const processId = `build:${parcelId}`;
     accept(
       `site:${parcelId}`,
@@ -97,11 +93,10 @@ export function withStandingBuildings(
         law,
         processId,
         buildingId: `bldg:${parcelId}`,
-        parcel: { ...parcel, floorAreaCeilingSqm: parcel.areaSqm },
+        parcel: lot,
         principalId: ownerId,
         enterpriseId: 'nobody-any-more',
-        specId: spec.specId,
-        floors: buildingFloors(areaSqm, FLOOR[use as keyof typeof FLOOR], spec)!,
+        houseType: fittingTypes(town, lot, use)[0]!,
         at: 0,
       }),
     );

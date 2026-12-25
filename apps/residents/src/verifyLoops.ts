@@ -2603,8 +2603,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     town: (manifest) => {
       const [shop, house] = buildersIn(manifest);
       return withStandingBuildings(manifest, [
-        { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', areaSqm: 40, hoursLeft: 64 },
-        { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', areaSqm: 40, hoursLeft: 12 },
+        { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', hoursLeft: 64 },
+        { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', hoursLeft: 12 },
       ]);
     },
     async run(ctx) {

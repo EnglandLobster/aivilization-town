@@ -1,10 +1,6 @@
 import { propertyName } from '../housing/homeNames';
-import {
-  END_A_LEASE,
-  RENT_A_PLACE,
-  type EndLeaseRequest,
-  type RentRequest,
-} from '../housing/renting';
+import { type EndLeaseRequest, type RentRequest } from '../housing/renting';
+import { END_A_LEASE, RENT_A_PLACE } from '../housing/rentingCatalog';
 /**
  * What a resident reads of the agreements context: the brief's "waiting for you" lines (the
  * addressed-request read model, `pendingRequestsFor`) and an agreement's terms in words. Lines are
@@ -46,6 +42,7 @@ import { bondsBetween } from './bonds';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import { buildCalls, buildingLines } from '../property/buildingLines';
 import { holdsOffice } from '../property/context';
+import { houseTypesOf } from '../property/houseTypes';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -743,13 +740,16 @@ function permitLines(
   const w = state.world;
   const decides = holdsOffice(w, actorId, terms.authorityOfficeIds);
   const used = w3PropertyStateOf(w).construction?.usedPermits ?? {};
+  const houseName = ({ houseTypeId }: { readonly houseTypeId?: string }) =>
+    houseTypesOf(manifest.townDefinition).find((one) => one.houseTypeId === houseTypeId)?.name ??
+    '房子';
   const lines: string[] = [];
   for (const permit of Object.values(permitsOf(w)).sort((a, b) =>
     a.permitId.localeCompare(b.permitId, 'en'),
   )) {
     if (permit.status === 'applied' && decides && permit.applicantId !== actorId)
       lines.push(
-        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖 ${permit.floorAreaSqm}㎡ 的房，等你批：build_on_land(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
+        `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖「${houseName(permit)}」（${permit.floorAreaSqm}㎡），等你批：build_on_land(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
       );
     else if (
       permit.status === 'granted' &&
@@ -757,7 +757,7 @@ function permitLines(
       used[permit.permitId] === undefined
     )
       lines.push(
-        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准（${permit.floorAreaSqm}㎡），可以开工。${buildCalls(permit.parcelId)}`,
+        `[${permit.permitId}] 你在 ${permit.parcelId} 的开发许可已批准，盖「${houseName(permit)}」（${permit.floorAreaSqm}㎡），可以开工。${buildCalls(permit.parcelId)}`,
       );
   }
   return lines;

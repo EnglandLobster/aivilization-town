@@ -245,7 +245,7 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
           ? ' · ' + address(data, site.locationId)
           : ''}
       </small>
-      <h2>{buildingUse(site.building?.uses) || site.name}</h2>
+      <h2>{site.building?.houseType?.name ?? (buildingUse(site.building?.uses) || site.name)}</h2>
       {parcel ? (
         <p>
           {parcel.block} · 地块 {parcel.areaSqm} m² · 西北角 ({parcel.x}, {parcel.y}) 米
@@ -303,6 +303,7 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
 
       {site.building ? (
         <p>
+          {site.building.houseType && buildingUse(site.building.uses) + ' · '}
           {site.building.area} m² ·{' '}
           {site.building.status === 'completed'
             ? '已落成'
@@ -646,7 +647,7 @@ function ParcelView({ data, news, select, id, lots }: Props & { id: string; lots
           ? '空地'
           : b.status === 'under-construction'
             ? '在建工地'
-            : buildingUse(b.uses) || site.name}
+            : (b.houseType?.name ?? (buildingUse(b.uses) || site.name))}
       </h2>
       {lot && (
         <p>
@@ -669,6 +670,15 @@ function ParcelView({ data, news, select, id, lots }: Props & { id: string; lots
           <span>
             建筑面积<b>{b.area} m²</b>
           </span>
+          {b.houseType && (
+            <span>
+              房型
+              <b>
+                {b.houseType.name}
+                {b.floors && ` · ${b.floors} 层`}
+              </b>
+            </span>
+          )}
           <span>
             土地使用人<b>{b.landHolder ? news.name(b.landHolder) : '未记录'}</b>
           </span>

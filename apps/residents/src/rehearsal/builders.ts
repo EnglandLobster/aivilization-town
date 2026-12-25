@@ -7,7 +7,9 @@
  * what a finished building is good for) they do as their own brief wrote it (`dealers.ts`).
  */
 import {
+  fittingTypes,
   legalCapacityOf,
+  publishedParcel,
   withStandingBuildings,
   type StandingBuilding,
   type OpenSocietyManifest,
@@ -23,7 +25,6 @@ const CANDIDATES = 6;
 /** An empty shop of the town's. */
 const TO_LET = 'county-furniture';
 const SAVINGS_CENTS = 15_000_000;
-const AREA_SQM = 40;
 const LOTS = {
   shop: 'parcel-grant-centre-1',
   works: 'parcel-grant-east-1',
@@ -66,7 +67,7 @@ export function withBuildings(manifest: OpenSocietyManifest): OpenSocietyManifes
     agents[id] = { ...agents[id]!, balance: agents[id]!.balance + SAVINGS_CENTS };
   const [shopkeeper, maker, landlord] = builders;
   const begun = (ownerId: string | undefined, parcelId: string, use: StandingBuilding['use']) =>
-    ownerId === undefined ? [] : [{ ownerId, parcelId, use, areaSqm: AREA_SQM, hoursLeft: 6 }];
+    ownerId === undefined ? [] : [{ ownerId, parcelId, use, hoursLeft: 6 }];
   return withStandingBuildings(
     {
       ...manifest,
@@ -119,7 +120,7 @@ const works = (hand: string, brings: string, reached: (state: State) => boolean)
 });
 
 /** From a public parcel to a site where the first day's work is done and paid. */
-function begins(who: string, hand: string, parcelId: string, use: string): readonly Step[] {
+function begins(who: string, hand: string, parcelId: string, houseType: string): readonly Step[] {
   const holds = (state: State) =>
     Object.values(propertyRegistryOf(state.world).records).some(
       (one) => one.parcelId === parcelId && one.rightKind === 'use-right' && one.holderId === who,
@@ -159,8 +160,7 @@ function begins(who: string, hand: string, parcelId: string, use: string): reado
         args: {
           action: 'permit_apply',
           parcel_id: parcelId,
-          building_use: use,
-          area_sqm: AREA_SQM,
+          house_type: houseType,
         },
       }),
     },
@@ -229,7 +229,7 @@ function dealsFor(
   candidates: readonly string[],
   mayor: string,
 ): readonly Deal[] {
-  const { state } = runtime;
+  const { state, townDefinition: town } = runtime;
   const isAdult = (id: string) => legalCapacityOf(state, id) === 'full';
   const [shopkeeper, maker, landlord, ...others] = candidates;
   const [renter, settler] = others.filter((id) => id !== mayor);
@@ -331,7 +331,12 @@ function dealsFor(
     {
       ...BUILT,
       name: '盖房：从批地到发出第一天工钱',
-      steps: begins(settler, atLand, LOTS.land, 'residential'),
+      steps: begins(
+        settler,
+        atLand,
+        LOTS.land,
+        fittingTypes(town, publishedParcel(town, LOTS.land)!, 'residential')[0]!.houseTypeId,
+      ),
     },
     {
       ...BUILT,

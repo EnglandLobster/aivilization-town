@@ -90,7 +90,7 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
     const errors: AiToolErr[] = [
       runtime.invoke(actor, {
         name: 'manage_property',
-        arguments: { action: 'build', parcel_id: 'nonexistent-parcel', area_sqm: 60 },
+        arguments: { action: 'build', parcel_id: 'nonexistent-parcel' },
         requestId: 'e2e-err-budget',
       }) as unknown as AiToolErr,
       runtime.invoke(actor, {
@@ -98,7 +98,6 @@ describe('AI-Native Wave 3 end-to-end cutover', () => {
         arguments: {
           action: 'build',
           parcel_id: 'nonexistent-parcel',
-          area_sqm: 60,
           budget_yuan: 50_000,
           daily_wage_yuan: 168,
           open_slots: 4,

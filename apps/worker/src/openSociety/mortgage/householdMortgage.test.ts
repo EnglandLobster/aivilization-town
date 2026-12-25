@@ -344,7 +344,6 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     const propData = (
       qProp as unknown as AiToolOk<{
         available_parcels: { parcel_id: string; method: string; current_ask_yuan: number }[];
-        build_specs: { spec_id: string }[];
       }>
     ).data;
     const parcel = propData.available_parcels.find(
@@ -445,7 +444,11 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
     // 4. Apply permit, grant permit, and build 60㎡ house on mortgaged parcel.
     const permitRes = runtime.invoke(buyer, {
       name: 'build_on_land',
-      arguments: { action: 'permit_apply', parcel_id: parcel!.parcel_id, area_sqm: 60 },
+      arguments: {
+        action: 'permit_apply',
+        parcel_id: parcel!.parcel_id,
+        house_type: 'eu-h60-v1',
+      },
       requestId: 'a3-mtg-permit',
     });
     expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
@@ -475,8 +478,6 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       arguments: {
         action: 'build',
         parcel_id: parcel!.parcel_id,
-        area_sqm: 60,
-        building_spec: propData.build_specs[0]!.spec_id,
         budget_yuan: 60_000,
         daily_wage_yuan: 168,
         open_slots: 4,

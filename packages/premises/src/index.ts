@@ -5,6 +5,7 @@ export * from './premisesCapacity';
 export * from './capacity/capacitySemantics';
 export * from './builtStock';
 export * from './builtStock/index';
+export * from './houseType';
 export * from './construction';
 export * from './utilityNetwork';
 export * from './environmentField';

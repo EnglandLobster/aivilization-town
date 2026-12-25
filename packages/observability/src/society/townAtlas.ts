@@ -108,6 +108,8 @@ export type AtlasSite = {
     readonly landHolder?: string;
     readonly principal?: string;
     readonly completedAt?: number;
+    /** Which of the town's house types it is: its name, and the name of its model. */
+    readonly houseType?: { readonly id: string; readonly name: string };
     readonly uses?: readonly string[];
     readonly floors?: number;
     readonly status: string;

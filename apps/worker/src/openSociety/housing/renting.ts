@@ -27,7 +27,6 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { agreementRulesOf, townRepresentativeOf } from '../agreements/agreementPolicy';
-import type { FeatureOperation } from '../featureCommandTool';
 import {
   consentGate,
   envelopes,
@@ -39,27 +38,8 @@ import type { OpenSocietyState } from '../types';
 import { homeBedsOf } from './homeBeds';
 import { homesOfYard, holdsTitle } from './homeNames';
 import { PUBLIC_CREDITOR } from './publicRent';
+import { END_A_LEASE, RENT_A_PLACE } from './rentingCatalog';
 import { tenanciesInForce } from './residencePermit';
-
-export const RENT_A_PLACE = 'place.rent';
-export const END_A_LEASE = 'place.give_back';
-export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
-  {
-    name: RENT_A_PLACE,
-    feature: 'service-orders-v1',
-    description:
-      'Let your place, or some beds of a home, to somebody, or rent theirs; the first rent is paid on acceptance.',
-    payload:
-      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "everyMs"?: number, "beds"?: number, "deposit"?: yuan, "note"?: text}',
-  },
-  {
-    name: END_A_LEASE,
-    feature: 'service-orders-v1',
-    description:
-      'End a lease between you and somebody before its time, and settle its deposit; both sign.',
-    payload: '{"counterpartyId": text, "leaseId": text, "deposit": yuan, "note"?: text}',
-  },
-];
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const isTime = (value: unknown): value is number =>

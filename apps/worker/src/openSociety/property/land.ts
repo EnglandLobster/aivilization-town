@@ -10,6 +10,7 @@
  */
 import { refusal } from '@aivilization/sim-core';
 import {
+  doesNotFit,
   handleLandGrant,
   handlePermitApply,
   handlePermitDecide,
@@ -24,15 +25,8 @@ import {
   permitsOf,
   propertyRegistryOf,
   w3PropertyStateOf,
-  type TownDefinition,
 } from '@aivilization/world';
-import {
-  propertyShareOf,
-  landAuctionAsk,
-  type BuildingUse,
-  type DevelopmentWorkKind,
-  type LandUseClass,
-} from '@aivilization/premises';
+import { propertyShareOf, landAuctionAsk, houseFits, houseUse } from '@aivilization/premises';
 import {
   consentGate,
   type FeatureOperationContext,
@@ -50,41 +44,11 @@ import {
   partyExists,
   refuse,
 } from './context';
+import { houseTypeNamed } from './houseTypes';
+import { publishedParcel } from './parcels';
 
-/** A parcel as the town publishes it: a grantable parcel's clause data, else the W1 land parcel. */
-export type PublishedParcel = {
-  readonly parcelId: string;
-  readonly areaSqm: number;
-  readonly districtId?: string;
-  /** The most floor it may carry: its area times the published floor area ratio. */
-  readonly floorAreaCeilingSqm: number;
-};
-export function publishedParcel(
-  definition: TownDefinition,
-  parcelId: string,
-): PublishedParcel | undefined {
-  const granted = definition.w3?.landGrant?.parcels?.find((parcel) => parcel.parcelId === parcelId);
-  const parcel =
-    granted ?? definition.w1?.land.parcels.find((entry) => entry.parcelId === parcelId);
-  if (parcel === undefined) return undefined;
-  return {
-    parcelId,
-    areaSqm: parcel.areaSqm,
-    ...(granted?.districtId === undefined ? {} : { districtId: granted.districtId }),
-    floorAreaCeilingSqm: parcel.areaSqm * (definition.w3?.permits?.maximumFloorAreaRatio ?? 1),
-  };
-}
-
-/** What a permitted use is built as, and what people call it. */
-export const BUILDING_OF: Readonly<
-  Record<LandUseClass, { readonly use: BuildingUse; readonly name: string }>
-> = {
-  residential: { use: 'residential', name: '住宅' },
-  commercial: { use: 'commercial', name: '商铺' },
-  'mixed-use': { use: 'mixed', name: '商住楼（楼下开店，楼上住人）' },
-  industrial: { use: 'industrial', name: '厂房' },
-  civic: { use: 'public', name: '公共建筑' },
-};
+/** A storey with its slab, in metres. */
+const STOREY_M = 3.3;
 
 // --- permits ---------------------------------------------------------------------------------
 
@@ -95,20 +59,22 @@ export function permitApply(context: FeatureOperationContext): FeatureOperationO
   if (!isName(p['parcelId'])) return refuse('permit:parcelId');
   const parcel = publishedParcel(context.definition, p['parcelId']);
   if (parcel === undefined) return refuse(refusal('permit:unknown-parcel'));
-  const workKind = p['workKind'] ?? 'new-build';
-  const use = p['use'] ?? terms.defaultUse;
-  if (typeof p['floorAreaSqm'] !== 'number') return refuse('permit:floorAreaSqm');
-  if (typeof p['heightM'] !== 'number') return refuse('permit:heightM');
+  if (!isName(p['houseType'])) return refuse(refusal('house-type:missing'));
+  const asked = houseTypeNamed(context.definition, p['houseType']);
+  if (!asked.ok) return refuse(asked.reason);
+  const { type } = asked;
+  if (!houseFits(type, parcel)) return refuse(doesNotFit(type, parcel));
   const handled = handlePermitApply({
     projection: context.state.world,
     terms,
     parcel: permitParcelFacts(context.state.world, parcel),
     permitId: idFrom(context, 'permitId', 'permit'),
     applicantId: context.actorId,
-    workKind: workKind as DevelopmentWorkKind,
-    use: use as LandUseClass,
-    floorAreaSqm: p['floorAreaSqm'],
-    heightM: p['heightM'],
+    workKind: 'new-build',
+    use: houseUse(type),
+    houseTypeId: type.houseTypeId,
+    floorAreaSqm: type.areaSqm,
+    heightM: type.uses.length * STOREY_M,
   });
   if (!handled.accepted) return refuse(handled.reason);
   return factsCommit(context, 'feature.permit-apply', handled.facts, handled.data);

@@ -239,7 +239,6 @@ describe('6-hour restock cadence (Circuit A)', () => {
       arguments: {
         action: 'build',
         parcel_id: 'parcel-grant-west-1',
-        area_sqm: 40,
         budget_yuan: 50_000,
         daily_wage_yuan: 168,
         open_slots: 4,
@@ -280,7 +279,6 @@ describe('6-hour restock cadence (Circuit A)', () => {
       arguments: {
         action: 'build',
         parcel_id: heldParcel,
-        area_sqm: 40,
         budget_yuan: 50_000,
         daily_wage_yuan: 168,
         open_slots: 4,

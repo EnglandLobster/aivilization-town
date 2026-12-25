@@ -14,7 +14,8 @@ import {
 import { ToolRefusal } from '../arguments';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from '../w2bFeatureOperations';
-import { END_A_LEASE, endLease, RENT_A_PLACE, rentPlace } from '../housing/renting';
+import { endLease, rentPlace } from '../housing/renting';
+import { END_A_LEASE, RENT_A_PLACE } from '../housing/rentingCatalog';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 

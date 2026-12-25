@@ -36,6 +36,7 @@ export type PermitApplication = {
   readonly applicantId: string;
   readonly workKind: DevelopmentWorkKind;
   readonly use: LandUseClass;
+  readonly houseTypeId?: string;
   readonly floorAreaSqm: number;
   readonly heightM: number;
 };
@@ -105,6 +106,7 @@ export function decidePermitApplication(input: {
     applicantId: application.applicantId,
     workKind: application.workKind,
     use: application.use,
+    ...(application.houseTypeId === undefined ? {} : { houseTypeId: application.houseTypeId }),
     floorAreaSqm: application.floorAreaSqm,
     heightM: application.heightM,
     status: 'applied',
@@ -166,14 +168,14 @@ export function permitCovers(
   input: {
     readonly parcelId: string;
     readonly applicantId: string;
-    readonly floorAreaSqm: number;
+    readonly houseTypeId: string;
     readonly at: number;
     readonly validityMs?: number;
   },
 ): boolean {
   if (permit === undefined || permit.status !== 'granted') return false;
   if (permit.parcelId !== input.parcelId || permit.applicantId !== input.applicantId) return false;
-  if (input.floorAreaSqm > permit.floorAreaSqm + 1e-9) return false;
+  if (permit.houseTypeId !== input.houseTypeId) return false;
   if (input.validityMs !== undefined && permit.decidedAt !== undefined)
     return input.at <= permit.decidedAt + input.validityMs;
   return true;

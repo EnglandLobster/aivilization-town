@@ -11,6 +11,7 @@ import {
 } from '@aivilization/observability';
 import { CITY_RIDE_REASON } from '../../body/cityLines';
 import {
+  builtPlaces,
   factorySessionsOf,
   resolveFactoryLine,
   streetFootfallAt,
@@ -152,6 +153,16 @@ export class AtlasAddresses {
       const landHolder = holders.get(parcel);
       return landHolder ? { landHolder } : {};
     }
+    const places = new Map(
+      builtPlaces(state.world).map((one) => [one.parcelId, state.world.locations[one.locationId]]),
+    );
+    /** A finished building is called by its type and its parcel. */
+    function houseType(one: { readonly parcelId: string; readonly houseTypeId?: string }) {
+      const called = places.get(one.parcelId)?.name ?? '';
+      return one.houseTypeId === undefined
+        ? {}
+        : { houseType: { id: one.houseTypeId, name: called.replace(`（${one.parcelId}）`, '') } };
+    }
     for (const project of Object.values(property.construction?.open ?? {})) {
       const id = 'stock:' + project.buildingId;
       sites.push({
@@ -169,6 +180,7 @@ export class AtlasAddresses {
             state.world.enterprises[project.enterpriseId]?.ownerAgentId ?? project.principalId,
           principal: project.principalId,
           ...land(project.parcelId),
+          houseType: { id: project.houseTypeId, name: project.houseName },
           area: project.floors.reduce((sum, f) => sum + f.areaM2, 0),
           floors: project.floors.length,
           uses: project.floors.map((f) => f.use),
@@ -196,6 +208,7 @@ export class AtlasAddresses {
         status: 'completed',
         uses: b.floors.map((f) => f.use),
         completedAt: b.state.builtAt,
+        ...houseType(b),
         ...land(b.parcelId),
         ...(change?.principal ? { principal: change.principal } : {}),
         floors: b.floors.length,

@@ -42,6 +42,8 @@ export type DevelopmentPermit = {
   readonly applicantId: string;
   readonly workKind: DevelopmentWorkKind;
   readonly use: LandUseClass;
+  /** What a new building is to be. */
+  readonly houseTypeId?: string;
   readonly floorAreaSqm: number;
   readonly heightM: number;
   readonly status: DevelopmentPermitStatus;
@@ -65,8 +67,6 @@ export type DevelopmentPermitTerms = {
   readonly authorityOfficeIds?: readonly string[];
   /** How long a granted permit may wait for its construction to complete (additive). */
   readonly permitValidityMs?: number;
-  /** The floor area the "apply for a build permit" menu defaults to when no area is written. */
-  readonly defaultFloorAreaSqm?: number;
 };
 
 export const LAND_GRANT_VERSION = 'land-grant-v1' as const;

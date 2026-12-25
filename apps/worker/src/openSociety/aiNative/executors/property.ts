@@ -5,7 +5,6 @@ import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import { refusal } from '@aivilization/sim-core';
 import { housingOccupancyRevision } from '@aivilization/society';
 import {
-  DEFAULT_MIN_FLOOR_AREA_SQM,
   landAuctionSettings,
   listedParcels,
   permitsOf,
@@ -17,6 +16,9 @@ import { tenanciesInForce } from '../../housing/residencePermit';
 import { bedTakenLines, homeRentedBy } from '../../newcomers/withoutHomeOrWork';
 import type { BuildingBegun } from '../../property/building';
 import { stallText } from '../../property/buildingLines';
+import { housesFor } from '../../property/houseOffers';
+import { houseTypeNamed } from '../../property/houseTypes';
+import { publishedParcel } from '../../property/parcels';
 import { readTime, yuanText } from '../../units/humanUnits';
 import {
   type AiCandidate,
@@ -57,7 +59,7 @@ function buildBlockedHint(input: ToolInput<'build_on_land'>, res: TownResult): s
   if (refusedFor(res, 'construction:permit-required') === undefined) return undefined;
   return permits.some((one) => one.status === 'applied')
     ? '许可已经申请了，在等镇长批；批下来会写在你的简报里，那时再开工。'
-    : `先调用 build_on_land(action="permit_apply", parcel_id="${parcelId}", building_use="<用途>", area_sqm=<面积>) 申请开发许可，获批后再开工。`;
+    : `先调用 build_on_land(action="permit_apply", parcel_id="${parcelId}", house_type="<房型ID>") 申请开发许可，获批后再开工。房型见 build_on_land(action="house_types", people=<住几个人>, budget_yuan=<花多少钱>, parcel_id="${parcelId}")。`;
 }
 
 /** Has a building put up, by a crew of one's own or by another firm. */
@@ -65,8 +67,7 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
   const { args, state } = input;
   const what = {
     parcelId: args.parcel_id,
-    ...(args.area_sqm === undefined ? {} : { floorAreaSqm: args.area_sqm }),
-    ...(args.building_spec === undefined ? {} : { specId: args.building_spec }),
+    ...(args.house_type === undefined ? {} : { houseType: args.house_type }),
   };
   if (args.action === 'build') {
     const res = featureCall(call, 'building.start', {
@@ -77,11 +78,11 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
       buyFrom: args.buy_from,
     });
     if (!res.ok) return enrichRefusal(res, hintOf(buildBlockedHint(input, res)));
-    const { enterpriseId, placeId, hours, coveredPercent, townCents, portCents, stall } =
+    const { enterpriseId, placeId, houseName, hours, coveredPercent, townCents, portCents, stall } =
       res.data as BuildingBegun;
     const dayMs = dayLengthOfState(state);
     return aiOk({ firmId: enterpriseId, placeId, workHours: Math.round(hours) }, [
-      `工地开了：${placeId}。班子 ${enterpriseId} 拿着你给的 ${args.budget_yuan} 元，在招 ${args.open_slots} 人，日工资 ${args.daily_wage_yuan} 元`,
+      `「${houseName}」的工地开了：${placeId}。班子 ${enterpriseId} 拿着你给的 ${args.budget_yuan} 元，在招 ${args.open_slots} 人，日工资 ${args.daily_wage_yuan} 元`,
       `买料花了 ${yuanText(townCents + portCents)}（镇上 ${yuanText(townCents)}，口岸 ${yuanText(portCents)}），料够盖到 ${coveredPercent}%`,
       `熟手来干还要 ${Math.round(hours)} 个工时，新手更久：有人来干才会盖起来，干完就完工，到时会叫醒你`,
       ...(stall === undefined
@@ -109,7 +110,7 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
 
 const hintOf = (nextHint: string | undefined) => (nextHint === undefined ? {} : { nextHint });
 
-function availableParcelCandidates(input: ToolContext, useFilter?: string): AiCandidate[] {
+function availableParcelCandidates(input: ToolContext): AiCandidate[] {
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
   if (landTerms === undefined) return [];
   const granted = w3PropertyStateOf(input.state.world).landGrants ?? {};
@@ -118,7 +119,6 @@ function availableParcelCandidates(input: ToolContext, useFilter?: string): AiCa
   return listedParcels(input.state.world, landTerms)
     .filter((entry) => granted[entry.parcelId] === undefined)
     .filter((entry) => landTerms.methods.includes(entry.method))
-    .filter((entry) => useFilter === undefined || entry.use === useFilter)
     .map((entry) => {
       const askCents =
         entry.method === 'judicial-auction'
@@ -191,25 +191,39 @@ export function execBuildOnLand(
   call: AiNativeCallFn,
 ): AiToolResult {
   const { args } = input;
-  const floorAreaSqm =
-    args.area_sqm ??
-    input.manifest.townDefinition?.w3?.permits?.defaultFloorAreaSqm ??
-    DEFAULT_MIN_FLOOR_AREA_SQM;
   switch (args.action) {
+    case 'house_types': {
+      const { townDefinition } = input.manifest;
+      const parcel =
+        args.parcel_id === undefined || townDefinition === undefined
+          ? undefined
+          : publishedParcel(townDefinition, args.parcel_id);
+      if (args.parcel_id !== undefined && parcel === undefined)
+        return explained(refusal('permit:unknown-parcel'), dayLengthOfState(input.state));
+      return aiOk(
+        null,
+        housesFor(input, {
+          people: args.people,
+          budgetYuan: args.budget_yuan,
+          use: args.building_use,
+          lot: parcel,
+          parcelId: args.parcel_id,
+        }),
+      );
+    }
     case 'land_grant':
       return landGrant(input, call);
     case 'permit_apply': {
-      const maxHeightM = input.manifest.townDefinition?.w3?.permits?.maximumHeightM ?? 3;
       const held = heldParcelCandidates(input);
+      const result = featureCall(call, 'permit.apply', {
+        parcelId: args.parcel_id,
+        houseType: args.house_type,
+      });
+      const named = houseTypeNamed(input.manifest.townDefinition, args.house_type!);
       return wrapResult(
-        featureCall(call, 'permit.apply', {
-          parcelId: args.parcel_id,
-          ...(args.building_use === undefined ? {} : { use: args.building_use }),
-          floorAreaSqm,
-          heightM: Math.min(3, maxHeightM),
-        }),
-        `为地块 ${args.parcel_id} 申请开发许可（${floorAreaSqm}㎡）`,
-        held.some((parcel) => parcel.id === args.parcel_id)
+        result,
+        `为地块 ${args.parcel_id} 申请开发许可：${named.ok ? `「${named.type.name}」${named.type.areaSqm}㎡` : args.house_type}`,
+        refusedFor(result, 'permit:parcel-not-held') === undefined
           ? undefined
           : `你没有地块「${args.parcel_id}」的使用权。${held.length > 0 ? `你名下的地块：${held.map((parcel) => parcel.id).join('、')}。` : '先用 build_on_land(action="land_grant", parcel_id="<地块ID>") 拿地，公地见 query_table(topic="property")。'}`,
       );
@@ -323,7 +337,7 @@ export function execManageProperty(
 function landGrant(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolResult {
   const parcelId = input.args.parcel_id!;
   const landTerms = input.manifest.townDefinition?.w3?.landGrant;
-  const openParcels = availableParcelCandidates(input, input.args.building_use);
+  const openParcels = availableParcelCandidates(input);
   const allGrantable = landTerms === undefined ? [] : listedParcels(input.state.world, landTerms);
   const resolved = resolveParcelId(
     parcelId,

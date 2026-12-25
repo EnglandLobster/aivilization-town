@@ -49,7 +49,7 @@ import {
 } from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
 import { assertSocietyTerms, type SocietyTerms } from '@aivilization/society';
-import { assertPremisesTerms, type PremisesTerms } from '@aivilization/premises';
+import { assertHouseTypes, assertPremisesTerms, type PremisesTerms } from '@aivilization/premises';
 import {
   assertFoundingTerms,
   endowmentAreas,
@@ -235,6 +235,9 @@ export function assertTownDefinition(definition: TownDefinition): void {
   if (definition.w3 !== undefined) {
     const w3 = definition.w3;
     part('w3', () => assertW3Terms(w3));
+    const specs = definition.w2?.builtStock.specs;
+    if (w3.houseTypes !== undefined && specs !== undefined)
+      part('w3:house-types', () => assertHouseTypes(w3.houseTypes!, specs));
   }
   if (definition.civ !== undefined) {
     const civ = definition.civ;

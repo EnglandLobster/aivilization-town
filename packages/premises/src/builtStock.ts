@@ -52,27 +52,12 @@ export type BuiltFloor = {
   readonly use: BuiltFloorUse;
 };
 
-/** What a building is put up for: one use throughout, or a shop below and homes above. */
-export type BuildingUse = BuiltFloorUse | 'mixed';
-
-/**
- * The floors of a new building, counted from the ground floor (level 0) and all of one size, or
- * undefined when the structure cannot hold them. A mixed building needs an upstairs.
- */
-export function buildingFloors(
+/** The floors of a new building, all of one size, from what each is for, the ground floor first. */
+export const buildingFloorsOf = (
   areaM2: number,
-  use: BuildingUse,
-  spec: Pick<StructuralSpec, 'maxFloors' | 'maxFloorAreaM2'>,
-): readonly BuiltFloor[] | undefined {
-  if (!isPositive(areaM2)) return undefined;
-  const count = Math.max(use === 'mixed' ? 2 : 1, Math.ceil(areaM2 / spec.maxFloorAreaM2));
-  if (count > spec.maxFloors) return undefined;
-  return Array.from({ length: count }, (_, level) => ({
-    level,
-    areaM2: areaM2 / count,
-    use: use !== 'mixed' ? use : level === 0 ? 'commercial' : 'residential',
-  }));
-}
+  uses: readonly BuiltFloorUse[],
+): readonly BuiltFloor[] =>
+  uses.map((use, level) => ({ level, areaM2: areaM2 / uses.length, use }));
 
 const FLOOR_ACTIVITIES: Readonly<Record<BuiltFloorUse, readonly string[]>> = {
   residential: ['sleep', 'socialize'],
@@ -116,6 +101,8 @@ export type BuiltStock = {
   readonly buildingId: string;
   readonly parcelId: string;
   readonly specId: string;
+  /** Which of the town's house types it is. */
+  readonly houseTypeId?: string;
   readonly floors: readonly BuiltFloor[];
   readonly state: BuiltStockState;
 };

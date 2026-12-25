@@ -148,6 +148,9 @@ export function estimateCollateralValueCents(input: {
   return Math.max(landValue + buildEstimate, 1);
 }
 
+/** A town house for an ordinary household (2020 census: 42㎡ a person). */
+const COMMON_HOUSE_SQM = 100;
+
 /** The floor of the house a parcel is for: as built, as permitted, else a common one that fits. */
 function toBuildSqm(
   { state, manifest }: { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest },
@@ -163,8 +166,7 @@ function toBuildSqm(
   );
   const w3 = manifest.townDefinition?.w3;
   const land = w3?.landGrant?.parcels?.find((one) => one.parcelId === parcelId)?.areaSqm;
-  const common = w3?.permits?.defaultFloorAreaSqm ?? 100;
-  return permit?.floorAreaSqm ?? Math.min(land ?? 60, common);
+  return permit?.floorAreaSqm ?? Math.min(land ?? 60, COMMON_HOUSE_SQM);
 }
 
 export function mortgageTermsOf(policy: CreditPolicy): {

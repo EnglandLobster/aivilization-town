@@ -1,7 +1,7 @@
 import { FIRM_DECISION } from './enterprise/firmDecision';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { INDUSTRY_FEATURE_OPERATIONS } from './industryOperationCatalog';
-import { RENTING_OPERATIONS } from './housing/renting';
+import { RENTING_OPERATIONS } from './housing/rentingCatalog';
 import { INTER_TOWN_FEATURE_OPERATIONS } from './featureOperations/catalog';
 
 export type FeatureOperation = {

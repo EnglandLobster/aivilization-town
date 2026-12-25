@@ -175,7 +175,10 @@ export function winterScene(
         (person
           ? news.name(person.residentId) + ' · ' + stageLabel(person.activity.stage)
           : (tone === 'fresh' ? (site?.firms.length ? '新店 · ' : '新房 · ') : '') +
-            (buildingUse(site?.building?.uses) || site?.name || parcelName(data.map, s.id)) +
+            (site?.building?.houseType?.name ||
+              buildingUse(site?.building?.uses) ||
+              site?.name ||
+              parcelName(data.map, s.id)) +
             (count ? ` · ${count} 人` : ''));
       const top =
         s.kind === 'site'

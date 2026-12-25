@@ -168,7 +168,7 @@ describe('public life', () => {
     const [resident, authority] = adultsOf(runtime);
     const now = runtime.state.world.clock.now;
 
-    // 1. query(property) exposes availableParcels, buildSpecs (40/60/100㎡), and myResidentialTier
+    // 1. query(property) exposes availableParcels and myResidentialTier
     runtime.beginTurn(resident!);
     const qProp = runtime.invoke(resident!, {
       name: 'query_table',
@@ -184,7 +184,6 @@ describe('public life', () => {
           current_ask_yuan: number;
           area_sqm: number;
         }[];
-        build_specs: { spec_id: string; estimates: { area_sqm: number }[] }[];
         my_residential_tier: {
           current_tier: number;
           max_tier: number | null;
@@ -198,8 +197,6 @@ describe('public life', () => {
         };
       }>
     ).data;
-    expect(propData.build_specs.length).toBeGreaterThan(0);
-    expect(propData.build_specs[0]!.estimates.map((e) => e.area_sqm)).toContain(40);
     expect(propData.my_residential_tier.current_tier).toBe(1);
 
     // Give resident ample cash and educationScore.
@@ -250,10 +247,29 @@ describe('public life', () => {
       });
       expect(granted.ok, JSON.stringify(granted)).toBe(true);
 
-      // Apply for permit (heightM & floorAreaSqm auto-default cleanly!)
+      // For so many people and so much money they read the few that fit, and pick one by its ID.
+      const offered = runtime.invoke(resident!, {
+        name: 'build_on_land',
+        arguments: {
+          action: 'house_types',
+          parcel_id: selfServe.parcel_id,
+          people: 2,
+          budget_yuan: 100_000,
+          building_use: 'shop-home',
+        },
+        requestId: 'prop-house-types',
+      }) as unknown as AiToolOk<null>;
+      const [first] = offered.effects!;
+      const [, picked, sleeps, total] = /^(\S+?)「.*住 (\d+) 人.*总价 (\d+) 元/u.exec(first!) ?? [];
+      expect(Number(sleeps)).toBeGreaterThanOrEqual(2);
+      expect(Number(total)).toBeLessThanOrEqual(100_000);
       const permitRes = runtime.invoke(resident!, {
         name: 'build_on_land',
-        arguments: { action: 'permit_apply', parcel_id: selfServe.parcel_id, area_sqm: 40 },
+        arguments: {
+          action: 'permit_apply',
+          parcel_id: selfServe.parcel_id,
+          house_type: picked!,
+        },
         requestId: 'prop-permit-apply',
       });
       expect(permitRes.ok, JSON.stringify(permitRes)).toBe(true);
@@ -281,15 +297,12 @@ describe('public life', () => {
         },
       } as WorldProjection;
 
-      // Build using spec from query(property)
-      const specId = propData.build_specs[0]!.spec_id;
+      // What is built is what the permit says.
       const buildRes = runtime.invoke(resident!, {
         name: 'build_on_land',
         arguments: {
           action: 'build',
           parcel_id: selfServe.parcel_id,
-          area_sqm: 40,
-          building_spec: specId,
           budget_yuan: 200_000,
           daily_wage_yuan: 168,
           open_slots: 4,

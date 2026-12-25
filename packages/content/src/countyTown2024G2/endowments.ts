@@ -10,6 +10,7 @@ import {
   type CountyV2EnterpriseTemplate,
 } from './base';
 import { deepFreeze } from '../deepFreeze';
+import type { BuildingStyle } from './houseTypes';
 import { COUNTY_G2_POWER_ENTERPRISE_ID } from './stateOwned';
 
 export type FirmPlan = {
@@ -46,6 +47,8 @@ export type TownEndowment = {
   readonly firms: readonly FirmPlan[];
   readonly posts: readonly PostPlan[];
   readonly trade?: PortAdvantage;
+  /** Whose manner its people build in (`houseTypes.ts`); absent: the European one. */
+  readonly builds?: BuildingStyle;
 };
 
 const SAND_PIT: FirmPlan['trade'] = {
@@ -307,6 +310,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   },
   hewan: {
     headcount: 40,
+    builds: 'cn',
     label: '林木板材与家具产区',
     firms: [
       { id: 'timber-yard', name: '河湾林场原木场', hands: 3, trade: TIMBER_YARD },
@@ -332,6 +336,7 @@ export const TOWN_ENDOWMENTS = deepFreeze({
   },
   lingkou: {
     headcount: 40,
+    builds: 'jp',
     label: '矿石黏土与建材产区',
     firms: [
       { id: 'brickworks', name: '岭口砖瓦窑厂', hands: 4 },

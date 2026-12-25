@@ -26,7 +26,10 @@ import {
   emptyBuiltStockLedger,
   floorActivities,
   homesOn,
+  houseFits,
+  houseFloors,
   houseOnLand,
+  houseSpec,
   newPropertyRecord,
   parcelRightHolder,
   permitCovers,
@@ -35,6 +38,8 @@ import {
   type BuiltFloor,
   type BuiltStockLaw,
   type DevelopmentPermitTerms,
+  type HouseType,
+  type LotSize,
 } from '@aivilization/premises';
 import {
   asCommandId,
@@ -69,8 +74,6 @@ import {
   type W3PropertyHandlerResult,
 } from './property';
 
-/** The least floor a building has. */
-export const DEFAULT_MIN_FLOOR_AREA_SQM = 40;
 const TO_THE_ROAD_SECONDS = 180;
 
 const totalArea = (floors: readonly BuiltFloor[]) =>
@@ -89,6 +92,14 @@ function streetOf(projection: WorldProjection, districtId: string | undefined): 
         .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0]?.locationId;
 }
 
+/** The refusal of a building that is wider or deeper than its lot. */
+export const doesNotFit = (house: HouseType, { widthM, depthM }: LotSize) =>
+  refusal('house-type:lot-too-small', {
+    name: house.name,
+    needs: { widthM: house.widthM, depthM: house.depthM },
+    lot: { widthM, depthM },
+  });
+
 /** Opens a building site: what goes up, on whose parcel, and the firm that builds it. */
 export function handleConstructionStart(input: {
   readonly projection: WorldProjection;
@@ -103,16 +114,18 @@ export function handleConstructionStart(input: {
     readonly districtId?: string;
     /** The most floor the parcel may carry. */
     readonly floorAreaCeilingSqm: number;
+    readonly widthM: number;
+    readonly depthM: number;
   };
   readonly principalId: string;
   readonly enterpriseId: string;
   readonly dueAt?: number;
-  readonly specId: string;
-  readonly floors: readonly BuiltFloor[];
+  readonly houseType: HouseType;
   readonly useSpace?: UseSpaceConfig;
   readonly at: number;
 }): W3PropertyHandlerResult {
-  const { projection, parcel, principalId, floors, at } = input;
+  const { projection, parcel, principalId, houseType, at } = input;
+  const floors = houseFloors(houseType);
   const { parcelId } = parcel;
   const state = w3PropertyStateOf(projection);
   const registry = propertyRegistryOf(projection);
@@ -129,14 +142,10 @@ export function handleConstructionStart(input: {
   if (holder === undefined && !isTowns) return w3Refused(refusal('construction:parcel-not-held'));
   if (!isTowns && holder !== principalId)
     return w3Refused(refusal('construction:builder-not-holder'));
-  const spec = input.law.specs.find((entry) => entry.specId === input.specId);
-  if (spec === undefined) return w3Refused(refusal('construction:unknown-spec'));
+  const spec = houseSpec(houseType, input.law.specs);
+  if (spec === undefined) return w3Refused('construction:no-structure');
   const areaSqm = totalArea(floors);
-  if (!(areaSqm > 0) || !Number.isFinite(areaSqm)) return w3Refused('construction:floors');
-  if (areaSqm + 1e-9 < DEFAULT_MIN_FLOOR_AREA_SQM)
-    return w3Refused(refusal('construction:area-below-minimum'));
-  if (floors.length > spec.maxFloors || floors.some((floor) => floor.areaM2 > spec.maxFloorAreaM2))
-    return w3Refused(refusal('construction:floor-area-above-spec'));
+  if (!houseFits(houseType, parcel)) return w3Refused(doesNotFit(houseType, parcel));
   const { floorAreaCeilingSqm: ceilingSqm } = parcel;
   if (areaSqm > ceilingSqm + 1e-9)
     return w3Refused(refusal('construction:above-parcel-ceiling', { ceilingSqm }));
@@ -147,7 +156,7 @@ export function handleConstructionStart(input: {
       !permitCovers(permit, {
         parcelId,
         applicantId: principalId,
-        floorAreaSqm: areaSqm,
+        houseTypeId: houseType.houseTypeId,
         at,
         ...(validityMs === undefined ? {} : { validityMs }),
       })
@@ -164,6 +173,8 @@ export function handleConstructionStart(input: {
     parcelId,
     buildingId: input.buildingId,
     specId: spec.specId,
+    houseTypeId: houseType.houseTypeId,
+    houseName: houseType.name,
     floors: floors.map((floor) => ({ ...floor })),
     materials: nominalConstructionMaterials({
       spec,
@@ -177,7 +188,7 @@ export function handleConstructionStart(input: {
     ...(input.dueAt === undefined ? {} : { dueAt: input.dueAt }),
     place: {
       locationId: builtLocationId(input.buildingId),
-      name: `工地（${parcelId}）`,
+      name: `工地（${parcelId}，${houseType.name}）`,
       kind: 'production',
       activityAffinities: ['work'],
       capacity: Math.max(1, Math.floor(areaSqm / projection.premises.areaPerOccupant)),
@@ -319,27 +330,26 @@ export function planSiteCrew(input: {
   ]);
 }
 
-const BUILDING_KINDS: Readonly<
-  Record<
-    BuiltFloor['use'] | 'mixed',
-    { readonly name: string; readonly kind: 'residence' | 'production' | 'market' | 'social' }
-  >
+const PLACE_KINDS: Readonly<
+  Record<BuiltFloor['use'], 'residence' | 'production' | 'market' | 'social'>
 > = {
-  residential: { name: '新建住宅', kind: 'residence' },
-  commercial: { name: '新建商铺', kind: 'market' },
-  industrial: { name: '新建厂房', kind: 'production' },
-  storage: { name: '新建仓库', kind: 'production' },
-  public: { name: '新建公共建筑', kind: 'social' },
-  mixed: { name: '新建商住楼', kind: 'residence' },
+  residential: 'residence',
+  commercial: 'market',
+  industrial: 'production',
+  storage: 'production',
+  public: 'social',
 };
 
 /** What the site becomes: a place for what its floors are for. */
 function finishedPlace(site: ConstructionSite, areaPerOccupant: number): BuildingPlace {
-  const uses = new Set(site.floors.map((floor) => floor.use));
-  const { name, kind } = BUILDING_KINDS[uses.size === 1 ? site.floors[0]!.use : 'mixed'];
+  // Where people live over a shop it is their home first.
+  const kind =
+    PLACE_KINDS[
+      site.floors.some((floor) => floor.use === 'residential') ? 'residential' : site.floors[0]!.use
+    ];
   return {
     ...site.place,
-    name: `${name}（${site.parcelId}）`,
+    name: `${site.houseName}（${site.parcelId}）`,
     kind,
     activityAffinities: floorActivities(site.floors),
     capacity: Math.max(
@@ -384,7 +394,12 @@ export function handleConstructionComplete(input: {
       requiredWorkMs: site.workMs,
       workedMs: site.workedMs,
       status: 'open',
-      plan: { kind: 'new-build', specId: site.specId, floors: site.floors },
+      plan: {
+        kind: 'new-build',
+        specId: site.specId,
+        houseTypeId: site.houseTypeId,
+        floors: site.floors,
+      },
     },
     { law: ledger.law, parcelAreaM2: ledger.parcelAreaM2 },
     at,

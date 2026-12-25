@@ -1,5 +1,6 @@
 /** The refusals of this package that a person may meet, each with its facts. */
 import type {} from '@aivilization/sim-core';
+import type { LotSize } from '@aivilization/premises';
 import type { AgentActivityKind } from './events';
 
 declare module '@aivilization/sim-core' {
@@ -16,18 +17,24 @@ declare module '@aivilization/sim-core' {
     'cannot depart for outwork while busy with an in-town activity': null;
     'cannot depart for outwork while in transit': null;
     'construction:above-parcel-ceiling': { readonly ceilingSqm: number };
-    'construction:area-below-minimum': null;
     'construction:builder-not-holder': null;
     'construction:building-exists': null;
-    'construction:floor-area-above-spec': null;
     /** The holder's own crew is on it. */
     'construction:crew-at-work': { readonly firmName: string; readonly enterpriseId: string };
     /** A firm has promised it by a day that has not come. */
     'construction:under-contract': { readonly firmName: string; readonly dueAt: number };
+    'construction:not-as-permitted': { readonly permitted: string };
     'construction:parcel-not-held': null;
+    /** Nothing in the town's catalogue goes by that name, or several do. */
+    'house-type:unknown': { readonly asked: string; readonly like: readonly string[] };
+    'house-type:missing': null;
+    'house-type:lot-too-small': {
+      readonly name: string;
+      readonly needs: LotSize;
+      readonly lot: LotSize;
+    };
     'construction:permit-already-used': null;
     'construction:permit-required': null;
-    'construction:unknown-spec': null;
     'current-public-employment-required': null;
     'custom-venue:insufficient-funds': null;
     'delivery-not-arrived': { readonly arrivesAt: number };

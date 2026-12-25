@@ -201,7 +201,7 @@ test('a limited one is waited for where one is; only one that ended its use is l
   expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 3]);
   expect((await say(both.configOf('a').client, 'three')).model).toBe('cloud');
   expect((await say(both.any().client, 'four')).model).toBe('cloud');
-  expect(seen.slice(1)).toEqual(['waits 60000', 'cloud three', 'cloud four']);
+  expect(seen.slice(1)).toEqual(['waits 120000', 'cloud three', 'cloud four']);
 
   // No quota is left: the very request goes to the other one, and so do all after it.
   seen.length = 0;

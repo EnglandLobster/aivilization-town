@@ -162,7 +162,7 @@ const pace = (backend, listed, { limits }, waitedMs, requests) => {
     .filter((one) => one.backend === backend && Date.parse(one.at) > Date.now() - 60_000)
     .reduce((sum, one) => sum + one.promptTokens + one.completionTokens, 0);
   return [
-    `  每分钟 token：最近一分钟 ${wan(lately)}，线 ${wan(listed)}${limits?.line ? `（${new Date(limits.line.at).toISOString()} 限流后调到 ${wan(limits.line.to)}，每小时加回 5%）` : ''}；为它一共等了 ${(waitedMs / 60_000).toFixed(1)} 分钟，平均每次 ${(waitedMs / 1000 / Math.max(1, requests)).toFixed(1)} 秒`,
+    `  每分钟 token：最近一分钟 ${wan(lately)}，线 ${wan(listed)}${limits?.line ? `（${new Date(limits.line.at).toISOString()} 最近一次限流，那时定在 ${wan(limits.line.to)}，半小时没被拒就加一成）` : ''}；为它一共等了 ${(waitedMs / 60_000).toFixed(1)} 分钟，平均每次 ${(waitedMs / 1000 / Math.max(1, requests)).toFixed(1)} 秒`,
   ];
 };
 const total = (one) => one.promptTokens + one.completionTokens + one.unansweredTokens;

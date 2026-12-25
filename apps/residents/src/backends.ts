@@ -344,10 +344,10 @@ export function openBackends(input: {
       complete: async (request) => {
         for (;;) {
           if (stopped.has(at.name)) at = instead(request) ?? at;
-          const wait = async (ms: number) => {
+          const wait = async (until: number | Promise<void>) => {
             request.admission?.waiting?.(true);
             try {
-              await sleep(ms, request.signal);
+              await (typeof until === 'number' ? sleep(until, request.signal) : until);
             } finally {
               request.admission?.waiting?.(false);
             }

@@ -14,8 +14,10 @@ import { estimateTokens } from './brainInput/tokens';
  * - An answer about access or a spent quota ends its use: asking again would not help.
  * - `tokensPerMinute`: a request waits (`admit`) until the tokens of the last minute, cached ones
  *   included, and its own leave it under this line. First come, first sent.
- * - An answer about the rate rests it, for as long as the server says or a minute, and lowers the
- *   line somewhat below what was used then. It comes back by a twentieth each hour without another.
+ * - An answer about the rate rests it, for as long as the server says or a minute, twice as long each
+ *   time it is refused again soon after. The first refusal of such a spell sets the line to what was
+ *   really used in the minutes before; a tenth comes back each half hour without another. What a
+ *   server allows changes with the hour: the line follows it both ways.
  */
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
@@ -23,16 +25,18 @@ const UNSTATED_OUTPUT_TOKENS = 8_192;
 const DRAIN_TOKENS_PER_WAKE = 250_000;
 
 const REST_MS = 60_000;
+const LONGEST_REST_MS = 480_000;
 const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
+const HALF_HOUR_MS = 1_800_000;
+/** Refused again within this time after a rest, it is the same spell. */
+const SPELL_MS = 600_000;
+/** What was used is measured over this long, or since it was first asked. */
+const MEASURED_MS = 300_000;
 /** Looked at again this often while an answer is out: it may have taken less than was held for it. */
 const LOOK_AGAIN_MS = 1_000;
-/** A refusal lowers the line to this part of what was used, but by no more than a tenth at once. */
-const BELOW_THE_LIMIT = 0.95;
-const LOWERED_AT_MOST = 0.9;
 /** The line never goes under this part of what the list says. */
 const LEAST_LINE = 0.25;
-const BACK_EACH_HOUR = 1.05;
+const BACK_EACH_HALF_HOUR = 1.1;
 
 /** Why a server would not answer: who asks, what is left to them, or how often they ask. */
 export type RefusalKind = 'access' | 'quota' | 'rate';
@@ -43,7 +47,7 @@ export type ProviderRefusal = {
   /** The server's own words, without the key. */
   readonly text: string;
 };
-/** How a server has limited the rate: until when it rests, and when the line was lowered to what. */
+/** How a server has limited the rate: until when it rests; when it last did, and the line since. */
 export type RateLimits = {
   readonly restUntil: number;
   readonly line?: { readonly at: number; readonly to: number };
@@ -53,7 +57,7 @@ export const NO_LIMITS: RateLimits = { restUntil: 0 };
 export const lineAt = (listed: number, { line }: RateLimits, at: number): number =>
   line === undefined
     ? listed
-    : Math.min(listed, line.to * BACK_EACH_HOUR ** Math.floor((at - line.at) / HOUR_MS));
+    : Math.min(listed, line.to * BACK_EACH_HALF_HOUR ** Math.floor((at - line.at) / HALF_HOUR_MS));
 
 /** Several machines behind one address: the header that says which one answered, and its model. */
 export type MachineModels = {
@@ -110,7 +114,8 @@ export type RunGuard = {
    */
   readonly admit: (
     estimate: number,
-    wait: (ms: number) => Promise<void>,
+    /** Off the time of whoever asks: for so long, or for those before them. */
+    wait: (until: number | Promise<void>) => Promise<void>,
   ) => Promise<(took?: number) => void>;
 };
 
@@ -219,22 +224,28 @@ export function createRunGuard(input: {
     if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
   const restsUntil = () => (limits.restUntil > now() ? limits.restUntil : undefined);
-  /** The requests of the last minute: what each took, or is thought to while it is out. */
-  let lately: { tokens: number; answeredAt?: number }[] = [];
-  const usedLately = () => {
-    lately = lately.filter(
-      ({ answeredAt }) => answeredAt === undefined || answeredAt > now() - MINUTE_MS,
-    );
-    return lately.reduce((sum, { tokens }) => sum + tokens, 0);
+  /** The requests of the last minutes: what each took, or is thought to while it is out. */
+  let lately: { tokens: number; readonly sentAt: number; answeredAt?: number }[] = [];
+  const within = (ms: number) =>
+    lately.filter(({ answeredAt }) => answeredAt === undefined || answeredAt > now() - ms);
+  const sumOf = (some: typeof lately) => some.reduce((sum, { tokens }) => sum + tokens, 0);
+  /** Tokens a minute, as they really went out of late. */
+  const usedAMinute = () => {
+    const some = within(MEASURED_MS);
+    const since = Math.min(...some.map(({ sentAt }) => sentAt));
+    const minutes = Math.min(MEASURED_MS, Math.max(MINUTE_MS, now() - since)) / MINUTE_MS;
+    return sumOf(some) / minutes;
   };
   /** How long until so many more tokens fit; 0: now. One that never would goes when nothing is out. */
   const untilRoomFor = (tokens: number, line: number): number => {
-    let used = usedLately();
+    lately = within(MEASURED_MS);
+    const minute = within(MINUTE_MS);
+    let used = sumOf(minute);
     if (used === 0 || used + tokens <= line) return 0;
-    const answered = lately.flatMap((one) =>
+    const answered = minute.flatMap((one) =>
       one.answeredAt === undefined ? [] : [{ tokens: one.tokens, answeredAt: one.answeredAt }],
     );
-    const isOut = answered.length < lately.length;
+    const isOut = answered.length < minute.length;
     for (const one of answered.sort((a, b) => a.answeredAt - b.answeredAt)) {
       used -= one.tokens;
       if (used > 0 && used + tokens > line) continue;
@@ -245,7 +256,9 @@ export function createRunGuard(input: {
   };
   /** What an answer took beside what was estimated, of late: estimates are of another tokenizer. */
   let truer: number | undefined;
-  let lastInLine: Promise<void> = Promise.resolve();
+  let lastInLine: Promise<void> | undefined;
+  /** Refusals of this spell. */
+  let refusals = 0;
   const letIn = () => {
     while (waiting.length > 0 && busy < input.concurrency) {
       busy += 1;
@@ -275,23 +288,24 @@ export function createRunGuard(input: {
   const resting = (text: string) =>
     new Response(text, { status: 429, headers: { 'x-should-retry': 'false' } });
   const limited = (sentAt: number, stated: number | undefined) => {
-    const restUntil = Math.max(limits.restUntil, now() + (stated ?? REST_MS));
     // Those sent before the server first said so are one with it.
     const again = sentAt > limitedAt;
-    if (again) limitedAt = now();
-    limits = { ...limits, restUntil };
+    const isNewSpell = now() > limits.restUntil + SPELL_MS;
+    if (again) {
+      limitedAt = now();
+      refusals = isNewSpell ? 1 : refusals + 1;
+    }
+    const rest = Math.min(REST_MS * 2 ** Math.max(0, refusals - 1), LONGEST_REST_MS);
     const { tokensPerMinute: listed } = input;
     if (again && listed !== undefined) {
       const line = lineAt(listed, limits, now());
-      const to = Math.round(
-        Math.max(
-          Math.min(line, Math.max(line * LOWERED_AT_MOST, usedLately() * BELOW_THE_LIMIT)),
-          listed * LEAST_LINE,
-        ),
-      );
+      const to = isNewSpell
+        ? Math.round(Math.max(Math.min(line, usedAMinute()), listed * LEAST_LINE))
+        : line;
       limits = { ...limits, line: { at: now(), to } };
-      input.onLowered?.(to);
+      if (isNewSpell) input.onLowered?.(to);
     }
+    limits = { ...limits, restUntil: Math.max(limits.restUntil, now() + (stated ?? rest)) };
     input.keepLimits?.(limits);
   };
   save({});
@@ -307,15 +321,17 @@ export function createRunGuard(input: {
       const came = now();
       const before = lastInLine;
       let goOn!: () => void;
-      lastInLine = new Promise((resolve) => (goOn = resolve));
+      const mine = new Promise<void>((resolve) => (goOn = resolve));
+      lastInLine = mine;
       try {
-        await before;
-        const one: (typeof lately)[number] = { tokens: Math.ceil(estimate * (truer ?? 1)) };
+        if (before !== undefined) await wait(before);
+        const tokens = Math.ceil(estimate * (truer ?? 1));
         for (;;) {
-          const ms = untilRoomFor(one.tokens, lineAt(listed, limits, now()));
+          const ms = untilRoomFor(tokens, lineAt(listed, limits, now()));
           if (ms === 0) break;
           await wait(ms);
         }
+        const one: (typeof lately)[number] = { tokens, sentAt: now() };
         lately.push(one);
         if (now() > came) save({ waitedMs: usage.waitedMs + now() - came });
         return (took) => {
@@ -326,6 +342,7 @@ export function createRunGuard(input: {
             truer = truer === undefined ? took / estimate : truer * 0.8 + (took / estimate) * 0.2;
         };
       } finally {
+        if (lastInLine === mine) lastInLine = undefined;
         goOn();
       }
     },

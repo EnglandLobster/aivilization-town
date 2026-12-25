@@ -207,6 +207,14 @@ test('one that limits the rate rests as told; a spell of it sets the line once, 
   expect(lineAt(10_000, kept, last + 61 * 60_000)).toBeCloseTo(to * 1.21, 0);
   expect(lineAt(10_000, kept, last + 48 * 3_600_000)).toBe(10_000);
 
+  // Asked again after a long time and refused within half a minute: by what those seconds were like.
+  at += 48 * 3_600_000;
+  limits = false;
+  for (let i = 0; i < 5; i++) expect(await ask()).toBe(200);
+  limits = true;
+  expect(await ask()).toBe(429);
+  expect(kept.line!.to).toBeGreaterThan(9_000);
+
   // A later spell sets it anew, by what was used then, and never to next to nothing.
   at += 48 * 3_600_000;
   limits = true;

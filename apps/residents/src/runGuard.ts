@@ -33,6 +33,8 @@ const HALF_HOUR_MS = 1_800_000;
 const SPELL_MS = 600_000;
 /** What was used is measured over this long, or since it was first asked. */
 const MEASURED_MS = 300_000;
+/** Spaced as they are, requests tell their pace after this long. */
+const LEAST_MEASURED_MS = 10_000;
 /** The line never goes under this part of what the list says. */
 const LEAST_LINE = 0.25;
 const BACK_EACH_HALF_HOUR = 1.1;
@@ -231,7 +233,7 @@ export function createRunGuard(input: {
   const usedAMinute = () => {
     const some = lately.filter(isRecent);
     const since = Math.min(...some.map(({ sentAt }) => sentAt));
-    const minutes = Math.min(MEASURED_MS, Math.max(MINUTE_MS, now() - since)) / MINUTE_MS;
+    const minutes = Math.min(MEASURED_MS, Math.max(LEAST_MEASURED_MS, now() - since)) / MINUTE_MS;
     return some.reduce((sum, { tokens }) => sum + tokens, 0) / minutes;
   };
   /** When the tokens sent so far have had their time. */

@@ -205,7 +205,7 @@ export function playerOf(
   const findings = new Findings();
   const residents = new Map<string, Resident>();
   const vocabulary = townWords(runtime);
-  const words = new UnreadWords();
+  const words = new UnreadWords(runtime.state.world.clock.now);
   const deals = [...(options.living === true ? [] : townDeals(runtime)), ...errands];
   const dealers = deals.length === 0 ? undefined : new Dealers(runtime, deals);
   const livelihood = options.living === true ? new Livelihood(runtime) : undefined;

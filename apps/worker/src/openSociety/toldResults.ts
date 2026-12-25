@@ -15,6 +15,7 @@ import {
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
 import { termOf } from './agreements/termsOver';
+import { remediesText } from './lifeSpine';
 import { landlordAccountOf } from './housing/residencePermit';
 import { accountingTransactions } from './moneyTrace';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
@@ -99,6 +100,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly firmName?: string;
       /** Why it came back (a refusal of the seller's town). */
       readonly why?: string;
+    }
+  /** A case they brought, or that was brought against them, has been ruled on. */
+  | {
+      readonly kind: 'ruled';
+      readonly caseId: string;
+      readonly filerId: string;
+      readonly respondentId: string;
+      readonly ruling: string;
+      readonly words: string;
     }
   /** A job or a lease of theirs has run out. */
   | {
@@ -571,6 +581,28 @@ const termsOver = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly
     }));
   });
 
+/** What a judge ruled, for both sides: whoever ruled on it they did not hear it from. */
+const rulingsOf = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
+  (commit.agreementEvents ?? []).flatMap((event): readonly Told[] => {
+    if (event.type !== 'CaseChanged' || event.change !== 'ruled') return [];
+    const { id, filerId, respondentId, ruling } = event.case;
+    if (ruling === undefined) return [];
+    const result: ToldResult = {
+      kind: 'ruled',
+      id: `${commit.requestId}:ruled:${id}`,
+      at: state.world.clock.now,
+      caseId: id,
+      filerId,
+      respondentId,
+      ruling: remediesText(ruling.remedies),
+      words: ruling.text,
+    };
+    return [filerId, respondentId].map((partyId) => ({
+      residentId: personOfParty(state.world, partyId),
+      result,
+    }));
+  });
+
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
@@ -675,6 +707,7 @@ export function recordResultsToTell(
   for (const { residentId, result } of [
     ...paymentsOf(state, commit),
     ...landlordsChanged(state, commit),
+    ...rulingsOf(state, commit),
     ...termsOver(state, commit),
     ...debtsPassed(state, commit),
     ...resultsOf(state, commit),
@@ -829,6 +862,14 @@ export function resultText(
     case 'eaten': {
       const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
       return `${when} ${who(result.byId)}在家${result.cooked ? '做饭用了' : '吃了'}你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
+    }
+    case 'ruled': {
+      const { caseId, filerId, respondentId, ruling, words } = result;
+      const side =
+        personOfParty(state.world, filerId) === actorId
+          ? `你告${who(respondentId)}`
+          : `${who(filerId)}告你`;
+      return `${when} ${side}的案子 ${caseId} 判了：${ruling}。法官说「${clip(words, 80)}」`;
     }
     case 'term-over': {
       const { ref, job, lease } = result;

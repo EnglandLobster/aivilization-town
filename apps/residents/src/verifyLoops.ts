@@ -2872,6 +2872,15 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       for (const id of [plaintiff!, defendant!])
         if (!JSON.stringify(ctx.runtime.context(id)).includes(`案子 ${caseId} 判了：判付 50 元`))
           throw new Error(`${id} does not find the ruling in their life`);
+      for (const id of [plaintiff!, defendant!]) {
+        const told = ctx
+          .brief(id)
+          .split('\n')
+          .filter((line) => /判/u.test(line))
+          .join('；');
+        if (!told.includes(`案子 ${caseId} 判了`) || !told.includes('判决的赔付'))
+          throw new Error(`${id} is not told of the ruling: ${told}`);
+      }
       await ctx.mustOk(plaintiff!, 'post_public', {
         action: 'review',
         record_id: caseId,

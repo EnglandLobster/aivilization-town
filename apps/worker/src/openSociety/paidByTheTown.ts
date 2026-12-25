@@ -24,8 +24,8 @@ export type PaidTogether = {
   readonly payments: readonly Paid[];
 };
 
-/** The settlements that carry out what an agreement had the parties pay each other. */
-const AGREED: ReadonlySet<string | undefined> = new Set(['agreement-leg', 'obligation']);
+/** The settlements that carry out what an agreement, or a judge, had the parties pay each other. */
+const AGREED: ReadonlySet<string | undefined> = new Set(['agreement-leg', 'obligation', 'case']);
 
 /**
  * Trade at a counter, a port or by order, moving in, and one's own purse on the way with one:
@@ -61,6 +61,7 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^piecework-bonus:/u, '计件奖金'],
   [/^outwork-wage$/u, '外出打工的工钱'],
   [/^agreement-deposit$/u, '押金'],
+  [/^agreement-case$/u, '判决的赔付'],
   [/^land-lease-rent$/u, '租地的租金'],
   [/upkeep/u, '住处的维护费'],
   [/^sector-subsidy$/u, '行业补贴'],
@@ -90,7 +91,7 @@ export function paidWithoutTheirHand(commit: OpenSocietyCommit): readonly PaidTo
   const byClock = commit.actorId === 'system';
   return (commit.worldEvents ?? []).flatMap((event): readonly PaidTogether[] => {
     const settled = event.type === 'ResidentAgreementSettled' ? event.payload.reason : undefined;
-    // By a resident's own call, only what an agreement had them pay or be paid.
+    // By a resident's own call, only what an agreement or a ruling had them pay or be paid.
     if (byClock ? NOT_DUE.has(event.type) : !AGREED.has(settled)) return [];
     const ref = refOf(event);
     const of = {

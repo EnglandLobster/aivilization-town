@@ -379,9 +379,9 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       // The night's memory consolidation asks through the same client; there is nothing to add.
       if (request.admission?.priority === 'background') return text('');
       const opening = String(messages[1]?.content ?? '').slice(0, 256);
-      // A folded conversation starts anew: what it kept was read when it was new.
+      // A folded conversation, or one gone on with, starts anew: what it kept was read when it was new.
       if (state.seen > messages.length || state.opening !== opening)
-        state.seen = state.opening === '' ? 0 : messages.length - 1;
+        state.seen = messages.length <= 2 ? 0 : messages.length - 1;
       state.opening = opening;
       for (const message of messages.slice(state.seen)) {
         if (message.role === 'tool') harvest(state.pools, message.content);

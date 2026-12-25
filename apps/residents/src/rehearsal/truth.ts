@@ -348,6 +348,8 @@ export function needlessWake(input: {
 /** What others said to a resident, to their face or in a private message, and they have not read. */
 export class UnreadWords {
   private readonly read = new Set<string>();
+  /** What was said before that, in a town gone on with, was somebody else's to check. */
+  constructor(private readonly since = 0) {}
 
   /** Reading something; anything said to them that it holds in full has reached them. */
   reads(state: State, actorId: string, text: string): void {
@@ -381,7 +383,7 @@ export class UnreadWords {
       ...Object.values(state.information.messages)
         .filter((one) => one.recipientId === actorId)
         .map((one) => ({ ...one, at: one.sentAt, how: '有人给他发私信', from: one.senderId })),
-    ].filter(({ id }) => !this.read.has(id));
+    ].filter(({ id, at }) => at >= this.since && !this.read.has(id));
   }
 }
 /** Quoted words as a brief may set them: on one line, without its column marks. */

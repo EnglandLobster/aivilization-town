@@ -221,7 +221,8 @@ function milestoneMaker(
   });
 }
 
-function remediesText(remedies: unknown): string {
+/** What a judge ruled, in a word. */
+export function remediesText(remedies: unknown): string {
   const list = Array.isArray(remedies) ? remedies.filter(isObject) : [];
   const cents = list
     .filter(({ kind }) => kind === 'transfer' || kind === 'judgment-obligation')

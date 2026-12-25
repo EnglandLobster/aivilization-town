@@ -157,7 +157,8 @@ describe('a good somebody made', () => {
       ],
       firm_id: 'noodle-shop',
     });
-    await county.until(14);
+    // The visitors of the afternoon, who eat what a town makes, have been and gone.
+    await county.until(16);
     // The shop's book has it as made, not as there before.
     const page = firmBookOf(county.town(SELLER).state.world, 'noodle-shop')!.today;
     const [sauce] = Object.keys(page.made).filter((one) => one.startsWith('肉酱'));
@@ -166,7 +167,7 @@ describe('a good somebody made', () => {
       firm_id: 'noodle-shop',
       skus: [{ commodity: '肉酱', retail_price_yuan: 20, target_shelf: 2 }],
     });
-    await county.until(17);
+    await county.until(18);
     const buyer = boss(county.town(BUYER), 'grocery');
     const heard = Object.values(county.trade(BUYER).elsewhere[SELLER]!.counters).find((one) =>
       one.commodity.startsWith('肉酱'),

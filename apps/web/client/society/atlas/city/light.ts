@@ -137,6 +137,8 @@ export function dress<T extends Material>(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        // Some models have a part or two turned inside out; what is seen is taken for the outside.
+        vec3 face_ = gl_FrontFacing ? vFace : -vFace;
         ${
           painted
             ? `vec4 coat = vPaint;
@@ -151,15 +153,15 @@ export function dress<T extends Material>(
             ? `float limed = 0.0;
                if (wash > 0.0 && coat.a < 0.02) {
                  float low_ = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), high_ = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
-                 float wall_ = smoothstep(0.32, 0.55, low_) * (1.0 - smoothstep(0.3, 0.6, abs(normalize(vFace).y)));
-                 float tile_ = (1.0 - smoothstep(0.16, 0.3, high_)) * smoothstep(0.4, 0.7, normalize(vFace).y);
+                 float wall_ = smoothstep(0.32, 0.55, low_) * (1.0 - smoothstep(0.3, 0.6, abs(normalize(face_).y)));
+                 float tile_ = (1.0 - smoothstep(0.16, 0.3, high_)) * smoothstep(0.4, 0.7, normalize(face_).y);
                  limed = wall_ * wash;
                  // Whatever the plaster's tint, lime makes it nearly white.
                  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.95), limed * 0.75);
                  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.27, 1.25, 1.19), wall_ * wash) * mix(1.0, 0.36, tile_ * wash);
                }
                if (dust > 0.0 && coat.a < 0.02) {
-                 vec3 up_ = normalize(vFace);
+                 vec3 up_ = normalize(face_);
                  float lies_ = smoothstep(0.45, 0.8, up_.y) * smoothstep(1.7, 2.4, above);
                  // Blown together in soft drifts, thin enough for the rows of tiles.
                  float drift_ = noise2(vSpot.xz * 0.33) * 0.6 + noise2(vSpot.xz * 1.1 + 7.0) * 0.4;
@@ -171,9 +173,9 @@ export function dress<T extends Material>(
             : ''
         }
         ${color}
-        vec2 lightAt = (vSpot.xz + vFace.xz * 1.4 - area.xy) * area.zw;
+        vec2 lightAt = (vSpot.xz + face_.xz * 1.4 - area.xy) * area.zw;
         vec2 rim = step(abs((vSpot.xz - area.xy) * area.zw - 0.5), vec2(0.497)); float mapped = rim.x * rim.y;
-        float shade = 1.0 - mapped + mapped * texture2D(shadeMap, (vSpot.xz + vFace.xz * 0.5 - area.xy) * area.zw).r;
+        float shade = 1.0 - mapped + mapped * texture2D(shadeMap, (vSpot.xz + face_.xz * 0.5 - area.xy) * area.zw).r;
         diffuseColor.rgb *= mix(1.0, shade, exp(-max(0.0, above) * 0.45));`,
       )
       .replace(

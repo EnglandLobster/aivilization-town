@@ -4,6 +4,7 @@ import {
   Color,
   DataArrayTexture,
   DataTexture,
+  DoubleSide,
   FloatType,
   Matrix4,
   Mesh,
@@ -27,7 +28,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { meanwhile, type Building, type Style } from './buildings';
+import type { Building } from './buildings';
 import { dress, paintwork } from './light';
 import { seed } from './shape';
 import type { Part } from './stock';
@@ -353,7 +354,7 @@ async function stack(): Promise<Surfaces> {
   texture.generateMipmaps = true;
   texture.anisotropy = 4;
   texture.needsUpdate = true;
-  const material = dress(new MeshLambertMaterial(), {
+  const material = dress(new MeshLambertMaterial({ side: DoubleSide }), {
     painted: true,
     uniforms: { stack: { value: texture } },
     vertexHead: 'attribute vec3 skin; varying vec3 vSkin;',
@@ -386,7 +387,7 @@ export type House = {
   near(): Promise<{ parts: Part[]; sign: BufferGeometry | undefined }>;
 };
 const houses = new Map<string, Promise<House | undefined>>();
-export function house(name: string): Promise<House | undefined> {
+function house(name: string): Promise<House | undefined> {
   let made = houses.get(name);
   if (!made) {
     made = catalog().then(async (all): Promise<House | undefined> => {
@@ -421,16 +422,8 @@ export function house(name: string): Promise<House | undefined> {
   }
   return made;
 }
-/** The model of a building, or one like it in the same style. */
-export async function modelOf(
-  style: Style,
-  one: Building,
-  variant: number,
-): Promise<House | undefined> {
-  const own = await house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
-  const other = own ? undefined : meanwhile(style, one);
-  return own ?? (other && modelOf(style, other, variant));
-}
+export const modelOf = (one: Building, variant: number): Promise<House | undefined> =>
+  house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
 async function detail(dir: string) {
   // On these roofs the snow is a film over the tiles, which the light lays on them.
   const thin = /\/cn-[^/]*$/u.test(dir);

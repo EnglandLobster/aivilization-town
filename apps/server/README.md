@@ -19,5 +19,5 @@ The token is new at every start. `--token-file FILE` takes the one in the file i
 print it, so that an address keeps working; the file is for its owner alone and never committed.
 
 `--models MODELS` is the directory of the 3D models (`catalog.json`, `models/<id>/near.glb` and `far.glb`,
-`textures/materials.json`). They are not in the repository. Without it, and for every model not there
-yet, the page draws its own simpler buildings, cars and people.
+`textures/materials.json`). They are not in the repository. What
+is not there is not drawn; without the directory the page shows only land, water, streets and names.

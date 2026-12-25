@@ -86,6 +86,10 @@ const european: readonly Building[] = [
   b('ore-plant', 28, 20, 5, 1, 'landmark'),
   b('depot', 30, 18, 1, 1, 'landmark'),
   b('kiosk-cafe', 10, 8, 1, 2, 'landmark'),
+  b('cinema', 18, 22, 3, 1, 'landmark'),
+  b('monument', 6, 6, 4, 1, 'landmark'),
+  b('flower-kiosk', 4, 4, 1, 1, 'landmark'),
+  b('timber-yard', 24, 16, 1, 1, 'landmark'),
   b('school-hall', 20, 26, 2, 1, 'landmark'),
   b('hospital-big', 34, 20, 5, 1, 'landmark'),
   b('farmhouse', 26, 22, 2, 3, 'works'),
@@ -257,26 +261,6 @@ const homes: Record<Style, readonly string[]> = {
   cn: ['cn-home-a', 'cn-home-b'],
   jp: ['jp-home-a', 'jp-gassho', 'jp-home-b'],
 };
-
-const everyday: Record<Style, readonly string[]> = {
-  eu: [
-    'block-a',
-    'apartment-a',
-    'corner-a',
-    'home-4',
-    'row-c',
-    'home-1',
-    'row-b',
-    'row-f',
-    'yard-shed',
-  ],
-  cn: ['cn-shop-row', 'cn-home-a', 'cn-row-c', 'cn-row-a', 'cn-yard-house'],
-  jp: ['jp-gassho', 'jp-row-b', 'jp-row-a', 'jp-home-b', 'jp-yard-house'],
-};
-/** What a town puts up in its own style where the right building has not been made. */
-export function meanwhile(style: Style, one: Building): Building | undefined {
-  return everyday[style].map(building).find((b) => b !== one && b.w <= one.w && b.d <= one.d);
-}
 
 /** A place's own trade, from its id: what the town was founded with there. */
 export function buildingOfPlace(style: Style, locationId: string): Building | undefined {

@@ -355,7 +355,7 @@ export class Stage {
     });
     const { houses } = this;
     const coming = [...groups.values()].map(async ({ one, variant, lots }, i) => {
-      const model = one && (await modelOf(this.plan.character.style, one, variant)),
+      const model = one && (await modelOf(one, variant)),
         row = houses[i]!;
       if (!model || this.houses !== houses || !this.alive) return [];
       row.model = model;

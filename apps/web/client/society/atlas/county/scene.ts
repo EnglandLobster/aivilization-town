@@ -9,7 +9,7 @@ import {
 } from 'three';
 import type { CountyAtlas } from '@aivilization/observability';
 import { modelOf } from '../city/assets';
-import { building, type Style } from '../city/buildings';
+import { building } from '../city/buildings';
 import { spruce, type Stand } from '../city/dressing';
 import { shared } from '../city/light';
 import { Sculpt } from '../city/sculpt';
@@ -23,60 +23,26 @@ const tilt = 0.8;
 const depth = (y: number) => y / tilt;
 const river = (y: number) => 475 + 104 * Math.cos((y - 160) * 0.007) - 0.34 * y;
 /** What each town looks like from far away: its trades and its skyline. */
-const characters = new Map<string, { style: Style; kinds: readonly string[] }>([
+const characters = new Map<string, readonly string[]>([
   [
     'lingkou',
-    {
-      style: 'jp',
-      kinds: [
-        'jp-ryokan',
-        'jp-pagoda',
-        'jp-shrine',
-        'jp-gassho',
-        'jp-row-a',
-        'jp-home-a',
-        'jp-row-b',
-      ],
-    },
+    ['jp-ryokan', 'jp-pagoda', 'jp-shrine', 'jp-gassho', 'jp-row-a', 'jp-home-a', 'jp-row-b'],
   ],
   [
     'hewan',
-    {
-      style: 'cn',
-      kinds: [
-        'cn-pagoda',
-        'cn-temple',
-        'cn-garden',
-        'cn-row-a',
-        'cn-shop-row',
-        'cn-home-a',
-        'cn-row-c',
-      ],
-    },
+    ['cn-pagoda', 'cn-temple', 'cn-garden', 'cn-row-a', 'cn-shop-row', 'cn-home-a', 'cn-row-c'],
   ],
   [
     'chengguan',
-    {
-      style: 'eu',
-      kinds: [
-        'church',
-        'town-hall',
-        'theatre',
-        'corner-a',
-        'block-a',
-        'row-g',
-        'apartment-a',
-        'row-c',
-      ],
-    },
+    ['church', 'town-hall', 'theatre', 'corner-a', 'block-a', 'row-g', 'apartment-a', 'row-c'],
   ],
 ]);
 
 async function settlements(): Promise<Scatter[]> {
-  const stands = new Map<string, { style: Style; list: Stand[] }>();
+  const stands = new Map<string, Stand[]>();
   for (const [id, t] of towns) {
     const rand = stream('county/' + id);
-    const { style, kinds } = characters.get(id)!;
+    const kinds = characters.get(id)!;
     const size = 1.55;
     const placed: { x: number; z: number; r: number }[] = [];
     kinds.forEach((kind, k) => {
@@ -94,16 +60,16 @@ async function settlements(): Promise<Scatter[]> {
         )
           continue;
         placed.push({ x, z, r });
-        const there = stands.get(kind) ?? { style, list: [] };
-        there.list.push({ x: t.x + x, y: 3, z: depth(t.y) + z, angle: (rand() - 0.5) * 0.5, size });
+        const there = stands.get(kind) ?? [];
+        there.push({ x: t.x + x, y: 3, z: depth(t.y) + z, angle: (rand() - 0.5) * 0.5, size });
         stands.set(kind, there);
         n++;
       }
     });
   }
   const made = await Promise.all(
-    [...stands].map(async ([kind, { style, list }]) => {
-      const model = await modelOf(style, building(kind), 0);
+    [...stands].map(async ([kind, list]) => {
+      const model = await modelOf(building(kind), 0);
       return model && new Scatter(list, [{ parts: model.low() }]);
     }),
   );

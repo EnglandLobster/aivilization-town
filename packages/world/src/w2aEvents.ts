@@ -137,7 +137,6 @@ export type TransferSchedulePostedEventPayload = {
 export type SectorSubsidyRefusedEventPayload = {
   readonly industryTag: string;
   readonly period: string;
-  readonly budgetAccountId: string;
   readonly recipientId: string;
   readonly requestedAmount: number;
   readonly available: number;
@@ -261,10 +260,9 @@ export type SectorSubsidyPaidPayload = {
   readonly industryTag: string;
   readonly period: string;
   readonly amount: number;
-  readonly budgetAccountId: string;
   readonly recipientId: string;
   readonly at: number;
-  /** Track V: the balanced budget -> recipient transfer; the applier refuses a supply change. */
+  /** Track V: the balanced treasury -> firm transfer; the applier refuses a supply change. */
   readonly transaction?: AccountingTransaction;
 };
 

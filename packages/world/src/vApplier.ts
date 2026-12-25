@@ -141,16 +141,12 @@ function applySectorSubsidyPaid(
 ): WorldProjection {
   const payload = event.payload;
   if (payload.at !== event.occurredAt) throw new Error('v-subsidy-instant');
-  const budgetAccountId = requireName(payload.budgetAccountId, 'budget');
   const recipientId = requireName(payload.recipientId, 'recipient');
   if (!isName(payload.industryTag) || !isName(payload.period))
     throw new Error('v-subsidy-identity');
   if (!isPositive(payload.amount)) throw new Error('v-subsidy-amount');
-  const budget = projection.publicBudget;
-  if (budget === undefined) throw new Error('v-subsidy-not-enabled');
-  const balance = budget.serviceBalances[budgetAccountId];
-  if (balance === undefined) throw new Error(`v-subsidy-unknown-budget:${budgetAccountId}`);
-  if (payload.amount > balance) throw new Error(`v-subsidy-budget-insufficient:${budgetAccountId}`);
+  const treasury = projection.treasury ?? 0;
+  if (payload.amount > treasury) throw new Error('v-subsidy-treasury-short');
   if (payload.transaction !== undefined) {
     if (Math.abs(calculateCirculatingMoneyDelta(payload.transaction)) > 1e-9)
       throw new Error('v-subsidy-moves-supply');
@@ -166,13 +162,7 @@ function applySectorSubsidyPaid(
   const key = `${payload.industryTag}|${payload.period}|${recipientId}`;
   return {
     ...credited,
-    publicBudget: {
-      ...budget,
-      serviceBalances: {
-        ...budget.serviceBalances,
-        [budgetAccountId]: balance - payload.amount,
-      },
-    },
+    treasury: treasury - payload.amount,
     w2aSectorSubsidies: {
       ...state,
       paid: { ...state.paid, [key]: (state.paid[key] ?? 0) + payload.amount },
@@ -186,7 +176,6 @@ function applySectorSubsidyRefused(
 ): WorldProjection {
   const payload = event.payload;
   if (payload.at !== event.occurredAt) throw new Error('v-subsidy-refusal-instant');
-  requireName(payload.budgetAccountId, 'budget');
   const recipientId = requireName(payload.recipientId, 'recipient');
   if (!isName(payload.industryTag) || !isName(payload.period) || !isName(payload.reason))
     throw new Error('v-subsidy-refusal-identity');

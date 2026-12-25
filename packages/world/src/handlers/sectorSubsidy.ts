@@ -1,116 +1,76 @@
 /**
- * `sector-tax` subsidy handler (Track V, RFC §4 D13).
- *
- * A negative classified rate is a subsidy. It is planned against the named budget account's current
- * balance: a sufficient balance pays a balanced domestic transfer and leaves the circulating supply
- * unchanged; a shortfall produces a refusal fact and no money movement. This handler never mints,
- * never overdraws and never borrows (W2a has no public debt).
+ * The subsidy of a trade: a negative rate in the town's classified schedule. It is paid out of the
+ * treasury, as relief is, whole or not at all: a treasury that has not got it leaves a refusal on
+ * record. Money moves between two accounts of the town, none is made.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
-  planSectorSubsidyPayment,
-  type SectorSubsidyRecipientKind,
+  createMoneyTransfer,
+  economicAccount,
+  sectorTaxLineForTag,
   type SectorTaxSchedule,
 } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
 import type { W2AEventOf } from '../w2aEvents';
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 
-export type SectorSubsidyPlan =
-  | { readonly status: 'none' }
-  | {
-      readonly status: 'refused';
-      readonly reason: string;
-      readonly event: W2AEventOf<'SectorSubsidyRefused'>;
-    }
-  | { readonly status: 'paid'; readonly event: W2AEventOf<'SectorSubsidyPaid'> };
-
-/** The budget account balance another slice already owns; missing means zero. */
-export function budgetBalanceOf(projection: WorldProjection, budgetAccountId: string): number {
-  return projection.publicBudget?.serviceBalances[budgetAccountId] ?? 0;
-}
-
-/**
- * Plan one subsidy period. `base` is the assessed tax base (a sale or output value); the rate,
- * threshold and budget account come from the definition's schedule, never from the recipient.
- */
-export function planSectorSubsidy(input: {
+/** What a firm of the trade is paid for a period's sales, or why not; undefined: nothing is due. */
+export function sectorSubsidyEvent(input: {
+  readonly projection: WorldProjection;
   readonly schedule: SectorTaxSchedule;
   readonly industryTag: string;
+  /** What it sold in the period, in cents. */
   readonly base: number;
-  readonly budgetAccountId: string;
-  readonly recipientId: string;
-  readonly recipientKind: SectorSubsidyRecipientKind;
+  readonly enterpriseId: string;
   readonly period: string;
   readonly at: number;
-  readonly projection: WorldProjection;
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-}): SectorSubsidyPlan {
-  const available = budgetBalanceOf(input.projection, input.budgetAccountId);
-  const decision = planSectorSubsidyPayment({
-    schedule: input.schedule,
-    industryTag: input.industryTag,
-    base: input.base,
-    budgetAccountId: input.budgetAccountId,
-    budgetBalance: available,
-    recipientId: input.recipientId,
-    recipientKind: input.recipientKind,
-    paymentId: input.requestId,
-  });
-  if (decision.status === 'none') return { status: 'none' };
-  if (decision.status === 'refused') {
-    return {
-      status: 'refused',
-      reason: decision.reason,
-      event: createEventEnvelope({
-        id: `${input.requestId}:sector-subsidy-refused`,
-        simulationId: input.simulationId,
-        commandId: input.requestId,
-        type: 'SectorSubsidyRefused',
-        occurredAt: input.at,
-        sequence: input.nextSequence,
-        payload: {
-          industryTag: input.industryTag,
-          period: input.period,
-          budgetAccountId: input.budgetAccountId,
-          recipientId: input.recipientId,
-          requestedAmount: decision.assessment?.amount ?? 0,
-          available,
-          reason: decision.reason,
-          at: input.at,
-        },
-      }),
-    };
-  }
-  // Rebuild the transaction through the shared economy helper so the payload carries the exact
-  // balanced transfer the applier re-checks; the decision's transaction is already balanced.
-  const transaction = createMoneyTransfer({
-    transactionId: decision.transaction.transactionId,
-    reason: 'sector-subsidy',
-    from: economicAccount('public-service', input.budgetAccountId),
-    to: economicAccount(input.recipientKind, input.recipientId),
-    amount: decision.assessment.amount,
-  });
-  return {
-    status: 'paid',
-    event: createEventEnvelope({
-      id: `${input.requestId}:sector-subsidy-paid`,
-      simulationId: input.simulationId,
-      commandId: input.requestId,
-      type: 'SectorSubsidyPaid',
-      occurredAt: input.at,
-      sequence: input.nextSequence,
-      payload: {
-        industryTag: input.industryTag,
-        period: input.period,
-        amount: decision.assessment.amount,
-        budgetAccountId: input.budgetAccountId,
-        recipientId: input.recipientId,
-        at: input.at,
-        transaction,
-      },
-    }),
+}): W2AEventOf<'SectorSubsidyPaid' | 'SectorSubsidyRefused'> | undefined {
+  const { industryTag, base, enterpriseId: recipientId, period, at, requestId } = input;
+  const line = sectorTaxLineForTag(input.schedule, industryTag);
+  if (line === undefined || line.rate >= 0 || base <= line.threshold) return undefined;
+  const amount = Math.round((base - line.threshold) * -line.rate);
+  if (amount <= 0) return undefined;
+  const envelope = {
+    simulationId: input.simulationId,
+    commandId: requestId,
+    occurredAt: at,
+    sequence: input.nextSequence,
   };
+  const available = Math.max(0, input.projection.treasury ?? 0);
+  if (amount > available)
+    return createEventEnvelope({
+      ...envelope,
+      id: `${requestId}:sector-subsidy-refused`,
+      type: 'SectorSubsidyRefused' as const,
+      payload: {
+        industryTag,
+        period,
+        recipientId,
+        requestedAmount: amount,
+        available,
+        reason: 'sector-subsidy:treasury-short',
+        at,
+      },
+    });
+  return createEventEnvelope({
+    ...envelope,
+    id: `${requestId}:sector-subsidy-paid`,
+    type: 'SectorSubsidyPaid' as const,
+    payload: {
+      industryTag,
+      period,
+      amount,
+      recipientId,
+      at,
+      transaction: createMoneyTransfer({
+        transactionId: `${requestId}:sector-subsidy`,
+        reason: 'sector-subsidy',
+        from: economicAccount('treasury', 'public-treasury'),
+        to: economicAccount('enterprise', recipientId),
+        amount,
+      }),
+    },
+  });
 }

@@ -146,7 +146,7 @@ export type AgreementStatus =
   | 'countered'
   | 'withdrawn'
   | 'expired'
-  /** Accepted, and over because one of its parties is gone from the town. */
+  /** Accepted, and over: its time has run out, or a party is gone from the town. */
   | 'ended';
 
 export type Agreement = {
@@ -329,6 +329,8 @@ export type AgreementEvent =
       readonly agreement: Agreement;
       /** `passed`: whose place it was. */
       readonly fromId?: string;
+      /** `ended`: the time it was made for has run out. */
+      readonly by?: 'term';
     }
   | {
       readonly type: 'ObligationChanged';
@@ -453,4 +455,26 @@ export function paymentsAfterTheNext(state: AgreementsState): ReadonlySet<string
     }
   }
   return later;
+}
+
+/** When everything an agreement had its parties do was done; undefined: something is still to come. */
+export function settledAt(
+  agreement: Agreement,
+  /** Every obligation that came of it. */
+  obligations: readonly Obligation[],
+): number | undefined {
+  const performances = agreement.legs.reduce(
+    (sum, leg) => sum + ('repeat' in leg ? (leg.repeat?.count ?? 1) : 1),
+    0,
+  );
+  // Pledges and what is done at the signing come to no obligation.
+  const immediate = agreement.legs.filter((leg) => !('due' in leg) || leg.due === undefined).length;
+  if (
+    agreement.legs.length === 0 ||
+    agreement.legs.some(({ kind }) => !['pay', 'deliver', 'deed', 'pledge'].includes(kind)) ||
+    obligations.some(({ status }) => status === 'open' || status === 'defaulted') ||
+    obligations.length < performances - immediate
+  )
+    return undefined;
+  return Math.max(agreement.decidedAt ?? 0, ...obligations.map(({ closedAt }) => closedAt ?? 0));
 }

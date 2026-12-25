@@ -55,10 +55,12 @@ import {
   caseJudgeOf,
   dayLengthOf,
   partyIdsFor,
+  personOfParty,
   townRepresentativeOf,
 } from './agreementPolicy';
 import { clip, dueText, namesOf, obligationWhat, type Names } from './obligationWords';
 import { settleLegs } from './settlement';
+import { termOf } from './termsOver';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
 import { sameShift } from '../routines/routineSpec';
@@ -536,6 +538,7 @@ export function pendingRequestLines(
       );
   }
   if (townRepresentativeOf(state.world) === actorId) lines.push(...owedToTown(s, name, day));
+  lines.push(...endingSoon(state, name, actorId, day));
   for (const id of s.openCases) {
     const c = s.cases[id]!;
     if (mine.has(c.respondentId) && c.answer === undefined)
@@ -550,6 +553,47 @@ export function pendingRequestLines(
     ...buildingLines(state, actorId, day, manifest.townDefinition?.gen2?.proficiency),
   );
   return lines;
+}
+
+/** What a job or a lease comes to on its last day, some days before, for both its sides. */
+function endingSoon(state: OpenSocietyState, name: Names, actorId: string, day: number): string[] {
+  const { world } = state;
+  const { now } = world.clock;
+  const accepted = Object.values(state.agreements!.agreements).filter(
+    ({ status }) => status === 'accepted',
+  );
+  return accepted.flatMap((agreement): string[] => {
+    const people = [agreement.proposerId, ...agreement.counterpartyIds].map((id) =>
+      personOfParty(world, id),
+    );
+    if (!people.includes(actorId)) return [];
+    const term = termOf(state, agreement);
+    if (term === undefined || term.until <= now || term.until - now > SOON_DAYS * day) return [];
+    // To the whole minute after it: what begins then does not begin before the end.
+    const until = timeText(Math.ceil(term.until / 60_000) * 60_000, day);
+    if (term.kind === 'job') {
+      const firm = world.enterprises[term.enterpriseId]?.name ?? term.enterpriseId;
+      return [
+        `[${agreement.id}] ${name(term.workerId)}在「${firm}」的合同 ${until}到期：到时工钱结清，${name(term.workerId)}就不再是店里的人；要接着干，到期后两个人再签一份`,
+      ];
+    }
+    const { placeId, tenantId, beds } = term;
+    const again = accepted.some((other) => {
+      const next = other.id === agreement.id ? undefined : termOf(state, other);
+      return (
+        next?.kind === 'lease' &&
+        next.tenantId === tenantId &&
+        next.placeId === placeId &&
+        next.until > term.until
+      );
+    });
+    if (placeId === undefined || again) return [];
+    const other = people.find((id) => id !== actorId)!;
+    const place = `${world.locations[placeId]?.name ?? placeId}（${placeId}）`;
+    return [
+      `[${agreement.id}] ${name(tenantId)}租${place}的租约 ${until}到期，没有续签就到这天为止${world.locations[placeId]?.kind === 'residence' ? '，要搬出来' : ''}。要续：propose_agreement(template="rent", my_side="${tenantId === actorId ? 'pay' : 'provide'}", to_person="${other}", place_id="${placeId}", ${beds === undefined ? '' : `quantity=${beds}, `}amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="<到什么时候>", text="<续租>")`,
+    ];
+  });
 }
 
 /** So many debtors of the town are named to whoever acts for it, those who owe most first. */

@@ -14,6 +14,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
+import { termOf } from './agreements/termsOver';
 import { landlordAccountOf } from './housing/residencePermit';
 import { accountingTransactions } from './moneyTrace';
 import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTown';
@@ -98,6 +99,18 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly firmName?: string;
       /** Why it came back (a refusal of the seller's town). */
       readonly why?: string;
+    }
+  /** A job or a lease of theirs has run out. */
+  | {
+      readonly kind: 'term-over';
+      readonly ref: string;
+      readonly job?: { readonly enterpriseId: string; readonly workerId: string };
+      readonly lease?: {
+        readonly tenantId: string;
+        readonly placeId?: string;
+        /** Nobody signed again: the tenant is no longer registered there. */
+        readonly movedOut: boolean;
+      };
     }
   /** A lease of theirs goes on with somebody else as its landlord: the house changed hands. */
   | {
@@ -527,6 +540,37 @@ const debtsPassed = (state: OpenSocietyState, commit: OpenSocietyCommit): readon
   });
 };
 
+/** Each job and lease that ran out, for both its sides. */
+const termsOver = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
+  (commit.agreementEvents ?? []).flatMap((event): readonly Told[] => {
+    if (event.type !== 'AgreementChanged' || event.by !== 'term') return [];
+    const { agreement } = event;
+    const term = termOf(state, agreement);
+    if (term === undefined) return [];
+    const result: ToldResult = {
+      kind: 'term-over',
+      id: `${commit.requestId}:term-over:${agreement.id}`,
+      at: state.world.clock.now,
+      ref: agreement.id,
+      ...(term.kind === 'job'
+        ? { job: { enterpriseId: term.enterpriseId, workerId: term.workerId } }
+        : {
+            lease: {
+              tenantId: term.tenantId,
+              ...(term.placeId === undefined ? {} : { placeId: term.placeId }),
+              movedOut: (commit.worldEvents ?? []).some(
+                (one) =>
+                  one.type === 'ResidentHousingVacated' && one.payload.actorId === term.tenantId,
+              ),
+            },
+          }),
+    };
+    return [agreement.proposerId, ...agreement.counterpartyIds].map((partyId) => ({
+      residentId: personOfParty(state.world, partyId),
+      result,
+    }));
+  });
+
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
@@ -631,6 +675,7 @@ export function recordResultsToTell(
   for (const { residentId, result } of [
     ...paymentsOf(state, commit),
     ...landlordsChanged(state, commit),
+    ...termsOver(state, commit),
     ...debtsPassed(state, commit),
     ...resultsOf(state, commit),
   ]) {
@@ -784,6 +829,27 @@ export function resultText(
     case 'eaten': {
       const left = state.world.agents[actorId]?.inventory[result.commodity] ?? 0;
       return `${when} ${who(result.byId)}在家${result.cooked ? '做饭用了' : '吃了'}你的${labelOfGood(state.world, result.commodity)} ×${result.quantity}，还剩 ${Math.floor(left)} 份`;
+    }
+    case 'term-over': {
+      const { ref, job, lease } = result;
+      if (job !== undefined) {
+        const firm = state.world.enterprises[job.enterpriseId]?.name ?? job.enterpriseId;
+        return job.workerId === actorId
+          ? `${when} 你在「${firm}」的合同 ${ref} 到期，结束了：工钱结到这天，你不再是店里的人；要接着干，和老板再签一份`
+          : `${when} ${who(job.workerId)}在「${firm}」的合同 ${ref} 到期，结束了，不再是店里的人；要接着用：job_employment(action="hire", firm_id="${job.enterpriseId}", employee_id="${job.workerId}")`;
+      }
+      const { tenantId, placeId, movedOut } = lease!;
+      const place =
+        placeId === undefined
+          ? '那个地方'
+          : `${state.world.locations[placeId]?.name ?? placeId}（${placeId}）`;
+      return `${when} ${tenantId === actorId ? '你' : who(tenantId)}租${place}的租约 ${ref} 到期，结束了${
+        movedOut
+          ? tenantId === actorId
+            ? '；没有续租，你不再住在那里'
+            : '；没有续租，已经搬出，床空出来了'
+          : ''
+      }`;
     }
     case 'landlord-changed': {
       const to = who(result.toId);

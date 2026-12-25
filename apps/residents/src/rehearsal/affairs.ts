@@ -337,6 +337,21 @@ export class Affairs {
       );
       if (pledged !== undefined) return pledged;
     }
+    // One in ten borrows on the house and gives it all away: the instalments come up short.
+    if (this.past.has(`mortgage:${actorId}`) && this.isOne(actorId, 2, 10) && cash > 5_000) {
+      const friend = this.friends(actorId)[0];
+      const gone =
+        friend === undefined
+          ? undefined
+          : once('gives away', () =>
+              call('transfer_pay', {
+                to_account: friend,
+                amount_yuan: wholeYuan(cash),
+                purpose: '帮朋友救急',
+              }),
+            );
+      if (gone !== undefined) return gone;
+    }
     if (day >= 18 && loans.length > 0 && cash > 200_000 && this.isOne(actorId, 1, 2)) {
       const repaid = this.ever(`repay:${actorId}`, () =>
         call('bank_account', { action: 'repay', amount_yuan: 500 }),

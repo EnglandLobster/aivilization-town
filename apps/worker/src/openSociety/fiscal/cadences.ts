@@ -11,8 +11,8 @@
  *     connections into the treasury, and converts unpaid bills into `utility` obligations owed to
  *     `public` (no overdraft, money supply conserved).
  *   - `sector-tax`: assesses monthly enterprise sales against the effective unified
- *     public/definition sector-tax/subsidy schedule (`chargeSectorTax` into treasury; `planSectorSubsidy`
- *     from named public budget accounts).
+ *     public/definition sector-tax/subsidy schedule (`chargeSectorTax` into the treasury,
+ *     `sectorSubsidyEvent` out of it).
  *
  * Runs only in generation-2 towns (`definition.gen2 !== undefined`), boundary by boundary in time
  * order, applying each boundary's facts before computing the next so multi-day jumps agree with
@@ -40,7 +40,7 @@ import {
   firmSalesBetween,
   handleAgentTradePortCommand,
   isAgentOnOutwork,
-  planSectorSubsidy,
+  sectorSubsidyEvent,
   planStateOwnedDailySubsidy,
   planUtilityPeriodInWorld,
   readStateOwnedState,
@@ -749,41 +749,26 @@ export function advanceFiscalCadences(input: {
           }
         }
 
-        const line = schedule.items.find(
-          (item) =>
-            item.industryTag === industryTag && item.rate < 0 && item.budgetAccountId !== undefined,
-        );
-        if (line !== undefined) {
-          // Round base to 100-cent granularity when computing fractional subsidy so transfers are whole cents.
-          const rawAmount =
-            base <= line.threshold ? 0 : Math.round((base - line.threshold) * -line.rate);
-          if (rawAmount > 0) {
-            // Ensure exact integer cents match assessSectorSubsidy((alignedBase - threshold) * -rate).
-            const alignedBase = line.threshold + Math.round(rawAmount / -line.rate);
-            const planned = planSectorSubsidy({
-              schedule,
-              industryTag,
-              base: alignedBase,
-              budgetAccountId: line.budgetAccountId!,
-              recipientId: firm.enterpriseId,
-              recipientKind: 'enterprise',
-              period,
-              at: boundary,
-              projection: world,
-              simulationId: input.manifest.simulationId,
-              requestId: `cadence:sector-subsidy:${period}:${firm.enterpriseId}`,
-              nextSequence: input.state.worldSequence + 1 + worldEvents.length,
-            });
-            if (planned.status === 'paid' || planned.status === 'refused') {
-              emit(
-                planned.event.type,
-                planned.event.payload,
-                boundary,
-                `sector-subsidy:${period}:${firm.enterpriseId}`,
-              );
-            }
-          }
-        }
+        const requestId = `cadence:sector-subsidy:${period}:${firm.enterpriseId}`;
+        const subsidy = sectorSubsidyEvent({
+          projection: world,
+          schedule,
+          industryTag,
+          base,
+          enterpriseId: firm.enterpriseId,
+          period,
+          at: boundary,
+          simulationId: input.manifest.simulationId,
+          requestId,
+          nextSequence: input.state.worldSequence + 1 + worldEvents.length,
+        });
+        if (subsidy !== undefined)
+          emit(
+            subsidy.type,
+            subsidy.payload,
+            boundary,
+            `sector-subsidy:${period}:${firm.enterpriseId}`,
+          );
       }
     }
   }

@@ -87,7 +87,6 @@ export function sectorTaxScheduleOf(
       industryTag: item.industryTag,
       rate: item.rate,
       threshold: item.threshold,
-      ...(item.budgetAccountId === undefined ? {} : { budgetAccountId: item.budgetAccountId }),
     })),
   };
 }

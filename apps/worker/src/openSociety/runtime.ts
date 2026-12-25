@@ -51,6 +51,7 @@ import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { termsOverNow } from './agreements/termsOver';
 import { effectsOfDeaths } from './deaths';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomers/outsiders';
@@ -2437,6 +2438,7 @@ export class OpenSocietyRuntime {
     this.settleMortgages();
     this.settleAgreements();
     this.settleServices();
+    this.settleTerms();
     this.settleOrderConfirmations();
     this.settleVotingStandings();
     this.settleOutsideMarket();
@@ -2759,6 +2761,7 @@ export class OpenSocietyRuntime {
     this.settleMortgages();
     this.settleAgreements();
     this.settleServices();
+    this.settleTerms();
     this.settleOrderConfirmations();
     this.settleVotingStandings();
     this.settleOutsideMarket();
@@ -3851,6 +3854,19 @@ export class OpenSocietyRuntime {
     });
   }
   /** service-orders-v1: expire ended use rights and overdue service orders as closed facts. */
+  /** Jobs and leases whose time has run out are over (`agreements/termsOver.ts`). */
+  private settleTerms(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `terms-${now}-${this.state.revision}`;
+    const effects = termsOverNow({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
+    if (effects !== undefined)
+      this.systemCommit('system', requestId, 'system.terms-over', effects, { at: now });
+  }
   private settleServices(): void {
     const { now } = this.state.world.clock;
     const requestId = `services-${now}-${this.state.revision}`;

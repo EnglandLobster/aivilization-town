@@ -87,6 +87,8 @@ type Happened = {
   readonly who: string;
   readonly at: number;
   readonly cents: number;
+  /** What tells of it, where no sum does. */
+  readonly words?: string;
 };
 
 export function monthOf(root: string): MonthBooks {
@@ -104,11 +106,19 @@ export function monthOf(root: string): MonthBooks {
     due.rest[why] = (due.rest[why] ?? 0) + times;
   };
   const happened: Happened[] = [];
-  const paid = (what: string, who: readonly (string | undefined)[], at: number, cents: number) => {
+  const paid = (
+    what: string,
+    who: readonly (string | undefined)[],
+    at: number,
+    cents: number,
+    words?: string,
+  ) => {
     const due = of(what);
     due.done += 1;
     due.cents += cents;
-    for (const id of who) if (id !== undefined) happened.push({ due, who: id, at, cents });
+    for (const id of who)
+      if (id !== undefined)
+        happened.push({ due, who: id, at, cents, ...(words === undefined ? {} : { words }) });
   };
   /** The person a party is: themselves, or whoever runs the firm. */
   const personOf = (state: State, party: string): string | undefined => {
@@ -125,6 +135,8 @@ export function monthOf(root: string): MonthBooks {
   const endedAt = new Map<string, number>();
   const closedAt = new Map<string, number>();
   const cases = { filed: 0, ruled: 0, withdrawn: 0 };
+  /** Jobs and leases signed before, by who signed them. */
+  const signed = new Set<string>();
 
   const kindOf = (state_: State, { source, content }: Obligation): string => {
     if (source.kind === 'case') return '判决的赔付';
@@ -233,7 +245,8 @@ export function monthOf(root: string): MonthBooks {
       case 'SectorSubsidyPaid':
       case 'SectorSubsidyRefused':
         of('行业补贴').due += 1;
-        if (event.type === 'SectorSubsidyPaid') paid('行业补贴', [], at, event.payload.amount);
+        if (event.type === 'SectorSubsidyPaid')
+          paid('行业补贴', [firmOwner(event.payload.recipientId)], at, event.payload.amount);
         else but(of('行业补贴'), event.payload.reason);
         break;
       case 'DefinitionTransferPosted': {
@@ -314,10 +327,6 @@ export function monthOf(root: string): MonthBooks {
       case 'EnterpriseClosed':
         closedAt.set(event.payload.enterpriseId, at);
         break;
-      case 'ServiceUseRightExpired':
-        paid('租约到期，床位空出来', [], at, 0);
-        of('租约到期，床位空出来').due += 1;
-        break;
       default:
         break;
     }
@@ -357,11 +366,38 @@ export function monthOf(root: string): MonthBooks {
         if (event.change === 'filed') cases.filed += 1;
         else if (event.change === 'ruled') {
           cases.ruled += 1;
-          paid('官司判下来', [event.case.filerId, event.case.respondentId], to, 0);
+          paid(
+            '官司判下来',
+            [event.case.filerId, event.case.respondentId].map((id) => personOf(state, id)),
+            to,
+            0,
+            `[${event.case.id}] 已裁决`,
+          );
         } else if (event.change === 'withdrawn') cases.withdrawn += 1;
-      } else if (event.type === 'AgreementChanged' && event.change === 'ended')
-        endedAt.set(event.agreement.id, to);
-      else if (event.type === 'ObligationChanged') {
+      } else if (event.type === 'AgreementChanged' && event.change === 'accepted') {
+        const { templateId, legs, proposerId, counterpartyIds } = event.agreement;
+        const job = legs.some(({ kind }) => kind === 'employ');
+        const lease = legs.some((leg) => leg.kind === 'act' && leg.operation === 'place.rent');
+        if (!job && !lease && templateId !== 'rent') continue;
+        const kind = job ? '雇工合同' : '租约';
+        const key = `${kind}|${[proposerId, ...counterpartyIds].sort().join()}`;
+        if (signed.has(key)) paid(`${kind}到期前后续签`, [], to, 0);
+        signed.add(key);
+      } else if (event.type === 'AgreementChanged' && event.change === 'ended') {
+        const { id, legs, proposerId, counterpartyIds } = event.agreement;
+        endedAt.set(id, to);
+        if (event.by !== 'term') continue;
+        const what = legs.some(({ kind }) => kind === 'employ') ? '雇工合同到期' : '租约到期';
+        of(what).due += 1;
+        of(`${what}前后续签`).due += 1;
+        paid(
+          what,
+          [proposerId, ...counterpartyIds].map((party) => personOf(state, party)),
+          to,
+          0,
+          `${id} 到期`,
+        );
+      } else if (event.type === 'ObligationChanged') {
         const { obligation, change } = event;
         if (obligation.content.kind === 'wages') {
           if (change === 'created') wagesFirst.set(obligation.id, obligation);
@@ -544,14 +580,17 @@ function toldOf(root: string, happened: readonly Happened[]): void {
       new RegExp(`(?<![\\d.])${String(cents / 100).replace('.', '\\.')}0?(?!\\d|\\.\\d)`, 'u').test(
         text,
       );
-    for (const { due, at, cents } of theirs) {
+    for (const { due, at, cents, words } of theirs) {
       const first = firstAfter(at);
       if (first < 0) continue;
       const next = wakes.slice(first, first + WAKES_TO_TELL);
       const together = sums.get(`${due.what}|${first}`)!;
       due.concerned += 1;
-      if (cents === 0 || next.some(({ text }) => says(text, cents) || says(text, together)))
-        due.told += 1;
+      const reads = (text: string) =>
+        words === undefined
+          ? cents === 0 || says(text, cents) || says(text, together)
+          : text.includes(words);
+      if (next.some(({ text }) => reads(text))) due.told += 1;
       else due.untold ??= `${who} 第 ${(at / DAY_MS + 1).toFixed(2)} 天 ${cents / 100} 元`;
     }
   }

@@ -191,18 +191,5 @@ describe('sector-tax handler', () => {
     expect(
       decideSectorTaxAction(world({}), proposal({ ...sectorTaxAction, expectedRevision: 2 })),
     ).toEqual({ accepted: false, reason: 'public-parameter-revision-conflict' });
-    expect(
-      decideSectorTaxAction(
-        world({}),
-        proposal({
-          kind: 'set-sector-tax',
-          expectedRevision: 1,
-          terms: {
-            ...sectorTaxAction.terms,
-            items: [{ industryTag: 'x', rate: -0.01, threshold: 0 }],
-          },
-        }),
-      ),
-    ).toMatchObject({ accepted: false });
   });
 });

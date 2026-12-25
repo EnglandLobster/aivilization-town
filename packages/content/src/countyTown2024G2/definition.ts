@@ -484,8 +484,7 @@ function g2W2b(w2b: TownDefinition['w2b']): TownDefinition['w2b'] {
 
 /**
  * Initial monthly sector-tax and sector-subsidy schedule for county-g2:
- * - agriculture receives a 5% monthly production subsidy paid from the `agriculture` budget account
- *   (when funded by the town's public budget), and pays 0% sector tax;
+ * - agriculture receives a 5% monthly production subsidy from the treasury, and pays no sector tax;
  * - commercial, catering, retail, food-processing and craft sectors pay their defined 2%–3% monthly
  *   sector tax above a 500-yuan monthly small-business exemption (`50_000` cents);
  * - public-service, health and education remain tax-exempt.
@@ -499,7 +498,6 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
         industryTag: 'agriculture',
         rate: -0.05,
         threshold: 0,
-        budgetAccountId: 'agriculture',
       };
     if (item.rate === 0) return { ...item };
     return {
@@ -508,28 +506,12 @@ function g2SectorTax(definition: TownDefinition): TownDefinition {
       threshold: 50_000,
     };
   });
-  const subsidyAccounts = items
-    .map((item) => item.budgetAccountId)
-    .filter((id): id is string => id !== undefined && id !== '');
-  const townGovernance = definition.features.townGovernance;
-  const nextTownGovernance =
-    townGovernance === undefined
-      ? undefined
-      : {
-          ...townGovernance,
-          allowedBudgetServices: [
-            ...new Set([...townGovernance.allowedBudgetServices, ...subsidyAccounts]),
-          ],
-        };
   const schedule = {
     version: 'sector-tax' as const,
     items,
   };
   return {
     ...definition,
-    ...(nextTownGovernance === undefined
-      ? {}
-      : { features: { ...definition.features, townGovernance: nextTownGovernance } }),
     w1: {
       ...definition.w1,
       sectorTax: schedule,

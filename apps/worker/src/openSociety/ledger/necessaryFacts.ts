@@ -17,6 +17,7 @@ import {
   type CaseRemedy,
   type Obligation,
   paymentsAfterTheNext,
+  settledAt,
 } from '@aivilization/agreements';
 import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
@@ -323,6 +324,9 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         ]),
       ].filter((id): id is string => typeof id === 'string' && id !== '');
       if (agreement.status === 'accepted') {
+        // Done with for a day, it is no contract in force any more.
+        const done = settledAt(agreement, obligationsOf.get(agreement.id) ?? []);
+        if (done !== undefined && done < now - dayLength) continue;
         add({
           category: 'contract',
           line: `有效约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}${agreementStandsAt(state, manifest, obligationsOf.get(agreement.id) ?? [], viewerId, dayLength)}`,

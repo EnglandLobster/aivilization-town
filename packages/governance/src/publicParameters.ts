@@ -18,7 +18,7 @@ export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as c
 /** The code bounds every sector-tax term is checked against. */
 export const PUBLIC_SECTOR_TAX_BOUNDS = {
   version: 'public-sector-tax-bounds',
-  /** Fraction of the tax base; negative is a bounded subsidy requiring `budgetAccountId`. */
+  /** Fraction of the tax base; negative is a bounded subsidy. */
   minimumRate: -1,
   maximumRate: 1,
   maximumThreshold: 1_000_000_000,
@@ -36,10 +36,9 @@ export const PUBLIC_LAND_TENURE_BOUNDS = {
 /** One sector-tax line, as a public setting: an industry tag, a fractional rate and a threshold. */
 export type PublicSectorTaxItem = {
   readonly industryTag: string;
-  /** Fraction of the tax base in `[-1, 1]`. Negative is a subsidy requiring `budgetAccountId`. */
+  /** Fraction of the tax base in `[-1, 1]`. Negative is a subsidy. */
   readonly rate: number;
   readonly threshold: number;
-  readonly budgetAccountId?: string;
 };
 
 /** The whole sector-tax schedule a public decision sets. */
@@ -128,7 +127,7 @@ const isName = (value: unknown): value is string =>
 const isWhole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value);
 
-/** Throws `invalid-public-sector-tax:<detail>`; a negative rate requires `budgetAccountId`. */
+/** Throws `invalid-public-sector-tax:<detail>`. */
 export function assertPublicSectorTaxTerms(terms: PublicSectorTaxTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-public-sector-tax:shape');
   if (terms.version !== PUBLIC_SECTOR_TAX_PARAMETER_VERSION)
@@ -148,10 +147,6 @@ export function assertPublicSectorTaxTerms(terms: PublicSectorTaxTerms): void {
       item.rate > PUBLIC_SECTOR_TAX_BOUNDS.maximumRate
     )
       throw new Error('invalid-public-sector-tax:rate-range');
-    if (item.rate < 0 && !isName(item.budgetAccountId))
-      throw new Error('invalid-public-sector-tax:subsidy-without-budget');
-    if (item.budgetAccountId !== undefined && !isName(item.budgetAccountId))
-      throw new Error('invalid-public-sector-tax:budget');
     if (
       !isWhole(item.threshold) ||
       item.threshold < 0 ||

@@ -44,7 +44,7 @@ export function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
           : computeActorCreditFacts(state, counterpartyId);
       return {
         id: a.id,
-        status: a.status === 'ended' ? '终止：一方已不在镇上' : a.status,
+        status: a.status === 'ended' ? '已经结束' : a.status,
         from: a.proposerId,
         fromName: residentNameOf(state, a.proposerId, input.manifest),
         to: a.counterpartyIds.join('、'),

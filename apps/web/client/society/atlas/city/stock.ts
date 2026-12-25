@@ -77,11 +77,17 @@ export class Scatter {
     });
     this.dress(levels);
   }
-  /** Gives the same places another shape, as when a model is delivered. The finest level goes first. */
+  /**
+   * Gives the same places another shape, as when a model is delivered. The finest level goes first;
+   * one that was there before keeps what the graphics card has of it.
+   */
   dress(levels: readonly Level[]) {
-    this.undress();
+    const had = this.levels;
+    this.undress(had.filter((one) => !levels.some((level) => level.parts === one.level.parts)));
     const n = Math.max(1, this.stands.length);
     this.levels = levels.map((level) => {
+      const same = had.find((one) => one.level.parts === level.parts);
+      if (same) return { ...same, level };
       const matrix = new InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(
           DynamicDrawUsage,
         ),
@@ -100,8 +106,8 @@ export class Scatter {
     });
     this.last = { x: 1e9, z: 0, r: 0, scale: 0 };
   }
-  private undress() {
-    for (const { meshes } of this.levels)
+  private undress(levels = this.levels) {
+    for (const { meshes } of levels)
       for (const mesh of meshes) {
         mesh.geometry.dispose();
         mesh.dispose();

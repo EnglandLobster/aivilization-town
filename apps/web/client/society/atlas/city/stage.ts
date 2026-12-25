@@ -54,6 +54,10 @@ type Row = {
   scatter: Scatter;
   lots: Lot[];
   model: House | undefined;
+  /** Those of its three levels that have come. */
+  low: Part[];
+  mid: Part[];
+  near: Part[];
   /** What has been asked for: 0 only the lowest, 1 the middle one, 2 all. */
   level: 0 | 1 | 2;
   signs: Mesh[];
@@ -349,7 +353,16 @@ export class Stage {
         one ? [] : [plain(emptyLot(lots[0]!.w, lots[0]!.d, style))],
       );
       this.scene.add(scatter.group);
-      const row: Row = { scatter, lots, model: undefined, level: 0, signs: [] };
+      const row: Row = {
+        scatter,
+        lots,
+        model: undefined,
+        low: [],
+        mid: [],
+        near: [],
+        level: 0,
+        signs: [],
+      };
       for (const lot of lots) this.heights.set(lot.id, one ? one.floors * 3 : 1.5);
       return row;
     });
@@ -360,7 +373,8 @@ export class Stage {
       if (!model || this.houses !== houses || !this.alive) return [];
       row.model = model;
       for (const lot of lots) this.heights.set(lot.id, model.height);
-      row.scatter.dress([{ parts: model.low() }]);
+      row.low = model.low();
+      this.dress(row);
       this.shadowAt.x = 1e9;
       return model.height < 26
         ? lots
@@ -387,19 +401,25 @@ export class Stage {
     this.rising = fresh.size ? { ids: fresh, since: performance.now() } : undefined;
     this.shadowAt.x = 1e9;
   }
-  private async dress(row: Row, near: readonly Part[]) {
-    const { model } = row;
-    const mid = await model!.mid();
-    // The detailed ones may have come while this was on its way.
-    if (!this.houses.includes(row) || (near.length === 0 && row.signs.length)) return;
+  /**
+   * What has come and waits to be put up, one thing a frame: a street of models sent to the graphics
+   * card at once holds the picture up for a second.
+   */
+  private readonly arrivals: (() => void)[] = [];
+  private receive() {
+    const next = this.arrivals.shift();
+    next?.();
+    if (next && !this.arrivals.length) this.shadowAt.x = 1e9;
+  }
+  private dress(row: Row) {
+    const { low, mid, near } = row;
     row.scatter.dress([
       ...(near.length
         ? [{ parts: near, from: row.lots.length > 2 ? 8.5 : 5, within: detailed }]
         : []),
-      { parts: mid, from: 2.9, within: 105 },
-      { parts: model!.low() },
+      ...(mid.length ? [{ parts: mid, from: 2.9, within: 105 }] : []),
+      { parts: low },
     ]);
-    this.shadowAt.x = 1e9;
   }
   /** What is finer is fetched when the view first comes close enough to need it. */
   private refine(row: Row) {
@@ -408,27 +428,36 @@ export class Stage {
     if (!model || row.level === 2 || view.scale < 2.6) return;
     const within = (r: number) =>
       row.lots.some((lot) => Math.hypot(lot.x - view.x, lot.z - view.z) < r);
+    const put = (what: () => void) =>
+      this.arrivals.push(() => {
+        if (!this.houses.includes(row)) return;
+        what();
+        this.dress(row);
+      });
     if (row.level === 0) {
       if (!within(view.r + 25)) return;
       row.level = 1;
-      void this.dress(row, []);
+      void model.mid().then((mid) => put(() => (row.mid = mid)));
     } else if (view.scale > 5 && within(detailed * 1.4)) {
       row.level = 2;
-      void model.near().then(({ parts, sign }) => {
-        if (!this.houses.includes(row)) return;
-        void this.dress(row, parts);
-        if (sign)
-          row.signs = row.lots.map((lot, i) => {
-            const board = new Mesh(sign, signboard(this.names.get(lot.id)));
-            pose(board.matrix, row.scatter.stands[i]!);
-            board.matrixAutoUpdate = false;
-            board.updateMatrixWorld(true);
-            board.matrixWorldAutoUpdate = false;
-            this.scene.add(board);
-            return board;
-          });
-      });
+      void model.near().then(({ parts, sign }) =>
+        put(() => {
+          row.near = parts;
+          if (sign) this.hang(row, sign);
+        }),
+      );
     }
+  }
+  private hang(row: Row, sign: BufferGeometry) {
+    row.signs = row.lots.map((lot, i) => {
+      const board = new Mesh(sign, signboard(this.names.get(lot.id)));
+      pose(board.matrix, row.scatter.stands[i]!);
+      board.matrixAutoUpdate = false;
+      board.updateMatrixWorld(true);
+      board.matrixWorldAutoUpdate = false;
+      this.scene.add(board);
+      return board;
+    });
   }
   /** How much of each building's light is on, 0 to 1. */
   light(share: (lot: Lot) => number) {
@@ -642,6 +671,7 @@ export class Stage {
     ]);
     this.crowd.step(step, this.hour, this.fair);
     const { view, troupe, garage, marks } = this;
+    this.receive();
     for (const layer of this.still) layer.show(view);
     for (const row of this.houses) {
       this.refine(row);

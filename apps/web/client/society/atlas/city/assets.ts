@@ -419,15 +419,15 @@ export function house(name: string): Promise<House | undefined> {
   return made;
 }
 async function detail(dir: string) {
+  // On these roofs the snow is a film over the tiles, which the light lays on them.
+  const thin = /\/cn-[^/]*$/u.test(dir);
   surfaces ??= stack();
   const [{ known, material }, model, snow] = await Promise.all([
     surfaces,
     loader.loadAsync(`${root}${dir}/near.glb`),
     // The model's own snow lies in steps; this is the same snow with soft edges.
-    loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined),
+    thin ? undefined : loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined),
   ]);
-  // On these roofs the snow is a film over the tiles, which the light lays on them.
-  const thin = /\/cn-[^/]*$/u.test(dir);
   const all = primitives(model.scene);
   const sign = all.find(({ mesh }) => mesh.name === 'sign' || mesh.parent?.name === 'sign');
   const stepped = ({ mesh, material: { name } }: Primitive) =>

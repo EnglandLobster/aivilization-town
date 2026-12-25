@@ -18,7 +18,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import { smoke, snowfall } from './air';
-import { meanwhile, type Building } from './buildings';
+import { meanwhile, type Building, type Style } from './buildings';
 import { Crowd, figure } from './crowd';
 import {
   bareTree,
@@ -64,10 +64,14 @@ type Row = {
 };
 /** Metres from the middle of the view within which buildings are drawn in detail. */
 const detailed = 46;
-const modelOf = async (one: Building, variant: number): Promise<House | undefined> => {
+const modelOf = async (
+  style: Style,
+  one: Building,
+  variant: number,
+): Promise<House | undefined> => {
   const own = await house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
-  const other = own ? undefined : meanwhile(one);
-  return own ?? (other && modelOf(other, variant));
+  const other = own ? undefined : meanwhile(style, one);
+  return own ?? (other && modelOf(style, other, variant));
 };
 /** What is on a lot now: a building, or nothing yet. */
 export type Standing = {
@@ -248,7 +252,7 @@ export class Stage {
     this.ground.carve(this.renderer, waterBoxes(plan));
 
     if (dressing.steam.length) {
-      const steam = smoke(dressing.steam, 0.75);
+      const steam = smoke(dressing.steam, 0.55);
       this.steam = steam.uniforms.tone.value;
       scene.add(steam.mesh);
     }
@@ -353,7 +357,7 @@ export class Stage {
       }
       const row: Row = { scatter, lots, model: undefined, level: 0, signs: [] };
       if (one)
-        void modelOf(one, variant).then((model) => {
+        void modelOf(this.plan.character.style, one, variant).then((model) => {
           if (!model || !this.houses.includes(row)) return;
           row.model = model;
           for (const lot of lots) this.heights.set(lot.id, model.height);

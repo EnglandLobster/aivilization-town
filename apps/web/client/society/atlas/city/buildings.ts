@@ -260,11 +260,8 @@ const everyday: Record<Style, readonly string[]> = {
   jp: ['jp-gassho', 'jp-row-b', 'jp-row-a', 'jp-home-b', 'jp-yard-house'],
 };
 /** What a town puts up in its own style while the right building is still on its way. */
-export function meanwhile(one: Building): Building | undefined {
-  const style = /^(cn|jp)-/u.exec(one.id)?.[1] as Style | undefined;
-  return everyday[style ?? 'eu']
-    .map(building)
-    .find((b) => b !== one && b.w <= one.w && b.d <= one.d);
+export function meanwhile(style: Style, one: Building): Building | undefined {
+  return everyday[style].map(building).find((b) => b !== one && b.w <= one.w && b.d <= one.d);
 }
 
 /** A place's own trade, from its id: what the town was founded with there. */

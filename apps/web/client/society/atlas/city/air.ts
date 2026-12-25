@@ -55,7 +55,7 @@ export function smoke(
   /** How much hides what is behind it. */
   dense = 0.3,
 ) {
-  const puffs = 5,
+  const puffs = dense > 0.5 ? 9 : 5,
     plane = new PlaneGeometry(1, 1),
     geometry = new InstancedBufferGeometry();
   geometry.index = plane.index;
@@ -79,9 +79,9 @@ export function smoke(
     vertexShader: `attribute vec4 at; attribute float phase; uniform float time; varying vec2 q; varying float a;
       void main(){ float t = fract(time * 0.055 + phase); q = position.xy * 2.0;
         vec3 p = at.xyz + vec3(3.2 * t * t + 0.5 * sin(time * 0.6 + phase * 17.0) * t, 7.0 * t, 0.9 * t) * at.w;
-        vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * (0.7 + 3.0 * t) * at.w; gl_Position = projectionMatrix * v;
+        vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * (${dense > 0.5 ? '1.5 + 3.4' : '0.7 + 3.0'} * t) * at.w; gl_Position = projectionMatrix * v;
         a = ${dense.toFixed(2)} * smoothstep(0.0, 0.12, t) * pow(1.0 - t, 1.5); }`,
-    fragmentShader: `uniform vec3 tone; varying vec2 q; varying float a; void main(){ float d = 1.0 - min(1.0, dot(q, q)); gl_FragColor = vec4(tone, a * d); }`,
+    fragmentShader: `uniform vec3 tone; varying vec2 q; varying float a; void main(){ float d = 1.0 - min(1.0, dot(q, q)); d *= d; gl_FragColor = vec4(tone, a * d); }`,
   });
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;

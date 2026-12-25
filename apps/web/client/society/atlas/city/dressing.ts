@@ -579,8 +579,8 @@ export function furnish(
     }
     for (const { street, from, to } of openWater(plan))
       for (let s = from + 3; s < to; s += 6) {
-        const p = street.line.sample(s);
-        steam.push({ x: p.x, y: lies(p.x, p.z) - 1.2, z: p.z, size: 2.3 });
+        const p = street.line.sample(s + rand() * 4, (rand() - 0.5) * 5);
+        steam.push({ x: p.x, y: lies(p.x, p.z) - 1.2, z: p.z, size: 2.4 + rand() * 1.6 });
       }
   }
   return { things, lines, garlands, trees, waterside, bare, wild, wilds, parked, spill, steam };

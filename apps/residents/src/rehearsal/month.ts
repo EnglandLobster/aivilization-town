@@ -446,7 +446,12 @@ export function monthOf(root: string): MonthBooks {
   const months = Math.floor(now / MONTH_MS);
   for (const lease of Object.values(state.w1?.leases?.leases ?? {})) {
     if (lease.lessorId !== 'public') continue;
-    const until = Math.min(now, lease.to, closedAt.get(lease.lesseeId) ?? Infinity);
+    const firm = state.world.enterprises[lease.lesseeId];
+    // A firm that nobody took over closes with the death of its owner.
+    const closed =
+      closedAt.get(lease.lesseeId) ??
+      (firm?.status === 'closed' ? state.residents[firm.ownerAgentId]?.gone?.at : undefined);
+    const until = Math.min(now, lease.to, closed ?? Infinity);
     for (let at = lease.due.firstDueAt; at <= until; at += MONTH_MS)
       if (at >= lease.from) of('镇上的地租（每 30 天）').due += 1;
   }

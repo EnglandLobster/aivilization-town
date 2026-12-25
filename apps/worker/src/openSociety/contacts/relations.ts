@@ -1,11 +1,11 @@
 /**
  * Whose contacts people have because of what they are to each other.
  *
- * Family, an owner and those who work for them, the two sides of an agreement with something still
- * to be done, a landlord and their tenant: each has the other's, from the opening for those who
+ * Family, an owner and those who work for them, all who signed an agreement and whoever took over a
+ * side of it, a landlord and their tenant: each has the other's, from the opening for those who
  * open so, and from the moment it comes about for the rest. Everybody else has to be asked.
  */
-import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
+import type { AgreementEvent, AgreementsState, Obligation } from '@aivilization/agreements';
 import {
   CONTACT_BOOK_VERSION,
   withContact,
@@ -102,19 +102,29 @@ function householdTies(state: OpenSocietyState, event: HouseholdEvent): readonly
   return [...familyTies([memberIds[0]!], b!, id), ...familyTies([memberIds[1]!], a!, id)];
 }
 
-/** What an agreement leaves to be done ties the two it is between; so does taking over a side. */
-const agreementTies = (event: AgreementEvent): readonly Tie[] =>
-  event.type === 'ObligationChanged' &&
-  (event.change === 'created' || event.change === 'assigned') &&
-  (event.obligation.source.kind === 'agreement' || event.obligation.source.kind === 'opening')
-    ? [
-        {
-          between: [event.obligation.debtorId, event.obligation.creditorId],
-          source: 'agreement',
-          factId: event.obligation.source.id,
-        },
-      ]
+const pairs = (ids: readonly string[]) =>
+  ids.flatMap((id, index) => ids.slice(index + 1).map((other) => [id, other] as const));
+
+const debtTie = ({ debtorId, creditorId, source }: Obligation): Tie => ({
+  between: [debtorId, creditorId],
+  source: 'agreement',
+  factId: source.id,
+});
+
+/** An agreement ties all who signed it; so does taking over a side of what is owed by it. */
+function agreementTies(event: AgreementEvent): readonly Tie[] {
+  if (event.type === 'AgreementChanged' && event.change === 'accepted') {
+    const { id, proposerId, counterpartyIds } = event.agreement;
+    return pairs([proposerId, ...counterpartyIds]).map(
+      (between): Tie => ({ between, source: 'agreement', factId: id }),
+    );
+  }
+  return event.type === 'ObligationChanged' &&
+    event.change === 'assigned' &&
+    event.obligation.source.kind === 'agreement'
+    ? [debtTie(event.obligation)]
     : [];
+}
 
 function tied(
   book: ContactBookState,
@@ -149,9 +159,9 @@ export function withOpeningTies(
   w: WorldProjection,
   agreements: AgreementsState,
 ): ContactBookState {
-  const owed = Object.values(agreements.obligations).flatMap((obligation) =>
-    agreementTies({ type: 'ObligationChanged', change: 'created', obligation }),
-  );
+  const owed = Object.values(agreements.obligations)
+    .filter(({ source }) => source.kind === 'agreement' || source.kind === 'opening')
+    .map(debtTie);
   const staff = Object.keys(w.enterprises).flatMap((id) => staffTies(w, id));
   return tied(book, w, [...staff, ...owed], w.clock.now);
 }

@@ -128,7 +128,6 @@ export class Livelihood {
       return this.affairs.guest(asked);
     const written = this.asWritten(brief, me.balance, done, actorId);
     if (written !== undefined) return written;
-    if (legalCapacityOf(state, actorId) !== 'full') return this.affairs.pupil(asked);
     if (health < 60) {
       const doctor = at('county-clinic', 'doctor', () => ({
         name: 'health_or_study',
@@ -136,6 +135,9 @@ export class Livelihood {
       }));
       if (doctor !== undefined) return doctor;
     }
+    if (legalCapacityOf(state, actorId) !== 'full') return this.affairs.pupil(asked);
+    const home = this.affairs.home(asked);
+    if (home !== undefined) return home;
     if (holderOf(state, 'mayor') === actorId) {
       const land = once('land', () => this.listLand());
       if (land !== undefined) return land;

@@ -113,6 +113,20 @@ export class Affairs {
       : at(school, 'lesson', () => call('health_or_study', { action: 'study', hours }));
   }
 
+  /** Whoever in the family has nothing to eat on is given some by one who has it. */
+  home({ actorId, once }: Asked): Call | undefined {
+    const { world } = this.state;
+    if (world.agents[actorId]!.balance < 30_000) return undefined;
+    const short = familyOf(this.state, actorId).find(
+      ({ id }) => isResidentPresent(world, id) && (world.agents[id]?.balance ?? Infinity) < 3_000,
+    );
+    return short === undefined
+      ? undefined
+      : once(`home:${short.id}`, () =>
+          call('transfer_pay', { to_account: short.id, amount_yuan: 60, purpose: '家里吃饭用' }),
+        );
+  }
+
   /** What the holder of an office does in it, and what a town without one needs. */
   office({ actorId, day, once }: Asked): Call | undefined {
     const seats = this.state.world.publicGovernance?.authority.offices?.seats ?? {};

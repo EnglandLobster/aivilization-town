@@ -9,7 +9,7 @@
  * the tenant when the lease is over. `place.give_back` ends a lease before its time; what of the
  * deposit goes back is in what both sign, and where they do not agree a judge says.
  */
-import { depositsHeld, tenancyEnded, type AgreementLeg } from '@aivilization/agreements';
+import { depositsHeld, endedEarly, type AgreementLeg } from '@aivilization/agreements';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   conflictingUseRight,
@@ -403,7 +403,7 @@ export function endLease(context: FeatureOperationContext): FeatureOperationOutc
     capability: 'feature.end-lease',
     effects: {
       ...(back.length === 0 ? {} : { worldEvents: back }),
-      agreementEvents: tenancyEnded(state.agreements, {
+      agreementEvents: endedEarly(state.agreements, {
         agreementId: leaseId,
         at,
         by: 'agreed',

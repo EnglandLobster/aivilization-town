@@ -1,6 +1,6 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import type { Obligation } from '@aivilization/agreements';
-import type { InterTownOrder } from '@aivilization/commerce';
+import { PAYMENT_PURPOSE_LABELS, type InterTownOrder } from '@aivilization/commerce';
 import { officeTitle } from './publicOfficesView';
 import type { PublicOfficeElection } from '@aivilization/governance';
 import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
@@ -946,7 +946,9 @@ function paidText(
     const firmId = parseEnterprisePartyId(from);
     const hire = purpose === 'wages' ? hireOf(state, firmId, to) : undefined;
     const shift =
-      purpose === 'wages' ? shiftPay(state, from, to, result.since, result.at) : undefined;
+      what === PAYMENT_PURPOSE_LABELS.wages
+        ? shiftPay(state, from, to, result.since, result.at)
+        : undefined;
     // Wages come in parts: what one part was says nothing of whether the work is paid.
     return `${who(from)}付给${who(to)} ${yuan(cents)}${
       shift === undefined

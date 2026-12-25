@@ -13,7 +13,7 @@ import {
   applyAgreementEvents,
   debtClosedByEstate,
   offersWithoutParty,
-  tenancyEnded,
+  endedEarly,
 } from '@aivilization/agreements';
 import type { AgreementEvent } from '@aivilization/agreements';
 import { applyGroupEvent, groupsWithoutDeceased, type GroupEvent } from '@aivilization/information';
@@ -185,7 +185,7 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
         for (const { agreementId } of tenanciesInForce(state, id))
           if (agreements.agreements[agreementId]!.status === 'accepted')
             add(
-              tenancyEnded(agreements, {
+              endedEarly(agreements, {
                 agreementId,
                 at,
                 by: 'party-gone',

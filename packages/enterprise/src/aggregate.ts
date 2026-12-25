@@ -259,19 +259,22 @@ export function netOpenJobSlots(enterprise: EnterpriseState): number {
 export function decideJoinEnterprise(input: {
   readonly enterprise: EnterpriseState;
   readonly agentId: AgentId;
+  /** One of the staff who signed again: they stay, at the wage of now. */
+  readonly newTerms?: true;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status !== 'active') {
     return rejected(refusal('enterprise is not active'));
   }
-  if (enterprise.employeeAgentIds.includes(input.agentId)) {
+  const works = enterprise.employeeAgentIds.includes(input.agentId);
+  if (works !== (input.newTerms === true)) {
     return rejected(refusal('agent already belongs to enterprise'));
   }
   const posting = enterprise.jobPosting;
   if (posting === undefined) {
     return rejected(refusal('enterprise has not published a job posting'));
   }
-  if (netOpenJobSlots(enterprise) <= 0) {
+  if (!works && netOpenJobSlots(enterprise) <= 0) {
     return rejected(refusal('enterprise job posting has no open slots'));
   }
   return accepted({
@@ -451,7 +454,9 @@ export function applyEnterpriseDomainEvent(
     case 'EnterpriseMemberJoined':
       return normalizeEnterpriseState({
         ...current,
-        employeeAgentIds: [...current.employeeAgentIds, event.agentId],
+        employeeAgentIds: current.employeeAgentIds.includes(event.agentId)
+          ? current.employeeAgentIds
+          : [...current.employeeAgentIds, event.agentId],
         ...(event.wageOffer === undefined
           ? {}
           : {

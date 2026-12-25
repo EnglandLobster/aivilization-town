@@ -615,7 +615,7 @@ export const TOWN_TOOLS = [
   {
     name: 'job_employment',
     description:
-      'Get a job, leave it or claim unpaid wages; or, for your firm, advertise jobs, hire somebody, change their hours or lay them off. For one piece of work: propose_agreement.',
+      'Get a job, leave it or claim unpaid wages; or, for your firm, advertise jobs, hire somebody, change their terms or lay them off. For one piece of work: propose_agreement.',
     parameters: {
       type: 'object',
       properties: {
@@ -623,7 +623,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['apply', 'leave', 'claim_wage', 'post_job', 'hire', 'layoff'],
           description:
-            'apply: you are in at once where a job is advertised, else the owner has to agree. hire: they have to agree; for your own staff, new hours',
+            'apply: you are in at once where a job is advertised, else the owner has to agree. hire: they have to agree; for your own staff, new terms',
         },
         firm_id: { ...FIRM, description: 'The firm (default: your job, or the one firm you run)' },
         public_post: {

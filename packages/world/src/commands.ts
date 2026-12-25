@@ -57,6 +57,8 @@ export type FoundingPartners = Omit<Parameters<typeof decideChangePartners>[0], 
 
 export type AgentJoinEnterprisePayload = {
   readonly enterpriseId: string;
+  /** Signed again by one of its staff: they stay, at the wage of now (written by the settlement). */
+  readonly newTerms?: true;
 };
 
 /** firm-production-v1: what the firm's work makes from now on (a recipe of its trade). */
@@ -365,7 +367,10 @@ export function assertAgentJoinEnterprisePayload(payload: unknown): AgentJoinEnt
   }
   const enterpriseId = payload['enterpriseId'];
   assertEnterpriseId(enterpriseId, 'AgentJoinEnterprise enterpriseId');
-  return { enterpriseId: enterpriseId.trim() };
+  return {
+    enterpriseId: enterpriseId.trim(),
+    ...(payload['newTerms'] === true ? { newTerms: true } : {}),
+  };
 }
 
 export function assertAgentFundEnterprisePayload(payload: unknown): AgentFundEnterprisePayload {

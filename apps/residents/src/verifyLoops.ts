@@ -1040,7 +1040,23 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       await answer(d, last().id);
       await ctx.goToAndArrive(d, empty.placeId);
+      // Their pay changes while they are at it: the first contract gives way to the second.
+      const first = last().id;
       await ctx.mustOk(d, 'work_shift', { action: 'start', firm_id: firmId, hours: 4 });
+      await ctx.mustOk(a, 'job_employment', {
+        action: 'hire',
+        firm_id: firmId,
+        employee_id: d,
+        daily_wage_yuan: 420,
+      });
+      await answer(d, last().id);
+      const { employeeAgentIds: staff, employeeWageOffers: wages } = firm();
+      need(
+        wages?.[d] === 42_000 &&
+          staff.filter((id) => id === d).length === 1 &&
+          runtime.state.agreements!.agreements[first]!.status === 'ended',
+        `a raise is not a raise: ${JSON.stringify({ staff, wages })}`,
+      );
       while (firm().balance > 50_000) await pay(a, 500);
       if (firm().balance > 1_000) await pay(a, Math.floor(firm().balance / 100) - 10);
       ctx.advance(5 * HOUR_MS);

@@ -511,9 +511,9 @@ export const depositsHeld = (
  * An agreement over before its time: what was not yet due under it is owed no more. The deposit of a
  * lease is due back now (`party-gone`: the tenant moved away; `judge`: a ruling ended it), or is
  * settled by the two who signed that the lease is over (`agreed`: their own agreement pays back what
- * they agreed on).
+ * they agreed on). Of a job signed again (`agreed`), its paydays are those of the new contract.
  */
-export function tenancyEnded(
+export function endedEarly(
   state: AgreementsState,
   input: {
     readonly agreementId: string;
@@ -1619,7 +1619,7 @@ export function ruleCase(input: {
         input.remedies.flatMap((r) => (r.kind === 'discharge' ? [r.obligationId] : [])),
       );
       events.push(
-        ...tenancyEnded(input.state, {
+        ...endedEarly(input.state, {
           agreementId: over.id,
           at: input.at,
           by: 'judge',

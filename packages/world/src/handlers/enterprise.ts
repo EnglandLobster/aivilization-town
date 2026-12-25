@@ -453,7 +453,12 @@ export function handleAgentJoinEnterpriseCommand(input: {
   if (enterprise === undefined || enterprise.status !== 'active') {
     return rejectCommand(input, 'AgentJoinEnterprise', refusal('enterprise-closed'));
   }
-  if (agent.job !== null && hasActiveFormalEmployment(input.projection, agent.agentId)) {
+  const { newTerms } = payloadResult.payload;
+  if (
+    newTerms !== true &&
+    agent.job !== null &&
+    hasActiveFormalEmployment(input.projection, agent.agentId)
+  ) {
     return rejectCommand(
       input,
       'AgentJoinEnterprise',
@@ -461,7 +466,11 @@ export function handleAgentJoinEnterpriseCommand(input: {
     );
   }
   // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and layoff).
-  const decision = decideJoinEnterprise({ enterprise, agentId: agent.agentId });
+  const decision = decideJoinEnterprise({
+    enterprise,
+    agentId: agent.agentId,
+    ...(newTerms === true ? { newTerms } : {}),
+  });
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentJoinEnterprise', decision.reason);
   }

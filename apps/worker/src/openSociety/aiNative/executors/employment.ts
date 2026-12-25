@@ -171,7 +171,24 @@ const hoursAgreed = ({ args, state }: ToolInput<'job_employment'>, firm: Firm) =
     workUntil: args.work_until,
   });
 
-/** Takes somebody on; for one of the firm's own staff it is their hours that change. */
+/** The hours they keep at the firm, where the call says no others. */
+function hoursNow(
+  { args, state }: ToolInput<'job_employment'>,
+  firm: Firm,
+  { id }: Person,
+): { readonly work_from?: string; readonly work_until?: string } {
+  if (args.work_from !== undefined || args.work_until !== undefined) return {};
+  const place = firm.placeId ?? unplacedStartupFallbackPlace(state.world, firm.enterpriseId);
+  const spec = state.residents[id]?.routines?.find(
+    (one) =>
+      one.status === 'active' && one.spec.kind === 'commute-work' && one.spec.placeId === place,
+  )?.spec;
+  return spec?.kind === 'commute-work'
+    ? { work_from: spec.leaveAt, work_until: spec.workUntil }
+    : {};
+}
+
+/** Takes somebody on; for one of the firm's own staff it is their hours, or their pay, that change. */
 function hire(
   input: ToolInput<'job_employment'>,
   call: AiNativeCallFn,
@@ -181,11 +198,28 @@ function hire(
   const { args } = input;
   if (!firm.employeeAgentIds.some((id) => id === person.id))
     return offerJob(input, call, firm, person, 'pay');
-  if (args.daily_wage_yuan !== undefined || args.work_from === undefined || !args.work_until)
+  const job = args.occupation_name ?? input.state.world.agents[person.id]?.job ?? hiredAs(firm);
+  if (args.daily_wage_yuan !== undefined)
+    return offerJob(
+      {
+        ...input,
+        args: {
+          ...args,
+          ...hoursNow(input, firm, person),
+          occupation_name: job,
+          text: args.text ?? `以后在「${firm.name}」做${job}，一天 ${args.daily_wage_yuan} 元`,
+        },
+      },
+      call,
+      firm,
+      person,
+      'pay',
+    );
+  if (args.work_from === undefined || args.work_until === undefined)
     return aiErr(
       'already-on-the-staff',
-      `${person.name} 已经是「${firm.name}」的人，这里只能跟本人改上班的钟点。`,
-      `改钟点只填 employee_id、work_from 和 work_until。改工钱要重新签：先 job_employment(action="layoff", employee_id="${person.id}")，再 job_employment(action="hire", employee_id="${person.id}", daily_wage_yuan=<新日薪>)，本人答应才算；先跟本人说好再办。`,
+      `${person.name} 已经是「${firm.name}」的人，要说改什么：日薪，还是上班的钟点。`,
+      '改日薪填 daily_wage_yuan，改钟点填 work_from 和 work_until；本人答应才算。',
     );
   const text = args.text ?? `以后 ${args.work_from} 到 ${args.work_until} 上班`;
   return offerAndTell(input, call, [person], text, () =>
@@ -194,8 +228,7 @@ function hire(
       text,
       values: {
         ...hoursAgreed(input, firm),
-        occupation:
-          args.occupation_name ?? input.state.world.agents[person.id]?.job ?? hiredAs(firm),
+        occupation: job,
       },
       ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
     }),

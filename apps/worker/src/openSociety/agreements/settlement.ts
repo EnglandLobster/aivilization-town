@@ -9,6 +9,7 @@ import { propertyIdNow, propertyShareOf } from '@aivilization/premises';
 import {
   obligationPerformed,
   securitiesToRelease,
+  endedEarly,
   type AgreementLeg,
   type Obligation,
   type SecurityRight,
@@ -286,6 +287,24 @@ export function settleLegs(input: {
       }
     } else if (leg.kind === 'employ') {
       add({ worldEvents: employEvents(running, input, leg, index) });
+      // Signed again with one of the staff: the job they had is this one now.
+      for (const { id, status, legs } of Object.values(running.agreements?.agreements ?? {}))
+        if (
+          id !== input.agreementId &&
+          status === 'accepted' &&
+          legs.some(
+            (one) =>
+              one.kind === 'employ' && one.enterpriseId === leg.enterpriseId && one.to === leg.to,
+          )
+        )
+          add({
+            agreementEvents: endedEarly(running.agreements!, {
+              agreementId: id,
+              at: running.world.clock.now,
+              by: 'agreed',
+              graceMs: 0,
+            }),
+          });
     } else if (leg.kind === 'habit') {
       // The keeper's own habit from now on, written as they would write it themselves. A new shift
       // at a workplace where the keeper already keeps one with other hours is that shift moved:
@@ -452,7 +471,8 @@ const rejectionOf = (event: WorldEvent): RefusalReason =>
 
 /**
  * Continuing employment on acceptance: the worker joins the firm's roster at the agreed day wage,
- * through the firm's own commands (its posting of that job at that wage, then the worker's joining); a posting
+ * through the firm's own commands (its posting of that job at that wage, then the worker's joining, or
+ * staying on at it); a posting
  * the firm had stands again afterwards at its own wage, one place fewer.
  */
 function employEvents(
@@ -468,6 +488,7 @@ function employEvents(
   const firm = state.world.enterprises[leg.enterpriseId];
   if (firm === undefined) throw new ToolRefusal('employ:no-such-firm', { firm: leg.enterpriseId });
   const prior = firm.jobPosting;
+  const works = firm.employeeAgentIds.some((id) => id === leg.to);
   let running = state;
   const events: WorldEvent[] = [];
   const run = (actorId: string, commandType: CoreCommandType, payload: unknown, step: string) => {
@@ -493,12 +514,17 @@ function employEvents(
     {
       enterpriseId: firm.enterpriseId,
       wageOffer: leg.dailyCents,
-      openSlots: Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + 1),
+      openSlots: Math.max(prior?.openSlots ?? 0, firm.employeeAgentIds.length + (works ? 0 : 1)),
       occupationName: leg.occupation,
     },
     'post',
   );
-  run(leg.to, 'AgentJoinEnterprise', { enterpriseId: firm.enterpriseId }, 'join');
+  run(
+    leg.to,
+    'AgentJoinEnterprise',
+    { enterpriseId: firm.enterpriseId, ...(works ? { newTerms: true } : {}) },
+    'join',
+  );
   if (prior !== undefined)
     run(
       leg.from,

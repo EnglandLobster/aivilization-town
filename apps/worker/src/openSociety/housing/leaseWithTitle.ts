@@ -8,7 +8,7 @@ import {
   agreementPassed,
   applyAgreementEvents,
   depositsHeld,
-  tenancyEnded,
+  endedEarly,
   type Agreement,
   type AgreementEvent,
 } from '@aivilization/agreements';
@@ -138,7 +138,7 @@ export function leasesWithTitles(
             type: 'ServiceUseRightExpired',
             payload: { grantId: right.grantId, at },
           });
-        add(tenancyEnded(agreements, { agreementId: lease.id, at, by: 'party-gone', graceMs }));
+        add(endedEarly(agreements, { agreementId: lease.id, at, by: 'party-gone', graceMs }));
       } else
         add(agreementPassed(agreements, { agreementId: lease.id, staysId: tenantId, toId, at }));
     }

@@ -58,6 +58,7 @@ function partyOf(accountId: string, sector: string): string {
 const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^pension-|retirement-pension/u, '养老金'],
   [/^public-office-salary$/u, '公职薪水'],
+  [/^piecework-bonus:/u, '计件奖金'],
   [/^outwork-wage$/u, '外出打工的工钱'],
   [/^agreement-deposit$/u, '押金'],
   [/^land-lease-rent$/u, '租地的租金'],

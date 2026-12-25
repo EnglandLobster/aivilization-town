@@ -214,7 +214,7 @@ export function monthOf(root: string): MonthBooks {
         readonly bonusCents: number;
       };
       of('计件奖金').due += 1;
-      paid('计件奖金', [workerId], at, bonusCents);
+      paid('计件奖金', [workerId], at, bonusCents, '计件奖金');
       return;
     }
     switch (event.type) {
@@ -310,6 +310,19 @@ export function monthOf(root: string): MonthBooks {
           );
         break;
       }
+      case 'ResidentStudyCommitted': {
+        const { session } = event.payload.event;
+        if (session.status !== 'active' || session.elapsedMs > 0) break;
+        const { residentCents, treasuryCents } = session.terms.allocation;
+        const course = of(residentCents > 0 ? '学费（自己出）' : '学费（镇上出）');
+        course.due += 1;
+        paid(course.what, [], at, residentCents > 0 ? residentCents : treasuryCents);
+        break;
+      }
+      case 'ClinicFeeCharged':
+        of('看病的挂号费').due += 1;
+        paid('看病的挂号费', [], at, event.payload.amount);
+        break;
       case 'GoodsSpoiled':
         paid('货物过期（每天）', [], at, 0);
         break;

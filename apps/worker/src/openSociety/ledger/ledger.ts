@@ -218,6 +218,7 @@ function extractEventFacts(payload: unknown): ExtractedFacts {
 /** What a payment was for, from what its transaction says of itself. */
 export function purposeOfReason(reason: string, eventType: string): PaymentPurpose {
   if (eventType === 'ResidentialUpkeepCharged') return 'rent';
+  if (eventType === 'EnterprisePieceBonusPaid') return 'wages';
   const r = reason.toLowerCase();
   if (r.includes('payments.transfer')) return 'other';
   if (r.includes('care') || r.includes('family')) return 'family';

@@ -10,16 +10,23 @@ import {
   type Material,
 } from 'three';
 import type { Stand } from './dressing';
-import { paintwork } from './light';
+import { lies, paintwork } from './light';
 
 const up = new Vector3(0, 1, 0);
 export function pose(out: Matrix4, p: Stand): Matrix4 {
   const k = p.size ?? 1;
-  return out.compose(
-    new Vector3(p.x, p.y ?? 0, p.z),
+  out.compose(
+    new Vector3(p.x, (p.y ?? 0) + lies(p.x, p.z), p.z),
     new Quaternion().setFromAxisAngle(up, p.angle),
     new Vector3(k, k, k),
   );
+  if (p.leans) out.elements[9] = grade(p.x, p.z, p.angle) * k;
+  return out;
+}
+/** How steeply the ground rises that way: metres for a metre. */
+export function grade(x: number, z: number, angle: number): number {
+  const [dx, dz] = [Math.sin(angle) * 2, Math.cos(angle) * 2];
+  return (lies(x + dx, z + dz) - lies(x - dx, z - dz)) / 4;
 }
 /** What of the ground is on the screen, and how large a metre is there. */
 export type View = {

@@ -3,6 +3,7 @@ import { lengths, type Garage, type Vehicle } from './figures';
 import { driving, isMain, liveliness, type Junction, type Street, type TownPlan } from './plan';
 import { Line, smooth, stream, type P } from './shape';
 import type { View } from './stock';
+import { themes, type Theme } from './theme';
 
 /**
  * Background traffic, all of it scenery. Everyone keeps to the right-hand lane of the planned
@@ -85,13 +86,16 @@ export class Traffic {
   private readonly holds = new Map<string, { cars: Set<Car>; phase: number }>();
   private clock = 0;
   private readonly lively: number;
+  private readonly look: Theme;
   constructor(
     plan: TownPlan,
     private readonly garage: Garage,
   ) {
     this.lively = liveliness(plan.streets);
+    this.look = themes[plan.character.style];
     const at = new Map<string, Lane[]>();
     for (const street of plan.streets) {
+      if (street.kind === 'canal') continue;
       const [c0, c1] = street.clear;
       for (const dir of [1, -1] as const) {
         const [near, far] = dir > 0 ? [c0, c1] : [c1, c0];
@@ -107,7 +111,16 @@ export class Traffic {
           start,
           length,
           exit: plan.junctions.get(dir > 0 ? street.to : street.from)!,
-          speed: { avenue: 12, street: 11, lane: 8, path: 6.5, alley: 5, rural: 12.5 }[street.kind],
+          speed: {
+            canal: 0,
+            old: 7,
+            avenue: 12,
+            street: 11,
+            lane: 8,
+            path: 6.5,
+            alley: 5,
+            rural: 12.5,
+          }[street.kind],
           cars: [],
           next: [],
         };
@@ -154,9 +167,16 @@ export class Traffic {
     if (!next.length) return undefined;
     // Straight on is likelier than turning, a street likelier than an alley.
     const weights = next.map(({ to, bend }) => {
-      const kind = { avenue: 4, street: 3, lane: 1.8, path: 0.9, alley: 0.35, rural: 0.7 }[
-        to.street.kind
-      ];
+      const kind = {
+        canal: 0,
+        old: 2.4,
+        avenue: 4,
+        street: 3,
+        lane: 1.8,
+        path: 0.9,
+        alley: 0.35,
+        rural: 0.7,
+      }[to.street.kind];
       const big = car.kind === 'bus' || car.kind === 'truck';
       return (
         (big && to.street.kind === 'alley' ? 0.01 : kind) *
@@ -169,26 +189,21 @@ export class Traffic {
     return next[0];
   }
   private spawn(anywhere: boolean) {
-    const roll = this.rand();
-    const kind: Vehicle =
-      roll < 0.5
-        ? 'car'
-        : roll < 0.66
-          ? 'wagon'
-          : roll < 0.76
-            ? 'van'
-            : roll < 0.82
-              ? 'truck'
-              : roll < 0.87
-                ? 'bus'
-                : 'bike';
+    let roll = this.rand();
+    let kind: Vehicle = 'car';
+    for (const [one, share] of Object.entries(this.look.mix) as [Vehicle, number][]) {
+      kind = one;
+      if ((roll -= share) <= 0) break;
+    }
     const big = kind === 'bus' || kind === 'truck';
     for (let k = 0; k < 30; k++) {
       const lane = this.lanes[Math.floor(this.rand() * this.lanes.length)]!;
       if (big && (lane.street.kind === 'alley' || lane.street.kind === 'path')) continue;
       if (
         this.rand() >
-        { avenue: 1, street: 1, lane: 0.6, path: 0.4, alley: 0.2, rural: 0.25 }[lane.street.kind]
+        { canal: 0, old: 1, avenue: 1, street: 1, lane: 0.6, path: 0.4, alley: 0.2, rural: 0.25 }[
+          lane.street.kind
+        ]
       )
         continue;
       const s = anywhere ? 4 + this.rand() * Math.max(0, lane.length - 8) : 4;
@@ -224,7 +239,10 @@ export class Traffic {
     if (!hold) this.holds.set(j.id, (hold = { cars: new Set(), phase: (j.x * 7 + j.z * 13) % 24 }));
     const last = turn.to.cars.at(-1);
     if (last && last.s < car.length + 4.5) return false;
-    if (j.arms.length >= 4 && j.arms.some((a) => isMain(a.street.kind))) {
+    if (
+      j.arms.filter((a) => a.street.kind !== 'canal').length >= 4 &&
+      j.arms.some((a) => isMain(a.street.kind))
+    ) {
       const across = Math.abs(Math.sin(turn.angle - j.arms[0]!.angle)) > 0.7;
       const t = (this.clock + Math.abs(hold.phase)) % 24;
       const green = across ? t < 10 : t >= 12 && t < 22;
@@ -255,7 +273,7 @@ export class Traffic {
   /** `feet` are those who are on the carriageway just now. */
   step(dt: number, hour: number, feet: readonly P[]) {
     this.clock += dt;
-    const want = Math.round(350 * this.lively * bustle(hour));
+    const want = Math.round(350 * this.look.traffic * this.lively * bustle(hour));
     if (this.cars.length < want)
       for (let i = 0; i < (this.cars.length < want / 3 ? want : 1); i++) this.spawn(true);
     for (const lane of this.lanes) {

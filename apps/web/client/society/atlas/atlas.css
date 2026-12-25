@@ -1002,3 +1002,14 @@
   --mint: #0c705d;
   scrollbar-color: #c9b48f transparent;
 }
+
+/* The water town speaks in lantern red over ink, the town in the snow in paper light over indigo. */
+.atlas[data-style='cn'] {
+  --gold: #ffab82;
+  --glass: rgb(20 24 28 / 0.64);
+  --hair: rgb(255 214 200 / 0.17);
+}
+.atlas[data-style='jp'] {
+  --gold: #f6dba6;
+  --glass: rgb(17 23 46 / 0.62);
+}

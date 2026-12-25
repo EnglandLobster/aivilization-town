@@ -5,6 +5,8 @@ import type { AtlasSite } from '@aivilization/observability';
  * delivered in the asset directory carry the same ids; until one is there `standIn.ts` draws the
  * same footprint, so a delivery never moves a street.
  */
+/** What a town is built like: a European winter town, a water town of Jiangnan, a Japanese one in the snow. */
+export type Style = 'eu' | 'cn' | 'jp';
 export type Building = {
   readonly id: string;
   readonly w: number;
@@ -27,7 +29,7 @@ const b = (
   ...kinds: string[]
 ): Building => ({ id, w, d, floors, variants, ...(role ? { role } : {}), kinds });
 
-export const buildings: readonly Building[] = [
+const european: readonly Building[] = [
   b('row-a', 8, 11, 3, 3, 'row'),
   b('row-b', 7, 11, 4, 3, 'row'),
   b('row-c', 9, 12, 4, 3, 'row'),
@@ -39,9 +41,6 @@ export const buildings: readonly Building[] = [
   b('row-f', 6, 11, 5, 3, 'row'),
   b('row-g', 12, 12, 4, 3, 'row'),
   b('tenement', 14, 16, 7, 4, 'row'),
-  b('miners-row', 24, 9, 2, 3, 'row'),
-  b('chalet-row', 10, 12, 3, 3, 'row'),
-  b('stilt-house', 9, 12, 3, 3, 'row'),
   b('corner-a', 13, 13, 5, 2, 'corner'),
   b('apartment-c', 20, 20, 6, 2, 'corner'),
   b('apartment-a', 18, 13, 5, 3, 'block'),
@@ -82,12 +81,8 @@ export const buildings: readonly Building[] = [
   b('opera-arcade', 34, 26, 4, 1, 'landmark'),
   b('clock-gate', 14, 10, 6, 1, 'landmark'),
   b('mine-headframe', 20, 18, 4, 1, 'landmark'),
+  b('spoil-heap', 26, 20, 1, 1, 'landmark'),
   b('ore-plant', 28, 20, 5, 1, 'landmark'),
-  b('river-mill', 24, 18, 4, 1, 'landmark'),
-  b('wharf-warehouse', 26, 14, 4, 3, 'landmark'),
-  b('dye-house', 20, 16, 2, 1, 'landmark'),
-  b('fish-market', 22, 12, 1, 1, 'landmark'),
-  b('bridge-house', 14, 10, 2, 1, 'landmark'),
   b('factory-a', 34, 22, 2, 2, 'landmark'),
   b('factory-b', 30, 20, 3, 1, 'landmark'),
   b('depot', 30, 18, 1, 1, 'landmark'),
@@ -204,19 +199,83 @@ export const buildings: readonly Building[] = [
   b('worksite', 16, 14, 3, 3),
 ];
 
+/** Every trade of the record has its own building in every style, on the same ground. */
+const trades = european.filter((one) => !one.role && !/^(?:new-building|worksite)$/u.test(one.id));
+const abroad = (style: 'cn' | 'jp') => [
+  ...trades.map((one) => ({ ...one, id: `${style}-${one.id}`, floors: Math.min(3, one.floors) })),
+  b(style + '-new-building', 14, 12, 3, 2),
+  b(style + '-worksite', 16, 14, 3, 3),
+];
+const buildings: readonly Building[] = [
+  ...european,
+  ...abroad('cn'),
+  b('cn-row-a', 7, 12, 2, 4, 'row'),
+  b('cn-row-b', 8, 11, 2, 4, 'row'),
+  b('cn-row-c', 10, 12, 3, 3, 'row'),
+  b('cn-shop-row', 24, 11, 2, 3, 'row'),
+  b('cn-home-a', 13, 14, 2, 4, 'house', 'residence'),
+  b('cn-home-b', 11, 11, 3, 3, 'house', 'residence'),
+  b('cn-yard-house', 8, 7, 1, 3, 'yard'),
+  b('cn-apartment', 22, 13, 4, 2, 'block'),
+  b('cn-garden', 26, 24, 1, 1, 'landmark'),
+  b('cn-temple', 24, 30, 2, 1, 'landmark'),
+  b('cn-pagoda', 12, 12, 7, 1, 'landmark'),
+  b('cn-opera-stage', 14, 12, 2, 1, 'landmark'),
+  b('cn-paifang', 12, 4, 1, 2, 'landmark'),
+  b('cn-ancestral', 18, 26, 1, 1, 'landmark'),
+  ...abroad('jp'),
+  b('jp-row-a', 8, 12, 2, 4, 'row'),
+  b('jp-row-b', 9, 12, 2, 3, 'row'),
+  b('jp-gassho', 13, 16, 3, 3, 'house', 'residence'),
+  b('jp-home-a', 12, 12, 2, 4, 'house', 'residence'),
+  b('jp-home-b', 10, 11, 2, 3, 'house', 'residence'),
+  b('jp-yard-house', 7, 6, 1, 3, 'yard'),
+  b('jp-apartment', 22, 11, 3, 2, 'block'),
+  b('jp-ryokan', 34, 24, 4, 1, 'landmark'),
+  b('jp-bathhouse', 18, 16, 2, 1, 'landmark'),
+  b('jp-onsen-pool', 16, 12, 1, 2, 'landmark'),
+  b('jp-shrine', 20, 26, 1, 1, 'landmark'),
+  b('jp-pagoda', 11, 11, 5, 1, 'landmark'),
+  b('jp-ropeway-station', 18, 14, 2, 1, 'landmark'),
+  b('jp-railway-station', 40, 16, 1, 1, 'landmark'),
+];
+
 const byId = new Map(buildings.map((one) => [one.id, one]));
 export const building = (id: string): Building => byId.get(id)!;
-const byKind = new Map<string, Building>();
-for (const one of buildings)
-  for (const kind of one.kinds ?? []) if (!byKind.has(kind)) byKind.set(kind, one);
+const byKind = new Map<string, string>();
+for (const one of european)
+  for (const kind of one.kinds ?? []) if (!byKind.has(kind)) byKind.set(kind, one.id);
+/** The building of a trade as this style builds it. */
+export const styled = (style: Style, id: string) =>
+  building(style === 'eu' ? id : `${style}-${id}`);
+const homes: Record<Style, readonly string[]> = {
+  eu: ['home-1', 'home-2', 'home-3', 'home-4'],
+  cn: ['cn-home-a', 'cn-home-b'],
+  jp: ['jp-home-a', 'jp-gassho', 'jp-home-b'],
+};
+
+const everyday: Record<Style, readonly string[]> = {
+  eu: [],
+  cn: ['cn-shop-row', 'cn-home-a', 'cn-row-c', 'cn-row-a', 'cn-yard-house'],
+  jp: ['jp-gassho', 'jp-row-b', 'jp-row-a', 'jp-home-b', 'jp-yard-house'],
+};
+/** What a town puts up in its own style while the right building is still on its way. */
+export function meanwhile(one: Building): Building | undefined {
+  const style = /^(cn|jp)-/u.exec(one.id)?.[1] as Style | undefined;
+  return everyday[style ?? 'eu']
+    .map(building)
+    .find((b) => b !== one && b.w <= one.w && b.d <= one.d);
+}
 
 /** A place's own trade, from its id: what the town was founded with there. */
-export function buildingOfPlace(locationId: string): Building | undefined {
+export function buildingOfPlace(style: Style, locationId: string): Building | undefined {
   if (/county-home-\d+$/u.test(locationId)) {
     const n = Number(/\d+$/u.exec(locationId)![0]);
-    return building(`home-${1 + ((n - 1) % 4)}`);
+    return building(homes[style][(n - 1) % homes[style].length]!);
   }
-  return byKind.get(locationId.slice(locationId.lastIndexOf(':') + 1)) ?? byKind.get(locationId);
+  const id =
+    byKind.get(locationId.slice(locationId.lastIndexOf(':') + 1)) ?? byKind.get(locationId);
+  return id ? styled(style, id) : undefined;
 }
 
 /** Names choose what a building looks like, never what the record says it is. */
@@ -265,16 +324,16 @@ const signs: readonly [RegExp, string][] = [
 ];
 
 /** The look of what a parcel carries: what is built there, then who trades there. */
-export function buildingOfSite(site: AtlasSite): Building {
-  if (site.building?.status === 'under-construction') return building('worksite');
+export function buildingOfSite(style: Style, site: AtlasSite): Building {
+  if (site.building?.status === 'under-construction') return styled(style, 'worksite');
   const firm = site.firms.find((f) => f.status === 'active');
   for (const kind of [firm?.productionRecipeId, firm?.industryTag]) {
     const found = kind && byKind.get(kind);
-    if (found) return found;
+    if (found) return styled(style, found);
   }
   for (const name of [firm?.name, firm?.occupation, site.name]) {
     const found = name && signs.find(([pattern]) => pattern.test(name));
-    if (found) return building(found[1]);
+    if (found) return styled(style, found[1]);
   }
-  return building(site.kind === 'residence' ? 'home-1' : 'new-building');
+  return site.kind === 'residence' ? building(homes[style][0]!) : styled(style, 'new-building');
 }

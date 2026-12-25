@@ -1,6 +1,6 @@
 import type { AtlasMap } from '@aivilization/observability';
-import { building, buildingOfPlace, type Building } from './buildings';
-import { Ground, Line, mix, seed, smooth, stream, type Box, type P } from './shape';
+import { building, buildingOfPlace, styled, type Building, type Style } from './buildings';
+import { Ground, Line, mix, seed, smooth, stream, within, type Box, type P } from './shape';
 
 /**
  * The town as it is drawn: one plan that streets, lots, traffic and people all read.
@@ -11,7 +11,15 @@ import { Ground, Line, mix, seed, smooth, stream, type Box, type P } from './sha
  * each address back onto the frontage beside its own node. What is left of the frontage is filled
  * with background buildings (`decor`), which are scenery and stand for nobody.
  */
-export type StreetKind = 'avenue' | 'street' | 'lane' | 'path' | 'alley' | 'rural';
+export type StreetKind =
+  | 'canal'
+  | 'old'
+  | 'avenue'
+  | 'street'
+  | 'lane'
+  | 'path'
+  | 'alley'
+  | 'rural';
 export const profile: Record<
   StreetKind,
   {
@@ -21,6 +29,10 @@ export const profile: Record<
     /** A planted strip between the two ways. */ median?: number;
   }
 > = {
+  // Water between two quays to walk on. Nobody drives here, and streets cross it on bridges.
+  // The main street of an old town: two small vans just pass each other.
+  old: { road: 6.2, walk: 2.2, parking: 0 },
+  canal: { road: 7, walk: 2.6, parking: 0 },
   avenue: { road: 20, walk: 5, parking: 2.2, median: 5 },
   street: { road: 11, walk: 3.6, parking: 2.1 },
   lane: { road: 7.6, walk: 2.6, parking: 1.9 },
@@ -36,8 +48,29 @@ export function driving(kind: StreetKind) {
 /** How much goes on in a town for the length of its streets, 1 in one of eight kilometres. */
 export const liveliness = (streets: readonly Street[]) =>
   Math.min(1.15, (streets.reduce((sum, s) => sum + s.line.length, 0) / 8000) ** 1.4);
+/** Height of all water in a town: the river, and the canals that lead to it. */
+export const waterline = -1.9;
+/** A canal has a quay on its right; on its left the houses stand with their feet in the water. */
+export const wet = (street: Street, side: number) => street.kind === 'canal' && side < 0;
+/** The stretches of the town's own water that lie open, between the streets that bridge it. */
+export function openWater(plan: Pick<TownPlan, 'streets' | 'junctions'>) {
+  const span = ({ street, end }: { street: Street; end: 0 | 1 }) => {
+    const j = plan.junctions.get(end ? street.to : street.from)!;
+    const over = j.arms.filter((a) => a.street.kind !== 'canal').map((a) => profile[a.street.kind]);
+    return over.length ? street.clear[end] + Math.max(...over.map((o) => o.walk)) + 0.4 : 0;
+  };
+  return plan.streets
+    .filter((street) => street.kind === 'canal')
+    .map((street) => ({
+      street,
+      from: span({ street, end: 0 }),
+      to: street.line.length - span({ street, end: 1 }),
+    }))
+    .filter(({ from, to }) => to > from);
+}
 /** The town's main streets, whatever their width. */
-export const isMain = (kind: StreetKind) => kind === 'street' || kind === 'avenue';
+export const isMain = (kind: StreetKind) =>
+  kind === 'street' || kind === 'avenue' || kind === 'old';
 export type Street = {
   readonly id: string;
   readonly kind: StreetKind;
@@ -61,6 +94,8 @@ export type Lot = Box & {
   readonly door: P;
   /** 0 at the edge of the town, 1 on the square. */
   readonly centre: number;
+  /** Height of its floor: on a slope a lot is levelled, and stands on a stone wall towards the valley. */
+  readonly base: number;
 };
 export type Land = { readonly kind: string; readonly name: string; readonly box: Box };
 export type TownPlan = {
@@ -75,17 +110,55 @@ export type TownPlan = {
   readonly river: { readonly line: Line; readonly width: number } | undefined;
   /** The railway behind the station, and how far along it trains stop. Scenery. */
   readonly rail: { readonly line: Line; readonly stop: number } | undefined;
+  /** Small bridges over the canals, where the houses leave room for them. */
+  readonly bridges: readonly (P & { readonly angle: number })[];
   readonly core: { readonly w: number; readonly d: number };
   readonly ground: Ground;
   /** Where a point of the record stands in the drawn town. */
   readonly at: (x: number, y: number) => P;
   readonly character: Character;
+  readonly level: Level;
 };
+/** How high the town's own ground lies: terraces from street to street, or all level. */
+export class Level {
+  static readonly n = 256;
+  readonly data = new Float32Array(Level.n * Level.n);
+  constructor(
+    readonly half: { readonly x: number; readonly z: number },
+    height: ((x: number, z: number) => number) | undefined,
+  ) {
+    const { n } = Level;
+    if (height)
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++)
+          this.data[j * n + i] = height(
+            ((i + 0.5) / n) * 2 * half.x - half.x,
+            ((j + 0.5) / n) * 2 * half.z - half.z,
+          );
+  }
+  /** The same reading between the points that the graphics card takes. */
+  at(x: number, z: number): number {
+    const { n } = Level,
+      { data, half } = this;
+    const u = Math.max(0, Math.min(n - 1, ((x + half.x) / (2 * half.x)) * n - 0.5)),
+      v = Math.max(0, Math.min(n - 1, ((z + half.z) / (2 * half.z)) * n - 0.5));
+    const i = Math.min(n - 2, Math.floor(u)),
+      j = Math.min(n - 2, Math.floor(v)),
+      a = u - i,
+      b = v - j,
+      k = j * n + i;
+    return (
+      (data[k]! * (1 - a) + data[k + 1]! * a) * (1 - b) +
+      (data[k + n]! * (1 - a) + data[k + n + 1]! * a) * b
+    );
+  }
+}
 /**
- * The record gives all three towns one county map. What sets them apart is how each grew: how far
- * apart its streets lie and how they run, what stands along them, and the country around.
+ * The record gives all three towns one county map. What sets them apart is what each is built like
+ * and how it grew: how its streets run, what stands along them, and the country around.
  */
 export type Character = {
+  readonly style: Style;
   /** Metres drawn for a metre of the record between streets, and the least a block measures. */
   readonly scale: number;
   readonly least: number;
@@ -93,14 +166,31 @@ export type Character = {
   readonly bend: (x: number, z: number) => P;
   /** Another ring of streets around those of the record. */
   readonly ring: boolean;
-  readonly avenue: boolean;
-  /** Streets on the far bank too, with bridges to them, and quays lined with these. */
+  /** What the streets of the record are here: the one along the square, the others, the lanes. */
+  readonly main: StreetKind;
+  readonly street: StreetKind;
+  readonly lane: StreetKind;
+  /** Water through the middle of these blocks, counted from the west and from the north. */
+  readonly canals: { readonly down: readonly number[]; readonly across: readonly number[] };
+  /** Metres from one small bridge over a canal to the next, 0 for none. */
+  readonly bridges: number;
+  /** Rows of houses behind those along the street. */
+  readonly deep: number;
+  /** Houses huddle in groups, each turned a little its own way, with trees and snow between. */
+  readonly clustered?: boolean;
+  /** What lines the water through the town, wall to wall, if not the same as elsewhere. */
+  readonly stream?: readonly string[];
+  /** Metres the town climbs from one street to the next behind it. */
+  readonly climb: number;
+  /** Built banks on both sides of the river, lined with these. */
   readonly quays: readonly string[] | undefined;
   /** How wide the river is drawn. */
   readonly river: number;
   /** How far from the square the town is built high, in metres, and how high. */
   readonly radius: number;
   readonly tall: number;
+  /** Metres kept free around a house standing by itself, at least and at most. */
+  readonly apart: readonly [number, number];
   /** The share of detached houses on the outer streets. */
   readonly detached: number;
   /** Named as often as they are to be met. */
@@ -108,6 +198,13 @@ export type Character = {
   readonly corners: readonly string[];
   readonly blocks: readonly string[];
   readonly houses: readonly string[];
+  readonly farms: readonly string[];
+  /** In the yards behind the fronts, the large ones first. */
+  readonly yards: { readonly large: readonly string[]; readonly small: readonly string[] };
+  /** What looks onto the square beside its town hall, bank and market. */
+  readonly onSquare: readonly (readonly [id: string, side: 'west' | 'east', shift: number])[];
+  readonly park: boolean;
+  readonly station: string | undefined;
   /** With the part of the way across the town, west to east and north to south, where it matters. */
   readonly landmarks: readonly (string | readonly [id: string, across: number, down: number])[];
   readonly hills: number;
@@ -115,18 +212,26 @@ export type Character = {
   /** Multiplies the light of day and night. */
   readonly air: readonly [number, number, number];
 };
+const none = { down: [], across: [] };
 const characters: Record<string, Character> = {
-  // The county seat: a straight grid around a planted avenue, tall and close to its last street.
   chengguan: {
+    style: 'eu',
     scale: 0.31,
     least: 66,
     bend: (x, z) => ({ x: x + 1.6 * Math.sin(z / 90), z: z + 2 * Math.sin(x / 140) }),
     ring: true,
-    avenue: true,
+    main: 'avenue',
+    street: 'street',
+    lane: 'lane',
+    canals: none,
+    bridges: 0,
+    deep: 0,
+    climb: 0,
     quays: undefined,
     river: 1,
     radius: 270,
     tall: 1.15,
+    apart: [2, 6],
     detached: 0.12,
     rows: ['tenement', 'tenement', 'tenement', 'row-g', 'row-e', 'row-c', 'row-f', 'row-b', 'cafe'],
     corners: ['corner-a', 'apartment-c', 'office-c'],
@@ -141,8 +246,15 @@ const characters: Record<string, Character> = {
       'apartment-b',
     ],
     houses: ['villa', 'home-4', 'home-3'],
+    farms: ['farmhouse', 'cottage', 'cottage', 'barn', 'greenhouse', 'villa'],
+    yards: {
+      large: ['playground', 'yard-garden', 'yard-garden', 'yard-workshop', 'garage-row'],
+      small: ['yard-house', 'yard-house', 'yard-garden'],
+    },
+    onSquare: [['church', 'west', -8]],
+    park: true,
+    station: 'railway-station',
     landmarks: [
-      'church',
       ['opera-arcade', 0.62, 0.42],
       'hotel-grand',
       'department-store',
@@ -150,7 +262,6 @@ const characters: Record<string, Character> = {
       'theatre',
       'library',
       'arcade',
-      'railway-station',
       'police',
       'fire-station',
       'parking',
@@ -164,51 +275,54 @@ const characters: Record<string, Character> = {
     forest: 0.4,
     air: [1.03, 1, 0.96],
   },
-  // The mill town: streets follow the river's bow, the river runs between two built banks.
+  // The water town: low, white and black, narrow streets and canals between the river and the fields.
   hewan: {
-    scale: 0.27,
-    least: 58,
+    style: 'cn',
+    scale: 0.26,
+    least: 60,
     bend: (x, z) => ({
-      x: x + 5 * Math.sin(z / 70 + 1),
-      z: z + 74 * (Math.cos(x / 240) - 0.7) + 2 * Math.sin(x / 37),
+      x: x + 5 * Math.sin(z / 66 + 1) + 2 * Math.sin(z / 27),
+      z: z + 52 * (Math.cos(x / 240) - 0.7) + 5 * Math.sin(x / 47),
     }),
     ring: false,
-    avenue: false,
-    quays: [
-      'wharf-warehouse',
-      'stilt-house',
-      'stilt-house',
-      'wharf-warehouse',
-      'stilt-house',
-      'bridge-house',
-    ],
-    river: 1.35,
+    main: 'old',
+    street: 'old',
+    lane: 'alley',
+    canals: { down: [1, 4], across: [3] },
+    bridges: 34,
+    deep: 2,
+    climb: 0,
+    quays: ['cn-row-b', 'cn-row-b', 'cn-row-b', 'cn-shop-row', 'cn-row-b', 'cn-row-b', 'cn-row-c'],
+    river: 0.95,
     radius: 150,
-    tall: 0.7,
-    detached: 0.35,
-    rows: ['row-d', 'row-d', 'row-d', 'row-b', 'row-b', 'row-a', 'bakery', 'row-c'],
-    corners: ['corner-a'],
-    blocks: ['mixed-a', 'mixed-a', 'block-b', 'apartment-e', 'apartment-a'],
-    houses: ['home-1', 'home-2', 'home-3', 'home-4'],
+    tall: 0.6,
+    apart: [0.3, 1.2],
+    detached: 0.12,
+    rows: ['cn-row-a', 'cn-row-a', 'cn-row-a', 'cn-row-c', 'cn-row-c', 'cn-shop-row', 'cn-row-b'],
+    corners: ['cn-row-c'],
+    blocks: ['cn-shop-row', 'cn-home-a'],
+    houses: ['cn-home-a', 'cn-home-a', 'cn-home-a', 'cn-home-b'],
+    farms: ['cn-home-b', 'cn-home-a', 'cn-yard-house'],
+    yards: { large: ['cn-home-a', 'cn-yard-house'], small: ['cn-yard-house'] },
+    onSquare: [['cn-opera-stage', 'west', -8]],
+    park: false,
+    station: undefined,
     landmarks: [
-      'church',
-      'railway-station',
-      ['dye-house', 0.3, 0.86],
-      ['factory-a', 0.08, 0.3],
-      ['factory-b', 0.93, 0.3],
-      ['factory-a', 0.9, 0.7],
-      'fire-station',
-      'water-tower',
-      'arcade',
-      'depot',
-      'police',
+      ['cn-pagoda', 0.86, 0.12],
+      ['cn-temple', 0.75, 0.2],
+      ['cn-garden', 0.3, 0.4],
+      ['cn-ancestral', 0.2, 0.75],
+      ['cn-ancestral', 0.62, 0.7],
+      ['cn-apartment', 0.05, 0.3],
+      ['cn-apartment', 0.95, 0.75],
     ],
-    hills: 0.45,
-    forest: 0.5,
-    air: [0.97, 1.01, 1.03],
+    hills: 0.4,
+    forest: 0.55,
+    air: [0.97, 1.0, 1.0],
   },
-  // The mining town: small, its lanes wind along the slope, and the woods come down to them.
+  // The town in the snow: it climbs in terraces along a stream, up to its inn and shrine.
   lingkou: {
+    style: 'eu',
     scale: 0.23,
     least: 50,
     bend: (x, z) => ({
@@ -216,21 +330,31 @@ const characters: Record<string, Character> = {
       z: z + 13 * Math.sin(x / 58) + 5 * Math.sin(x / 27 + z / 80),
     }),
     ring: false,
-    avenue: false,
+    main: 'street',
+    street: 'street',
+    lane: 'lane',
+    canals: none,
+    bridges: 0,
+    deep: 0,
+    climb: 0,
+    apart: [2, 6],
+    farms: ['cottage', 'cottage', 'home-1', 'barn'],
+    yards: { large: ['yard-garden', 'yard-workshop'], small: ['yard-house', 'yard-shed'] },
+    onSquare: [['church', 'west', -8]],
+    park: true,
+    station: 'railway-station',
     quays: undefined,
     river: 0.55,
     radius: 75,
     tall: 0.4,
     detached: 0.85,
-    rows: ['chalet-row', 'chalet-row', 'chalet-row', 'miners-row', 'miners-row', 'row-a'],
+    rows: ['row-a', 'row-a', 'row-a', 'row-a', 'row-a', 'row-a'],
     corners: ['row-a'],
-    blocks: ['home-4', 'miners-row'],
-    houses: ['cottage', 'cottage', 'home-1', 'home-2', 'villa', 'chalet-row'],
+    blocks: ['home-4', 'row-a'],
+    houses: ['cottage', 'cottage', 'home-1', 'home-2', 'villa', 'row-a'],
     landmarks: [
-      'church',
       ['mine-headframe', 0.86, 0.02],
       ['ore-plant', 0.7, 0.02],
-      'railway-station',
       ['mountain-lodge', 0.05, 0.1],
       ['windmill', 0.02, 0.9],
       'water-tower',
@@ -243,14 +367,23 @@ const characters: Record<string, Character> = {
   },
 };
 
+export const styleOf = (town: string): Style => characters[town]?.style ?? 'eu';
 type Seg = { a: P; b: P; kind: StreetKind; scenery: boolean };
 const key = (p: P) => Math.round(p.x) + ',' + Math.round(p.z);
 
 /** Between streets the plan keeps a block's room, beyond the last ones the country is drawn in. */
-function axis(stops: readonly number[], outer: number, { scale, least }: Character) {
+function axis(
+  stops: readonly number[],
+  outer: number,
+  { scale, least }: Character,
+  /** Blocks with water through them need the room of two rows more. */
+  wet: readonly number[],
+) {
   const out = [0];
   for (let i = 1; i < stops.length; i++)
-    out.push(out[i - 1]! + Math.max(least, (stops[i]! - stops[i - 1]!) * scale));
+    out.push(
+      out[i - 1]! + Math.max(wet.includes(i) ? 76 : least, (stops[i]! - stops[i - 1]!) * scale),
+    );
   const mid = out.at(-1)! / 2;
   return (v: number) => {
     if (v <= stops[0]!) return (v - stops[0]!) * outer - mid;
@@ -303,13 +436,13 @@ function network(map: AtlasMap, character: Character) {
   }
   const xStops = lines.map((l) => l.at),
     zStops = character.ring ? [zMajor[0]! - 260, ...zMajor] : zMajor;
-  const placeX = axis(xStops, 0.26, character),
+  const placeX = axis(xStops, 0.26, character, character.canals.down),
     water = map.landUses.find((l) => l.kind === 'water');
   const south = zStops.at(-1)!;
   // The river keeps its distance from the last street, and the country beyond it is drawn in.
   const toWater = water ? (water.y - south) * 0.3 : 0,
     waterWidth = water ? water.heightM * 0.27 * character.river : 0;
-  const inTown = axis(zStops, 0.16, character);
+  const inTown = axis(zStops, 0.16, character, character.canals.across);
   const placeZ = (z: number) => {
     if (!water || z <= south) return inTown(z);
     if (z <= water.y) return inTown(south) + (z - south) * 0.3;
@@ -362,6 +495,17 @@ function network(map: AtlasMap, character: Character) {
       if (i % 2) fill({ x, z: south }, { x, z: bank }, 'lane');
     });
   }
+  const { down, across } = character.canals;
+  for (const i of down)
+    if (xStops[i]) {
+      const x = (xStops[i - 1]! + xStops[i]!) / 2;
+      fill({ x, z: zStops[0]! }, { x, z: water ? water.y : south }, 'canal');
+    }
+  for (const j of across)
+    if (zStops[j]) {
+      const z = (zStops[j - 1]! + zStops[j]!) / 2;
+      fill({ x: xStops[0]!, z }, { x: xStops.at(-1)!, z }, 'canal');
+    }
   // A block longer than an old town's is cut by an alley; the square's block keeps its room.
   const square = map.blocks.find((one) => one.kind === 'square')?.blockId;
   const onSquare = map.places.filter((p) => p.block === square && p.x !== undefined);
@@ -390,19 +534,19 @@ function network(map: AtlasMap, character: Character) {
         z0 = zStops[j - 1]!,
         z1 = zStops[j]!;
       if (squareX > x0 && squareX < x1 && z1 === main) continue;
-      if (placeX(x1) - placeX(x0) > 125) {
+      if (placeX(x1) - placeX(x0) > 125 && !down.includes(i)) {
         const x = middle(x0, x1, xs.minor);
         fill({ x, z: z0 }, { x, z: z1 }, 'alley');
       }
-      if (placeZ(z1) - placeZ(z0) > 105) {
+      if (placeZ(z1) - placeZ(z0) > 105 && !across.includes(j)) {
         const z = middle(z0, z1, zs.minor);
         fill({ x: x0, z }, { x: x1, z }, 'alley');
       }
     }
-  if (character.avenue)
-    for (const s of segments)
-      if (s.a.z === main && s.b.z === main && (s.kind === 'street' || s.kind === 'lane'))
-        s.kind = 'avenue';
+  for (const s of segments)
+    if (s.kind === 'street' || s.kind === 'lane')
+      s.kind =
+        s.a.z === main && s.b.z === main && s.a.x !== s.b.x ? character.main : character[s.kind];
   return { segments, placeX, placeZ, xStops, zStops, main, squareX, water, bank };
 }
 
@@ -504,7 +648,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
   const character = characters[town] ?? characters['chengguan']!;
   const net = network(map, character);
   const { placeX, placeZ } = net,
-    { bend } = character;
+    { bend, style } = character;
   const at = (x: number, y: number) => bend(placeX(x), placeZ(y));
   const trace = (points: readonly P[]) => {
     const out: P[] = [];
@@ -523,8 +667,31 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     return new Line(out);
   };
 
+  const corner = at(net.xStops.at(-1)!, net.zStops.at(-1)!),
+    other = at(net.xStops[0]!, net.zStops[0]!);
+  const steps = net.zStops.map(placeZ);
+  const level = new Level(
+    { x: (corner.x - other.x) / 2 + 130, z: (corner.z - other.z) / 2 + 160 },
+    character.climb
+      ? (x, z) => {
+          // Back from the bent town to the straight one, where each street lies on one height.
+          let u = { x, z };
+          for (let k = 0; k < 8; k++) {
+            const b = bend(u.x, u.z);
+            u = { x: x - (b.x - u.x), z: z - (b.z - u.z) };
+          }
+          return steps.reduce(
+            (sum, north, j) =>
+              j + 1 < steps.length
+                ? sum + character.climb * (1 - smooth(north + 8, steps[j + 1]! - 8, u.z))
+                : sum,
+            0,
+          );
+        }
+      : undefined,
+  );
   const runs = planar(net.segments);
-  const halves = new Map<string, { half: number; angle: number }[]>();
+  const halves = new Map<string, { half: number; angle: number; water: boolean }[]>();
   const heading = (line: Line, end: 0 | 1) => {
     const p = line.sample(end ? line.length - 0.1 : 0.1);
     return end ? Math.atan2(-p.tx, -p.tz) : Math.atan2(p.tx, p.tz);
@@ -538,16 +705,21 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     ] as const)
       halves.set(node, [
         ...(halves.get(node) ?? []),
-        { half: profile[r.kind].road / 2, angle: heading(line, end) },
+        {
+          half: profile[r.kind].road / 2,
+          angle: heading(line, end),
+          water: r.kind === 'canal',
+        },
       ]);
     return draft;
   });
-  const clearance = (node: string, angle: number) =>
+  // A street does not stop for the water it bridges.
+  const clearance = (node: string, angle: number, dry: boolean) =>
     Math.max(
       0,
       ...halves
         .get(node)!
-        .filter((o) => Math.abs(Math.sin(o.angle - angle)) > 0.5)
+        .filter((o) => !(dry && o.water) && Math.abs(Math.sin(o.angle - angle)) > 0.5)
         .map((o) => o.half / Math.abs(Math.sin(o.angle - angle)) + 0.6),
     );
   const streets: Street[] = drafts.map(({ id, kind, scenery, line, from, to }) => ({
@@ -557,7 +729,10 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     line,
     from,
     to,
-    clear: [clearance(from, heading(line, 0)), clearance(to, heading(line, 1))],
+    clear: [
+      clearance(from, heading(line, 0), kind !== 'canal'),
+      clearance(to, heading(line, 1), kind !== 'canal'),
+    ],
   }));
   const junctions = new Map<string, Junction>();
   for (const street of streets)
@@ -587,7 +762,26 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
       });
     }
   };
-  for (const s of streets) lay(s.line, profile[s.kind].road + 2 * profile[s.kind].walk);
+  for (const s of streets) {
+    const { road, walk } = profile[s.kind];
+    if (s.kind === 'canal') {
+      const n = Math.max(1, Math.round(s.line.length / 5));
+      const middle = Array.from({ length: n + 1 }, (_, i) =>
+        s.line.sample((s.line.length * i) / n, walk / 2),
+      );
+      lay(new Line(middle), road + walk);
+    } else lay(s.line, road + 2 * walk);
+  }
+  const bridges: (P & { angle: number })[] = [];
+  if (character.bridges)
+    for (const { street, from, to } of openWater({ streets, junctions }))
+      for (let s = from + 12; s < to - 8; s += character.bridges) {
+        const p = street.line.sample(s),
+          angle = Math.atan2(p.tx, p.tz) + Math.PI / 2;
+        bridges.push({ x: p.x, z: p.z, angle });
+        // Its foot on the far side comes out in a lane between two houses.
+        ground.take({ x: p.x, z: p.z, w: 3.4, d: profile.canal.road + 26, angle });
+      }
   let river: TownPlan['river'];
   if (net.water) {
     const { water } = net;
@@ -600,7 +794,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
       points.push(bend(x, z + away * (70 * Math.sin(x / 210 + 0.8) + 26 * Math.sin(x / 90))));
     }
     river = { line: new Line(points), width };
-    lay(river.line, width + 7);
+    lay(river.line, width + (character.quays ? 1.2 : 7));
   }
 
   const middle = at(net.squareX, net.main);
@@ -608,15 +802,20 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     Math.exp(-(((p.x - middle.x) ** 2 + (p.z - middle.z) ** 2) / character.radius ** 2));
   const lots: Lot[] = [];
   const settle = (id: string, one: Building, box: Box): Lot => {
+    const door = within(box, 0, box.d / 2 + 1);
+    const edges = [-1, 1].flatMap((i) =>
+      [-1, 1].map((k) => within(box, (i * box.w) / 2, (k * box.d) / 2)),
+    );
     const lot: Lot = {
       ...box,
       id,
       building: one,
       variant: seed(town + id) % one.variants,
-      door: {
-        x: box.x + Math.sin(box.angle) * (box.d / 2 + 1),
-        z: box.z + Math.cos(box.angle) * (box.d / 2 + 1),
-      },
+      door,
+      base: Math.max(
+        level.at(door.x, door.z),
+        Math.max(...edges.map((p) => level.at(p.x, p.z))) - 0.25,
+      ),
       centre: central(box),
     };
     ground.take(box);
@@ -629,14 +828,16 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     const p = street.line.sample(s);
     const nx = -p.tz * side,
       nz = p.tx * side;
+    const feet = wet(street, side);
     for (const step of [0.08, 0.4, 0.9]) {
-      const off = road / 2 + (walk || 2.4) + back + step + d / 2;
+      const off = road / 2 + (feet ? 0 : walk || 2.4) + back + step + d / 2;
       const box: Box = {
         x: p.x + nx * off,
         z: p.z + nz * off,
         w,
         d,
-        angle: Math.atan2(-nx, -nz),
+        // With the back in the water the front looks at the lane behind.
+        angle: feet ? Math.atan2(nx, nz) : Math.atan2(-nx, -nz),
       };
       if (ground.free(box)) return box;
     }
@@ -699,10 +900,11 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     )?.locationId;
   const hall = named('county-office'),
     market = named('county-market');
-  if (hall) onto('place:' + hall, building('town-hall'), 'back', 0);
-  if (character.landmarks.includes('church')) onto('decor:church', building('church'), 'west', -8);
-  onto('place:institution:bank', building('bank'), 'west', 9);
-  if (market) onto('place:' + market, building('market'), 'east', 4);
+  if (hall) onto('place:' + hall, styled(style, 'town-hall'), 'back', 0);
+  for (const [id, side, shift] of character.onSquare)
+    onto('decor:' + id, building(id), side, shift);
+  onto('place:institution:bank', styled(style, 'bank'), 'west', 9);
+  if (market) onto('place:' + market, styled(style, 'market'), 'east', 4);
 
   /** The free frontage nearest to a point: along its own street first, then around the corner. */
   const nearest = (p: P, one: Building, slack: number): Box | undefined => {
@@ -714,7 +916,8 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     for (const { street, s, distance } of near) {
       if (distance > reach) break;
       const rank = isMain(street.kind) ? 0 : street.scenery ? 14 : 6;
-      for (const side of [north, -north])
+      for (const side of [north, -north]) {
+        if (wet(street, side)) continue;
         for (let off = 0; off < 90; off += 1.5) {
           const cost = off + rank + (distance - near[0]!.distance) + (side === north ? 0 : 1);
           if (best && cost >= best.cost) break;
@@ -730,14 +933,15 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
             break;
           }
         }
+      }
     }
     return best?.box;
   };
   const places = new Map<string, Lot>(),
     parcels = new Map<string, Lot>();
   // The station keeps to the outer side of the northern street, with room for the rails behind it.
-  const station = building('railway-station');
-  if (character.landmarks.includes('railway-station')) {
+  const station = character.station ? building(character.station) : undefined;
+  if (station) {
     const goal = at(mix(net.xStops[0]!, net.xStops.at(-1)!, 0.3), net.zStops[0]!);
     let best: { box: Box; far: number } | undefined;
     for (const street of streets) {
@@ -761,18 +965,18 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     return undefined;
   };
   if (!taken.has('place:institution:bank')) {
-    const box = surely(middle, building('bank'), 30);
-    if (box) settle('place:institution:bank', building('bank'), box);
+    const box = surely(middle, styled(style, 'bank'), 30);
+    if (box) settle('place:institution:bank', styled(style, 'bank'), box);
   }
   for (const place of map.places) {
     const id = 'place:' + place.locationId;
     if (place.x === undefined || place.y === undefined || taken.has(id)) continue;
-    const one = buildingOfPlace(place.locationId) ?? building('new-building');
+    const one = buildingOfPlace(style, place.locationId) ?? styled(style, 'new-building');
     const box = surely(at(place.x, place.y), one, 8);
     if (box) settle(id, one, box);
   }
   // Land the town grants, and land beside a home or a shop, keeps a lot until something is built.
-  const plot = building('new-building');
+  const plot = styled(style, 'new-building');
   const granted = (id: string) => id.includes('-grant-');
   for (const parcel of [...map.parcels].sort(
     (a, b) => Number(granted(b.parcelId)) - Number(granted(a.parcelId)),
@@ -793,7 +997,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
 
   // A park takes the block nearest the square where nobody lives by the record.
   let park: Box | undefined;
-  for (let i = 1; i < net.xStops.length; i++)
+  for (let i = 1; character.park && i < net.xStops.length; i++)
     for (let j = 1; j < net.zStops.length; j++) {
       const p = at(
         (net.xStops[i - 1]! + net.xStops[i]!) / 2,
@@ -830,34 +1034,29 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     for (const side of [-1, 1]) {
       let n = side < 0 ? 0 : 3;
       for (let s = 0; s < line.length; ) {
-        const special = ['river-mill', 'fish-market', 'kiosk-cafe', 'dye-house'].find(
-          (id, i) => i % 2 === (side < 0 ? 0 : 1) && !lots.some((l) => l.building.id === id),
-        );
         const p = line.sample(s);
-        const one = building(
-          special && Math.abs(p.x - middle.x + side * 40) < 45 ? special : quay[n % quay.length]!,
-        );
+        const one = building(quay[n % quay.length]!);
         if (Math.abs(p.x) > (town1.x - town0.x) / 2 + 10) {
           s += 8;
           continue;
         }
         const q = line.sample(
           Math.min(line.length, s + one.w / 2),
-          side * (width / 2 + 7 + one.d / 2),
+          side * (width / 2 + 0.9 + one.d / 2),
         );
         const box: Box = {
           x: q.x,
           z: q.z,
           w: one.w,
           d: one.d,
-          angle: Math.atan2(q.tz * side, -q.tx * side),
+          angle: Math.atan2(-q.tz * side, q.tx * side),
         };
         if (!ground.free(box)) {
           s += 3;
           continue;
         }
         decor(one, box);
-        s += one.w + (n % 4 === 3 ? 9 : 0.4);
+        s += one.w + (n % 6 === 5 ? 5 : 0.15);
         n++;
       }
     }
@@ -881,7 +1080,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
 
   // The railway passes north of everything that stands along the northern street.
   let rail: TownPlan['rail'];
-  const halt = lots.find((l) => l.building === station);
+  const halt = station && lots.find((l) => l.building === station);
   if (halt) {
     const reach = town1.x - town0.x;
     const beside = lots.filter((l) => Math.abs(l.x) < reach / 2 + 60 && l.z > halt.z - 40);
@@ -904,7 +1103,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     corners = of(character.corners),
     blocks = of(character.blocks),
     houses = of(character.houses),
-    works = of(['farmhouse', 'cottage', 'cottage', 'barn', 'greenhouse', ...character.houses]);
+    works = of(character.farms);
   const narrow = [...rows].sort((a, b) => a.w - b.w)[0]!;
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
   const inside = (p: P) =>
@@ -912,9 +1111,39 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
   const order = [...streets].sort(
     (a, b) => central(b.line.sample(b.line.length / 2)) - central(a.line.sample(a.line.length / 2)),
   );
+  /** Turns a house a little its own way and draws it back, where there is room for that. */
+  const askew = (box: Box): Box => {
+    for (const k of [1, 0.5]) {
+      const back = rand() * 3 * k,
+        turned = {
+          ...box,
+          x: box.x - Math.sin(box.angle) * back,
+          z: box.z - Math.cos(box.angle) * back,
+          angle: box.angle + (rand() - 0.5) * 0.62 * k,
+        };
+      if (ground.free(turned)) return turned;
+    }
+    return box;
+  };
+  if (character.stream) {
+    const along = of(character.stream);
+    for (const street of order.filter((x) => x.kind === 'canal'))
+      for (const side of [1, -1])
+        for (let s = street.clear[0], n = side > 0 ? 0 : 3; s < street.line.length; ) {
+          const box = [along[n % along.length]!, along[0]!, narrow]
+            .map((one) => ({ one, box: beside(street, s + one.w / 2, side, one.w, one.d) }))
+            .find((x) => x.box && s + x.one.w < street.line.length);
+          if (box) {
+            decor(box.one, box.box!);
+            s += box.one.w + 0.2;
+            n++;
+          } else s += 1;
+        }
+  }
   for (const street of order) {
     const length = street.line.length;
     for (const side of [1, -1]) {
+      let group = character.clustered ? 2 + Math.floor(rand() * 4) : 0;
       let s = street.clear[0];
       let last = '';
       while (s < length) {
@@ -947,19 +1176,26 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
         let placed = false;
         for (const one of choices) {
           const house = one.role === 'house' || one.role === 'works';
-          const gap = house ? 2 + rand() * 4 : 0;
+          const gap = house ? mix(...character.apart, rand()) : 0;
           const box = beside(
             street,
             s + one.w / 2 + gap,
             side,
             one.w,
             one.d,
-            house ? 1.5 + rand() * 2 : 0,
+            house && style === 'eu' ? 1.5 + rand() * 2 : 0,
           );
           if (!box || s + one.w > length + 6) continue;
-          decor(one, box);
+          decor(one, character.clustered && !rural ? askew(box) : box);
+          if (character.clustered && --group <= 0) {
+            group = 2 + Math.floor(rand() * 4);
+            s += 6 + rand() * 9;
+          }
           last = one.id;
-          s += one.w + gap + (one.role === 'row' || one.role === 'corner' ? 0.12 : house ? 2 : 1.2);
+          s +=
+            one.w +
+            gap +
+            (one.role === 'row' || one.role === 'corner' ? 0.12 : house ? character.apart[0] : 1.2);
           placed = true;
           break;
         }
@@ -968,41 +1204,64 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     }
   }
 
-  // Behind the street fronts a block is as full as its streets: small houses, workshops, sheds, gardens.
-  const [yardHouse, workshop, garages, shed, garden, playground] = of([
-    'yard-house',
-    'yard-workshop',
-    'garage-row',
-    'yard-shed',
-    'yard-garden',
-    'playground',
-  ]) as [Building, Building, Building, Building, Building, Building];
+  if (character.clustered)
+    for (let i = 0; i < 420; i++) {
+      const p = at(
+        mix(net.xStops[0]!, net.xStops.at(-1)!, rand()),
+        mix(net.zStops[0]!, net.zStops.at(-1)!, rand()),
+      );
+      const facing = (rand() - 0.5) * 2.4;
+      let left = 2 + Math.floor(rand() * 4);
+      for (let k = 0; k < 9 && left; k++) {
+        const one = pick(rand() < 0.6 ? houses : rows),
+          a = rand() * 6.28,
+          r = k ? 9 + rand() * 6 : 0;
+        const box: Box = {
+          x: p.x + Math.sin(a) * r,
+          z: p.z + Math.cos(a) * r,
+          w: one.w,
+          d: one.d,
+          angle: facing + (rand() - 0.5) * 0.7,
+        };
+        if (!ground.free({ ...box, w: one.w + 0.8, d: one.d + 0.8 })) continue;
+        decor(one, box);
+        left--;
+      }
+    }
+  // One house stands behind the other, with a lane to walk through between them.
+  for (let deep = 1; deep <= character.deep; deep++)
+    for (const street of order) {
+      if (street.kind === 'rural') continue;
+      for (const side of [1, -1])
+        for (let s = street.clear[0]; s < street.line.length; ) {
+          const one = pick(rand() < 0.3 ? houses : rows);
+          const box = [2.3, 3.4, 4.6]
+            .map((lane) => beside(street, s + one.w / 2, side, one.w, one.d, deep * (12 + lane)))
+            .find((b) => b);
+          if (box && s + one.w < street.line.length) {
+            decor(one, box);
+            s += one.w + 0.12;
+          } else s += 1.5;
+        }
+    }
+
+  // Behind the street fronts a block is as full as its streets.
+  const large = of(character.yards.large),
+    small = of(character.yards.small),
+    [shed] = of([style === 'eu' ? 'yard-shed' : `${style}-yard-house`]);
   const core = streets.filter((s) => s.kind !== 'rural');
-  let playgrounds = 0;
+  const met = new Map<Building, number>();
   for (let i = 0; i < 5200; i++) {
     const p = at(
       mix(net.xStops[0]!, net.xStops.at(-1)!, rand()),
       mix(net.zStops[0]!, net.zStops.at(-1)!, rand()),
     );
     // The large ones go first, the small ones find what room is left.
-    const late = i / 5200,
-      roll = rand();
-    const one =
-      late < 0.3
-        ? roll < 0.12 && playgrounds < 4
-          ? playground
-          : roll < 0.45
-            ? garden
-            : roll < 0.75
-              ? workshop
-              : garages
-        : late < 0.75
-          ? roll < 0.8
-            ? yardHouse
-            : garden
-          : shed;
+    const late = i / 5200;
+    const one = late < 0.3 ? pick(large) : late < 0.75 ? pick(small) : shed!;
+    if (one.id === 'playground' && (met.get(one) ?? 0) > 3) continue;
     // Room to walk round it, checked before the streets are searched for the way it should face.
-    const gap = one === shed ? 1.2 : 2.6;
+    const gap = one === shed ? 1.2 : Math.min(2.6, 0.8 + character.apart[0]);
     if (!ground.free({ ...p, w: one.w * 0.8, d: one.d * 0.8, angle: 0 })) continue;
     const near = core
       .map((street) => ({ street, ...street.line.nearest(p) }))
@@ -1010,7 +1269,7 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     const q = near.street.line.sample(near.s);
     const angle = Math.atan2(q.x - p.x, q.z - p.z) + (Math.floor(rand() * 4) * Math.PI) / 2;
     if (!ground.free({ ...p, w: one.w + gap, d: one.d + gap, angle })) continue;
-    if (one === playground) playgrounds++;
+    met.set(one, (met.get(one) ?? 0) + 1);
     decor(one, { ...p, w: one.w, d: one.d, angle });
   }
 
@@ -1034,10 +1293,12 @@ export function townPlan(map: AtlasMap, town: string): TownPlan {
     park,
     lands,
     river,
+    bridges,
     rail,
     core: { w: town1.x - town0.x, d: town1.z - town0.z },
     ground,
     at,
     character,
+    level,
   };
 }

@@ -144,7 +144,8 @@ export class Sculpt {
     for (let i = 0; i < sides; i++) {
       const a = ring(r0, y, i),
         b = ring(r0, y, i + 1);
-      if (r1 > 0) this.face([a, b, ring(r1, y + h, i + 1), ring(r1, y + h, i)], color, paint);
+      if (r0 <= 0) this.face([a, ring(r1, y + h, i + 1), ring(r1, y + h, i)], color, paint);
+      else if (r1 > 0) this.face([a, b, ring(r1, y + h, i + 1), ring(r1, y + h, i)], color, paint);
       else this.face([a, b, [x, y + h, z]], color, paint);
     }
     if (r1 > 0)

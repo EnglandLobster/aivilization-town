@@ -18,7 +18,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import { smoke, snowfall } from './air';
-import type { Building } from './buildings';
+import { meanwhile, type Building } from './buildings';
 import { Crowd, figure } from './crowd';
 import {
   bareTree,
@@ -27,16 +27,21 @@ import {
   furnish,
   garland,
   lampPost,
+  lanternLine,
+  leafy,
   landwork,
   rink,
   spruce,
   type Stand,
 } from './dressing';
-import { Garage, Marks, Troupe, vehicleShape } from './figures';
+import { Afloat } from './afloat';
+import { Garage, Herd, Marks, Troupe, vehicleShape } from './figures';
 import { house, thing, type House } from './assets';
-import { groundwork, riverworks } from './ground';
-import { dress, GroundLight, shared, winterLight } from './light';
-import type { Lot, TownPlan } from './plan';
+import { groundwork, riverworks, stonework, waterBoxes } from './ground';
+import { themes } from './theme';
+import { dress, GroundLight, lay, lies, shared, winterLight } from './light';
+import { waterline, type Lot, type TownPlan } from './plan';
+import { Mirror } from './mirror';
 import { Lens } from './post';
 import { railworks, Train } from './rail';
 import type { Traveller } from './residents';
@@ -58,7 +63,12 @@ type Row = {
   signs: Mesh[];
 };
 /** Metres from the middle of the view within which buildings are drawn in detail. */
-const detailed = 75;
+const detailed = 46;
+const modelOf = async (one: Building, variant: number): Promise<House | undefined> => {
+  const own = await house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : ''));
+  const other = own ? undefined : meanwhile(one);
+  return own ?? (other && modelOf(other, variant));
+};
 /** What is on a lot now: a building, or nothing yet. */
 export type Standing = {
   readonly building: Building | undefined;
@@ -92,9 +102,14 @@ export class Stage {
   private readonly train: Train | undefined;
   private readonly troupe: Troupe;
   private readonly garage: Garage;
+  private readonly herd: Herd;
+  private readonly afloat: Afloat;
   private view: View = { x: 0, z: 0, r: 500, scale: 1 };
   private alive = true;
+  private readonly mirror: Mirror | undefined;
   private readonly snow = snowfall();
+  /** The colour of the steam over hot water. */
+  private readonly steam: Vector3 | undefined;
   private haze: ReturnType<typeof smoke> | undefined;
   private readonly marks: Marks;
   private readonly frame: Mesh;
@@ -135,12 +150,19 @@ export class Stage {
     scene.fog = this.fog;
     scene.add(sun, sun.target, this.sky);
 
+    // Before anything is put anywhere: all of it asks how high the ground lies.
+    lay(plan.level);
+    const theme = themes[plan.character.style];
+    shared.dust.value = theme.dust;
+    shared.wash.value = theme.wash;
+    shared.mist.value = theme.mist;
     const { group, height } = groundwork(plan);
     scene.add(group);
     const works = riverworks(plan);
-    const whole: Stand[] = [{ x: 0, z: 0, angle: 0 }];
+    const whole: Stand[] = [{ x: 0, y: -lies(0, 0), z: 0, angle: 0 }];
     for (const [geometry, cast] of [
       [works, true],
+      [stonework(plan), true],
       [landwork(plan), false],
       [railworks(plan, height), false],
     ] as const)
@@ -148,53 +170,64 @@ export class Stage {
     const dressing = furnish(plan, height, stops);
     this.stand(new Scatter(dressing.bare, [plain(bareTree())]));
     this.stand(new Scatter(dressing.wild, [plain(bareTree())], true, 0));
+    if (theme.lines)
+      this.stand(new Scatter(dressing.lines, [plain(lanternLine(theme.lines))], false));
     for (const [w, list] of dressing.garlands)
-      this.stand(new Scatter(list, [plain(garland(w))], false));
-    // Each third of the firs is a kind of its own and is split again once the real trees are here.
+      this.stand(new Scatter(list, [plain(garland(w, theme.garland, theme.garlandColors))], false));
+    // Each third of the trees is a kind of its own and is split again once the real ones are here.
     dressing.trees.forEach((list, i) => {
-      const kinds = firs[i]!;
-      kinds.forEach(([id, tall], k) => {
+      const { kinds, leafy: round } = theme.trees[i]!;
+      const simple = (far: boolean) => (round ? leafy(i) : spruce(i, far));
+      kinds.forEach(([piece, tall], k) => {
         const mine = list.filter((_, n) => n % kinds.length === k);
         const layer = this.stand(
-          new Scatter(mine, [{ ...plain(spruce(i)), from: 1.9 }, plain(spruce(i, true))]),
+          new Scatter(mine, [{ ...plain(simple(false)), from: 1.9 }, plain(simple(true))]),
         );
-        void thing('nature', id, false).then((pair) => {
+        void thing(piece, false).then((pair) => {
           if (!pair || !this.alive) return;
           // Stands are given by height, delivered trees have their own.
           resize(pair.near, 1 / tall);
           layer.dress([
             { ...plain(pair.near), from: 8 },
-            { ...plain(spruce(i)), from: 1.9 },
-            plain(spruce(i, true)),
+            ...(round ? [{ ...plain(resized(pair.far, 1 / tall)), from: 3 }] : []),
+            { ...plain(simple(false)), from: 1.9 },
+            plain(simple(true)),
           ]);
           this.shadowAt.x = 1e9;
         });
       });
     });
-    for (const [id, list] of dressing.wilds) {
-      const layer = this.stand(new Scatter(list, [], false));
-      void thing('nature', id, false).then((pair) => {
+    const pieces = (
+      list: readonly Stand[],
+      piece: string,
+      near: number,
+      far: number,
+      cast: boolean,
+    ) => {
+      const name = piece.slice(piece.indexOf('/') + 1);
+      const simple = simpler[name]?.();
+      const layer = this.stand(new Scatter(list, simple ? [plain(simple)] : [], cast));
+      void thing(piece, name === 'boat').then((pair) => {
         if (!pair || !this.alive) return;
+        const last = simpler[name]?.();
         layer.dress([
-          { ...plain(pair.near), from: 11 },
-          { ...plain(pair.far), from: 5 },
-        ]);
-      });
-    }
-    for (const [id, list] of dressing.things) {
-      const simple = simpler[id]?.();
-      const layer = this.stand(new Scatter(list, simple ? [plain(simple)] : [], !small.has(id)));
-      void thing('street-props', id, id === 'boat').then((pair) => {
-        if (!pair || !this.alive) return;
-        const far = simpler[id]?.();
-        layer.dress([
-          { ...plain(pair.near), from: grand.test(id) ? 4 : 13 },
-          { ...plain(pair.far), from: far ? 3.2 : 0 },
-          ...(far ? [plain(far)] : []),
+          { ...plain(pair.near), from: near },
+          { ...plain(pair.far), from: last ? 3.2 : far },
+          ...(last ? [plain(last)] : []),
         ]);
         this.shadowAt.x = 1e9;
       });
-    }
+    };
+    for (const [piece, list] of dressing.wilds) pieces(list, piece, 11, 5, false);
+    if (theme.waterside) pieces(dressing.waterside, theme.waterside, 8, 0, true);
+    for (const [piece, list] of dressing.things)
+      pieces(
+        list,
+        piece,
+        grand.test(piece) ? 4 : 13,
+        0,
+        !small.has(piece.slice(piece.indexOf('/') + 1)),
+      );
     (['car', 'wagon', 'van'] as const).forEach((family, k) => {
       const ids = {
         car: ['car-sedan', 'car-hatch', 'car-coupe'],
@@ -204,7 +237,7 @@ export class Stage {
       ids.forEach((id, i) => {
         const list = dressing.parked[k]!.filter((_, n) => n % ids.length === i);
         const layer = this.stand(new Scatter(list, [plain(vehicleShape(family))], false, 0));
-        void thing('vehicles', id).then((pair) => {
+        void thing('vehicles/' + id).then((pair) => {
           if (pair && this.alive) layer.dress([{ ...plain(pair.near), from: 10 }, plain(pair.far)]);
         });
       });
@@ -212,14 +245,37 @@ export class Stage {
     this.ground = new GroundLight({ x: plan.core.w / 2 + 130, z: plan.core.d / 2 + 160 });
     this.ground.light(this.renderer, dressing.spill);
     this.ground.shadow(this.renderer, plan.lots);
+    this.ground.carve(this.renderer, waterBoxes(plan));
 
+    if (dressing.steam.length) {
+      const steam = smoke(dressing.steam, 0.75);
+      this.steam = steam.uniforms.tone.value;
+      scene.add(steam.mesh);
+    }
     this.train = plan.rail && new Train(plan.rail, height);
     if (this.train) scene.add(this.train.pools.group);
-    this.troupe = new Troupe(() => this.alive);
-    this.garage = new Garage(() => this.alive);
+    this.troupe = new Troupe(theme.people, () => this.alive);
+    this.garage = new Garage(theme.garage, () => this.alive);
+    this.herd = new Herd(() => this.alive);
+    this.afloat = new Afloat(plan, theme.afloat, theme.boats, () => this.alive);
     this.traffic = new Traffic(plan, this.garage);
     this.crowd = new Crowd(plan);
+    this.crowd.settle(theme.animals);
+    scene.add(this.herd.group, this.afloat.pools.group);
     scene.add(this.troupe.group, this.garage.group, this.snow.points);
+    // On a slope there is no one height of water to mirror things at.
+    this.water = [
+      ...(plan.river?.line.points ?? []),
+      ...plan.streets.filter((x) => x.kind === 'canal').flatMap((x) => x.line.points),
+    ];
+    if (!plan.character.climb && plan.river)
+      this.mirror = new Mirror(waterline, [
+        group,
+        this.snow.points,
+        this.troupe.group,
+        this.garage.group,
+        this.herd.group,
+      ]);
     const mark = new Sculpt();
     mark.lathe('#fff', 0, 2.75, 0, 0, 0.34, 0.5, 6, { tint: true, glow: 1 });
     mark.lathe('#fff', 0, 3.25, 0, 0.34, 0, 0.36, 6, { tint: true, glow: 1 });
@@ -279,7 +335,7 @@ export class Stage {
     this.houses = [...groups.values()].map(({ one, variant, lots }) => {
       const made = one
         ? standIn(one, variant)
-        : { geometry: emptyLot(lots[0]!.w, lots[0]!.d), height: 1.5 };
+        : { geometry: emptyLot(lots[0]!.w, lots[0]!.d, this.plan.character.style), height: 1.5 };
       const scatter = new Scatter(
         lots.map((lot) => on(lot, one)),
         [plain(made.geometry)],
@@ -290,22 +346,20 @@ export class Stage {
         if (one && made.height < 26 && seed(lot.id) % 4 === 0)
           stacks.push({
             x: lot.x + lot.w * 0.3 * Math.cos(lot.angle),
-            y: made.height,
+            y: lot.base + made.height,
             z: lot.z - lot.w * 0.3 * Math.sin(lot.angle),
             size: one.w > 24 ? 1.5 : 0.8,
           });
       }
       const row: Row = { scatter, lots, model: undefined, level: 0, signs: [] };
       if (one)
-        void house(one.id + (one.variants > 1 ? `-v${(variant % one.variants) + 1}` : '')).then(
-          (model) => {
-            if (!model || !this.houses.includes(row)) return;
-            row.model = model;
-            for (const lot of lots) this.heights.set(lot.id, model.height);
-            scatter.dress([{ parts: model.low() }]);
-            this.shadowAt.x = 1e9;
-          },
-        );
+        void modelOf(one, variant).then((model) => {
+          if (!model || !this.houses.includes(row)) return;
+          row.model = model;
+          for (const lot of lots) this.heights.set(lot.id, model.height);
+          scatter.dress([{ parts: model.low() }]);
+          this.shadowAt.x = 1e9;
+        });
       return row;
     });
     if (this.haze) {
@@ -327,7 +381,7 @@ export class Stage {
       ...(near.length
         ? [{ parts: near, from: row.lots.length > 2 ? 8.5 : 5, within: detailed }]
         : []),
-      { parts: mid, from: 2.9, within: 125 },
+      { parts: mid, from: 2.9, within: 105 },
       { parts: model!.low() },
     ]);
     this.shadowAt.x = 1e9;
@@ -369,7 +423,7 @@ export class Stage {
   outline(lot: Lot | undefined) {
     this.frame.visible = !!lot;
     if (!lot) return;
-    this.frame.position.set(lot.x, 0.12, lot.z);
+    this.frame.position.set(lot.x, lot.base + 0.12, lot.z);
     this.frame.rotation.y = lot.angle;
     this.frame.scale.set((lot.w / 2 + 0.9) * Math.SQRT2, 1, (lot.d / 2 + 0.9) * Math.SQRT2);
   }
@@ -380,6 +434,7 @@ export class Stage {
     const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
     this.renderer.setSize(w, h, false);
     this.lens.resize(w, h);
+    this.mirror?.resize(w, h);
     this.snow.uniforms.pixel.value = ratio * this.quality;
   }
   /** Metres from the eye at which this much ground fills the view. */
@@ -395,10 +450,10 @@ export class Stage {
     camera.far = this.distance * 3 + 1800;
     camera.position.set(
       this.centre.x + Math.sin(this.yaw) * reach,
-      Math.sin(pitch) * this.distance,
+      lies(this.centre.x, this.centre.z) + Math.sin(pitch) * this.distance,
       this.centre.z + Math.cos(this.yaw) * reach,
     );
-    camera.lookAt(this.centre.x, 0, this.centre.z);
+    camera.lookAt(this.centre.x, lies(this.centre.x, this.centre.z), this.centre.z);
     camera.setViewOffset(
       this.width,
       this.height,
@@ -427,7 +482,7 @@ export class Stage {
   }
   private readonly spot = new Vector3();
   project(p: P, y: number) {
-    const v = this.spot.set(p.x, y, p.z).project(this.camera);
+    const v = this.spot.set(p.x, y + lies(p.x, p.z), p.z).project(this.camera);
     return { x: ((1 + v.x) * this.width) / 2, y: ((1 - v.y) * this.height) / 2 };
   }
   /** Where the ground is under a point of the screen. */
@@ -437,13 +492,16 @@ export class Stage {
       .set((x / this.width) * 2 - 1, 1 - (y / this.height) * 2, 0.5)
       .unproject(this.camera)
       .sub(eye);
-    const t = -eye.y / v.y;
+    // The slope is gentle against the view, so a few looks at the height below settle it.
+    let t = (lies(this.centre.x, this.centre.z) - eye.y) / v.y;
+    for (let i = 0; i < 6; i++) t = (lies(eye.x + v.x * t, eye.z + v.z * t) - eye.y) / v.y;
     return { x: eye.x + v.x * t, z: eye.z + v.z * t };
   }
   /** The lot whose building is under a point of the screen. */
   hit(x: number, y: number): Lot | undefined {
     const eye = this.camera.position,
       floor = this.floor(x, y);
+    const below = lies(floor.x, floor.z);
     let found: Lot | undefined,
       near = Infinity;
     for (const lot of this.plan.lots) {
@@ -451,7 +509,11 @@ export class Stage {
         b = local(lot, floor),
         h = Math.max(1.5, (this.heights.get(lot.id) ?? 0) * 0.82);
       // Slab test along the ray from the eye (0) to the ground (1).
-      let [t0, t1] = [Math.max(0, 1 - h / eye.y), 1];
+      const drop = eye.y - below;
+      let [t0, t1] = [
+        Math.max(0, (eye.y - lot.base - h) / drop),
+        Math.max(1, (eye.y - lot.base) / drop),
+      ];
       for (const [from, to, half] of [
         [a.x, b.x, lot.w / 2],
         [a.z, b.z, lot.d / 2],
@@ -497,6 +559,7 @@ export class Stage {
     look.blur.value = 0.85 * smooth(420, 110, this.distance);
     this.snow.uniforms.dim.value = 0.5 + day * 0.5;
     this.haze?.uniforms.tone.value.set(0.2 + day * 0.55, 0.23 + day * 0.55, 0.36 + day * 0.5);
+    this.steam?.set(0.5 + day * 0.45, 0.52 + day * 0.43, 0.62 + day * 0.35);
     // Low in the south-west by day, high in the north-west by night.
     const at = this.spot
       .set(-0.75 + dusk * -0.2, 0.62 + 0.35 * (1 - day), 0.55 - 0.9 * (1 - day))
@@ -511,7 +574,11 @@ export class Stage {
     ) {
       Object.assign(shadowAt, { x: this.centre.x, z: this.centre.z, r });
       shadowAt.sun.copy(at);
-      this.sun.target.position.set(this.centre.x, 0, this.centre.z);
+      this.sun.target.position.set(
+        this.centre.x,
+        lies(this.centre.x, this.centre.z),
+        this.centre.z,
+      );
       this.sun.position.copy(this.sun.target.position).addScaledVector(at, 700);
       Object.assign(this.sun.shadow.camera, {
         left: -r,
@@ -569,7 +636,7 @@ export class Stage {
         board.visible = view.scale >= 6 && Math.hypot(lot.x - view.x, lot.z - view.z) < detailed;
       });
     }
-    for (const pools of [troupe, garage, marks]) pools.begin();
+    for (const pools of [troupe, garage, marks, this.herd]) pools.begin();
     const buses = new Set<string>();
     // The mark over a resident keeps its size on the screen from far away.
     const size = Math.max(1, 5.5 / this.scale),
@@ -611,11 +678,29 @@ export class Stage {
     this.train?.draw(view, shared.lamps.value);
     this.traffic.draw(view, shared.lamps.value);
     if (this.scale > 1.1) this.crowd.draw(troupe, view);
-    for (const pools of [troupe, garage, marks]) pools.end();
-    this.snow.uniforms.centre.value.set(this.centre.x, 0, this.centre.z);
+    if (this.scale > 5) this.crowd.drawBeasts(this.herd, view, step);
+    this.afloat.draw(view, step, shared.time.value);
+    for (const pools of [troupe, garage, marks, this.herd]) pools.end();
+    this.snow.uniforms.centre.value.set(
+      this.centre.x,
+      lies(this.centre.x, this.centre.z),
+      this.centre.z,
+    );
     this.snow.uniforms.size.value = Math.min(260, this.distance * 0.75);
     this.lens.look.time.value = shared.time.value % 10;
+    // Reflections show once the view has come down to the streets.
+    shared.mirrored.value = this.mirror ? smooth(5, 6.5, this.scale) : 0;
+    if (this.mirror && shared.mirrored.value > 0 && this.drawn++ % 3 === 0 && this.waterInView())
+      this.mirror.render(this.renderer, this.scene, this.camera);
     this.lens.render(this.scene, this.camera);
+  }
+  private drawn = 0;
+  private readonly water: P[];
+  private waterInView() {
+    return this.water.some((p) => {
+      const { x, y } = this.project(p, waterline);
+      return x > -60 && x < this.width + 60 && y > -60 && y < this.height + 60;
+    });
   }
   /** On a machine that cannot keep up, fewer pixels before fewer frames. */
   private adapt(dt: number) {
@@ -654,7 +739,11 @@ export class Stage {
       if (o instanceof Mesh) (o.geometry as { dispose(): void }).dispose();
     });
     this.alive = false;
-    for (const pools of [this.troupe, this.garage, this.marks]) pools.dispose();
+    lay(undefined);
+    shared.dust.value = shared.wash.value = shared.mirrored.value = 0;
+    this.mirror?.dispose();
+    for (const pools of [this.troupe, this.garage, this.marks, this.herd, this.afloat.pools])
+      pools.dispose();
     this.train?.dispose();
     this.ground.dispose();
     this.lens.dispose();
@@ -664,21 +753,10 @@ export class Stage {
 }
 const widest = 430;
 const tone = new Color();
-/** The firs of the nature pack with their height in metres. */
-const firs = [
-  [
-    ['pine_spruce_tall', 12.2],
-    ['pine_young', 3.9],
-  ],
-  [
-    ['pine_spruce_pyramid', 9.2],
-    ['pine_scots', 11.1],
-  ],
-  [
-    ['pine_fir_wide', 7.6],
-    ['pine_snow_bend', 8.6],
-  ],
-] as const;
+const resized = (geometry: BufferGeometry, k: number) => {
+  resize(geometry, k);
+  return geometry;
+};
 /** The same shape at another scale, leaving what others share of it alone. */
 function resize(geometry: BufferGeometry, k: number) {
   geometry.setAttribute('position', geometry.getAttribute('position').clone());
@@ -697,7 +775,8 @@ const simpler: Record<string, () => BufferGeometry> = {
   ice_rink: rink,
 };
 /** Large enough to be seen in detail from high up. */
-const grand = /tree|carousel|fountain|market|rink|statue/u;
+const grand =
+  /tree|carousel|fountain|market|rink|statue|stall|bridge|lantern_|torii|kamakura|bath|dance/u;
 const small = new Set([
   'lamp_classic',
   'lamp_double',
@@ -714,6 +793,7 @@ const small = new Set([
 const on = (lot: Lot, one: Building | undefined): Stand => ({
   x: lot.x,
   z: lot.z,
+  y: lot.base - lies(lot.x, lot.z),
   angle: lot.angle,
   // A model made for a wider lot is drawn to fit the one it stands on.
   size: one ? Math.min(1, lot.w / one.w, lot.d / one.d) : 1,

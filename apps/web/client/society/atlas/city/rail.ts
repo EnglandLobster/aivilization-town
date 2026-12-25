@@ -1,5 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { Rolling } from './figures';
+import { lies } from './light';
 import type { TownPlan } from './plan';
 import { Sculpt } from './sculpt';
 import type { Line, P } from './shape';
@@ -17,7 +18,7 @@ export function railworks(
   const lay = (from: number, to: number, step: number, put: (l: number) => void) => {
     for (let t = from; t < to; t += step) {
       const p = line.sample(t + step / 2);
-      s.at(p.x, height(p.x, p.z), p.z, Math.atan2(p.tx, p.tz));
+      s.at(p.x, height(p.x, p.z) + lies(p.x, p.z), p.z, Math.atan2(p.tx, p.tz));
       put(step + 0.05);
     }
   };

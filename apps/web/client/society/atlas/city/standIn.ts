@@ -1,6 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Building } from './buildings';
+import type { Building, Style as Manner } from './buildings';
 import { Sculpt } from './sculpt';
 import { stream } from './shape';
 
@@ -28,7 +28,7 @@ const stones = ['#b9b0a2', '#a7a5a3', '#c6bca8'];
 const roofs = ['#7d4338', '#6d3a30', '#4d5560', '#5b4a44', '#84503f', '#3f4b57', '#59606a'];
 const cloths = ['#b3262e', '#1f6b4a', '#24507e', '#c98a1b', '#7a2d55'];
 
-type Style = {
+type Shape = {
   w: number;
   d: number;
   floors: number;
@@ -68,7 +68,7 @@ function bulbs(s: Sculpt, w: number, y: number, z: number, n: number) {
 function facade(
   s: Sculpt,
   width: number,
-  style: Style,
+  style: Shape,
   from: number,
   rand: () => number,
   front: boolean,
@@ -103,7 +103,7 @@ function facade(
     } else s.box('#ddd4c2', 0, f * high - 0.08, 0.05, width, 0.16, 0.14);
   }
 }
-function ground(s: Sculpt, style: Style, rand: () => number) {
+function ground(s: Sculpt, style: Shape, rand: () => number) {
   const { w } = style;
   if (style.shop) {
     s.box('#33261f', 0, 0, 0.04, w - 0.3, 2.75, 0.14);
@@ -164,7 +164,7 @@ function chimney(s: Sculpt, x: number, y: number, z: number, h = 1.7) {
   s.box(snow, x, y + h, z, 0.95, 0.16, 0.85);
   s.lathe('#b86a4b', x, y + h, z, 0.16, 0.14, 0.45, 6);
 }
-function roof(s: Sculpt, style: Style, rand: () => number) {
+function roof(s: Sculpt, style: Shape, rand: () => number) {
   const { w, d } = style,
     y = style.floors * (style.high ?? 3);
   s.at();
@@ -343,7 +343,7 @@ function roof(s: Sculpt, style: Style, rand: () => number) {
   chimney(s, w * 0.3, y + h * 0.55, turned ? -d * 0.2 : -d * 0.12, h * 0.6 + 0.7);
 }
 
-function house(s: Sculpt, style: Style, rand: () => number) {
+function house(s: Sculpt, style: Shape, rand: () => number) {
   const { w, d, floors } = style,
     h = floors * (style.high ?? 3);
   s.box('#8f8a82', 0, 0, 0, w + 0.1, 0.45, d + 0.1);
@@ -455,8 +455,71 @@ export function festiveTree(): BufferGeometry {
   return s.build();
 }
 /** Land with nothing on it yet: a fence, snow and a board. */
-export function emptyLot(w: number, d: number): BufferGeometry {
+export function emptyLot(w: number, d: number, style: Manner): BufferGeometry {
   const s = new Sculpt();
+  if (style !== 'eu') {
+    if (style === 'jp') {
+      // A garden asleep: clipped pines, stones and a lantern under round caps of snow.
+      s.lathe(snow, 0, 0, 0, Math.min(w, d) * 0.5, Math.min(w, d) * 0.36, 0.45, 14);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4,
+          r = 1.2 + Math.sqrt(i) * 1.35,
+          [x, z] = [Math.sin(a) * r, Math.cos(a) * r * 0.8];
+        if (i % 3 === 0) pine(s, x, z, 2.6 + (i % 4) * 0.8);
+        else {
+          const k = 0.5 + (i % 4) * 0.22;
+          s.lathe('#4d5257', x, 0.2, z, k, k * 0.7, k * 0.9, 7);
+          s.lathe(snow, x, 0.2 + k * 0.8, z, k * 0.85, k * 0.3, k * 0.45, 9);
+        }
+      }
+      s.lathe('#6d7174', 1.6, 0.3, 2.8, 0.2, 0.16, 1.1, 6);
+      s.lathe('#ffd894', 1.6, 1.4, 2.8, 0.24, 0.24, 0.32, 6, { glow: 1 });
+      s.lathe(snow, 1.6, 1.72, 2.8, 0.5, 0.12, 0.34, 8);
+      return s.build();
+    }
+    // A walled yard: grain and washing dry here, or the snow lies deep.
+    const [wall, cap] = style === 'cn' ? ['#e4e1da', '#33373c'] : ['#6d5140', '#f2f6fc'];
+    s.box(
+      style === 'cn' ? '#8c9091' : snow,
+      0,
+      0,
+      0,
+      w - 0.4,
+      style === 'cn' ? 0.06 : 0.35,
+      d - 0.4,
+    );
+    const side = (x: number, z: number, lw: number, ld: number) => {
+      s.box(wall!, x, 0, z, lw, 1.5, ld);
+      s.box(cap!, x, 1.5, z, lw + 0.2, 0.2, ld + 0.2);
+    };
+    side(0, -d / 2 + 0.2, w - 0.2, 0.26);
+    for (const k of [-1, 1]) {
+      side(k * (w / 2 - 0.2), 0, 0.26, d - 0.3);
+      side(k * (w / 4 + 0.7), d / 2 - 0.2, w / 2 - 1.8, 0.26);
+    }
+    if (style === 'cn') {
+      for (let i = 0; i < 6; i++) {
+        const [x, z] = [((i % 3) - 1) * 3.2, i < 3 ? 1.6 : -1.4];
+        s.lathe(['#a98a5c', '#8a5a40', '#b9a27a'][i % 3]!, x, 0.35, z, 0.75, 0.7, 0.08, 12);
+        s.lathe('#7c5230', x, 0, z, 0.1, 0.1, 0.35, 5);
+      }
+      for (const x of [-w * 0.3, w * 0.3]) s.lathe('#8a7a52', x, 0, -d * 0.36, 0.05, 0.04, 2.6, 5);
+      s.box('#8a7a52', 0, 2.5, -d * 0.36, w * 0.6, 0.06, 0.06);
+      ['#24507e', '#e4e1da', '#a33b22', '#35526b'].forEach((color, i) =>
+        s.box(color, (i - 1.5) * w * 0.14, 1.3, -d * 0.36, w * 0.11, 1.2, 0.04),
+      );
+      for (const x of [-1, 1]) s.lathe('#5b3f30', x * w * 0.38, 0, d * 0.3, 0.42, 0.34, 0.9, 9);
+    }
+    return s.build();
+  }
+  // Till then it is a kitchen garden under the snow.
+  s.box(snow, 0, 0, 0, w - 0.3, 0.05, d - 0.3);
+  const rows = Math.floor((d - 3) / 1.5);
+  for (let i = 0; i < rows; i++) {
+    const z = -d / 2 + 1.6 + i * 1.5;
+    s.box('#6a5545', -0.6, 0.05, z, w - 4, 0.16, 0.8);
+    s.box(i % 2 ? '#4f6b3f' : '#dfe8f2', -0.6, 0.21, z, w - 4.4, 0.1, 0.42);
+  }
   fence(s, w, d);
   s.box('#6b4a36', w * 0.28, 0, d / 2 - 1.2, 0.12, 1.9, 0.12);
   s.box('#d9c9a4', w * 0.28, 1.2, d / 2 - 1.1, 1.5, 0.8, 0.08);
@@ -492,10 +555,25 @@ export function standIn(
   const rand = stream(one.id + '/' + variant);
   const s = new Sculpt();
   const any = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
-  const { id, floors } = one,
+  const abroad = /^(cn|jp)-/u.exec(one.id)?.[1];
+  const { floors } = one,
+    id = one.id.replace(/^(?:cn|jp)-/u, ''),
     w = one.w - 0.1,
     d = one.d - 0.1;
-  const plain: Style = { w, d: d - 2.7, floors, wall: any(walls), roof: any(roofs), kind: 'gable' };
+  const plain: Shape = {
+    w,
+    d: d - 2.7,
+    floors,
+    wall: any(
+      abroad === 'cn'
+        ? ['#e8e6e0', '#dedcd6']
+        : abroad === 'jp'
+          ? ['#5b4334', '#e3dccb', '#6d5140']
+          : walls,
+    ),
+    roof: any(abroad ? ['#2f3338', '#3a3f44'] : roofs),
+    kind: 'gable',
+  };
   const back = () => s.at();
   const signs = signed[id];
   if (id === 'yard-garden' || id === 'playground') {
@@ -604,7 +682,7 @@ export function standIn(
       'transport',
     ].includes(id)
   ) {
-    const body: Style = {
+    const body: Shape = {
       ...plain,
       w: w * 0.74,
       d: d * 0.7,
@@ -809,13 +887,13 @@ export function standIn(
           h = f * 3;
         const px = x + t * Math.cos(yaw),
           pz = z - t * Math.sin(yaw);
-        const style: Style = {
+        const style: Shape = {
           ...plain,
           w: l / parts - 0.05,
           d: deep,
           floors: f,
           wall,
-          roof: any(roofs),
+          roof: any(abroad ? ['#2f3338', '#3a3f44'] : roofs),
         };
         s.at(px, 0, pz, yaw);
         s.box(wall, 0, 0, 0, style.w, h, deep);
@@ -855,8 +933,14 @@ export function standIn(
             ? any(['#8d98a3', '#a7a5a3', '#b5a48e'])
             : one.role === 'landmark' || id === 'bank' || id === 'town-hall' || id === 'office-a'
               ? any(stones)
-              : any(walls);
-    const kind: Style['kind'] =
+              : any(
+                  abroad === 'cn'
+                    ? ['#e8e6e0', '#dedcd6']
+                    : abroad === 'jp'
+                      ? ['#5b4334', '#e3dccb', '#6d5140']
+                      : walls,
+                );
+    const kind: Shape['kind'] =
       id === 'row-b'
         ? 'stepped'
         : id === 'office-b' ||
@@ -872,13 +956,13 @@ export function standIn(
               : 'gable';
     const yard = one.role === 'house',
       small = one.role === 'yard';
-    const style: Style = {
+    const style: Shape = {
       w: yard ? w - 2.4 : w - (row ? 0 : 0.5),
       high: id === 'yard-shed' ? 2.4 : 3,
       d: d - (yard ? 3.6 : small ? 1 : 2.7),
       floors,
       wall,
-      roof: any(roofs),
+      roof: any(abroad ? ['#2f3338', '#3a3f44'] : roofs),
       kind,
       sides: !row,
       timbered:

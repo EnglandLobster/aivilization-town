@@ -34,6 +34,7 @@ import { Gazette, type Edition } from './Gazette';
 import { chronicle, growth } from './chronicle';
 import { winterScene, type Scenery } from './scene';
 import { winterLight } from './city/light';
+import { styleOf } from './city/plan';
 import { StreetNotes } from './StreetNotes';
 import { playbackDuration, playbackTime } from './playback';
 import { readAtlas, readLot, readSteps } from './source';
@@ -420,7 +421,10 @@ export default function AtlasApp({ member }: { member: Member }) {
     play(!playing);
   };
   return (
-    <main className={commit !== null && data.commit > commit ? 'atlas at-rewinding' : 'atlas'}>
+    <main
+      className={commit !== null && data.commit > commit ? 'atlas at-rewinding' : 'atlas'}
+      data-style={styleOf(member.town.id)}
+    >
       <canvas
         ref={canvas}
         className="at-scene"

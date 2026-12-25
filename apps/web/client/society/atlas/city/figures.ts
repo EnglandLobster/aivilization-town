@@ -9,7 +9,8 @@ import {
   type Material,
 } from 'three';
 import { actors, frames, thing } from './assets';
-import { dress } from './light';
+import { dress, lies } from './light';
+import { grade } from './stock';
 import { Sculpt } from './sculpt';
 
 const snow = '#eef3fb';
@@ -201,6 +202,8 @@ const marking = dress(
   new MeshLambertMaterial({ depthTest: false, transparent: true, fog: false }),
   {
     painted: true,
+    // It has a light of its own, by day as well.
+    color: 'totalEmissiveRadiance += vPaint.rgb * (0.7 + 0.5 * lamps); diffuseColor.rgb *= 0.25;',
   },
 );
 /** Delivered people carry their own bones; every pose of every frame lies ready in a texture. */
@@ -232,6 +235,8 @@ class Movers {
     geometry: BufferGeometry,
     material: Material,
     readonly most: number,
+    /** Follows the slope it stands on. */
+    private readonly leans: boolean,
   ) {
     this.mesh = new InstancedMesh(geometry, material, most);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -256,7 +261,11 @@ class Movers {
       c = Math.cos(at.angle) * size,
       s = Math.sin(at.angle) * size;
     const m = this.mesh.instanceMatrix.array as Float32Array;
-    m.set([c, 0, -s, 0, 0, size, 0, 0, s, 0, c, 0, at.x, at.y ?? 0.02, at.z, 1], i * 16);
+    const lean = this.leans ? grade(at.x, at.z, at.angle) * size : 0;
+    m.set(
+      [c, 0, -s, 0, 0, size, 0, 0, s, lean, c, 0, at.x, (at.y ?? 0.02) + lies(at.x, at.z), at.z, 1],
+      i * 16,
+    );
     (this.dye.array as Float32Array).set([at.dye[0]!, at.dye[1]!, at.dye[2]!, at.on ?? 1], i * 4);
     (this.gait.array as Float32Array).set([at.walked ?? 0, at.walks ? 1 : 0], i * 2);
   }
@@ -295,6 +304,7 @@ export type Pose = {
 /** Everything that moves, by kind; each kind has a shape for near and one for far. */
 class Pools {
   readonly group = new Group();
+  /** Some are still on their way, so there may be gaps. */
   protected readonly kinds: { near: Movers; far: Movers }[] = [];
   constructor(private readonly most: number) {}
   protected set(i: number, near: Movers, far: Movers) {
@@ -304,39 +314,39 @@ class Pools {
     this.group.add(near.mesh, far.mesh);
   }
   protected pool(geometry: BufferGeometry, material: Material) {
-    return new Movers(geometry, material, this.most);
+    return new Movers(geometry, material, this.most, material === vehicle);
   }
   get count() {
     return this.kinds.length;
   }
   begin() {
-    for (const { near, far } of this.kinds) {
+    this.kinds.forEach(({ near, far }) => {
       near.begin();
       far.begin();
-    }
+    });
   }
   add(kind: number, close: boolean, at: Pose) {
-    const pools = this.kinds[kind % this.kinds.length]!;
-    (close ? pools.near : pools.far).add(at);
+    const pools = this.kinds[kind % this.kinds.length];
+    if (pools) (close ? pools.near : pools.far).add(at);
   }
   end() {
-    for (const { near, far } of this.kinds) {
+    this.kinds.forEach(({ near, far }) => {
       near.end();
       if (far !== near) far.end();
-    }
+    });
   }
   dispose() {
-    for (const { near, far } of this.kinds) for (const pool of new Set([near, far])) pool.dispose();
+    this.kinds.forEach(({ near, far }) => new Set([near, far]).forEach((pool) => pool.dispose()));
   }
 }
 export class Troupe extends Pools {
-  constructor(alive: () => boolean) {
+  constructor(packs: readonly string[], alive: () => boolean) {
     super(620);
     for (let kind = 0; kind < 3; kind++) {
       const pool = this.pool(person(kind), walking);
       this.set(kind, pool, pool);
     }
-    void actors().then((cast) => {
+    void actors(packs).then((cast) => {
       if (!alive()) return;
       cast.forEach((one, i) =>
         this.set(
@@ -348,30 +358,67 @@ export class Troupe extends Pools {
     });
   }
 }
-/** Which delivered vehicles make up a family, the common ones more than once. */
-const garage: Record<Vehicle, readonly string[]> = {
-  car: ['car-sedan', 'car-hatch', 'car-coupe', 'taxi', 'car-vintage', 'police-car'],
-  wagon: ['car-wagon', 'car-suv'],
-  van: ['van', 'ambulance'],
-  truck: ['box-truck', 'flatbed-truck'],
-  bus: ['bus'],
-  bike: ['bicycle-rider', 'cargo-trike'],
-};
-const rare = new Set(['taxi', 'car-vintage', 'police-car', 'ambulance', 'cargo-trike']);
-const own = new Set(['taxi', 'police-car', 'ambulance']);
+/** Animals by their name in the pack; nothing is drawn of them before they are delivered. */
+export class Herd extends Pools {
+  private readonly names = new Map<string, number>();
+  constructor(alive: () => boolean) {
+    super(90);
+    void actors(['animals']).then((cast) => {
+      if (!alive()) return;
+      cast.forEach((one, i) => {
+        this.names.set(one.id, i);
+        this.set(
+          i,
+          this.pool(one.near, acting(one.nearPose, one.stride)),
+          this.pool(one.far, acting(one.farPose, one.stride)),
+        );
+      });
+    });
+  }
+  put(name: string, close: boolean, at: Pose) {
+    const kind = this.names.get(name);
+    if (kind !== undefined) this.add(kind, close, at);
+  }
+}
+/** Boats by their piece in the packs; the water is empty before they are delivered. */
+export class Fleet extends Pools {
+  private readonly there = new Set<number>();
+  constructor(pieces: readonly string[], alive: () => boolean) {
+    super(90);
+    pieces.forEach((piece, kind) => {
+      void thing(piece).then((pair) => {
+        if (!pair || !alive()) return;
+        this.set(kind, this.pool(pair.near, vehicle), this.pool(pair.far, vehicle));
+        this.there.add(kind);
+      });
+    });
+  }
+  override add(kind: number, close: boolean, at: Pose) {
+    if (this.there.has(kind)) super.add(kind, close, at);
+  }
+}
+/** Which vehicles a town drives: the usual ones of a family, and those met now and then. */
+export type Fleetlist = Record<
+  Vehicle,
+  { readonly common: readonly string[]; readonly rare: readonly string[] }
+>;
+/** These come in their own colours. */
+const liveried =
+  /taxi|police|ambulance|double-decker|fire-truck|school-bus|garbage|snowplow|cement|fuel/u;
 export class Garage extends Pools {
   private readonly first = new Map<Vehicle, { common: number[]; rare: number[] }>();
-  constructor(alive: () => boolean) {
+  constructor(garage: Fleetlist, alive: () => boolean) {
     super(260);
     let i = 0;
     for (const family of Object.keys(garage) as Vehicle[]) {
       const at = { common: [] as number[], rare: [] as number[] };
-      for (const id of garage[family]) {
+      const { common, rare } = garage[family];
+      for (const piece of [...common, ...rare]) {
         const kind = i++;
-        at[rare.has(id) ? 'rare' : 'common'].push(kind);
+        at[common.includes(piece) ? 'common' : 'rare'].push(kind);
         const pool = this.pool(vehicleShape(family), vehicle);
         this.set(kind, pool, pool);
-        void thing('vehicles', id, !own.has(id)).then((pair) => {
+        void thing(piece, !liveried.test(piece)).then((pair) => {
           if (pair && alive())
             this.set(kind, this.pool(pair.near, vehicle), this.pool(pair.far, vehicle));
         });
@@ -402,7 +449,7 @@ export class Rolling extends Pools {
     (['loco', 'coach'] as const).forEach((id, kind) => {
       const pool = this.pool(rollingStock(id), vehicle);
       this.set(kind, pool, pool);
-      void thing('train', id).then((pair) => {
+      void thing('train/' + id).then((pair) => {
         if (pair && alive())
           this.set(kind, this.pool(pair.near, vehicle), this.pool(pair.far, vehicle));
       });

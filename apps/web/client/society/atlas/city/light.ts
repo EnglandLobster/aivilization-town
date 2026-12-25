@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   DataTexture,
+  DataUtils,
   HalfFloatType,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -10,6 +11,7 @@ import {
   MultiplyBlending,
   OrthographicCamera,
   PlaneGeometry,
+  RedFormat,
   Scene,
   ShaderMaterial,
   Vector4,
@@ -19,6 +21,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import type { Level } from './plan';
 import type { Box, P } from './shape';
 
 /**
@@ -32,7 +35,38 @@ export const shared = {
   spillMap: { value: null as Texture | null },
   shadeMap: { value: null as Texture | null },
   area: { value: new Vector4(-1, -1, 1, 1) },
+  levelMap: { value: null as Texture | null },
+  /** Thin snow that lies on roofs and lets their tiles show, 0 where models bring their own. */
+  dust: { value: 0 },
+  /** Lime-washed walls and dark tiles, 0 or 1. */
+  wash: { value: 0 },
+  mirrorMap: { value: null as Texture | null },
+  mirrorMatrix: { value: new Matrix4() },
+  /** How much of the reflection shows, 0 from far away. */
+  mirrored: { value: 0 },
+  /** Morning mist over the water. */
+  mist: { value: 0 },
 };
+let ground: Level | undefined;
+/** How high the ground of the town that is shown lies. */
+export const lies = (x: number, z: number) => (ground ? ground.at(x, z) : 0);
+/** Everything that stands or moves, and every shader, takes its height from the same terraces. */
+export function lay(level: Level | undefined) {
+  ground = level;
+  shared.levelMap.value?.dispose();
+  const texture = level
+    ? new DataTexture(
+        Uint16Array.from(level.data, (v) => DataUtils.toHalfFloat(v)),
+        Math.sqrt(level.data.length),
+        Math.sqrt(level.data.length),
+        RedFormat,
+        HalfFloatType,
+      )
+    : new DataTexture(new Uint16Array(1), 1, 1, RedFormat, HalfFloatType);
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  shared.levelMap.value = texture;
+}
 
 type Extra = {
   head?: string;
@@ -93,7 +127,7 @@ export function dress<T extends Material>(
         '#include <common>',
         `#include <common>
         varying vec3 vSpot; varying vec3 vFace;
-        uniform float lamps; uniform float time; uniform sampler2D spillMap; uniform sampler2D shadeMap; uniform vec4 area;
+        uniform float lamps; uniform float time; uniform sampler2D spillMap; uniform sampler2D shadeMap; uniform sampler2D levelMap; uniform float dust; uniform float wash; uniform vec4 area;
         ${painted ? 'varying vec4 vPaint; varying float vOn;' : ''}
         float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float noise2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -111,17 +145,43 @@ export function dress<T extends Material>(
                diffuseColor.rgb *= mix(coat.rgb, mix(vec3(0.05, 0.065, 0.09), coat.rgb * 0.5, vOn * 0.6 * lamps), window);`
             : ''
         }
+        float above = vSpot.y - texture2D(levelMap, (vSpot.xz - area.xy) * area.zw).r;
+        ${
+          painted
+            ? `float limed = 0.0;
+               if (wash > 0.0 && coat.a < 0.02) {
+                 float low_ = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), high_ = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+                 float wall_ = smoothstep(0.32, 0.55, low_) * (1.0 - smoothstep(0.3, 0.6, abs(normalize(vFace).y)));
+                 float tile_ = (1.0 - smoothstep(0.16, 0.3, high_)) * smoothstep(0.4, 0.7, normalize(vFace).y);
+                 limed = wall_ * wash;
+                 // Whatever the plaster's tint, lime makes it nearly white.
+                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.95), limed * 0.75);
+                 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.27, 1.25, 1.19), wall_ * wash) * mix(1.0, 0.36, tile_ * wash);
+               }
+               if (dust > 0.0 && coat.a < 0.02) {
+                 vec3 up_ = normalize(vFace);
+                 float lies_ = smoothstep(0.45, 0.8, up_.y) * smoothstep(1.7, 2.4, above);
+                 // Blown together in soft drifts, thin enough for the rows of tiles.
+                 float drift_ = noise2(vSpot.xz * 0.33) * 0.6 + noise2(vSpot.xz * 1.1 + 7.0) * 0.4;
+                 float rib_ = 0.5 + 0.5 * sin(dot(vSpot.xz, normalize(vec2(up_.z, -up_.x) + 1e-4)) * 24.0);
+                 rib_ = mix(rib_, 0.5, smoothstep(0.03, 0.14, fwidth(vSpot.x) + fwidth(vSpot.z)));
+                 float film_ = lies_ * smoothstep(0.62 - dust * 0.5, 0.95 - dust * 0.35, drift_ + 0.22 * rib_);
+                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.86), film_ * 0.82 * smoothstep(-0.25, 0.35, dot(up_.xz, vec2(0.75, -0.55))));
+               }`
+            : ''
+        }
         ${color}
         vec2 lightAt = (vSpot.xz + vFace.xz * 1.4 - area.xy) * area.zw;
         vec2 rim = step(abs((vSpot.xz - area.xy) * area.zw - 0.5), vec2(0.497)); float mapped = rim.x * rim.y;
         float shade = 1.0 - mapped + mapped * texture2D(shadeMap, (vSpot.xz + vFace.xz * 0.5 - area.xy) * area.zw).r;
-        diffuseColor.rgb *= mix(1.0, shade, exp(-max(0.0, vSpot.y) * 0.45));`,
+        diffuseColor.rgb *= mix(1.0, shade, exp(-max(0.0, above) * 0.45));`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * exp(-max(0.0, vSpot.y - 2.0) * 0.2) * lamps;
+        vec3 spill = mapped * texture2D(spillMap, lightAt).rgb * exp(-max(0.0, above - 2.0) * 0.2) * lamps;
         totalEmissiveRadiance += diffuseColor.rgb * spill;
+        ${painted ? '// White walls throw the light of the lanes back and forth between them.\ntotalEmissiveRadiance += diffuseColor.rgb * limed * vec3(0.16, 0.13, 0.1) * lamps * exp(-max(0.0, above) * 0.07);' : ''}
         ${painted ? `totalEmissiveRadiance += coat.rgb * mix(vec3(0.62), coat.rgb, 0.6) * coat.a * vOn * (0.12 + 1.5 * lamps);` : ''}`,
       );
   };
@@ -141,6 +201,7 @@ const black = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
 black.needsUpdate = true;
 shared.spillMap.value = black;
 shared.shadeMap.value = white;
+lay(undefined);
 
 export class GroundLight {
   private readonly spill: WebGLRenderTarget;
@@ -163,7 +224,7 @@ export class GroundLight {
     renderer: WebGLRenderer,
     target: WebGLRenderTarget,
     material: ShaderMaterial,
-    clear: number,
+    clear: number | undefined,
     boxes: readonly {
       x: number;
       z: number;
@@ -193,8 +254,10 @@ export class GroundLight {
     scene.add(mesh);
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
-    renderer.setClearColor(clear, 1);
-    renderer.clear();
+    if (clear !== undefined) {
+      renderer.setClearColor(clear, 1);
+      renderer.clear();
+    }
     renderer.render(scene, this.camera);
     renderer.setRenderTarget(before);
     mesh.dispose();
@@ -233,6 +296,25 @@ export class GroundLight {
       }),
       0xffffff,
       boxes.map((b) => ({ ...b, w: b.w + margin * 2, d: b.d + margin * 2, color: [1, 1, 1] })),
+    );
+  }
+  /** Open water in the town: whatever is laid on the ground there leaves a hole. */
+  carve(renderer: WebGLRenderer, boxes: readonly Box[]) {
+    if (!boxes.length) return;
+    this.draw(
+      renderer,
+      this.shade,
+      new ShaderMaterial({
+        blending: MultiplyBlending,
+        premultipliedAlpha: true,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `void main(){ gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0); }`,
+      }),
+      undefined,
+      boxes.map((b) => ({ ...b, color: [1, 1, 1] })),
     );
   }
   dispose() {

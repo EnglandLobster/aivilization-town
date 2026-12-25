@@ -1,6 +1,7 @@
 import { Color } from 'three';
-import type { Troupe } from './figures';
+import type { Herd, Troupe } from './figures';
 import { isMain, liveliness, profile, type Lot, type Street, type TownPlan } from './plan';
+import { themes } from './theme';
 import { smooth, stream, within, type P } from './shape';
 import type { View } from './stock';
 import { bustle } from './traffic';
@@ -116,9 +117,27 @@ export class Crowd {
         });
       }
     };
-    const onSquare = () =>
-      within(square, (this.rand() - 0.5) * (square.w - 7), (this.rand() - 0.5) * (square.d - 12));
-    linger(330, 'square', 0.9, () => [onSquare(), onSquare()]);
+    // Nobody stands in the fountain or walks through the tree.
+    const shows = themes[plan.character.style].square.filter((show) => show.room);
+    const clear = (x: number, z: number) =>
+      shows.every((show) => Math.hypot(show.x - x, show.z - z) > show.room!);
+    const spot = (): [number, number] => {
+      for (;;) {
+        const [x, z] = [
+          (this.rand() - 0.5) * (square.w - 7),
+          (this.rand() - 0.5) * (square.d - 12),
+        ];
+        if (clear(x, z)) return [x, z];
+      }
+    };
+    linger(330, 'square', 0.9, () => {
+      const [x, z] = spot();
+      for (;;) {
+        const [u, v] = spot();
+        const free = [0.2, 0.4, 0.6, 0.8].every((t) => clear(x + (u - x) * t, z + (v - z) * t));
+        if (free) return [within(square, x, z), within(square, u, v)];
+      }
+    });
     if (park) {
       const onIce = () => within(park, (this.rand() - 0.5) * 14.5, (this.rand() - 0.5) * 10);
       linger(38, 'rink', 2.6, () => [onIce(), onIce()]);
@@ -171,7 +190,7 @@ export class Crowd {
     const { road, walk } = profile[w.street.kind];
     return w.street.line.sample(
       Math.max(0, Math.min(w.street.line.length, s)),
-      w.side * (road / 2 + 0.7 + w.lane * (walk - 1.5)),
+      (w.street.kind === 'canal' ? 1 : w.side) * (road / 2 + 0.7 + w.lane * (walk - 1.5)),
     );
   }
   private corner(w: Walker) {
@@ -249,7 +268,10 @@ export class Crowd {
         w.x = p.x;
         w.z = p.z;
         for (const door of this.doors.get(w.street) ?? [])
-          if (door.side === w.side && (door.s - before) * (door.s - w.s) < 0) {
+          if (
+            door.side === (w.street.kind === 'canal' ? 1 : w.side) &&
+            (door.s - before) * (door.s - w.s) < 0
+          ) {
             const roll = this.rand();
             if (roll < 0.045) {
               // In through the door, and out again after a while.
@@ -328,6 +350,98 @@ export class Crowd {
     for (const l of this.loiterers)
       if (l.out && seen(l))
         troupe.add(l.kind, close, { ...l, size, walked: l.phase, walks: l.wait <= 0 });
+  }
+  /** Animals keep to a few metres of their own and mostly stand about. */
+  private readonly beasts: {
+    x: number;
+    z: number;
+    name: string;
+    angle: number;
+    home: P;
+    r: number;
+    walked: number;
+    rest: number;
+  }[] = [];
+  settle({
+    square,
+    streets,
+    farms,
+  }: {
+    square: readonly string[];
+    streets: readonly string[];
+    farms: readonly string[];
+  }) {
+    const { plan } = this;
+    const add = (name: string, home: P, r: number) =>
+      this.beasts.push({
+        ...home,
+        name,
+        home,
+        r,
+        angle: this.rand() * 6,
+        walked: 0,
+        rest: this.rand() * 8,
+      });
+    if (square.length)
+      for (let i = 0; i < 46; i++)
+        add(
+          square[i % square.length]!,
+          within(
+            plan.square,
+            (this.rand() - 0.5) * (plan.square.w - 14),
+            (this.rand() - 0.5) * (plan.square.d - 16),
+          ),
+          4,
+        );
+    const homes = plan.lots.filter((lot) => lot.id.startsWith('decor:'));
+    for (let i = 0; streets.length && i < 70; i++) {
+      const lot = homes[Math.floor(this.rand() * homes.length)]!;
+      add(
+        streets[i % streets.length]!,
+        within(lot, (this.rand() - 0.5) * lot.w, lot.d / 2 + 1),
+        2.2,
+      );
+    }
+    const country = plan.streets.filter((street) => street.kind === 'rural');
+    for (let i = 0; farms.length && country.length && i < 22; i++) {
+      const { line } = country[Math.floor(this.rand() * country.length)]!;
+      const at = line.sample(
+        this.rand() * line.length,
+        (this.rand() < 0.5 ? 1 : -1) * (26 + this.rand() * 8),
+      );
+      if (!plan.ground.free({ ...at, w: 16, d: 16, angle: 0 })) continue;
+      const name = farms[i % farms.length]!;
+      for (let k = 0; k < 6; k++)
+        add(name, { x: at.x + (this.rand() - 0.5) * 12, z: at.z + (this.rand() - 0.5) * 12 }, 6);
+    }
+  }
+  drawBeasts(herd: Herd, view: View, dt: number) {
+    for (const b of this.beasts) {
+      if (b.rest > 0) {
+        b.rest -= dt;
+        if (b.rest <= 0)
+          b.angle =
+            Math.hypot(b.x - b.home.x, b.z - b.home.z) > b.r
+              ? Math.atan2(b.home.x - b.x, b.home.z - b.z)
+              : this.rand() * 6.28;
+      } else {
+        const v = 0.55 * dt;
+        b.x += Math.sin(b.angle) * v;
+        b.z += Math.cos(b.angle) * v;
+        b.walked += v;
+        if (this.rand() < dt * 0.6) b.rest = 1 + this.rand() * 9;
+      }
+      if (Math.hypot(b.x - view.x, b.z - view.z) < view.r + 4)
+        herd.put(b.name, view.scale > 16, {
+          x: b.x,
+          z: b.z,
+          angle: b.angle,
+          size: figure(view.scale),
+          dye: [0.4, 0.3, 0.2],
+          walked: b.walked,
+          walks: b.rest <= 0,
+        });
+    }
   }
   /** Whoever is off the pavement, crossing. */
   crossing(): P[] {

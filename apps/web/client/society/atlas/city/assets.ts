@@ -207,8 +207,9 @@ const none = new Set<string>();
 export type Pair = { readonly near: BufferGeometry; readonly far: BufferGeometry };
 const shapes = new Map<string, Promise<Pair | undefined>>();
 /** A single thing of a pack, `street-props/bench`, from near and from far. */
-export function thing(pack: string, id: string, tint = true): Promise<Pair | undefined> {
-  const key = pack + '/' + id;
+export function thing(piece: string, tint = true): Promise<Pair | undefined> {
+  const [pack, id] = piece.split('/') as [string, string];
+  const key = piece;
   let made = shapes.get(key);
   if (!made) {
     made = catalog().then(async (all) => {
@@ -233,6 +234,7 @@ export function thing(pack: string, id: string, tint = true): Promise<Pair | und
 
 export const frames = 24;
 export type Actor = Pair & {
+  readonly id: string;
   /** Every bone in every frame: `frames` rows of walking, then `frames` of standing about. */
   readonly nearPose: DataTexture;
   readonly farPose: DataTexture;
@@ -268,33 +270,49 @@ function poses(scene: Object3D, clips: readonly AnimationClip[]): DataTexture {
   texture.needsUpdate = true;
   return texture;
 }
-let troupe: Promise<readonly Actor[]> | undefined;
-export function actors(): Promise<readonly Actor[]> {
-  troupe ??= catalog().then(async (all) => {
-    const found = all.get('people');
-    if (!found) return [];
-    try {
-      const meta = (await (await fetch(`${root}${found.dir}/meta.json`)).json()) as {
-        items: { id: string; walk_speed: number; walk_cycle: number }[];
-      };
-      return await Promise.all(
-        meta.items.map(async ({ id, walk_speed, walk_cycle }): Promise<Actor> => {
-          const [near, far] = await Promise.all(
-            ['near', 'far'].map((way) => loader.loadAsync(`${root}${found.dir}/${id}.${way}.glb`)),
-          );
-          return {
-            near: paint(primitives(near!.scene), dyed, false),
-            far: paint(primitives(far!.scene), dyed, false),
-            nearPose: poses(near!.scene, near!.animations),
-            farPose: poses(far!.scene, far!.animations),
-            stride: walk_speed * walk_cycle,
-          };
-        }),
-      );
-    } catch {
-      return [];
-    }
-  });
+const troupes = new Map<string, Promise<readonly Actor[]>>();
+/** Everyone of these packs that is there. */
+export const actors = (packs: readonly string[]): Promise<readonly Actor[]> =>
+  Promise.all(packs.map(company)).then((all) => all.flat());
+function company(pack: string): Promise<readonly Actor[]> {
+  const troupe =
+    troupes.get(pack) ??
+    catalog().then(async (all) => {
+      const found = all.get(pack);
+      if (!found) return [];
+      try {
+        const meta = (await (await fetch(`${root}${found.dir}/meta.json`)).json()) as {
+          items: {
+            id: string;
+            walk_speed: number;
+            walk_cycle?: number;
+            animation_durations?: { walk?: number };
+          }[];
+        };
+        return await Promise.all(
+          meta.items.map(async (one): Promise<Actor> => {
+            const { id, walk_speed } = one;
+            const cycle = one.walk_cycle ?? one.animation_durations?.walk ?? 1;
+            const [near, far] = await Promise.all(
+              ['near', 'far'].map((way) =>
+                loader.loadAsync(`${root}${found.dir}/${id}.${way}.glb`),
+              ),
+            );
+            return {
+              id,
+              near: paint(primitives(near!.scene), dyed, false),
+              far: paint(primitives(far!.scene), dyed, false),
+              nearPose: poses(near!.scene, near!.animations),
+              farPose: poses(far!.scene, far!.animations),
+              stride: walk_speed * cycle,
+            };
+          }),
+        );
+      } catch {
+        return [];
+      }
+    });
+  troupes.set(pack, troupe);
   return troupe.then((all) =>
     all.map((one) => ({ ...one, near: share(one.near), far: share(one.far) })),
   );
@@ -408,10 +426,12 @@ async function detail(dir: string) {
     // The model's own snow lies in steps; this is the same snow with soft edges.
     loader.loadAsync(`${root}${dir}/snow.glb`).catch(() => undefined),
   ]);
+  // On these roofs the snow is a film over the tiles, which the light lays on them.
+  const thin = /\/cn-[^/]*$/u.test(dir);
   const all = primitives(model.scene);
   const sign = all.find(({ mesh }) => mesh.name === 'sign' || mesh.parent?.name === 'sign');
   const stepped = ({ mesh, material: { name } }: Primitive) =>
-    snow &&
+    (thin || snow) &&
     name === 'snow' &&
     !/^Proto_/u.test(mesh.name) &&
     !/^Proto_/u.test(mesh.parent?.name ?? '');

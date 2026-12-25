@@ -1,5 +1,5 @@
 import type { TownAtlas } from '@aivilization/observability';
-import { buildingOfPlace, buildingOfSite, building } from './city/buildings';
+import { buildingOfPlace, buildingOfSite, building, type Style } from './city/buildings';
 import { winterLight } from './city/light';
 import { Labels, mapInk, parcelInk, pathInk, type Layer } from './city/overlay';
 import { townPlan, type Lot, type TownPlan } from './city/plan';
@@ -12,6 +12,7 @@ import {
   type Traveller,
 } from './city/residents';
 import { seed, smooth, type P } from './city/shape';
+import { themes } from './city/theme';
 import { Stage, type Standing } from './city/stage';
 import { buildingUse, type Chronicle } from './chronicle';
 import { parcelName } from './labels';
@@ -82,7 +83,12 @@ export function winterScene(
         };
 
   const occupied = new Map<string, { here: number; awake: number }>();
-  const small = [building('home-1'), building('flower-book'), building('cafe'), building('row-c')];
+  const small: Record<Style, readonly string[]> = {
+    eu: ['home-1', 'flower-book', 'cafe', 'row-c'],
+    cn: ['cn-home-a', 'cn-home-b', 'cn-row-c'],
+    jp: ['jp-home-a', 'jp-home-b', 'jp-row-b'],
+  };
+  const style = (): Style => plan?.character.style ?? 'eu';
   function standing(lot: Lot): Standing {
     const [kind, id] = [
       lot.id.slice(0, lot.id.indexOf(':')),
@@ -94,15 +100,19 @@ export function winterScene(
       return {
         building:
           kind === 'place'
-            ? (buildingOfPlace(site.locationId ?? id) ?? buildingOfSite(site))
-            : buildingOfSite(site),
+            ? (buildingOfPlace(style(), site.locationId ?? id) ?? buildingOfSite(style(), site))
+            : buildingOfSite(style(), site),
         name: site.firms.find((f) => f.status === 'active')?.name ?? site.name,
       };
     // Until somebody builds on it, granted land lies as a garden or a playground.
     if (kind === 'place') return { building: undefined };
     if (granted(lot))
-      return { building: building(seed(lot.id) % 4 ? 'yard-garden' : 'playground') };
-    return { building: small[seed(lot.id) % small.length]! };
+      return {
+        building:
+          style() === 'eu' ? building(seed(lot.id) % 4 ? 'yard-garden' : 'playground') : undefined,
+      };
+    const some = small[style()];
+    return { building: building(some[seed(lot.id) % some.length]!) };
   }
   /** Real windows shine when someone is in; scenery follows the habits of the hour. */
   let lightsKey = '';
@@ -128,7 +138,8 @@ export function winterScene(
       const n = (seed(lot.id) % 100) / 100;
       const { role } = lot.building;
       if (role === 'landmark') return 0.25 + 0.7 * Math.max(evening, work * 0.6);
-      return Math.min(0.85, 0.06 + (0.24 + 0.42 * n) * evening + 0.1 * work);
+      const { awake } = themes[style()];
+      return Math.min(0.92, 0.06 + (0.24 + 0.42 * n) * evening * awake + 0.1 * work);
     });
   }
 
@@ -462,7 +473,7 @@ export function winterScene(
           plots.map((p) => [
             p.site.id,
             p.lot.id,
-            buildingOfSite(p.site).id,
+            buildingOfSite(style(), p.site).id,
             p.site.building?.status,
           ]),
         );

@@ -160,6 +160,7 @@ export const NEVER_OFFLINE = [
       'PropertyLienRegistered',
       'PropertyLienReleased',
       'PublicBallotClosed',
+      'PublicInfraOrdered',
       'PublicInfraUpgraded',
       'PublicJobLeft',
       'PublicObjectionRecorded',

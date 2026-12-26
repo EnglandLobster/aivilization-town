@@ -4,7 +4,12 @@ import {
   type ResidentialPhysiologyCapPolicy,
   RESIDENT_REST_POLICY,
 } from '@aivilization/society';
-import { createEventEnvelope, refusal, type CommandEnvelope } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  refusal,
+  refusalCodeOf,
+  type CommandEnvelope,
+} from '@aivilization/sim-core';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentSleepPayload } from './commands';
@@ -133,4 +138,25 @@ export function handleStopResidentRest(input: {
       tags: ['sleep-interrupted'],
     }),
   ];
+}
+
+/** The sleep of somebody who is taken out of where they lie is over; none where they are awake. */
+export function residentRestBroken(input: {
+  readonly projection: WorldProjection;
+  readonly actorId: string;
+}): Extract<WorldEvent, { readonly type: 'ResidentRestSessionChanged' }>['payload'] | undefined {
+  const { projection: w, actorId } = input;
+  const id = w.residentRest?.activeByActor[actorId];
+  if (id === undefined) return undefined;
+  const session = w.residentRest!.sessions[id]!;
+  const decision = interruptResidentRest({
+    state: w.residentRest!,
+    actorId,
+    id,
+    expectedRevision: session.revision,
+    at: w.clock.now,
+  });
+  if (!decision.accepted) throw new Error(`rest-not-broken:${refusalCodeOf(decision.reason)}`);
+  const { previousRevision, session: broken } = decision.events[0]!;
+  return { previousRevision, session: broken };
 }

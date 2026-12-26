@@ -56,6 +56,7 @@ import { isSiteCrew, siteOnParcel, siteOwner } from '../construction';
 import type { WorldEvent } from '../events';
 import { applyWorldEvent, type WorldProjection } from '../projection';
 import { residentLaborCommit, stopUnavailableResidentLabor } from '../residentLabor';
+import { residentRestBroken } from '../residentRest';
 import { builtLocationId } from '../townFacilities';
 import { nominalConstructionMaterials } from '../useSpace';
 import { TOWN_PARTY } from '../goodsAccounts';
@@ -480,6 +481,11 @@ export function wagesOwedEvents(input: {
   return { projection, events };
 }
 
+type RestBroken = {
+  readonly type: 'ResidentRestSessionChanged';
+  readonly payload: NonNullable<ReturnType<typeof residentRestBroken>>;
+};
+
 /**
  * All of a building's end, in order: the building, everyone's shift on it stopped, and the crew
  * that was there for it over: every wage paid, out of its owner's pocket when its cash is short,
@@ -509,7 +515,7 @@ export function constructionFinishEvents(
       events.push(event);
     }
   };
-  const addFact = ({ type, payload }: W3PropertyFact) =>
+  const addFact = ({ type, payload }: W3PropertyFact | RestBroken) =>
     add([
       // eslint-disable-next-line no-restricted-syntax -- validated construction event envelope boundary.
       createEventEnvelope({
@@ -529,7 +535,10 @@ export function constructionFinishEvents(
   const outside = nextDoor(input.projection, locationId);
   const ownerId = siteOwner(input.projection, site);
   for (const { agentId, locationId: here } of Object.values(projection.agents))
-    if (here === locationId && agentId !== ownerId && outside !== undefined)
+    if (here === locationId && agentId !== ownerId && outside !== undefined) {
+      // Whoever slept there is woken by it.
+      const woken = residentRestBroken({ projection, actorId: agentId });
+      if (woken !== undefined) addFact({ type: 'ResidentRestSessionChanged', payload: woken });
       addFact({
         type: 'AgentLocationChanged',
         payload: {
@@ -539,6 +548,7 @@ export function constructionFinishEvents(
           reason: 'building-finished',
         },
       });
+    }
   const crew = projection.enterprises[site.enterpriseId];
   if (crew === undefined || !isSiteCrew(crew, site)) return { accepted: true, events };
   const { ownerAgentId, enterpriseId, earnedPayroll } = crew;

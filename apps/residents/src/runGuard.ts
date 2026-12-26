@@ -15,7 +15,8 @@ import { estimateTokens } from './brainInput/tokens';
  * - `tokensPerMinute`: requests are spaced (`admit`), each after the one before by as long as that one's
  *   tokens take at this pace, cached ones included. A minute's worth sent at once is refused though the
  *   minute is far from full: servers hold a rate by the second. First come, first sent.
- * - One that cannot be reached, or says it is not there just now (502, 503, 504), rests a little,
+ * - One that cannot be reached, or says it is not there or has too much to do (502, 503, 504, an
+ *   overload: its own, not ours to slow down for), rests a little,
  *   longer each time: nobody who thinks there is at fault, and nobody goes elsewhere for it.
  * - An answer about the rate rests it, for as long as the server says or a minute, twice as long each
  *   time it is refused again soon after. The first refusal of such a spell sets the line to what was
@@ -36,6 +37,7 @@ const SPELL_MS = 600_000;
 /** One that is not there is asked again after this long, then twice as long, up to a minute. */
 const AWAY_MS = 5_000;
 const AWAY = new Set([502, 503, 504]);
+const OVERLOADED = /overload/iu;
 /** What was used is measured over this long, or since it was first asked. */
 const MEASURED_MS = 300_000;
 /** Spaced as they are, requests tell their pace after this long. */
@@ -408,7 +410,7 @@ export function createRunGuard(input: {
     }
     if (status < 200 || status > 299) {
       settle({});
-      if (AWAY.has(status)) return notThere(sentAt);
+      if (AWAY.has(status) || (status === 429 && OVERLOADED.test(text))) return notThere(sentAt);
       const kind = refusalKind(status, text);
       if (kind !== undefined) {
         const words = withoutKey(text, new Headers(init?.headers));

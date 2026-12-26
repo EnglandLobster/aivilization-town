@@ -202,6 +202,11 @@ test('a limited one is waited for where one is; only one that ended its use is l
   expect((await say(client, 'away')).model).toBe('cloud');
   expect(seen).toEqual(['cloud away', 'waits 5000', 'cloud away']);
 
+  seen.length = 0;
+  refuses.set('cloud', new Response('The service is overloaded.', { status: 429 }));
+  await say(client, 'busy');
+  expect(seen).toEqual(['cloud busy', 'waits 5000', 'cloud busy']);
+
   // No quota is left: the very request goes to the other one, and so do all after it.
   seen.length = 0;
   refuses.set('cloud', new Response('quota has been exhausted', { status: 429 }));

@@ -430,7 +430,7 @@ const AGREEMENT_STATUS_LABELS: Readonly<Record<Agreement['status'], string>> = {
   declined: '已拒绝',
   countered: '已被新的一份代替',
   withdrawn: '已撤回',
-  ended: '已终止（一方不在镇上了）',
+  ended: '已终止',
   expired: '已过期',
 };
 

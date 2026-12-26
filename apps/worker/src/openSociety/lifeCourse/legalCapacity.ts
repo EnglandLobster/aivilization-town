@@ -161,6 +161,16 @@ function lightWorkRefusal(
   return undefined;
 }
 
+/** The hours a minor may work in a day, where they have worked them today; undefined: they may go on. */
+export function lightWorkDone(state: OpenSocietyState, actorId: string): number | undefined {
+  const work = state.childhood?.work;
+  return work !== undefined &&
+    (ageDaysOf(state, actorId) ?? 0) < work.lightWorkUntilAgeDays &&
+    workedTodaySeconds(state, actorId) >= work.lightWorkMaxHoursPerDay * 3_600
+    ? work.lightWorkMaxHoursPerDay
+    : undefined;
+}
+
 const lightWorkOnly = (state: OpenSocietyState): RefusalReason =>
   refusal('light-work-only', {
     maxHoursPerDay: state.childhood?.work.lightWorkMaxHoursPerDay ?? 0,

@@ -3,6 +3,7 @@
  * what keeps it standing; the people who work on it, where to go; and when it is finished, for a
  * few days after, where it is and what its floors are for.
  */
+import { lightWorkDone } from '../lifeCourse/legalCapacity';
 import { portDayOf } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import { homesOn, parcelRightHolder, workLeftMs } from '@aivilization/premises';
@@ -117,14 +118,17 @@ function siteLines(
     const firm = w.enterprises[site.enterpriseId];
     const line = siteLine(state, site, actorId, dayMs, proficiency);
     const works = firm?.employeeAgentIds.some((id) => id === actorId) === true;
+    const done = works ? lightWorkDone(state, actorId) : undefined;
     return [
       ...(line === undefined ? [] : [line]),
       ...(works
         ? [
             `你在「${firm.name}」的工地（${site.place.locationId}）干活：${
-              w.agents[actorId]?.locationId === site.place.locationId
-                ? `上工用 work_shift(action="start", firm_id="${firm.enterpriseId}")`
-                : `先去 go_to(destination="${site.place.locationId}")，到了再上工`
+              done !== undefined
+                ? `未成年人一天最多做 ${done} 小时，今天做满了，明天再上工`
+                : w.agents[actorId]?.locationId === site.place.locationId
+                  ? `上工用 work_shift(action="start", firm_id="${firm.enterpriseId}")`
+                  : `先去 go_to(destination="${site.place.locationId}")，到了再上工`
             }${isSiteCrew(firm, site) ? '。楼盖好班子就散' : ''}。`,
           ]
         : []),

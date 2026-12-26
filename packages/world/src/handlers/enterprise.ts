@@ -249,7 +249,9 @@ export function closeEnterpriseRefusal(input: {
     )
     .map((o) => o.id)
     .sort();
-  if (openOffers.length || openOrders.length)
+  if (openOffers.length || openOrders.length) {
+    // Goods are taken off where they are on sale: a firm without a shop sells at the market.
+    const counterAt = commerce?.offers[openOffers[0] ?? '']?.placeId ?? enterprise.placeId;
     return refusal('enterprise-has-open-commerce', {
       offers: openOffers,
       orders: openOrders,
@@ -257,11 +259,12 @@ export function closeEnterpriseRefusal(input: {
         ? {}
         : { runBy: String(enterprise.ownerAgentId) }),
       ...(openOffers.length > 0 &&
-      enterprise.placeId !== undefined &&
-      input.projection.agents[input.actorId]?.locationId !== enterprise.placeId
-        ? { goTo: enterprise.placeId }
+      counterAt !== undefined &&
+      input.projection.agents[input.actorId]?.locationId !== counterAt
+        ? { goTo: counterAt }
         : {}),
     });
+  }
   if (firmHasWorkUnderWay(input.projection, enterprise.enterpriseId))
     return refusal('enterprise-work-under-way');
   const decision = decideCloseEnterprise({

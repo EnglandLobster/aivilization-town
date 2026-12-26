@@ -81,7 +81,7 @@ const askedTimes = (pull: number): number => 1 / Math.sqrt(pull);
 function causeText({ kind, cents, goods, hours = 0, times = 1 }: FirmCause, done: number): string {
   const what = goodsText(goods);
   const yuan = roundYuan(cents);
-  const lost = Math.abs(cents) < 100 ? '' : `，少赚约 ${yuan} 元`;
+  const lost = Math.abs(cents) < 100 ? '' : `，少赚 ${yuan} 元`;
   const waited = hours >= 0.5 ? `，人干等了 ${Math.round(hours)} 小时` : '';
   switch (kind) {
     case 'hands':
@@ -104,20 +104,20 @@ function causeText({ kind, cents, goods, hours = 0, times = 1 }: FirmCause, done
       return `${what}柜台上不够卖${lost}`;
     case 'price':
       return cents < 0
-        ? `${what}比别家便宜，多赚约 ${yuan} 元`
+        ? `${what}比别家便宜，多赚 ${yuan} 元`
         : `${what}${times <= 0 ? '太贵，没人肯买' : `比别家${apart(Math.max(1.05, askedTimes(times)))}`}${lost}`;
     case 'spot':
-      return cents < 0 ? `门口路过的人多，多赚约 ${yuan} 元` : `门口路过的人少${lost}`;
+      return cents < 0 ? `门口路过的人多，多赚 ${yuan} 元` : `门口路过的人少${lost}`;
     case 'idle':
-      return `做够备货数就停了手，人闲着 ${Math.round(hours)} 小时，工钱照付约 ${yuan} 元`;
+      return `货够了，人闲 ${Math.round(hours)} 小时，工钱照付 ${yuan} 元`;
     case 'dearer':
-      return `${what}进价${cents < 0 ? '便宜了，少花' : `涨了${times >= 1.05 ? tenths(times - 1) : ''}，多花`}约 ${yuan} 元`;
+      return `${what}进价${cents < 0 ? '便宜了，少花' : `涨了${times >= 1.05 ? tenths(times - 1) : ''}，多花`} ${yuan} 元`;
     case 'spoiled':
-      return `${what}坏掉，亏约 ${yuan} 元`;
+      return `${what}坏掉，亏 ${yuan} 元`;
     case 'under-cost':
-      return `卖的钱盖不住进货和料钱，差约 ${yuan} 元`;
+      return `卖的钱不够货钱，差 ${yuan} 元`;
     case 'bills':
-      return `房租水电税这些花了 ${yuan} 元`;
+      return `房租水电税花了 ${yuan} 元`;
   }
 }
 
@@ -129,10 +129,10 @@ function whereItWent(results: FirmResults): string {
       ['货钱', boughtCents - stockCents],
       ['工钱', wagesCents],
       ['机器磨损', wearCents],
-      ['房租水电税这些', -otherCents],
+      ['房租水电税', -otherCents],
     ] as const
   ).reduce((most, one) => (one[1] > most[1] ? one : most));
-  const spent = `最大一笔开销是${name} ${roundYuan(cents)} 元`;
+  const spent = `${name}花了 ${roundYuan(cents)} 元`;
   return soldCents < 100 ? `没卖出东西，${spent}` : `卖了 ${roundYuan(soldCents)} 元，${spent}`;
 }
 

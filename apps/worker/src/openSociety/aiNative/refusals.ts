@@ -1517,7 +1517,7 @@ const WORDS: Dictionary = {
   },
   'factory:use-right-expired': {
     message: '这处地方的租约不在期内，或这一班干不完就到期了，不能在这里开工。',
-    next: '跟房东续租：propose_agreement(template="rent")；或把 hours 改短。',
+    next: '把 hours 改短；要接着用就跟房东续租，租约见 query_table(topic="agreements")。',
   },
   'study-physical-unavailable': {
     message: '你身体太差，上不了课。',

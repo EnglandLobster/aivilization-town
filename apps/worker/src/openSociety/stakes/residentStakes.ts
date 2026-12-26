@@ -329,7 +329,7 @@ export function residentStakes(
       if (staff.length > 0)
         lines.push({
           relation: 'employee',
-          text: `你的 ${enterprise.name} 雇着：${staff.map(name).join('、')}`,
+          text: `「${enterprise.name}」雇着：${staff.map(name).join('、')}`,
         });
     }
   }

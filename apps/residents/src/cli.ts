@@ -6,8 +6,10 @@ import type { OperatorCommand } from './operator/command';
 import { initCommand } from './operator/init';
 import { OPERATOR_OPTIONS } from './operator/options';
 import { recoverJournalCommand } from './operator/recoverJournal';
+import { roadCommand } from './operator/road';
 import { runCommand } from './operator/run';
 import { storyCommand } from './operator/story';
+import { tapCommand } from './operator/tap';
 
 /** One file a command, with its help and its own checks of the flags. */
 const COMMANDS: readonly OperatorCommand[] = [
@@ -15,6 +17,8 @@ const COMMANDS: readonly OperatorCommand[] = [
   runCommand,
   auditCommand,
   storyCommand,
+  tapCommand,
+  roadCommand,
   recoverJournalCommand,
   civCommand,
 ];

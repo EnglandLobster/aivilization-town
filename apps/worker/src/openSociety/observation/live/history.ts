@@ -6,6 +6,7 @@ import {
   isResidentPresent,
   settledMap,
   settlementOf,
+  type OpenedRoad,
   type RoadNetworkSpatial,
 } from '@aivilization/world';
 import { exportTownMap } from '@aivilization/content/countyTown2024G2';
@@ -148,7 +149,7 @@ export class ObservationHistory {
   readonly currency: string;
   readonly map?: AtlasMap;
   private readonly spatial?: RoadNetworkSpatial;
-  private roads: { readonly opened: number; readonly map: AtlasMap } | undefined;
+  private roads: { readonly opened: readonly OpenedRoad[]; readonly map: AtlasMap } | undefined;
   readonly days: DayIndex;
   readonly incidents = new IncidentIndex();
   temperament(id: string) {
@@ -232,9 +233,9 @@ export class ObservationHistory {
   mapIn(world: OpenSocietyState['world']): AtlasMap {
     const opened = settlementOf(world)?.town.roads ?? [];
     if (this.spatial === undefined || opened.length === 0) return this.map!;
-    if (this.roads?.opened !== opened.length)
+    if (this.roads?.opened !== opened)
       this.roads = {
-        opened: opened.length,
+        opened,
         map: exportTownMap(settledMap(this.spatial, opened)),
       };
     return this.roads.map;

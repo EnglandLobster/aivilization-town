@@ -4,6 +4,7 @@
  * knows them by the house. What they do follows from a few rules once a day (`growth.ts`); whatever
  * they buy of residents or pay them is booked by the world like any trade with the outside.
  */
+import type { OpenedRoad } from './road';
 import type { RoadNetworkGround, RoadNetworkSegment } from './roads';
 
 export const SETTLEMENT_VERSION = 'settlement-v1' as const;
@@ -109,8 +110,8 @@ export type SettlementState = {
   readonly villages: number;
   /** Work of theirs that is in no building here: offices, schools, lorries, fields. */
   readonly otherJobs: number;
-  /** Stretches of road opened, in order, the day of the last. */
-  readonly roads: readonly string[];
+  /** Every road opened since the map was drawn, in order, and the last day the town opened one. */
+  readonly roads: readonly OpenedRoad[];
   readonly lastRoadOn: number;
   /** The last days, the latest last. */
   readonly days: readonly SettlementFigures[];

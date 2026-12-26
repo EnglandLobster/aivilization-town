@@ -18,6 +18,13 @@ export const OPERATOR_OPTIONS = {
   endpoint: { type: 'string' },
   brain: { type: 'string' },
   'population-limit': { type: 'string' },
+  // tap
+  to: { type: 'string' },
+  // road
+  points: { type: 'string' },
+  zone: { type: 'string' },
+  width: { type: 'string' },
+  name: { type: 'string' },
   // story
   out: { type: 'string' },
   help: { type: 'boolean' },

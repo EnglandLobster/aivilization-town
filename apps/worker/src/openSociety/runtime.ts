@@ -46,7 +46,12 @@ import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreeme
 import { referCase } from '@aivilization/agreements';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
-import { nextSettlementBoundary, settlementEffects } from './settlement';
+import {
+  nextSettlementBoundary,
+  roadLaid,
+  settlementEffects,
+  settlementTapEvent,
+} from './settlement';
 import { onlineSalesEffects } from './onlineTradeCadence';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
@@ -243,7 +248,12 @@ import {
   publicOfficeNoticesDueEvents,
   publicTermsCatalogsOf,
 } from '@aivilization/world';
-import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
+import {
+  nextPublicReliefBoundary,
+  publicReliefSettledEvent,
+  type LaidRoad,
+} from '@aivilization/world';
+import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
 import { pickAppointee, recalledFrom } from './gen2/townVoice';
 import { residentIdentity } from './residentIdentity';
@@ -3807,6 +3817,50 @@ export class OpenSocietyRuntime {
     this.systemCommit('system', requestId, 'system.passers-by', effects, {
       at: this.state.world.clock.now,
     });
+  }
+  /** The operator's: how much of what ordinary households need they look for with residents. */
+  setSettlementTap(tap: number): void {
+    const { now } = this.state.world.clock;
+    const requestId = `settlement-tap-${now}-${this.state.revision}`;
+    const event = settlementTapEvent({
+      state: this.state,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      tap,
+    });
+    this.systemCommit(
+      'system',
+      requestId,
+      'operator.settlement-tap',
+      { worldEvents: [event] },
+      { tap },
+    );
+  }
+  /** The operator's: a road through the town. The town builds along it by itself. */
+  layRoad(
+    road: LaidRoad,
+  ): { readonly road: LaidRoad } | { readonly refused: string; readonly next?: string } {
+    const { now } = this.state.world.clock;
+    const requestId = `road-${road.roadId}-${now}`;
+    const laid = roadLaid({
+      state: this.state,
+      definition: this.townDefinition,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      road,
+    });
+    if (!laid.accepted) {
+      const { message, next } = explainRefusal(laid.reason, this.dayLengthMs());
+      return { refused: message, ...(next === undefined ? {} : { next }) };
+    }
+    this.systemCommit(
+      'system',
+      requestId,
+      'operator.road',
+      { worldEvents: [laid.event] },
+      { road: laid.road },
+    );
+    return { road: laid.road };
   }
   /** What ordinary households do now: a day of their town, or a round of the residents' shops. */
   private settleSettlement(): void {

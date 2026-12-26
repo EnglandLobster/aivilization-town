@@ -840,6 +840,25 @@ const WORDS: Dictionary = {
     message: '你没有这份公职。',
     next: '想应聘就 job_employment(action="apply", public_post="<岗位>")；空着的见 query_table(topic="jobs")。',
   },
+  'road:shape': { message: '路至少要两个点，宽 6 到 40 米。' },
+  'road:exists': ({ roadId }) => ({ message: `已经有一条编号 ${roadId} 的路。` }),
+  'road:not-joined': ({ metres }) => ({
+    message: `路的起点不在任何一条街上，离最近的街还有 ${metres} 米。`,
+    next: '起点放到一条已有的街上（12 米以内会自动接上）。',
+  }),
+  'road:too-short': ({ metres }) => ({ message: `路太短，至少 ${metres} 米。` }),
+  'road:in-water': ({ water }) => ({
+    message: `路压到了水里：${water}。`,
+    next: '绕开水面，或在已有的桥头接。',
+  }),
+  'road:on-ground': ({ what, metres }) => ({
+    message: `路会压到${what}（离起点约 ${metres} 米）。`,
+    next: '绕开它再画。',
+  }),
+  'road:along-a-street': ({ metres }) => ({
+    message: `路有 ${metres} 米和一条老街叠在一起。`,
+    next: '横穿老街可以，贴着它走不行。',
+  }),
   'no-building-site-hires': {
     message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',

@@ -4,13 +4,19 @@
  * go round the residents' shops; in the evening their builders' workers take beds at an inn.
  */
 import { portQuote } from '@aivilization/economy';
-import { createEventEnvelope, createSeededRandom, type SeededRandom } from '@aivilization/sim-core';
+import {
+  createEventEnvelope,
+  createSeededRandom,
+  type RefusalReason,
+  type SeededRandom,
+} from '@aivilization/sim-core';
 import {
   BUILDERS_FUND,
   BUILDERS_OUTSIDE,
   buildersMoney,
   buildersWages,
   commoditySatietyRecovery,
+  decideRoad,
   HOUSEHOLDS_OUTSIDE,
   industryStateOf,
   landOf,
@@ -24,6 +30,7 @@ import {
   townRuleValue,
   type House,
   type HouseSite,
+  type LaidRoad,
   type SettlementDay,
   type Side,
   type TownDefinition,
@@ -99,6 +106,54 @@ export function settlementEffects(input: Due): OpenSocietyEffects | undefined {
         : [];
   return events.length === 0 ? undefined : { worldEvents: events.map((make, i) => make(i + 1)) };
 }
+
+/** A road laid through the town by hand, if it can lie where it is drawn. */
+export function roadLaid(input: {
+  readonly state: OpenSocietyState;
+  readonly definition: TownDefinition | undefined;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly road: LaidRoad;
+}):
+  | { readonly accepted: true; readonly event: WorldEvent; readonly road: LaidRoad }
+  | { readonly accepted: false; readonly reason: RefusalReason } {
+  const { state, definition, requestId } = input;
+  const town = settlementOf(state.world)?.town;
+  if (town === undefined || definition === undefined || !('roadNodes' in definition.spatial))
+    return { accepted: false, reason: 'settlement-not-founded' };
+  const decided = decideRoad({
+    map: settledMap(definition.spatial, town.roads),
+    houses: Object.values(town.houses),
+    road: input.road,
+  });
+  if (!decided.accepted) return decided;
+  const { now } = state.world.clock;
+  return {
+    ...decided,
+    event: createEventEnvelope({
+      id: `${requestId}:laid`,
+      simulationId: input.simulationId,
+      type: 'RoadLaid',
+      sequence: state.worldSequence + 1,
+      occurredAt: now,
+      payload: { at: now, road: decided.road },
+    }),
+  };
+}
+export const settlementTapEvent = (input: {
+  readonly state: OpenSocietyState;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly tap: number;
+}): WorldEvent =>
+  createEventEnvelope({
+    id: `${input.requestId}:set`,
+    simulationId: input.simulationId,
+    type: 'SettlementTapSet',
+    sequence: input.state.worldSequence + 1,
+    occurredAt: input.state.world.clock.now,
+    payload: { at: input.state.world.clock.now, tap: input.tap },
+  });
 
 /** One fact with its place in the commit. */
 type Make = (offset: number) => WorldEvent;

@@ -26,8 +26,9 @@ export type LandMap = {
   readonly square?: RoadNetworkGround;
   readonly bank?: RoadNetworkGround;
   readonly rail?: { readonly points: readonly MapPoint[]; readonly station: RoadNetworkGround };
-  readonly places: readonly { readonly ground?: RoadNetworkGround }[];
+  readonly places: readonly { readonly name?: string; readonly ground?: RoadNetworkGround }[];
   readonly parcels: readonly {
+    readonly parcelId?: string;
     readonly x: number;
     readonly y: number;
     readonly widthM: number;

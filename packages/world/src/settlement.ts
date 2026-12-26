@@ -22,10 +22,13 @@ import {
 import {
   applySettlementDay,
   assertSettlementTerms,
-  extendRoads,
+  openRoad,
   townLand,
   type House,
+  type LaidRoad,
   type LandMap,
+  type OpenedRoad,
+  withLaidRoad,
   type SettlementDay,
   type SettlementState,
   type SettlementTerms,
@@ -123,7 +126,10 @@ export type BuildersLodgedPayload = {
 };
 /** Whoever runs the simulation opens or closes the tap. */
 export type SettlementTapSetPayload = { readonly at: number; readonly tap: number };
+/** A road was laid by hand, as it lies: the town builds along it from the next day on. */
+export type RoadLaidPayload = { readonly at: number; readonly road: LaidRoad };
 export type SettlementEventPayloadByType = {
+  readonly RoadLaid: RoadLaidPayload;
   readonly SettlementDayPassed: SettlementDayPassedPayload;
   readonly BuildersLodged: BuildersLodgedPayload;
   readonly SettlementTapSet: SettlementTapSetPayload;
@@ -152,18 +158,14 @@ export function assertTownSettlementTerms({ town, trade }: TownSettlementTerms):
     throw new Error('invalid-settlement:trade');
 }
 
-const roads = new WeakMap<object, Map<string, LandMap>>();
-/** The town's map with the roads that were opened since it was founded. */
-export function settledMap<T extends LandMap>(map: T, opened: readonly string[]): T {
-  const known = roads.get(map) ?? new Map<string, LandMap>();
+const roads = new WeakMap<object, WeakMap<readonly OpenedRoad[], LandMap>>();
+/** The town's map with the roads that were opened since it was founded, whoever opened them. */
+export function settledMap<T extends LandMap>(map: T, opened: readonly OpenedRoad[]): T {
+  if (opened.length === 0) return map;
+  const known = roads.get(map) ?? new WeakMap<readonly OpenedRoad[], LandMap>();
   roads.set(map, known);
-  let now: LandMap = map;
-  opened.forEach((stretchId, i) => {
-    const key = opened.slice(0, i + 1).join('\n');
-    const next = known.get(key) ?? extendRoads(now, stretchId);
-    known.set(key, next);
-    now = next;
-  });
+  const now = known.get(opened) ?? opened.reduce<LandMap>(openRoad, map);
+  known.set(opened, now);
   return now as T;
 }
 const lands = new WeakMap<object, TownLand>();
@@ -289,6 +291,11 @@ function applySettlementEvent(w: WorldProjection, event: WorldEvent): WorldProje
     const { tap } = event.payload;
     if (state === undefined || !(tap >= 0 && tap <= 1)) throw new Error('settlement-tap');
     return writeSettlement(w, { ...state, town: { ...state.town, tap } });
+  }
+  if (event.type === 'RoadLaid') {
+    const state = settlementOf(w);
+    if (state === undefined) throw new Error('settlement-not-founded');
+    return writeSettlement(w, { ...state, town: withLaidRoad(state.town, event.payload.road) });
   }
   if (event.type === 'SettlementDayPassed') {
     const state = settlementOf(w);

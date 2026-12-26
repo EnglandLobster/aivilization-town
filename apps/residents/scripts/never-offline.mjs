@@ -190,4 +190,9 @@ export const NEVER_OFFLINE = [
     why: '审计对账时从日志重算出来，镇上平时不带着',
     what: ['OpenSocietyState.balanceOfPayments'],
   },
+  {
+    why: '镇库空了上级才垫钱：镇长一天最多花一成，离线这些天花不空；superiorAdvance.test.ts 走过垫和还',
+    sometimes: true,
+    what: ['SuperiorAdvanceSettled'],
+  },
 ];

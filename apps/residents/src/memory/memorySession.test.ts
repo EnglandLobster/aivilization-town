@@ -66,7 +66,7 @@ const context = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
+const connection = { request: () => Promise.reject(new Error('no town')) };
 
 test('remember appends one jot, resolves person/place/agreement from the roster, says it is noted and the reminder set', async () => {
   const dir = directory();

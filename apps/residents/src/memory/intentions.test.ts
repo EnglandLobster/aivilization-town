@@ -31,7 +31,7 @@ const directory = () => {
   return dir;
 };
 
-const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
+const connection = { request: () => Promise.reject(new Error('no town')) };
 const invoke = () => Promise.resolve({ ok: true, data: {} });
 
 const standing = {

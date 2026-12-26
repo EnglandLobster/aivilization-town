@@ -112,7 +112,7 @@ test('a long conversation is folded to the size of the backend it goes to, and c
       ...(limitsNow === undefined ? {} : { limitsNow }),
       directory,
       debugFeedback: false,
-      connection: { endpoint: 'http://127.0.0.1:9', token: 'none' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       invoke: (request) => {
         const answer = town.invoke(me, request);
         done.push(request.name);

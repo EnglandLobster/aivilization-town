@@ -460,7 +460,7 @@ describe('four-column brief (resident-experience-graph)', () => {
         client,
         sessionId: 's1',
         model: 'stub',
-        connection: { endpoint: 'http://127.0.0.1:0', token: 't' },
+        connection: { request: () => Promise.reject(new Error('no town')) },
         invoke,
         actorId: 'r1',
         signal: new AbortController().signal,

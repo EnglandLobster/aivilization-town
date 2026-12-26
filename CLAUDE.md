@@ -83,8 +83,8 @@ Ordinary households live in the town beside the residents and build by rules, wi
 (architecture 4.6). `pnpm residents tap --root TOWN --to 0.3` turns down what they buy of residents;
 `pnpm residents road --root TOWN --points "x,y x,y"` lays a road, and they build along it.
 
-One writer per town directory. It holds
-credentials and private records and is git-ignored.
+One writer per town directory. It holds private
+records and is git-ignored.
 
 Watch three towns together in the browser, read-only, while they run or after: `apps/server/README.md`. What a run reads from its environment: `deploy/runtime.env.example`.
 

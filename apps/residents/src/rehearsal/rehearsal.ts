@@ -735,8 +735,6 @@ export function playerOf(
   const liveUntil = (hours: number) =>
     runResidentOpportunities({
       runtime,
-      endpoint: 'in-process://town',
-      token: (actorId) => actorId,
       directory: (actorId) => residentDriverDirectory(root, 'agent', actorId),
       createDriver,
       concurrency: options.concurrency ?? 6,

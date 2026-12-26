@@ -27,7 +27,7 @@ const say = async (actorId: string, name: string, args: Record<string, unknown>)
   (
     await executeResidentAgentTool(
       { name, arguments: JSON.stringify(args) },
-      { endpoint: 'http://in-process.test', token: 't' },
+      { request: () => Promise.reject(new Error('no town')) },
       (request) =>
         Promise.resolve(runtime.invoke(actorId, { ...request, requestId: `whole-${++calls}` })),
     )

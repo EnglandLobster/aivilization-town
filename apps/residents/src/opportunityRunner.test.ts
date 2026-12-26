@@ -36,8 +36,6 @@ test('a stop signal starts no further wake or model request and resumes from the
   const modelRequests: string[] = [];
   const stopped = await runResidentOpportunities({
     runtime,
-    endpoint: 'http://127.0.0.1:1',
-    token: () => 'unused',
     directory: (actorId) => join(root, 'driver', actorId),
     concurrency: 3,
     timeoutMs: 30_000,
@@ -68,8 +66,6 @@ test('a stop signal starts no further wake or model request and resumes from the
   const resumedRequests: string[] = [];
   const resumed = await runResidentOpportunities({
     runtime,
-    endpoint: 'http://127.0.0.1:1',
-    token: () => 'unused',
     directory: (actorId) => join(root, 'driver', actorId),
     concurrency: 3,
     limit: { turns: 3 },
@@ -102,8 +98,6 @@ test('a drain starts nobody else and lets the wake that is running finish', asyn
   const draining = new AbortController();
   const ended = await runResidentOpportunities({
     runtime,
-    endpoint: 'http://127.0.0.1:1',
-    token: () => 'unused',
     directory: (actorId) => join(root, 'driver', actorId),
     concurrency: 1,
     timeoutMs: 30_000,

@@ -1225,7 +1225,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       }
       writeResidentAgentTrace(
         options.directory,
-        options.connection.token,
         input.turnId,
         {
           driver: 'agent',

@@ -89,8 +89,6 @@ test('the clock moves under running wakes within the window; a place keeps time 
   const untilMs = opening + 8 * 3_600_000;
   const outcome = await runResidentOpportunities({
     runtime,
-    endpoint: 'http://127.0.0.1:1',
-    token: () => 'unused',
     directory: (actorId) => join(root, 'driver', actorId),
     concurrency: 4,
     timeoutMs: 60_000,
@@ -148,8 +146,6 @@ test('a stretch may end on its instant while wakes run on into the next; replay 
   let draw = 3;
   const wakes = residentOpportunities({
     runtime,
-    endpoint: 'http://127.0.0.1:1',
-    token: () => 'unused',
     directory: (actorId) => join(root, 'driver', actorId),
     concurrency: 60,
     timeoutMs: 60_000,

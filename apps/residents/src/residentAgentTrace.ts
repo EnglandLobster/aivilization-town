@@ -66,7 +66,6 @@ const CONTINUING_PROMPT: StaticPrompt = {
 
 export function writeResidentAgentTrace(
   directory: string,
-  token: string,
   turnId: string,
   trace: Record<string, unknown>,
   prompt: StaticPrompt = CONTINUING_PROMPT,
@@ -77,8 +76,7 @@ export function writeResidentAgentTrace(
   if (!existsSync(promptFile)) createFileOnce(promptFile, prompt.system);
   const toolsFile = join(dirname(directory), `tools-${prompt.sha256.slice(0, 16)}.json`);
   if (!existsSync(toolsFile)) createFileOnce(toolsFile, JSON.stringify(prompt.tools));
-  // The resident token is never placed in prompts; redact anyway in case a result echoes it.
-  const text = JSON.stringify(trace, null, 2).replaceAll(token, '[REDACTED]');
+  const text = JSON.stringify(trace, null, 2);
   // A retried turn (the same turn handed back) keeps every attempt's trace.
   if (!createFileOnce(join(directory, `${turnId}.json`), text))
     createFileOnce(join(directory, `${turnId}-attempt-${randomUUID()}.json`), text);

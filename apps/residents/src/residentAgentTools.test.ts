@@ -39,7 +39,7 @@ import { softCompactToolResult } from './softCompaction';
 import type { TownConnection } from './townConnection';
 
 const SNAKE_CASE = /^[a-z][a-z0-9_]*$/u;
-const CONNECTION: TownConnection = { endpoint: 'http://127.0.0.1:1', token: 'test-token' };
+const CONNECTION: TownConnection = { request: () => Promise.reject(new Error('no town')) };
 const never = () => Promise.reject(new Error('must not reach the town'));
 const call = (
   name: string,

@@ -36,7 +36,7 @@ afterAll(() => {
 });
 
 test('every recall_memory call a brief writes finds what it stands for', async () => {
-  const connection = { endpoint: 'http://in-process.test', token: 't' };
+  const connection = { request: () => Promise.reject(new Error('no town')) };
   const empty: string[] = [];
   let followed = 0;
   for (const actorId of Object.keys(runtime.state.world.agents).sort()) {

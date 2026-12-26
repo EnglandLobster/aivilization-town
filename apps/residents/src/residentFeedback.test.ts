@@ -23,10 +23,7 @@ import type { TownConnection } from './townConnection';
 
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-const CONNECTION: TownConnection = {
-  endpoint: 'http://127.0.0.1:1',
-  token: 'test-token',
-};
+const CONNECTION: TownConnection = { request: () => Promise.reject(new Error('no town')) };
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {

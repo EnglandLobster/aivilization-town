@@ -1,5 +1,5 @@
+import { OpenSocietyRuntime } from '@aivilization/worker';
 import { print, type OperatorCommand } from './command';
-import { openOperatorRuntime } from './runtime';
 
 /** Turns the custom of ordinary households up or down in a stopped town. */
 export const tapCommand: OperatorCommand = {
@@ -12,7 +12,7 @@ export const tapCommand: OperatorCommand = {
     const tap = Number(values.to);
     if (values.to === undefined || !(tap >= 0 && tap <= 1))
       throw new Error('tap needs --to N, from 0 to 1');
-    const { runtime } = openOperatorRuntime(root);
+    const runtime = new OpenSocietyRuntime(root);
     try {
       runtime.setSettlementTap(tap);
       print({ tap });

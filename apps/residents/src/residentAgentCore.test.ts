@@ -42,7 +42,7 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-const CONNECTION: TownConnection = { endpoint: 'http://127.0.0.1:1', token: 'core-test-token' };
+const CONNECTION: TownConnection = { request: () => Promise.reject(new Error('no town')) };
 
 const baseContext = (time: number, extra: Record<string, unknown> = {}) => ({
   identity: {

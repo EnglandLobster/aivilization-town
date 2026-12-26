@@ -5,6 +5,7 @@
  * already holds a civilization is refused.
  */
 import {
+  OpenSocietyRuntime,
   assertCivilizationRootFree,
   civilizationManifestFor,
   civilizationPaths,
@@ -15,7 +16,6 @@ import {
 } from '@aivilization/worker';
 import { integer, print } from '../operator/command';
 import { foundingManifest } from '../operator/init';
-import { openOperatorRuntime } from '../operator/runtime';
 import type { CivSubcommand } from './civCli';
 
 /** One member town's founding manifest, exactly as `civ init` founds it. */
@@ -63,7 +63,7 @@ export const civInit: CivSubcommand = ({ root, values }) => {
     a < b ? -1 : 1,
   )) {
     const manifest = civMemberManifest(preset.definition.id, townId, definition, seed);
-    const { runtime } = openOperatorRuntime(paths.town(townId), manifest);
+    const runtime = new OpenSocietyRuntime(paths.town(townId), manifest);
     try {
       keys.push(...civEnabledKeysOf(definition, runtime.manifest));
       towns[townId] = {

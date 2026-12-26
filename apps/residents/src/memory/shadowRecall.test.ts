@@ -2,8 +2,6 @@
  * Phase-1 memory shadow read side: resident server routes (viewer-scoped projection and
  * current-permission detail lookup), client fetch helpers, and `prepareResidentMemoryGraph`.
  */
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,8 +19,7 @@ import {
   lookupAuthorizedFactDetail,
   queryNecessaryFacts,
 } from '@aivilization/worker';
-import { loadResidentCredentials } from '../credentials';
-import { startResidentServer } from '../server';
+import { inProcessConnection } from '../residentRoutes';
 import { appendMemoryEvent } from './memoryLog';
 import {
   MEMORY_SHADOW_VERSION,
@@ -49,22 +46,6 @@ async function shadowTown() {
   clean.push(() => runtime.close());
   const ids = manifest.residents.map((resident) => resident.id);
   const [a, b, c] = ids as [string, string, string];
-  const credentials = loadResidentCredentials(root, ids);
-  const server = await startResidentServer(runtime, credentials);
-  clean.push(() => server.close());
-  const get = (path: string, token?: string) =>
-    fetch(server.url + path, {
-      headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
-    });
-  const post = (path: string, body: string, token?: string) =>
-    fetch(server.url + path, {
-      method: 'POST',
-      headers: {
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-        'content-type': 'application/json',
-      },
-      body,
-    });
   // One private message from a to c; b is a bystander and must not see it.
   runtime.beginTurn(a);
   const sent = runtime.invoke(a, {
@@ -84,10 +65,6 @@ async function shadowTown() {
     a,
     b,
     c,
-    credentials,
-    server,
-    get,
-    post,
     messageId: messageId!,
   };
 }
@@ -175,150 +152,32 @@ const context = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-describe('resident server memory shadow routes', () => {
-  test('GET /memory/shadow is viewer-scoped by the actor token only and ignores query viewer ids', async () => {
+describe('memory shadow routes', () => {
+  test('a resident reads their own facts, and the original of nobody else', async () => {
     const t = await shadowTown();
-    const tokenA = t.credentials.residents[t.a]!;
-    const tokenB = t.credentials.residents[t.b]!;
-    const expectedA = buildAuthorizedFactProjection(t.runtime.state, t.runtime.manifest, t.a);
-    const expectedB = buildAuthorizedFactProjection(t.runtime.state, t.runtime.manifest, t.b);
-    expect(expectedA.facts.some((fact) => fact.source.recordId === t.messageId)).toBe(true);
-    expect(expectedB.facts.some((fact) => fact.source.recordId === t.messageId)).toBe(false);
+    const own = inProcessConnection(t.runtime, t.a);
+    const bystander = inProcessConnection(t.runtime, t.b);
+    const about = ({ projection }: MemoryShadowProjection) =>
+      projection.facts.find((fact) => fact.source.recordId === t.messageId);
+    const originalRef = about(await fetchMemoryShadowProjection(own))!.originalRef;
+    const other = await fetchMemoryShadowProjection(bystander);
+    expect(other.projection.viewerId).toBe(t.b);
+    expect(about(other)).toBeUndefined();
 
-    const responseA = await t.get('/memory/shadow', tokenA);
-    expect(responseA.status).toBe(200);
-    const bodyA = (await responseA.json()) as Record<string, unknown>;
-    const expectedNecessaryA = queryNecessaryFacts({
-      state: t.runtime.state,
-      manifest: t.runtime.manifest,
-      viewerId: t.a,
-      decisionType: '普通醒来',
+    const detail = (body: unknown) => own.request('/memory/shadow-detail', body);
+    expect(await detail({ originalRef })).toMatchObject({ detail: { fact: { viewerId: t.a } } });
+    expect(await bystander.request('/memory/shadow-detail', { originalRef })).toEqual({
+      detail: null,
     });
-    expect(bodyA).toEqual({
-      version: MEMORY_SHADOW_VERSION,
-      townId: t.manifest.simulationId,
-      simTime: t.runtime.state.world.clock.now,
-      revision: t.runtime.state.revision,
-      projection: expectedA,
-      necessary: expectedNecessaryA,
-    });
-    expect((bodyA.projection as AuthorizedFactProjection).viewerId).toBe(t.a);
-
-    const bodyB = (await (await t.get('/memory/shadow', tokenB)).json()) as {
-      projection: AuthorizedFactProjection;
-    };
-    expect(bodyB.projection).toEqual(expectedB);
-    expect(bodyB.projection.viewerId).toBe(t.b);
-
-    // A request cannot choose another resident's viewer id.
-    const spoof = (await (
-      await t.get(
-        `/memory/shadow?viewerId=${encodeURIComponent(t.b)}&actorId=${encodeURIComponent(t.b)}`,
-        tokenA,
-      )
-    ).json()) as { projection: AuthorizedFactProjection };
-    expect(spoof.projection).toEqual(expectedA);
-    expect(spoof.projection.viewerId).toBe(t.a);
-
-    // Method mismatch and non-actor credentials do not reach the route.
-    expect((await t.post('/memory/shadow', '{}', tokenA)).status).toBe(404);
-    expect((await t.get('/memory/shadow-detail', tokenA)).status).toBe(404);
-  });
-
-  test('shadow routes reject unauthenticated and wrong tokens without leaking facts', async () => {
-    const t = await shadowTown();
-    const tokenA = t.credentials.residents[t.a]!;
-    const detailBody = JSON.stringify({ originalRef: `message-inbox:${t.messageId}` });
-    for (const [path, method, body] of [
-      ['/memory/shadow', 'GET', undefined],
-      ['/memory/shadow-detail', 'POST', detailBody],
-    ] as const) {
-      const call = async (token?: string) => {
-        if (method === 'GET') return t.get(path, token);
-        return t.post(path, body ?? '{}', token);
-      };
-      const missing = await call(undefined);
-      expect(missing.status, `unauth ${path}`).toBe(401);
-      expect(await missing.json()).toEqual({ error: 'unauthorized' });
-      const wrong = await call('wrong-token');
-      expect(wrong.status, `wrong ${path}`).toBe(401);
-    }
-    // Actor still reaches the detail route.
-    const ok = await t.post(
-      '/memory/shadow-detail',
-      JSON.stringify({ originalRef: `message-inbox:${t.messageId}` }),
-      tokenA,
-    );
-    expect(ok.status).toBe(200);
-  });
-
-  test('POST /memory/shadow-detail resolves only the caller own authorised ref and validates strictly', async () => {
-    const t = await shadowTown();
-    const tokenA = t.credentials.residents[t.a]!;
-    const tokenB = t.credentials.residents[t.b]!;
-    const projectionA = buildAuthorizedFactProjection(t.runtime.state, t.runtime.manifest, t.a);
-    const messageFact = projectionA.facts.find((fact) => fact.source.recordId === t.messageId);
-    expect(messageFact).toBeDefined();
-    const originalRef = messageFact!.originalRef;
-
-    const ok = await t.post('/memory/shadow-detail', JSON.stringify({ originalRef }), tokenA);
-    expect(ok.status).toBe(200);
-    const okBody = (await ok.json()) as {
-      detail: ReturnType<typeof lookupAuthorizedFactDetail>;
-    };
-    expect(okBody.detail).toEqual(
-      lookupAuthorizedFactDetail({
-        state: t.runtime.state,
-        manifest: t.runtime.manifest,
-        viewerId: t.a,
-        originalRef,
-      }),
-    );
-    expect(okBody.detail?.fact.viewerId).toBe(t.a);
-
-    // The bystander cannot read the sender/recipient fact by naming its ref.
-    const bystander = await t.post(
-      '/memory/shadow-detail',
-      JSON.stringify({ originalRef }),
-      tokenB,
-    );
-    expect(bystander.status).toBe(200);
-    expect(await bystander.json()).toEqual({ detail: null });
-
-    // Unknown ref is not an error: the route returns null, never another viewer's fact.
-    const unknown = await t.post(
-      '/memory/shadow-detail',
-      JSON.stringify({ originalRef: 'agreement:does-not-exist' }),
-      tokenA,
-    );
-    expect(unknown.status).toBe(200);
-    expect(await unknown.json()).toEqual({ detail: null });
-
-    const bad = async (body: string, status: number, error?: string) => {
-      const response = await t.post('/memory/shadow-detail', body, tokenA);
-      expect(response.status, body.slice(0, 60)).toBe(status);
-      const value = (await response.json()) as { error?: string };
-      if (error !== undefined) expect(value.error, body.slice(0, 60)).toBe(error);
-    };
-    await bad('{', 400, 'invalid-json-body');
-    await bad('[]', 400, 'expected-object');
-    await bad('"hello"', 400, 'expected-object');
-    await bad('null', 400, 'expected-object');
-    await bad(JSON.stringify({ originalRef }), 200); // baseline sanity
-    await bad(JSON.stringify({ originalRef, viewerId: t.b }), 400, 'unknown-request-field');
-    await bad(JSON.stringify({ originalRef, actor: t.a }), 400, 'unknown-request-field');
-    await bad(JSON.stringify({}), 400, 'invalid-original-ref');
-    await bad(JSON.stringify({ originalRef: 12 }), 400, 'invalid-original-ref');
-    await bad(JSON.stringify({ originalRef: '' }), 400, 'invalid-original-ref');
-    await bad(JSON.stringify({ originalRef: '   ' }), 400, 'invalid-original-ref');
-    await bad(JSON.stringify({ originalRef: 'x'.repeat(2_001) }), 400, 'invalid-original-ref');
-    await bad(JSON.stringify({ originalRef: 'x'.repeat(70_000) }), 413, 'request-too-large');
+    // Who asks is the connection's to say.
+    await expect(detail({ originalRef, viewerId: t.b })).rejects.toThrow('unknown-request-field');
+    for (const wrong of [undefined, 12, '', '   ', 'x'.repeat(2_001)])
+      await expect(detail({ originalRef: wrong })).rejects.toThrow('invalid-original-ref');
   });
 
   test('fetch helpers round-trip the real routes and reject malformed projection/detail payloads', async () => {
     const t = await shadowTown();
-    const tokenA = t.credentials.residents[t.a]!;
-    const connection = { endpoint: t.server.url, token: tokenA };
+    const connection = inProcessConnection(t.runtime, t.a);
     const projection = await fetchMemoryShadowProjection(connection);
     expect(projection).toEqual({
       version: MEMORY_SHADOW_VERSION,
@@ -347,29 +206,15 @@ describe('resident server memory shadow routes', () => {
     );
     const missing = await fetchMemoryShadowDetail(connection, 'agreement:none');
     expect(missing).toBeNull();
-    await expect(
-      fetchMemoryShadowDetail({ endpoint: t.server.url, token: tokenA }, ''),
-    ).rejects.toThrow('town-http-400');
+    await expect(fetchMemoryShadowDetail(connection, '')).rejects.toThrow('invalid-original-ref');
 
-    // Tiny local server lets us feed malformed JSON payloads to the parser without touching a
-    // running town.
+    // Malformed answers, without a town.
     let projectionPayload: unknown = {};
     let detailPayload: unknown = { detail: null };
-    const httpServer = createServer((request, response) => {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify(request.url === '/memory/shadow' ? projectionPayload : detailPayload),
-      );
-    });
-    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-    clean.push(
-      () =>
-        new Promise<void>((resolve) => {
-          httpServer.close(() => resolve());
-        }),
-    );
-    const port = (httpServer.address() as AddressInfo).port;
-    const fake = { endpoint: `http://127.0.0.1:${port}`, token: 't' };
+    const fake = {
+      request: (path: string) =>
+        Promise.resolve(path === '/memory/shadow' ? projectionPayload : detailPayload),
+    };
     const validProjection = shadowOf(projectionOf('r1', [factOf()]));
 
     projectionPayload = validProjection;
@@ -450,7 +295,7 @@ describe('prepareResidentMemoryGraph', () => {
     const projection = projectionOf('r1', [factOf(), scopedFact]);
     const detailCalls: string[] = [];
     const prepared = await prepareResidentMemoryGraph({
-      connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       context: context({
         lifeSpine: [
           {
@@ -558,7 +403,7 @@ describe('prepareResidentMemoryGraph', () => {
       >,
     ) => {
       const prepared = await prepareResidentMemoryGraph({
-        connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+        connection: { request: () => Promise.reject(new Error('no town')) },
         context: context(),
         memory: projectWorkingMemory([]),
         actorId: 'r1',
@@ -622,7 +467,7 @@ describe('prepareResidentMemoryGraph', () => {
     );
     const memory = projectWorkingMemory([]);
     const prepared = await prepareResidentMemoryGraph({
-      connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       context: context({ townId: 'fallback-town', simulationTime: 600_000, revision: 9 }),
       memory,
       actorId: 'r1',
@@ -652,7 +497,7 @@ describe('prepareResidentMemoryGraph', () => {
       factOf({ summary: '别人的摘要红枫叶', originalText: '别人的原文' }),
     ]);
     const withForeign = await prepareResidentMemoryGraph({
-      connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       context: context({ townId: 'fallback-town', simulationTime: 600_000, revision: 9 }),
       memory,
       actorId: 'r1',

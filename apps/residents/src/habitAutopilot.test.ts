@@ -623,8 +623,6 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       const events: { autopilot?: true; requeued?: boolean }[] = [];
       const res = await runResidentOpportunities({
         runtime,
-        endpoint: 'http://127.0.0.1:1',
-        token: () => 'unused',
         directory: (id) => join(root, 'driver', id),
         concurrency: 1,
         limit: { turns: 1 },
@@ -711,8 +709,6 @@ describe('opportunityRunner integration and prefix hash invariance', () => {
       let llmCalls = 0;
       const res = await runResidentOpportunities({
         runtime,
-        endpoint: 'http://127.0.0.1:1',
-        token: () => 'unused',
         directory: (id) => join(root, 'driver', id),
         concurrency: 1,
         limit: { turns: 1 },

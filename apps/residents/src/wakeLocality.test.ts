@@ -555,8 +555,6 @@ describe('wakeLocality ready-queue ordering', () => {
         const perActor = new Map<string, number>();
         const outcome = await runResidentOpportunities({
           runtime,
-          endpoint: 'http://127.0.0.1:1',
-          token: () => 'unused',
           directory: (actorId) => join(root, 'driver', actorId),
           concurrency: 2,
           timeoutMs: 30_000,

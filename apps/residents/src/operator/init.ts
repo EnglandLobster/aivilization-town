@@ -1,4 +1,5 @@
 import {
+  OpenSocietyRuntime,
   createTownManifest,
   OPEN_SOCIETY_MAX_RESIDENTS,
   TOWN_REPLY_WAKE,
@@ -6,7 +7,6 @@ import {
   type OpenSocietyManifest,
 } from '@aivilization/worker';
 import { integer, print, type OperatorCommand } from './command';
-import { openOperatorRuntime } from './runtime';
 
 type Founding = NonNullable<Parameters<typeof createTownManifest>[0]>;
 
@@ -37,7 +37,7 @@ export const initCommand: OperatorCommand = {
     '  init    --root DIR [--count 40] [--seed STRING]   (one town, 40 to 300 residents; the same seed founds the same town)',
   ],
   run({ root, values }) {
-    const { runtime } = openOperatorRuntime(
+    const runtime = new OpenSocietyRuntime(
       root,
       townManifest(integer(values.count ?? '40', 1, OPEN_SOCIETY_MAX_RESIDENTS), values.seed),
     );

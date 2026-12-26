@@ -31,7 +31,7 @@ async function main() {
       `${[
         'Open Agent Society: towns of residents who live by a model',
         ...COMMANDS.flatMap(({ help }) => help),
-        'One writer per town directory. Credentials live in DIR/credentials.json; never put them into prompts or URLs.',
+        'One writer per town directory.',
       ].join('\n')}\n`,
     );
     return;

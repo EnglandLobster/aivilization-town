@@ -51,7 +51,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
     const handles: CivTownHandle[] = [];
     for (const townId of townIds) {
       const townRoot = paths.town(townId);
-      const town = await openRunTown(run, townRoot, townId);
+      const town = openRunTown(run, townRoot, townId);
       const { runtime } = town;
       opened.push(town);
       handles.push(

@@ -1,7 +1,6 @@
 /**
- * What a resident's own token can ask of the town, whoever carries the request: the HTTP server for
- * a resident in another process, or an in-process connection (`inProcessConnection`) for one in
- * this process. The caller has already said who asks; nothing here accepts an actor from a request.
+ * What a resident can ask of their town (`inProcessConnection`). The connection says who asks;
+ * nothing here accepts an actor from a request.
  */
 import {
   buildAuthorizedFactProjection,
@@ -10,7 +9,6 @@ import {
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import { NECESSARY_DECISION_CATEGORIES, type NecessaryDecisionType } from '@aivilization/memory';
-import { HttpRequestError } from './httpErrors';
 import type { TownConnection } from './townConnection';
 
 type Body = Readonly<Record<string, unknown>>;
@@ -67,14 +65,14 @@ export function answerResident(
         typeof decisionType !== 'string' ||
         !Object.hasOwn(NECESSARY_DECISION_CATEGORIES, decisionType)
       )
-        throw new HttpRequestError(400, 'invalid-decision-type');
+        throw new Error('invalid-decision-type');
       if (
         counterpartyId !== undefined &&
         (typeof counterpartyId !== 'string' ||
           counterpartyId.trim() === '' ||
           counterpartyId.length > 200)
       )
-        throw new HttpRequestError(400, 'invalid-counterparty-id');
+        throw new Error('invalid-counterparty-id');
       return {
         version: 'memory-necessary-v1',
         ...at,
@@ -95,7 +93,7 @@ export function answerResident(
         originalRef.length > 2_000 ||
         originalRef.trim() === ''
       )
-        throw new HttpRequestError(400, 'invalid-original-ref');
+        throw new Error('invalid-original-ref');
       return {
         detail:
           lookupAuthorizedFactDetail({ state, manifest, viewerId: actor, originalRef }) ?? null,
@@ -106,9 +104,9 @@ export function answerResident(
     case '/memory/action-check': {
       only(body, ['name', 'arguments', 'dailyIncomeCents']);
       const { arguments: args, dailyIncomeCents: income } = body;
-      if (!isRecord(args)) throw new HttpRequestError(400, 'invalid-arguments');
+      if (!isRecord(args)) throw new Error('invalid-arguments');
       if (income !== undefined && (typeof income !== 'number' || !Number.isFinite(income)))
-        throw new HttpRequestError(400, 'invalid-daily-income');
+        throw new Error('invalid-daily-income');
       return runtime.highRiskActionCheck(
         actor,
         { name: string(body.name), arguments: args, requestId: 'memory-action-check' },
@@ -117,7 +115,7 @@ export function answerResident(
     }
     case '/invoke': {
       only(body, ['name', 'arguments', 'requestId']);
-      if (!isRecord(body.arguments)) throw new HttpRequestError(400, 'invalid-arguments');
+      if (!isRecord(body.arguments)) throw new Error('invalid-arguments');
       return runtime.invoke(actor, {
         name: string(body.name),
         arguments: body.arguments,
@@ -129,15 +127,13 @@ export function answerResident(
   }
 }
 
-/** A resident's connection to a town in this process: the same routes without HTTP. */
+/** A resident's connection to their town. What it answers is theirs: a copy, never the town's own state. */
 export const inProcessConnection = (
   runtime: OpenSocietyRuntime,
   actor: string,
-  requestId: () => string,
+  requestId?: () => string,
 ): TownConnection => ({
-  endpoint: 'in-process://town',
-  token: actor,
-  requestId,
+  ...(requestId === undefined ? {} : { requestId }),
   request: (path, body) =>
     Promise.resolve().then(() => {
       const answer = answerResident(
@@ -146,7 +142,7 @@ export const inProcessConnection = (
         path,
         body as Readonly<Record<string, unknown>> | undefined,
       );
-      if (answer === undefined) throw new Error('town-http-404');
+      if (answer === undefined) throw new Error('unknown-town-request');
       return JSON.parse(JSON.stringify(answer)) as unknown;
     }),
 });

@@ -170,7 +170,7 @@ async function wake(
     {
       client,
       model: 'm',
-      connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       actorId: 'r-a',
       invoke:
         options.invoke === undefined ? invoke : (r, c) => (executed.push(r), options.invoke!(r, c)),

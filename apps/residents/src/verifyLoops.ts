@@ -48,6 +48,7 @@ import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
 import { noteTown, nothingSeen, type Seen } from './offlineSeen';
 import { executeResidentAgentTool, type ResidentAgentToolOutcome } from './residentAgentTools';
+import { inProcessConnection } from './residentRoutes';
 import type { TownConnection } from './townConnection';
 
 const HOUR_MS = 3_600_000;
@@ -118,11 +119,7 @@ class LoopContext {
     let conn = this.connections.get(actorId);
     if (conn === undefined) {
       // Numbered, not random: how a trial of a recipe turns out hangs on the request.
-      conn = {
-        endpoint: 'in-process://verify-loops',
-        token: actorId,
-        requestId: () => `vl-${++this.reqSeq}`,
-      };
+      conn = inProcessConnection(this.runtime, actorId, () => `vl-${++this.reqSeq}`);
       this.connections.set(actorId, conn);
     }
     return conn;

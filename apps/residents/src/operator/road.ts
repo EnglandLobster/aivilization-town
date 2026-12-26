@@ -1,6 +1,6 @@
+import { OpenSocietyRuntime } from '@aivilization/worker';
 import type { LaidRoad } from '@aivilization/world';
 import { print, type OperatorCommand } from './command';
-import { openOperatorRuntime } from './runtime';
 
 const ZONES = ['home', 'shop', 'work'] as const;
 
@@ -20,7 +20,7 @@ export const roadCommand: OperatorCommand = {
       .map(([x = NaN, y = NaN]) => ({ x, y }));
     const zone = ZONES.find((one) => one === (values.zone ?? 'home'));
     if (zone === undefined) throw new Error(`road needs --zone ${ZONES.join('|')}`);
-    const { runtime } = openOperatorRuntime(root);
+    const runtime = new OpenSocietyRuntime(root);
     try {
       const road: LaidRoad = {
         roadId: `laid-${runtime.state.revision}`,

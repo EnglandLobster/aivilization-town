@@ -1,3 +1,4 @@
+import { OpenSocietyRuntime } from '@aivilization/worker';
 /**
  * What a run of residents is made of, for one town and for several alike: the model backends with
  * their bounds, how a run is stopped, and each town with its people's drivers. `run` lives one town
@@ -29,7 +30,6 @@ import {
   resolveResidentDriver,
   withTownMemoryDefault,
 } from '../residentDriver';
-import { startResidentServer } from '../server';
 import {
   resolveWakeLocalityConfig,
   WakeLocalityScheduler,
@@ -37,7 +37,6 @@ import {
 } from '../wakeLocality';
 import { integer, print } from './command';
 import type { OperatorValues } from './options';
-import { openOperatorRuntime } from './runtime';
 
 /** The run's JSON lines; scripts and experiments read `status`, `simulationTime` and the ordinals. */
 function printOpportunityEvent(
@@ -262,13 +261,9 @@ export function beginResidentRun(root: string, values: OperatorValues) {
 }
 
 /** One town of a run: its runtime, its people's wakes, and what it says as it closes. */
-export async function openRunTown(run: ResidentRun, root: string, town?: string) {
+export function openRunTown(run: ResidentRun, root: string, town?: string) {
   const { values, pool, config, concurrency, signal } = run;
-  const { runtime, credentials } = openOperatorRuntime(root);
-  const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
-    runtime.close();
-    throw error;
-  });
+  const runtime = new OpenSocietyRuntime(root);
   // One of each for all the hours this run lives in the town.
   const locality =
     run.wakeLocality.mode === 'mru' ? new WakeLocalityScheduler(run.wakeLocality) : undefined;
@@ -293,8 +288,6 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
   };
   const wakes = residentOpportunities({
     runtime,
-    endpoint: server.url,
-    token: (actorId) => credentials.issue(actorId),
     directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
     createDriver: (input) => residentDriverFactory(pool.configOf(input.actorId))(input),
     placeOf: pool.of,
@@ -320,7 +313,6 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
     close: async () => {
       try {
         await wakes.settled();
-        await server.close();
         // A stopped run aborts background consolidations through the same signal; wait for them
         // to settle before the runtime closes.
         await waitForPendingConsolidations();

@@ -22,7 +22,7 @@ export const runCommand: OperatorCommand = {
     const run = beginResidentRun(root, values);
     const turns = integer(values.turns, 1, 1000);
     try {
-      const town = await openRunTown(run, root);
+      const town = openRunTown(run, root);
       const { runtime } = town;
       print(run.description);
       try {

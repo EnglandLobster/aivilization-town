@@ -1,10 +1,9 @@
-import { auditTown } from '@aivilization/worker';
+import { OpenSocietyRuntime, auditTown } from '@aivilization/worker';
 import { print, type OperatorCommand } from './command';
-import { openOperatorRuntime } from './runtime';
 
 /** A stopped town looked over: its money to the cent, and the replay from its first commit. */
 export function auditAt(root: string) {
-  const { runtime } = openOperatorRuntime(root);
+  const runtime = new OpenSocietyRuntime(root);
   try {
     return {
       simulationTime: runtime.state.world.clock.now,

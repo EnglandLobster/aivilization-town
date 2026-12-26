@@ -63,8 +63,6 @@ test('a continuous run consumes the reply wake that speech scheduled and stops a
     let spoke = false;
     const outcome = await runResidentOpportunities({
       runtime,
-      endpoint: 'http://127.0.0.1:1',
-      token: () => 'unused',
       directory: () => join(roots[0]!, 'driver'),
       concurrency: 1,
       timeoutMs: 10_000,

@@ -65,7 +65,7 @@ async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatM
       },
     },
     {
-      connection: { endpoint: 'http://in-process.test', token: 't' },
+      connection: { request: () => Promise.reject(new Error('no town')) },
       directory: join(root, `${brain.kind}-${brain.seed}-${actorId}`),
       invoke: (request) => Promise.resolve(ask(actorId, request)),
     },

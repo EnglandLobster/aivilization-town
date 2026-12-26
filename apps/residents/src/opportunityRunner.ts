@@ -9,6 +9,7 @@ import {
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 import { isResidentPresent } from '@aivilization/world';
 import { isLocalFault } from './durableFile';
+import { inProcessConnection } from './residentRoutes';
 import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
 import {
   ResidentFailures,
@@ -243,9 +244,6 @@ export type OpportunityRunResult = {
 
 export type OpportunityRunnerOptions = {
   readonly runtime: OpenSocietyRuntime;
-  /** The town HTTP endpoint residents' tools call, and the token each resident calls it with. */
-  readonly endpoint: string;
-  readonly token: (actorId: string) => string;
   /** The resident's driver evidence directory. */
   readonly directory: (actorId: string) => string;
   readonly createDriver: ResidentDriverFactory;
@@ -529,8 +527,7 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
       if (outcome === undefined) {
         const driver = options.createDriver({
           actorId,
-          // A newcomer who arrived during this run gets their token before their first turn.
-          connection: { endpoint: options.endpoint, token: options.token(actorId) },
+          connection: inProcessConnection(runtime, actorId),
           directory: options.directory(actorId),
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(task === undefined ? {} : { task }),

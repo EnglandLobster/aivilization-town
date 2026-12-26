@@ -172,8 +172,8 @@ export function assertWorldMoodState(state: WorldMoodState): void {
     if (!Number.isSafeInteger(illness.startedAt) || illness.startedAt < 0) {
       throw new Error('resident illness startedAt must be a non-negative safe integer');
     }
-    if (illness.trigger !== 'overwork' && illness.trigger !== 'stress') {
-      throw new Error('resident illness trigger must be overwork or stress');
+    if (!['overwork', 'stress', 'chance'].includes(illness.trigger)) {
+      throw new Error('resident illness trigger must be overwork, stress or chance');
     }
     if (!Number.isFinite(illness.severity) || illness.severity < 0 || illness.severity > 1) {
       throw new Error('resident illness severity must be within [0, 1]');

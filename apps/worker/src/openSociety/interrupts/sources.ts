@@ -229,6 +229,8 @@ const dailyReflectionSource: InterruptSource = {
   },
 };
 
+const ILL_OF = { overwork: '累出来的', stress: '压力大', chance: '着了凉' } as const;
+
 /**
  * `illness`: resident-mood-v1's own `immediate` source. It reports only facts about the resident's
  * own body: an illness starting this step, or mood/stress crossing the owner's own line. No advice,
@@ -253,7 +255,7 @@ const illnessSource: InterruptSource = {
             p.agentId,
             input.at,
             `illness:${p.illness.id}`,
-            `You have fallen ill (${p.illness.trigger}). You can seek treatment at a clinic yourself; nothing was done for you automatically.`,
+            `你生病了（${ILL_OF[p.illness.trigger]}）。可以自己去卫生院看，没有人替你办。`,
             [p.illness.id],
           ),
         );

@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   evaluateResidentMood,
-  illnessRiskPercentForInterval,
+  illnessRiskForInterval,
   RESIDENT_MOOD_POLICY_VERSION,
   type ResidentMoodInputs,
   type ResidentMoodPolicy,
@@ -71,7 +71,8 @@ describe('resident-mood-v3', () => {
   test('the stress the situation adds raises the illness risk (the body, not only efficiency)', () => {
     const v3 = policy(RESIDENT_MOOD_POLICY_VERSION);
     const risk = (stress: number) =>
-      illnessRiskPercentForInterval({ policy: v3, stress, recentLaborMs: 0, elapsedMs: 3_600_000 });
+      illnessRiskForInterval({ policy: v3, stress, recentLaborMs: 0, elapsedMs: 3_600_000 })
+        .percent;
     const calmStress = target(RESIDENT_MOOD_POLICY_VERSION, calm).stress;
     const pressedStress = target(RESIDENT_MOOD_POLICY_VERSION, {
       ...calm,

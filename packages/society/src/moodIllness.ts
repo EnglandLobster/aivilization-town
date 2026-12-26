@@ -75,14 +75,14 @@ export const RESIDENT_MOOD_TERMS = {
   /** Being ill is unpleasant and worrying. */
   illness: { mood: -8, stress: 8 },
   /**
-   * Per-hour illness risk. The base applies to everyone; stress and overwork add to it. The roll
-   * itself lives in the world adapter (deterministic seeded RNG), this module only gives the rate.
+   * How likely one falls ill in a day: a healthy, rested person some three times a year, under the
+   * greatest stress every ten days, working twice the hours one can within two or three. The roll
+   * lives in the world adapter (deterministic seeded RNG), this module only gives the rate.
    */
   risk: {
-    basePercentPerHour: 0.4,
-    stressPercentPerHourAtMax: 5,
-    overworkPercentPerHour: 22,
-    maxPercentPerHour: 90,
+    basePercentPerDay: 0.8,
+    stressPercentPerDayAtMax: 10,
+    overworkPercentPerDay: 40,
   },
   /** The illness itself: a continuous state with a fixed health decay and a natural recovery. */
   illnessEffect: {
@@ -362,17 +362,20 @@ export function effectiveDietTier(input: {
     : 0;
 }
 
+/** What somebody fell ill of: too much work, too much on their mind, or nothing in particular. */
+export type IllnessCause = 'overwork' | 'stress' | 'chance';
+
 /**
- * Illness risk in percent for one settlement interval. Stress above neutral contributes linearly;
- * labour beyond the policy's overwork threshold contributes up to the full overwork rate at twice
- * the threshold. The caller turns this into a deterministic roll.
+ * Illness risk in percent for one settlement interval, and what most of it comes from. Stress above
+ * neutral contributes linearly; labour beyond the policy's overwork threshold contributes up to the
+ * full overwork rate at twice the threshold. The caller turns this into a deterministic roll.
  */
-export function illnessRiskPercentForInterval(input: {
+export function illnessRiskForInterval(input: {
   readonly policy: ResidentMoodPolicy;
   readonly stress: number;
   readonly recentLaborMs: number;
   readonly elapsedMs: number;
-}): number {
+}): { readonly percent: number; readonly cause: IllnessCause } {
   assertValidResidentMoodPolicy(input.policy);
   assertFiniteWithin(input.stress, 0, 100, 'stress');
   assertNonNegativeFinite(input.recentLaborMs, 'recentLaborMs');
@@ -387,13 +390,14 @@ export function illnessRiskPercentForInterval(input: {
           1,
         )
       : 0;
-  const perHour = Math.min(
-    terms.risk.maxPercentPerHour,
-    terms.risk.basePercentPerHour +
-      stressExcess * terms.risk.stressPercentPerHourAtMax +
-      overworkRatio * terms.risk.overworkPercentPerHour,
-  );
-  return Math.min(100, perHour * (input.elapsedMs / 3_600_000));
+  const { basePercentPerDay: chance, ...most } = terms.risk;
+  const stress = stressExcess * most.stressPercentPerDayAtMax;
+  const overwork = overworkRatio * most.overworkPercentPerDay;
+  const greatest = Math.max(chance, stress, overwork);
+  return {
+    percent: Math.min(100, (chance + stress + overwork) * (input.elapsedMs / 86_400_000)),
+    cause: greatest === chance ? 'chance' : greatest === overwork ? 'overwork' : 'stress',
+  };
 }
 
 /** `roll` is a deterministic seeded fraction in [0, 1); the interval rate is a percent. */

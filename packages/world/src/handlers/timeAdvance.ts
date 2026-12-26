@@ -45,7 +45,7 @@ import {
   evaluateResidentialUpkeep,
   evaluateResidentMood,
   effectiveDietTier,
-  illnessRiskPercentForInterval,
+  illnessRiskForInterval,
   evaluateIllnessOnset,
   illnessHealthDecay,
   illnessRecoverAt,
@@ -1033,7 +1033,7 @@ function appendMoodEvents(input: {
     // Onset is a deterministic seeded roll — simulation id, resident, policy version and the
     // settlement instant; never a wall clock, command id or iteration order.
     if (illness === undefined) {
-      const probabilityPercent = illnessRiskPercentForInterval({
+      const { percent: probabilityPercent, cause } = illnessRiskForInterval({
         policy: input.policy,
         stress: evaluation.next.stress,
         recentLaborMs,
@@ -1051,7 +1051,7 @@ function appendMoodEvents(input: {
         illness = {
           id: `${agent.agentId}:illness:${at}`,
           startedAt: at,
-          trigger: recentLaborMs > input.policy.overworkLaborMs ? 'overwork' : 'stress',
+          trigger: cause,
           severity: terms.illnessEffect.severity,
           healthDecayPerSecond: terms.illnessEffect.healthDecayPerHour / 3600,
           recoverAtMs: illnessRecoverAt({ startedAt: at, policy: input.policy }),

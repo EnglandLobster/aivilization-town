@@ -30,7 +30,7 @@ import type { ClinicFeeChargedPayload } from './clinicCare';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
-import type { ResidentMoodState } from '@aivilization/society';
+import type { IllnessCause, ResidentMoodState } from '@aivilization/society';
 import type { OpenLaborPolicy } from '@aivilization/society';
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
@@ -244,7 +244,7 @@ export type MoodChangedPayload = {
 export type ResidentIllnessState = {
   readonly id: string;
   readonly startedAt: number;
-  readonly trigger: 'overwork' | 'stress';
+  readonly trigger: IllnessCause;
   /** 0..1; fixed when the illness starts (recorded, never recomputed). */
   readonly severity: number;
   /** Health lost per simulated second while ill. */
@@ -511,6 +511,10 @@ export type EnterpriseEmployeeLeftPayload = {
   readonly agentId: AgentId;
   readonly occupationName: string;
   readonly previousJob: string | null;
+  /** Their contract ran out, they retired, or are gone from the town; absent: they gave notice. */
+  readonly why?: 'term' | 'retired' | 'party-gone';
+  /** What they said with it. */
+  readonly words?: string;
 };
 
 /** A resident gives up their public job (a public post): the job ends; earned wages stay theirs. */
@@ -524,6 +528,8 @@ export type EnterpriseEmployeeLaidOffPayload = {
   readonly agentId: AgentId;
   readonly occupationName: string;
   readonly previousJob: string | null;
+  /** What the owner said with it. */
+  readonly words?: string;
 };
 
 export type EnterpriseFundedPayload = {

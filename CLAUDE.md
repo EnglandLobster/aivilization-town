@@ -79,6 +79,10 @@ residents live the first weeks: `live-town.mjs prepare --towns 3`, `verify:rehea
 DIR/town --hours H`, and `start` goes on from there. `pnpm residents story --root TOWN --out PAGES` writes the days for
 people to read.
 
+Ordinary households live in the town beside the residents and build by rules, without a model
+(architecture 4.6). `pnpm residents tap --root TOWN --to 0.3` turns down what they buy of residents;
+`pnpm residents road --root TOWN --points "x,y x,y"` lays a road, and they build along it.
+
 One writer per town directory. It holds
 credentials and private records and is git-ignored.
 
@@ -91,7 +95,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/sim-core`: ids, commands, events, deterministic random numbers, money, refusals.
 - Domain packages (pure decisions and appliers): `authority`, `economy`, `enterprise`, `credit`,
   `agreements`, `society`, `commerce`, `information`, `governance`, `industry`,
-  `services`, `materials`, `premises`.
+  `services`, `materials`, `premises`, `settlement` (ordinary households, their houses, lots and roads).
 - `packages/world`: commands → events → projection; orchestration in `handlers/`.
 - `packages/content`: town definitions, data only. The current town is `countyTown2024G2`.
   Each town's map is generated in `countyTown2024G2/townMap` from its land, trades and name; how roads

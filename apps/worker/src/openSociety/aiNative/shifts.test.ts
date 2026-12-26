@@ -362,7 +362,12 @@ describe('shifts', () => {
     expect(move('county-furniture').ok).toBe(false);
     runtime.finishTurn(owner, { summary: '等下班' });
     runtime.finishTurn(worker, { summary: '上工' });
-    expect(runtime.advanceTime(3 * 3_600_000, 'after-the-shift').ok).toBe(true);
+    const over = runtime.state.world.clock.now + 3 * 3_600_000;
+    // An advance ends at whatever falls due in the town on the way.
+    for (let i = 0; runtime.state.world.clock.now < over; i += 1)
+      expect(
+        runtime.advanceTime(over - runtime.state.world.clock.now, `after-the-shift-${i}`).ok,
+      ).toBe(true);
     expect(move(taken.placeId!).ok).toBe(false);
     expect(move('county-clinic').ok).toBe(false);
     const moved = move('county-furniture');

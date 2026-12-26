@@ -24,9 +24,8 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
     },
     {
       key: 'growth.zones',
-      label: '普通住户能盖哪几片',
-      description:
-        'home 住家的街，shop 临街铺面，work 作坊那片；列出来的才准普通住户和开发商盖新楼，none 是都先停。居民自己的地不受影响。',
+      label: '普通住户能盖哪几片（依次是住家的街、临街铺面、作坊那片，最后一项是都先停）',
+      description: '列出来的才准普通住户和开发商盖新楼。居民自己的地不受影响。',
       kind: 'text-list',
       defaultValue: ['home', 'shop', 'work'],
       bounds: { minItems: 1, maxItems: 3, options: ['home', 'shop', 'work', 'none'] },
@@ -34,8 +33,8 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
     },
     {
       key: 'growth.roads',
-      label: '新路先往哪边修',
-      description: '老街快盖满时，路头先往哪边接：any 按地图就近，或东南西北一边。',
+      label: '新路先往哪边修（第一项是就近，后面依次是东、南、西、北）',
+      description: '老街快盖满时，路头先往哪边接。',
       kind: 'enum',
       defaultValue: 'any',
       bounds: { options: ['any', 'east', 'south', 'west', 'north'] },

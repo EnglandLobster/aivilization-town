@@ -356,7 +356,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       : {
           buildingSites: {
             lookFor: wanted.slice(0, 6),
-            note: '普通住户盖楼的工地每天早上 08:30 到柜台和摊位买，价不高于 up_to 才买，买不到就从外面拉。',
+            note: '普通住户盖楼的工地每天早上 08:30 到柜台和摊位买，价不高于表里写的才买，买不到就从外面拉。',
           },
         }),
     ...(mineOnly || args.filter !== undefined

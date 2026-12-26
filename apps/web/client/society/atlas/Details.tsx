@@ -360,7 +360,6 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
                   <tbody>
                     {f.why.factors.map((one) => (
                       <tr key={one.what + one.text}>
-                        <th>{one.what}</th>
                         <td>{one.text}</td>
                         <td className={one.yuan < 0 ? 'lost' : 'won'}>
                           {one.yuan > 0 ? '+' : one.yuan < 0 ? '−' : ''}

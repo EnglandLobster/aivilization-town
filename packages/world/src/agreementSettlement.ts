@@ -21,16 +21,23 @@ import {
   economicAccount,
   normalizeInventoryQuantity,
   type AccountingTransaction,
+  type EconomicAccount,
 } from '@aivilization/economy';
 import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
-import { TOWN_PARTY, parseEnterprisePartyId } from './goodsAccounts';
+import {
+  BUILDERS_OUTSIDE,
+  BUILDERS_PARTY,
+  TOWN_PARTY,
+  parseEnterprisePartyId,
+} from './goodsAccounts';
 
 export {
   ENTERPRISE_PARTY_PREFIX,
+  BUILDERS_PARTY,
   TOWN_PARTY,
   enterprisePartyId,
   parseEnterprisePartyId,
@@ -248,7 +255,7 @@ function settle(
         return refused(refusal('settlement:payer-short', { payerId: t.from }));
       if (t.to === undefined) return refused('settlement-unknown-payee');
       treasury -= t.amount;
-    } else {
+    } else if (t.from !== BUILDERS_PARTY) {
       const fromEnterprise = enterpriseIdFor(t.from);
       if (fromEnterprise !== undefined) {
         const current = (enterprises ?? w.enterprises)[fromEnterprise];
@@ -270,6 +277,8 @@ function settle(
         agents[t.from] = { ...from, balance: from.balance - t.amount };
       }
     }
+    // Whoever is outside the town has no balance in it.
+    if (t.to === BUILDERS_PARTY) continue;
     const enterpriseId = enterpriseIdFor(t.to ?? '');
     if (t.to === undefined || t.to === TOWN_PARTY) {
       if (treasury === undefined) return refused('settlement-no-treasury');
@@ -297,6 +306,16 @@ function settle(
     ...(publicInventory === undefined ? {} : { publicInventory }),
     ...(residentCommerce === undefined ? {} : { residentCommerce }),
   };
+}
+
+/** The account a party pays from and is paid into. */
+function accountOf(partyId: string): EconomicAccount {
+  if (partyId === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
+  if (partyId === BUILDERS_PARTY) return { accountId: BUILDERS_OUTSIDE, sector: 'external' };
+  const entId = parseEnterprisePartyId(partyId);
+  return entId === undefined
+    ? economicAccount('agent', partyId)
+    : economicAccount('enterprise', entId);
 }
 
 /** One settlement event, decided on the current projection: every transfer is paid, or none. */
@@ -330,21 +349,8 @@ export function agreementSettlementEvent(input: {
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${index}`,
       reason: reasonOf(input.reason, t.what),
-      from: (() => {
-        if (t.from === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
-        const entId = parseEnterprisePartyId(t.from);
-        return entId !== undefined
-          ? economicAccount('enterprise', entId)
-          : economicAccount('agent', t.from);
-      })(),
-      to: (() => {
-        if (t.to === undefined || t.to === TOWN_PARTY)
-          return economicAccount('treasury', 'public-treasury');
-        const entId = parseEnterprisePartyId(t.to);
-        return entId !== undefined
-          ? economicAccount('enterprise', entId)
-          : economicAccount('agent', t.to);
-      })(),
+      from: accountOf(t.from),
+      to: accountOf(t.to ?? TOWN_PARTY),
       amount: t.amount,
     }),
   }));
@@ -377,22 +383,17 @@ export function applyAgreementSettlementProjection(
   const p = e.payload;
   if (p.policyVersion !== AGREEMENT_SETTLEMENT_VERSION || e.occurredAt !== w.clock.now)
     throw Error('invalid-agreement-settlement');
+  // Money crosses the town's boundary only where one of the two is outside it.
+  let moneySupply = w.moneySupply;
   for (const t of p.transfers) {
-    assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: 0 });
+    const crossed =
+      (t.from === BUILDERS_PARTY ? t.amount : 0) - (t.to === BUILDERS_PARTY ? t.amount : 0);
+    assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: crossed });
+    moneySupply += crossed;
     const [debit, credit] = t.transaction.entries;
-    const expectedDebit = (() => {
-      if (t.from === TOWN_PARTY) return 'treasury:public-treasury';
-      const entId = parseEnterprisePartyId(t.from);
-      return entId !== undefined ? `enterprise:${entId}` : `agent:${t.from}`;
-    })();
-    const expectedCredit = (() => {
-      if (t.to === undefined || t.to === TOWN_PARTY) return 'treasury:public-treasury';
-      const entId = parseEnterprisePartyId(t.to);
-      return entId !== undefined ? `enterprise:${entId}` : `agent:${t.to}`;
-    })();
     if (
-      debit?.account.accountId !== expectedDebit ||
-      credit?.account.accountId !== expectedCredit ||
+      debit?.account.accountId !== accountOf(t.from).accountId ||
+      credit?.account.accountId !== accountOf(t.to ?? TOWN_PARTY).accountId ||
       credit.amount !== t.amount
     )
       throw Error('agreement-settlement-proof-mismatch');
@@ -407,6 +408,7 @@ export function applyAgreementSettlementProjection(
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
   return {
     ...w,
+    moneySupply,
     agents: outcome.agents,
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),

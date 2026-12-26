@@ -35,8 +35,8 @@ const nearest = 42,
 
 const USES = { home: '住家', shop: '店铺', work: '作坊', civic: '公共建筑' } as const;
 /** An ordinary house in a few words; nobody in it is a resident of the record. */
-export const houseText = ({ use, state, homes, households }: AtlasHouse): string =>
-  (use === 'home' ? '普通住户' : `普通${USES[use]}`) +
+export const houseText = ({ use, state, homes, households, trade }: AtlasHouse): string =>
+  (use === 'home' ? '普通住户' : `普通${trade ?? USES[use]}`) +
   (state === 'site' || homes === 0 ? '' : state === 'empty' ? '，空了' : `，住 ${households} 户`);
 /** What there is to know of an ordinary house. */
 export function houseStory({
@@ -48,9 +48,19 @@ export function houseStory({
   households,
   since,
   openedOn,
+  trade,
+  movedIn,
+  movedOut,
+  flats = [],
 }: AtlasHouse): string {
-  const what = `${street}上一栋 ${floors} 层的${USES[use]}`;
-  const people = homes === 0 ? '' : `，能住 ${homes} 户，现在住着 ${households} 户`;
+  const what = `${street}上一栋 ${floors} 层的${trade ?? USES[use]}`;
+  const rented = flats.length === 0 ? '' : `。有居民在这栋楼里租房`;
+  const people =
+    homes === 0 ? '' : `，${homes} 套房，住了 ${households} 户，空 ${homes - households} 套`;
+  const moves = [
+    movedIn === undefined ? '' : `，第 ${movedIn.day + 1} 天搬来 ${movedIn.households} 户`,
+    movedOut === undefined ? '' : `，第 ${movedOut.day + 1} 天搬走 ${movedOut.households} 户`,
+  ].join('');
   const story =
     state === 'site'
       ? openedOn === undefined
@@ -61,7 +71,7 @@ export function houseStory({
         : openedOn === 0 || openedOn === undefined
           ? '，开镇时就有'
           : `，第 ${openedOn + 1} 天盖好`;
-  return `${what}${people}${story}。这里的人没有名字，不是居民。`;
+  return `${what}${story}${people}${moves}${rented}。普通住户没有名字，不是居民。`;
 }
 const granted = (lot: Lot) => lot.id.includes('-grant-');
 
@@ -173,18 +183,20 @@ export function winterScene(
         return inside?.awake ? 1 : 0;
       }
       const house = houses.get(lot.id);
-      // Nobody is in a house that is being built or has been given up.
-      if (house && house.state !== 'open') return 0;
-      const lived = house && house.homes > 0 ? 0.35 + (0.65 * house.households) / house.homes : 1;
+      // As many windows are lit as households live there; nobody is in one that is being built.
+      if (house?.state === 'site' && house.households === 0) return 0;
+      const lived = house && house.homes > 0 ? house.households / house.homes : 1;
+      const worn = house?.worn === true;
       const n = (seed(lot.id) % 100) / 100;
       const { role } = lot.building;
       if (role === 'landmark') return 0.25 + 0.7 * Math.max(evening, work * 0.6);
       const { awake } = themes[style()];
-      return Math.min(
+      const lit = Math.min(
         0.92,
         lived *
           (0.06 + 0.14 * (1 - work) * awake + (0.24 + 0.42 * n) * evening * awake + 0.1 * work),
       );
+      return worn ? -0.01 - lit : lit;
     });
   }
 

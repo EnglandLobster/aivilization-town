@@ -35,13 +35,16 @@ import {
   type TownLand,
 } from '@aivilization/settlement';
 import { registerWorldEventApplier } from './applierRegistry';
+import { BUILDERS_OUTSIDE } from './goodsAccounts';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { movePublicServiceBalance, publicServiceBalance } from './publicServices';
+import { serviceStateOf } from './serviceProjection';
+import { withBuildingPlace } from './townFacilities';
+import type { BuildingPlace } from './w3PropertyEvents';
 
-/** The town's account that holds what builders have paid in, and who that is outside. */
+/** The town's account that holds what builders have paid in. */
 export const BUILDERS_FUND = 'house-builders';
-export const BUILDERS_OUTSIDE = 'external:house-builders';
 export const HOUSEHOLDS_OUTSIDE = 'external:ordinary-households';
 
 /** Something ordinary households spend on, by the goods that are that. */
@@ -80,6 +83,8 @@ export type SettlementTradeTerms = {
 export type TownSettlementTerms = {
   readonly town: SettlementTerms;
   readonly trade: SettlementTradeTerms;
+  /** A home let to a resident: how many sleep there, and its rent where nobody else pays one. */
+  readonly home: { readonly beds: number; readonly monthlyCents: number };
 };
 
 /** What of a house being built is still to be spent in town. */
@@ -101,6 +106,8 @@ export type SettlementTrade = {
 export type SettlementWorldState = {
   readonly town: SettlementState;
   readonly sites: Readonly<Record<string, HouseSite>>;
+  /** Homes in ordinary houses that residents rent or rented, by the place on the map each is. */
+  readonly flats: Readonly<Record<string, string>>;
   /** The last days, the latest last. */
   readonly trade: readonly SettlementTrade[];
   /** The last instant they were out buying, or their workers lodged. */
@@ -124,6 +131,12 @@ export type BuildersLodgedPayload = {
   readonly bedCents: number;
   readonly transaction: AccountingTransaction;
 };
+/** A home in an ordinary house becomes a place on the map, for a resident who rents it. */
+export type OrdinaryHomeOpenedPayload = {
+  readonly at: number;
+  readonly houseId: string;
+  readonly place: BuildingPlace;
+};
 /** Whoever runs the simulation opens or closes the tap. */
 export type SettlementTapSetPayload = { readonly at: number; readonly tap: number };
 /** A road was laid by hand, as it lies: the town builds along it from the next day on. */
@@ -132,6 +145,7 @@ export type SettlementEventPayloadByType = {
   readonly RoadLaid: RoadLaidPayload;
   readonly SettlementDayPassed: SettlementDayPassedPayload;
   readonly BuildersLodged: BuildersLodgedPayload;
+  readonly OrdinaryHomeOpened: OrdinaryHomeOpenedPayload;
   readonly SettlementTapSet: SettlementTapSetPayload;
 };
 
@@ -198,6 +212,18 @@ export function buildersNeeds(w: WorldProjection): Readonly<Record<string, numbe
     for (const [good, quantity] of Object.entries(site.needs))
       needs[good] = (needs[good] ?? 0) + quantity;
   return needs;
+}
+
+/** The homes in each ordinary house that residents rent now or have rented for later. */
+export function homesLet(w: WorldProjection): Readonly<Record<string, number>> {
+  const flats = settlementOf(w)?.flats ?? {};
+  const let_: Record<string, number> = {};
+  for (const right of Object.values(serviceStateOf(w).useRights)) {
+    const houseId = flats[right.locationId ?? ''];
+    if (houseId !== undefined && right.status === 'active' && right.to > w.clock.now)
+      let_[houseId] = (let_[houseId] ?? 0) + 1;
+  }
+  return let_;
 }
 
 const FUND = economicAccount('public-service', BUILDERS_FUND);
@@ -291,6 +317,15 @@ function applySettlementEvent(w: WorldProjection, event: WorldEvent): WorldProje
     const { tap } = event.payload;
     if (state === undefined || !(tap >= 0 && tap <= 1)) throw new Error('settlement-tap');
     return writeSettlement(w, { ...state, town: { ...state.town, tap } });
+  }
+  if (event.type === 'OrdinaryHomeOpened') {
+    const state = settlementOf(w);
+    const { houseId, place } = event.payload;
+    if (state?.town.houses[houseId] === undefined) throw new Error('settlement-house-unknown');
+    return writeSettlement(withBuildingPlace(w, place, `ordinary-house:${houseId}`), {
+      ...state,
+      flats: { ...state.flats, [place.locationId]: houseId },
+    });
   }
   if (event.type === 'RoadLaid') {
     const state = settlementOf(w);

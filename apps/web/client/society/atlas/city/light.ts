@@ -118,7 +118,10 @@ export function dress<T extends Material>(
         ${
           painted
             ? `vPaint = vec4(mix(paint.rgb, dye.rgb, part.x), paint.a);
-               vOn = part.y <= 0.0 ? step(0.001, dye.a) : step(fract(part.y + dye.r * 7.13 + dye.g * 3.7), dye.a) * (0.5 + 0.75 * fract(part.y * 37.0 + dye.g * 5.0));`
+               // What is run down is told by the sign: its walls are grey, its lights the same.
+               float on_ = dye.a < 0.0 ? -dye.a - 0.01 : dye.a;
+               if (dye.a < 0.0) vPaint.rgb = mix(vec3(dot(vPaint.rgb, vec3(0.33))), vPaint.rgb, 0.3) * 0.58;
+               vOn = part.y <= 0.0 ? step(0.001, on_) : step(fract(part.y + dye.r * 7.13 + dye.g * 3.7), on_) * (0.5 + 0.75 * fract(part.y * 37.0 + dye.g * 5.0));`
             : ''
         }`,
       );

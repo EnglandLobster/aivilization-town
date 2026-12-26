@@ -19,6 +19,7 @@ import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
 import { travelSecondsFrom } from './spatial';
 import { readTownRule } from './townRules';
+import type { BuildingPlace } from './w3PropertyEvents';
 
 /**
  * Effective shared attendance fallback for an unplaced home-based micro-enterprise
@@ -84,6 +85,40 @@ export const builtPlaces = (
     parcelId,
     locationId: builtLocationId(buildingId),
   }));
+
+/** A new place on the map, off a place on a street. */
+export function withBuildingPlace(
+  projection: WorldProjection,
+  place: BuildingPlace,
+  source: string,
+): WorldProjection {
+  const street = projection.locations[place.parentLocationId];
+  if (street?.connections === undefined || projection.locations[place.locationId] !== undefined)
+    throw new Error(`place-off-the-map:${place.locationId}`);
+  const locationId = asLocationId(place.locationId);
+  const way = { travelDurationSeconds: place.travelDurationSeconds };
+  return {
+    ...projection,
+    locations: {
+      ...projection.locations,
+      [locationId]: {
+        locationId,
+        name: place.name,
+        kind: place.kind,
+        capacity: place.capacity,
+        activityAffinities: [...place.activityAffinities],
+        source,
+        connections: [{ targetLocationId: street.locationId, ...way }],
+        ...(street.regionId === undefined ? {} : { regionId: street.regionId }),
+        ...(street.areaId === undefined ? {} : { areaId: street.areaId }),
+      },
+      [street.locationId]: {
+        ...street,
+        connections: [...street.connections, { targetLocationId: locationId, ...way }],
+      },
+    },
+  };
+}
 
 /** The map location of a finished building. */
 export const builtLocationId = (buildingId: string): string => `built-${buildingId}`;

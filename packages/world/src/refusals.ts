@@ -93,6 +93,9 @@ declare module '@aivilization/sim-core' {
     'place-full': { readonly placeId: string; readonly room: number };
     /** Away from town: at work there, or on the way until the given instant. */
     'no-building-site-hires': null;
+    /** Of a home in an ordinary house: what it costs for as long as was asked. */
+    'rent:below-asking': { readonly askedCents: number; readonly offeredCents: number };
+    'rent:no-ordinary-home': null;
     'outwork-away': {
       readonly working: boolean;
       readonly until: number | undefined;

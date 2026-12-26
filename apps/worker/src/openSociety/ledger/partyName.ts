@@ -1,6 +1,7 @@
 import {
   BUILDERS_FUND,
   BUILDERS_OUTSIDE,
+  BUILDERS_PARTY,
   HOUSEHOLDS_OUTSIDE,
   parseEnterprisePartyId,
 } from '@aivilization/world';
@@ -21,6 +22,7 @@ export function partyNameOf(
     return firm === undefined ? id : `${firm.name}（${id}）`;
   }
   if (id === PUBLIC_CREDITOR || id === 'public') return '镇公共账户';
+  if (id === BUILDERS_PARTY) return '开发商';
   const display = residentIdentity(state, manifest, id)?.displayName;
   return display === undefined || display === id ? id : `${display}（${id}）`;
 }

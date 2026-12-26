@@ -30,6 +30,7 @@ import { townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
+import { ORDINARY_HOME_CALL, ordinaryHomes } from '../../housing/ordinaryHomes';
 import { goingRents, homesWithRoom } from '../../newcomers/townOpenings';
 import { goingDailyWageCents, materialOffers } from '../../property/buildCost';
 import { houseTypeRows } from '../../property/houseOffers';
@@ -397,6 +398,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
           }),
     },
   );
+  const ordinary = ordinaryHomes(w, input.manifest.townDefinition);
   const mortgagePlans = buildMortgagePlans({
     state,
     manifest: input.manifest,
@@ -423,6 +425,16 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
         home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
       lastRentFor: home.lastRentFor ?? null,
     })),
+    ...(ordinary === undefined || ordinary.free === 0
+      ? {}
+      : {
+          ordinaryHomesToRent: {
+            free: ordinary.free,
+            sleeps: ordinary.beds,
+            monthlyRentYuan: centsToYuan(ordinary.monthlyCents),
+            howTo: ORDINARY_HOME_CALL,
+          },
+        }),
     myResidentialTier,
     mortgagePlans,
     availableParcels,

@@ -22,5 +22,5 @@ export function foundTownSettlement(
     land: landOf,
     residentShops: residentShops(world, definition),
   });
-  return writeSettlement(world, { town, sites: {}, trade: [] });
+  return writeSettlement(world, { town, sites: {}, flats: {}, trade: [] });
 }

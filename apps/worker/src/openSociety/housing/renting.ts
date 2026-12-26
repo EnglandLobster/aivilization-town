@@ -18,11 +18,13 @@ import {
 } from '@aivilization/services';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
+  BUILDERS_PARTY,
   builtPlaces,
   enterprisePartyId,
   firmsOutOfTheirPlace,
   propertyRegistryOf,
   serviceStateOf,
+  settlementOf,
   vacantShopfronts,
   type WorldEvent,
 } from '@aivilization/world';
@@ -56,6 +58,11 @@ function holdingOf(
 ): Holding | undefined {
   const { state, definition } = context;
   const { world } = state;
+  // A home in an ordinary house is let by whoever built it, who is outside the town.
+  if (landlordId === BUILDERS_PARTY)
+    return settlementOf(world)?.flats[asset.id] === undefined
+      ? undefined
+      : { holderId: BUILDERS_PARTY, locationId: asset.id };
   /** The account behind a holder's name in a register, if this person answers for it. */
   const accountOf = (holderId: string): string | undefined => {
     if (holderId === landlordId) return holderId;
@@ -174,7 +181,8 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
   const { counterpartyId, tenantId, asset, from, to, price, everyMs, beds, deposit } = request;
   const world = context.state.world;
   const now = world.clock.now;
-  if (world.agents[counterpartyId] === undefined) return refuse('rent:unknown-party');
+  if (world.agents[counterpartyId] === undefined && counterpartyId !== BUILDERS_PARTY)
+    return refuse('rent:unknown-party');
   if (tenantId !== context.actorId && tenantId !== counterpartyId) return refuse('rent:tenant');
   if (asset === undefined || !['space', 'property'].includes(asset.kind) || !asset.id)
     return refuse('rent:asset');

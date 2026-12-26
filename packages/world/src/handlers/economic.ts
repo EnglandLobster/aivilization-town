@@ -1,3 +1,4 @@
+import { isDayWork, publicPostVacancies } from '../publicLabor';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { publicHousingSource } from '../publicHousing';
 import { hasActiveFormalEmployment } from './enterprise';
@@ -223,6 +224,9 @@ export function handleAgentApplyJobCommand(input: {
   if (made.length >= allowed) return refuse(refusal('job-applications-spent', { allowed }));
 
   const payload = payloadResult.payload;
+  const byTheDay = isDayWork(input.projection, payload.occupationName);
+  if (byTheDay && publicPostVacancies(input.projection, payload.occupationName) === 0)
+    return refuse(refusal('no-building-site-hires'));
   if (
     input.recruitmentCycle !== undefined &&
     made.some((application) => application.occupationName === payload.occupationName)
@@ -291,7 +295,8 @@ export function handleAgentApplyJobCommand(input: {
     ...(effectiveEducationScore === agent.educationScore ? {} : { effectiveEducationScore }),
   });
 
-  if (input.recruitmentCycle !== undefined) {
+  // Hands for the building sites are taken on as they come; every other post waits for its round.
+  if (input.recruitmentCycle !== undefined && !byTheDay) {
     return [
       ...prerequisiteEvents,
       submittedEvent,

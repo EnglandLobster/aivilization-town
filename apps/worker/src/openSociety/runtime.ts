@@ -253,6 +253,8 @@ import {
   publicReliefSettledEvent,
   type LaidRoad,
 } from '@aivilization/world';
+import { BUILDERS_PARTY } from '@aivilization/world';
+import { homeToLet } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
 import { pickAppointee, recalledFrom } from './gen2/townVoice';
@@ -555,6 +557,37 @@ export class OpenSocietyRuntime {
             `已将随身 ${commodity} ×${quantity} 补入自家「${ent.name}」店仓（个人余 ${available - quantity}，店仓现 ${(ent.inventory[commodity] ?? 0) + quantity}）`,
           ],
         );
+      },
+      onOrdinaryHome: ({ actorId, requestId }) => {
+        const home = homeToLet({ state: this.state, manifest: this.manifest, actorId, requestId });
+        if (home?.event !== undefined)
+          this.systemCommit(
+            'system',
+            requestId,
+            'system.ordinary-home',
+            { worldEvents: [home.event] },
+            { placeId: home.placeId },
+          );
+        return home?.placeId;
+      },
+      onBuildersSign: ({ agreementId, requestId }) => {
+        try {
+          const { effects, data } = executeAgreementTool({
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition!,
+            actorId: BUILDERS_PARTY,
+            name: 'agreements.respond',
+            args: { ref: agreementId, answer: 'accept' },
+            requestId,
+            ports: this.agreementPorts(),
+          });
+          this.systemCommit('system', requestId, 'agreements.respond', effects, data);
+          return aiOk({ agreementId });
+        } catch (error) {
+          if (error instanceof ToolRefusal) return explained(error.refused, this.dayLengthMs());
+          throw error;
+        }
       },
       onMoveEnterprise: ({ actorId, enterpriseId, placeId, requestId }) => {
         const state = this.state;

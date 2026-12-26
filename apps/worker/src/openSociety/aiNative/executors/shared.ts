@@ -66,6 +66,16 @@ export type AiNativeHooks = {
     readonly placeId: string;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Makes a free home in an ordinary house a place on the map to rent, or finds the one there is. */
+  readonly onOrdinaryHome: (input: {
+    readonly actorId: string;
+    readonly requestId: string;
+  }) => string | undefined;
+  /** Whoever built the ordinary houses signs what a resident offered them. */
+  readonly onBuildersSign: (input: {
+    readonly agreementId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Change a firm's operating policy; what the change leaves out stays as it is. */
   readonly onSetEnterprisePolicy: (input: {
     readonly actorId: string;

@@ -314,6 +314,9 @@ function settlementAtlas(
   const settled = settlementOf(world);
   if (settled === undefined) return {};
   const houses = Object.values(settled.town.houses);
+  const flats: Record<string, string[]> = {};
+  for (const [placeId, houseId] of Object.entries(settled.flats))
+    (flats[houseId] ??= []).push(placeId);
   return {
     settlement: {
       houses: houses.map(({ houseId, modelId, ground, ...house }) => ({
@@ -326,7 +329,12 @@ function settlementAtlas(
         households: house.households,
         jobs: house.jobs,
         state: house.state,
+        ...(house.care <= -5 || house.state === 'empty' ? { worn: true as const } : {}),
         street: house.street,
+        ...(house.trade === undefined ? {} : { trade: house.trade }),
+        ...(flats[houseId] === undefined ? {} : { flats: flats[houseId] }),
+        ...(house.movedIn === undefined ? {} : { movedIn: house.movedIn }),
+        ...(house.movedOut === undefined ? {} : { movedOut: house.movedOut }),
         since: house.since,
         ...(house.openedOn === undefined ? {} : { openedOn: house.openedOn }),
       })),

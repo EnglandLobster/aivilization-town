@@ -46,6 +46,25 @@ const causes = { 'old-age': '年老', illness: '疾病', starvation: '饥饿', e
 const person = (id: string): Selection => ({ kind: 'person', id });
 const site = (id: string): Selection => ({ kind: 'site', id });
 
+/** A line of the day on the town's ordinary people, from their own count of it. */
+function ordinaryDay({ settlement }: TownAtlas, today: number): string | undefined {
+  const day = settlement?.days.find((one) => one.day === today);
+  if (!settlement || !day) return undefined;
+  const of = (ids: readonly string[]) =>
+    settlement.houses
+      .filter(({ id }) => ids.includes(id))
+      .map(
+        ({ street, floors, trade, use }) =>
+          `${street}一栋 ${floors} 层的${trade ?? (use === 'home' ? '住宅' : use === 'work' ? '作坊' : '公共建筑')}`,
+      );
+  const up = of(day.finished);
+  return (
+    day.text +
+    (up.length === 0 ? '' : `。多了${up.slice(0, 3).join('、')}${up.length > 3 ? '等' : ''}`) +
+    `。现在共 ${settlement.households} 户、${settlement.houses.length} 栋。`
+  );
+}
+
 /** Use only the requested prefix, never the scrubber's full index. Short labels describe
  * unnamed residents by recorded relationships, without assigning them fictional names. */
 export function chronicle(data: TownAtlas) {
@@ -509,6 +528,7 @@ export function chronicle(data: TownAtlas) {
     daily,
     highlights,
     today,
+    ordinary: ordinaryDay(data, today),
     additions,
   };
 }

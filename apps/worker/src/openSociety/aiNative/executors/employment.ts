@@ -10,6 +10,8 @@ import {
 import {
   enterpriseWorkRoom,
   hasActiveFormalEmployment,
+  isDayWork,
+  publicPostPlaces,
   resolveFactoryLine,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
@@ -20,6 +22,7 @@ import {
   type AiToolErr,
   type AiToolResult,
   centsToYuan,
+  placeNameOf,
   resolveEnterprise,
   resolveResident,
 } from '../selfHeal';
@@ -249,6 +252,13 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
       recruitmentCycleNow(input.state.world),
       input.policies.calendar?.dayLengthMs,
     );
+    if (isDayWork(input.state.world, post)) {
+      const place = publicPostPlaces(input.state.world.publicLabor!.configuration, post)[0]!;
+      return wrapResult(
+        call('world.apply_job', { occupationName: post }),
+        `当场收下你做「${post}」；工地有活的日子去${placeNameOf(input.state, place)}上工：go_to(destination="${place}")，到了 work_shift(action="start")`,
+      );
+    }
     return wrapResult(
       call('world.apply_job', { occupationName: post }),
       `申请了公职「${post}」${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}`}`,

@@ -17,3 +17,7 @@ export const parseEnterprisePartyId = (partyId: string | undefined): string | un
   partyId !== undefined && partyId.startsWith(ENTERPRISE_PARTY_PREFIX)
     ? partyId.slice(ENTERPRISE_PARTY_PREFIX.length)
     : undefined;
+
+/** Whoever has ordinary houses built and lets homes in them: outside the town, as a party to a lease. */
+export const BUILDERS_PARTY = 'house-builders';
+export const BUILDERS_OUTSIDE = 'external:house-builders';

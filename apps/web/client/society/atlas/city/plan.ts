@@ -660,6 +660,7 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     if (ground.free(box)) settle('decor:' + id, one, box);
   }
   let stood = '';
+  const rented = new Set<string>();
   const plan: TownPlan = {
     streets,
     junctions,
@@ -678,16 +679,24 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     lived: (p) => plan.lots.some((lot) => Math.hypot(lot.x - p.x, lot.z - p.z) < 24 + lot.w / 2),
     settle(houses) {
       const stands = houses
-        .map((house) => house.id + house.model + house.state)
+        .map((house) => house.id + house.model + house.state + (house.flats ?? []).join())
         .sort()
         .join();
       if (stands === stood) return false;
       stood = stands;
+      for (const id of rented) places.delete(id);
+      rented.clear();
       plan.lots = [
         ...own,
-        ...houses.map((house) =>
-          lotOf('house:' + house.id, houseBuilding(house), boxOf(house, at)),
-        ),
+        ...houses.map((house) => {
+          const lot = lotOf('house:' + house.id, houseBuilding(house), boxOf(house, at));
+          // A resident who rents a home there is at home in that house.
+          for (const id of house.flats ?? []) {
+            places.set(id, lot);
+            rented.add(id);
+          }
+          return lot;
+        }),
       ];
       return true;
     },

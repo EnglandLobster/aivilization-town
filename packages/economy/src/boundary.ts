@@ -163,6 +163,7 @@ export function classifyBoundaryAccount(input: {
   // People passing through, who eat, sleep and shop here.
   if (reason === 'passers-by-purchase') return 'services';
   // Ordinary households buying of residents, and what their builders pay in to spend here.
+  if (input.accountId === 'external:house-builders') return 'services';
   if (reason.startsWith('ordinary-household') || reason.startsWith('house-builders'))
     return 'services';
   // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).

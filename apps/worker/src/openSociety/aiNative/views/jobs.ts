@@ -5,6 +5,7 @@ import { endTimeText } from '../../units/humanUnits';
 import { hiredAs, netOpenJobSlots } from '@aivilization/enterprise';
 import {
   enterpriseWorkRoom,
+  isDayWork,
   maxAvailableLaborSeconds,
   outworkFareShort,
   outworkPhaseEtaAt,
@@ -78,7 +79,11 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         forHours: labor.pay.referenceSeconds / 3600,
         seats: labor.occupationSeats?.[occ] ?? null,
         open: open ?? null,
-        ...(decision === undefined ? {} : { decidedAt: decision.at, decidedHow: decision.how }),
+        ...(isDayWork(w, occ)
+          ? { decidedHow: '工地零工，当场收人，工钱开发商已经存在镇上' }
+          : decision === undefined
+            ? {}
+            : { decidedAt: decision.at, decidedHow: decision.how }),
         eligible: eligibility.eligible,
         ...(eligibility.eligible ? {} : { reason: eligibility.reason }),
         places: places.map((id) => ({

@@ -33,6 +33,7 @@ export function Gazette({
   const yesterday = days.lastIndexOf(today - 1);
   const tomorrow = days.lastIndexOf(today + 1);
   const residents = new Set(data.people.map((p) => p.residentId));
+  const { ordinary } = news;
   const list = (items: Story[]) =>
     items.map((s, i) => (
       <div key={s.commit + '-' + i}>
@@ -88,6 +89,11 @@ export function Gazette({
         </button>
       )}
       {daily && <CountyNotes data={data} />}
+      {daily && ordinary && (
+        <p>
+          <b>普通住户</b> {ordinary}
+        </p>
+      )}
       {mode === '新房' && <p>含已竣工的住宅、商用楼等新建筑。</p>}
       {mode === '新来' && <p>统计新加入的居民。出生另计，入籍前的经历见「务工」。</p>}
       {mode === '镇务' &&

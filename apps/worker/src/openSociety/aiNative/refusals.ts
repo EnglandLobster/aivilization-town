@@ -859,6 +859,14 @@ const WORDS: Dictionary = {
     message: `路有 ${metres} 米和一条老街叠在一起。`,
     next: '横穿老街可以，贴着它走不行。',
   }),
+  'rent:below-asking': ({ askedCents, offeredCents }, { yuan }) => ({
+    message: `开发商按镇上现在的房租每期要 ${yuan(askedCents)}，你出的是 ${yuan(offeredCents)}，不够。`,
+    next: `把 amount_yuan 改成 ${yuan(askedCents)} 再提。`,
+  }),
+  'rent:no-ordinary-home': {
+    message: '普通楼里现在没有空房。',
+    next: '新楼盖好会有；别处的空房见 query_table(topic="property")。',
+  },
   'no-building-site-hires': {
     message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',

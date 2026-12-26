@@ -22,6 +22,7 @@ import { tenanciesInForce } from '../housing/residencePermit';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
+import { ORDINARY_HOME_CALL, ordinaryHomes } from '../housing/ordinaryHomes';
 import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
 
 /** The home somebody rents, or will, and does not live in yet; `placeId`: that one. */
@@ -89,6 +90,7 @@ export function withoutHomeOrWorkLines(input: {
   const lines: string[] = [];
   // A visitor has both, at home; what they may want here is a bed for the night.
   const visiting = readCivMigration(world)?.sojourners[actorId] !== undefined;
+  const ordinary = ordinaryHomes(world, manifest.townDefinition);
   const noHome = visiting ? '你在这个镇没有床' : '你没有住处';
 
   if (resolveAgentResidenceLocationId(world, me) === null) {
@@ -112,7 +114,12 @@ export function withoutHomeOrWorkLines(input: {
             ? `你租下了这里，还没搬进来：manage_property(action="home_move", place_id="${mine.locationId}")`
             : `你租下了${name}，还没搬进去：go_to(destination="${mine.locationId}")，到了再搬`,
       );
-    } else if (home === undefined) lines.push(`${noHome}，镇上现在也没有空床可租`);
+    } else if (home === undefined)
+      lines.push(
+        ordinary === undefined || ordinary.free === 0
+          ? `${noHome}，镇上现在也没有空床可租`
+          : `${noHome}。居民家里没有空床`,
+      );
     else {
       const here = home.holderIds.find((id) => isHere(input, id));
       const ask = here ?? home.holderIds[0]!;
@@ -133,6 +140,17 @@ export function withoutHomeOrWorkLines(input: {
         );
     }
   }
+
+  // A home of one's own among ordinary people, signed for on the spot.
+  if (
+    ordinary !== undefined &&
+    ordinary.free > 0 &&
+    resolveAgentResidenceLocationId(world, me) === null &&
+    homeRentedBy(state, actorId) === undefined
+  )
+    lines.push(
+      `普通楼里空着 ${ordinary.free} 套房，一套住 ${ordinary.beds} 人，一个月 ${yuanText(ordinary.monthlyCents)}，开发商当场签：${ORDINARY_HOME_CALL}`,
+    );
 
   const owner = Object.values(world.enterprises).some(
     (firm) => firm.status === 'active' && String(firm.ownerAgentId) === actorId,
@@ -164,7 +182,7 @@ export function withoutHomeOrWorkLines(input: {
           : '你没有工作，镇上现在也没有公开招人的'
         : `你没有工作。镇上在招人的有 ${jobs.length} 处（query_table(topic="jobs", scope="open")），离你最近的是${
             job.ownerId === undefined
-              ? `公家岗位「${job.name}」，${job.forHours} 小时 ${yuanText(job.wageCents)}${job.asks === undefined ? '' : `，${job.asks}`}：job_employment(action="apply", public_post="${job.name}")`
+              ? `${job.byTheDay === true ? '工地零工' : '公家岗位'}「${job.name}」，${job.forHours} 小时 ${yuanText(job.wageCents)}${job.asks === undefined ? '' : `，${job.asks}`}：job_employment(action="apply", public_post="${job.name}")`
               : `「${job.name}」，一天 ${yuanText(job.wageCents)}，老板${who(job.ownerId)}：job_employment(action="apply", firm_id="${job.enterpriseId}")`
           }`) + nearby,
     );

@@ -39,6 +39,8 @@ export type SettlementTerms = {
   readonly models: readonly HouseModel[];
   /** Of what ordinary households and builders need, the share first looked for with residents. */
   readonly tap: number;
+  /** What shops there are, and the share of each among them. */
+  readonly trades: readonly { readonly trade: string; readonly share: number }[];
   /** Buildings of theirs in town when it opens, at least: streets there are get filled. */
   readonly opening: number;
   /** Households in the villages around who may still move in, against those in town at opening. */
@@ -56,6 +58,9 @@ export type House = {
   readonly houseId: string;
   readonly modelId: string;
   readonly use: HouseUse;
+  /** What a shop sells. */
+  readonly trade?: string;
+  /** Its door is in the middle of the front of its ground, on this street. */
   readonly street: string;
   readonly ground: RoadNetworkGround;
   readonly floors: number;
@@ -72,6 +77,12 @@ export type House = {
   readonly doneOn?: number;
   /** The day it first opened; 0 for what stood before the town began to be told of. */
   readonly openedOn?: number;
+  /** Who moved in and out last, by the household, and on which day. */
+  readonly movedIn?: { readonly day: number; readonly households: number };
+  readonly movedOut?: { readonly day: number; readonly households: number };
+  /** The first day somebody lived in it, and the first it was full; not of what stood at the start. */
+  readonly firstLivedOn?: number;
+  readonly firstFullOn?: number;
   /** How well it is kept: a full house gains a day at a time, a half-empty one loses. */
   readonly care: number;
 };
@@ -165,4 +176,5 @@ export function assertSettlementTerms(terms: SettlementTerms): void {
   }
   for (const use of ['home', 'shop', 'work'] as const)
     if (!terms.models.some((one) => one.use === use && one.grade === 1)) fail(`no-${use}`);
+  if (terms.trades.length === 0 || terms.trades.some(({ share }) => !(share > 0))) fail('trades');
 }

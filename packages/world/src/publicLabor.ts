@@ -585,6 +585,10 @@ export function publicPostVacancies(w: WorldProjection, occupation: string): num
   return Math.max(0, seats - holders);
 }
 
+/** Whether a post is work by the day on the building sites, paid by the builders. */
+export const isDayWork = (w: WorldProjection, occupation: string): boolean =>
+  w.publicLabor?.configuration.occupationFunds?.[occupation] !== undefined;
+
 /** Where a public occupation is worked: its own places, or any public workplace. */
 export function publicPostPlaces(
   labor: NonNullable<WorldProjection['publicLabor']>['configuration'],

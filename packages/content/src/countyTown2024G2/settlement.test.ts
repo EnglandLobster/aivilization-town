@@ -29,7 +29,7 @@ const found = (endowment: string, idPrefix: string) => {
     homeCapacity: 20,
     includeWater: true,
   });
-  const terms = townSettlement(endowment).town;
+  const terms = townSettlement(endowment, []).town;
   const { state } = foundSettlement({ seed: 's', terms, map, land: landOf, residentShops: 10 });
   const live = (from: SettlementState, first: number, last: number) => {
     let now = from;

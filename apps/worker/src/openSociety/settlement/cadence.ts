@@ -17,6 +17,7 @@ import {
   buildersWages,
   commoditySatietyRecovery,
   decideRoad,
+  homesLet,
   HOUSEHOLDS_OUTSIDE,
   industryStateOf,
   landOf,
@@ -41,6 +42,9 @@ import {
   type Zone,
 } from '@aivilization/world';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { mergeStepEffects } from '../agreements/settlement';
+import { homesTakenBack } from '../housing/ordinaryHomes';
+import { applyOpenSocietyEffects } from '../state';
 import { homesWithRoom } from '../newcomers/townOpenings';
 import { outsidePortOf, shopRound, type Errand } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -55,7 +59,7 @@ const DAWN = 6 * 60;
 type Due = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
-  readonly policies: Pick<WorldCommandPolicies, 'satietyRecoveryByCommodity' | 'useSpace'>;
+  readonly policies: WorldCommandPolicies;
   readonly requestId: string;
 };
 type At = Due & {
@@ -94,7 +98,12 @@ export function settlementEffects(input: Due): OpenSocietyEffects | undefined {
   const due = { ...input, definition, terms, now };
   if (minute === DAWN) {
     const event = dawn(due);
-    return event === undefined ? undefined : { worldEvents: [event] };
+    if (event === undefined) return undefined;
+    const passed = { worldEvents: [event] };
+    return mergeStepEffects(
+      passed,
+      homesTakenBack({ ...due, state: applyOpenSocietyEffects(state, passed) }),
+    );
   }
   if (now <= (settled.servedAt ?? -1) || settled.town.tap === 0) return undefined;
   const { builders, households } = terms.trade;
@@ -200,6 +209,7 @@ function dawn(due: At): WorldEvent | undefined {
     map: settledMap(definition.spatial, settled.town.roads),
     land: landOf,
     residentShops: residentShops(world, definition),
+    let: homesLet(world),
     ...(zones === undefined
       ? {}
       : { zones: zones.includes('none') ? [] : (zones as readonly string[] as readonly Zone[]) }),

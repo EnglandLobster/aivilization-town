@@ -66,6 +66,8 @@ export type DayInput = {
   readonly land: (map: LandMap) => TownLand;
   /** Shops residents trade in or are about to open. */
   readonly residentShops: number;
+  /** Homes of theirs that residents rent, by house: nobody else moves into those. */
+  readonly let?: Readonly<Record<string, number>>;
   /** What the town lets be built on, and which way it wants its roads to go; absent: any. */
   readonly zones?: readonly Zone[];
   readonly towards?: Side;
@@ -109,6 +111,9 @@ class Day {
     this.houses.set(house.houseId, house);
     this.changed.add(house.houseId);
   }
+  private roomIn(house: House): number {
+    return house.homes - house.households - (this.input.let?.[house.houseId] ?? 0);
+  }
   /** A whole number that is `value` on average. */
   private whole(value: number): number {
     return Math.floor(value + this.rng.nextFloat());
@@ -118,6 +123,7 @@ class Day {
     const n = {
       households: 0,
       homes: 0,
+      room: 0,
       homesToCome: 0,
       jobs: this.state.otherJobs,
       jobsToCome: 0,
@@ -131,6 +137,7 @@ class Day {
       const isNew = house.state === 'site' && house.openedOn === undefined;
       if (house.state === 'site') n.sites += 1;
       n.homes += isNew ? 0 : house.homes;
+      n.room += isNew ? 0 : Math.max(0, this.roomIn(house));
       n.jobs += isNew ? 0 : house.jobs;
       n.homesToCome += isNew ? house.homes : 0;
       n.jobsToCome += isNew ? house.jobs : 0;
@@ -164,7 +171,7 @@ class Day {
     );
     this.came = Math.min(
       this.villages,
-      Math.max(0, n.homes - n.households),
+      n.room,
       this.whole(this.villages * COME * jobs * (0.4 + 0.6 * shops)),
     );
     this.villages += this.left - this.came;
@@ -174,18 +181,35 @@ class Day {
   /** The best kept house with room first, and a few in each. */
   moveIn(households: number): void {
     const open = [...this.houses.values()]
-      .filter((one) => one.state === 'open' && one.households < one.homes)
+      .filter((one) => one.state === 'open' && this.roomIn(one) > 0)
       .sort((a, b) => b.care - a.care || a.since - b.since || order(a, b));
     for (let rest = households, i = 0; rest > 0 && open.length > 0; i += 1) {
       const house = this.houses.get(open[i % open.length]!.houseId)!;
-      const n = Math.min(rest, house.homes - house.households, 3);
+      const n = Math.min(rest, this.roomIn(house), 3);
       if (n <= 0) {
-        if (open.every(({ houseId }) => full(this.houses.get(houseId)!))) break;
+        if (open.every(({ houseId }) => this.roomIn(this.houses.get(houseId)!) <= 0)) break;
         continue;
       }
-      this.put({ ...house, households: house.households + n });
+      this.put(this.moved(house, n));
       rest -= n;
     }
+  }
+  /** The house after some households came, or left it. */
+  private moved(house: House, by: number): House {
+    const { day } = this.input;
+    const households = house.households + by;
+    const key = by > 0 ? 'movedIn' : 'movedOut';
+    const today = house[key]?.day === day ? house[key].households : 0;
+    const isNew = house.openedOn !== undefined && house.openedOn > 0;
+    return {
+      ...house,
+      households,
+      [key]: { day, households: today + Math.abs(by) },
+      ...(isNew && by > 0 && house.firstLivedOn === undefined ? { firstLivedOn: day } : {}),
+      ...(isNew && households >= house.homes && house.firstFullOn === undefined
+        ? { firstFullOn: day }
+        : {}),
+    };
   }
   private moveOut(households: number): void {
     const lived = [...this.houses.values()]
@@ -194,7 +218,7 @@ class Day {
     for (let rest = households, i = 0; rest > 0 && lived.length > 0; i += 1) {
       const house = this.houses.get(lived[i % lived.length]!.houseId)!;
       if (house.households === 0) continue;
-      this.put({ ...house, households: house.households - 1 });
+      this.put(this.moved(house, -1));
       rest -= 1;
     }
   }
@@ -207,9 +231,7 @@ class Day {
     const civic = terms.models.some((one) => this.isDue(one, n.households));
     return [
       ...(shops < n.shopsWanted ? (['shop'] as const) : []),
-      ...(n.homes + n.homesToCome - n.households < Math.max(3, FREE_HOMES * n.homes)
-        ? (['home'] as const)
-        : []),
+      ...(n.room + n.homesToCome < Math.max(3, FREE_HOMES * n.homes) ? (['home'] as const) : []),
       ...(n.jobs + n.jobsToCome < n.workers * 1.02 ? (['work'] as const) : []),
       ...(civic ? (['civic'] as const) : []),
     ];
@@ -281,6 +303,16 @@ class Day {
       .sort((a, b) => b.worth - a.worth);
   }
 
+  /** The trade the town has the fewest shops of, against its share. */
+  private tradeWanted(): string {
+    const has = new Map<string, number>();
+    for (const { trade } of this.houses.values())
+      if (trade !== undefined) has.set(trade, (has.get(trade) ?? 0) + 1);
+    return [...this.input.terms.trades].sort(
+      (a, b) => (has.get(a.trade) ?? 0) / a.share - (has.get(b.trade) ?? 0) / b.share,
+    )[0]!.trade;
+  }
+
   build(use: HouseModel['use']): House | undefined {
     const { day } = this.input;
     for (const { model, spot } of this.choice(use)) {
@@ -289,6 +321,7 @@ class Day {
       const house: House = {
         houseId: `h${this.nextHouse}`,
         ...built(model),
+        ...(use === 'shop' ? { trade: this.tradeWanted() } : {}),
         street: spot.frontage.street,
         ground,
         households: 0,
@@ -375,9 +408,14 @@ class Day {
         continue;
       }
       if (house.state === 'site') continue;
-      const share = house.homes === 0 ? 1 : house.households / house.homes;
+      const let_ = this.input.let?.[house.houseId] ?? 0;
+      const share = house.homes === 0 ? 1 : (house.households + let_) / house.homes;
       const step = failing.has(house.houseId) ? -1 : share >= 0.85 ? 1 : share < 0.5 ? -1 : 0;
-      const care = Math.max(-CLOSED_AFTER, Math.min(RAISED_AFTER, house.care + step));
+      // Where a resident rents a home the house is not given up.
+      const care = Math.max(
+        let_ > 0 ? 1 - CLOSED_AFTER : -CLOSED_AFTER,
+        Math.min(RAISED_AFTER, house.care + step),
+      );
       if (care !== house.care) this.put({ ...house, care });
       if (care === -CLOSED_AFTER) {
         this.villages += house.households;
@@ -447,7 +485,6 @@ class Day {
 }
 
 const order = (a: House, b: House) => Number(a.houseId.slice(1)) - Number(b.houseId.slice(1));
-const full = (house: House) => house.households >= house.homes;
 const far = (
   a: { readonly x: number; readonly y: number },
   b: { readonly x: number; readonly y: number },

@@ -7,6 +7,7 @@ import { netOpenJobSlots } from '@aivilization/enterprise';
 import { publicEmploymentAtCycle } from '@aivilization/society';
 import {
   builtPlaces,
+  isDayWork,
   publicPostPlaces,
   publicPostVacancies,
   readW3CityProjection,
@@ -76,7 +77,7 @@ export function openPositions(world: WorldProjection): readonly OpenPosition[] {
             wageCents: wage,
             forHours: labor!.pay.referenceSeconds / 3600,
             ...postAsks(world, post),
-            ...(labor!.occupationFunds?.[post] === undefined ? {} : { byTheDay: true as const }),
+            ...(isDayWork(world, post) ? { byTheDay: true as const } : {}),
             ...(placeId === undefined ? {} : { placeId }),
           },
         ];

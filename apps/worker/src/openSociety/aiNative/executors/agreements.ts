@@ -37,6 +37,8 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
+import { BUILDERS_PARTY } from '@aivilization/world';
+import { askedFor, BUILDERS_NAME, isBuilders, ordinaryHomes } from '../../housing/ordinaryHomes';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
 import { execFulfillOrder } from './trade';
 
@@ -67,6 +69,7 @@ export function execProposeAgreement(
 ): AiToolResult {
   const { args } = input;
   const several = args.template === 'joint';
+  if (isBuilders(args.to_person)) return offerToBuilders(input, call);
   const found = peopleNamed(input, args.to_person);
   if (!found.ok) return found.err;
   const [first, second] = found.people;
@@ -79,6 +82,67 @@ export function execProposeAgreement(
   return offerAndTell(input, call, found.people, args.text, () =>
     several ? offerToSeveral(input, call, found.people) : offerTo(input, call, first),
   );
+}
+
+/** A home in an ordinary house, or the end of its lease: whoever built it signs there and then. */
+function offerToBuilders(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const { args, state } = input;
+  const to: Person = { id: BUILDERS_PARTY, name: BUILDERS_NAME };
+  const signed = (offered: AiToolResult): AiToolResult => {
+    if (!offered.ok) return offered;
+    const { agreement } = (offered.data ?? {}) as { readonly agreement?: string };
+    if (agreement === undefined) return offered;
+    const answer = input.hooks.onBuildersSign({
+      agreementId: agreement,
+      requestId: `${input.requestId}:signed`,
+    });
+    return answer.ok
+      ? { ...offered, effects: [...(offered.effects ?? []), '开发商当场签了'] }
+      : answer;
+  };
+  if (args.template === 'end_rent') return signed(offerToEndLease(input, call, to));
+  if (args.template !== 'rent' || args.my_side === 'provide')
+    return aiErr(
+      'invalid-argument',
+      '开发商不在镇上，只出租普通楼里的空房，别的约签不了。',
+      '租房：propose_agreement(template="rent", my_side="pay", to_person="开发商", …)；退租：template="end_rent"。',
+    );
+  const dayMs = dayLengthOf(input);
+  const now = state.world.clock.now;
+  const homes = ordinaryHomes(state.world, input.manifest.townDefinition);
+  if (homes === undefined || homes.free < 1)
+    return explained(refusal('rent:no-ordinary-home'), dayMs);
+  const from = readTime(args.due_time, now, dayMs);
+  const until = readTime(args.until_time, now, dayMs);
+  if (from !== undefined && until !== undefined && until > from) {
+    const askedCents = askedFor(
+      homes.monthlyCents,
+      args.every_days === undefined ? until - from : args.every_days * dayMs,
+    );
+    const offeredCents = Math.round((args.amount_yuan ?? 0) * 100);
+    if (offeredCents < askedCents)
+      return explained(refusal('rent:below-asking', { askedCents, offeredCents }), dayMs);
+  }
+  const placeId = input.hooks.onOrdinaryHome({
+    actorId: input.actorId,
+    requestId: `${input.requestId}:home`,
+  });
+  if (placeId === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
+  const { quantity: _beds, ...rest } = args;
+  void _beds;
+  const done = signed(offerToRent({ ...input, args: { ...rest, place_id: placeId } }, call, to));
+  return done.ok
+    ? {
+        ...done,
+        effects: [
+          ...(done.effects ?? []),
+          `到了时候就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
+        ],
+      }
+    : done;
 }
 
 /** Makes an offer to people and says it to them: everybody is told, or nobody is asked. */

@@ -133,7 +133,17 @@ export type AtlasHouse = AtlasGround & {
   readonly households: number;
   readonly jobs: number;
   readonly state: 'site' | 'open' | 'empty';
+  /** It has stood half empty for days, or been given up. */
+  readonly worn?: true;
+  /** Its door is in the middle of the front of its ground, on this street. */
   readonly street: string;
+  /** What a shop sells. */
+  readonly trade?: string;
+  /** Homes in it that residents rent, by their place in the record. */
+  readonly flats?: readonly string[];
+  /** Who moved in and out last, by the household, and on which day. */
+  readonly movedIn?: { readonly day: number; readonly households: number };
+  readonly movedOut?: { readonly day: number; readonly households: number };
   /** The town day its state began; the day it opened first, 0 for what the town opened with. */
   readonly since: number;
   readonly openedOn?: number;

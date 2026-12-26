@@ -252,6 +252,14 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     return { name: drawn.name, args };
   }
 
+  /** An errand kept from the wake before and told again in this one is done once. */
+  const onceEach = (moves: readonly Move[]): Move[] =>
+    moves.filter(
+      ({ because }, i) =>
+        because === undefined ||
+        moves.findIndex((one) => one.because?.written.text === because.written.text) === i,
+    );
+
   /** Ends the wake; one who is busy waits for the very time the town named. */
   function rest(messages: readonly ChatMessage[], rng: BrainRng): Move {
     const last = messages.at(-1);
@@ -284,7 +292,10 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       // What was left waits first: the errand the resident travelled for.
       state.agenda =
         options.living === undefined
-          ? [...state.agenda.slice(0, 4), ...told(last.content, undefined, rng)].slice(0, 6)
+          ? onceEach([...state.agenda.slice(0, 4), ...told(last.content, undefined, rng)]).slice(
+              0,
+              6,
+            )
           : [];
       // Life goes on: what they were told last week they may be told again.
       if (options.living !== undefined) state.followed.clear();

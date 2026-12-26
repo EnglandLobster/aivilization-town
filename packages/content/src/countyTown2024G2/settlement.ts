@@ -220,15 +220,34 @@ const TRADE: SettlementTradeTerms = {
   },
 };
 
-export function townSettlement(endowment: string): TownSettlementTerms {
+/** Shops of ordinary people, by how many of each a county town has. */
+const TRADES: SettlementTerms['trades'] = [
+  { trade: '小吃饭馆', share: 0.28 },
+  { trade: '杂货', share: 0.22 },
+  { trade: '衣鞋', share: 0.14 },
+  { trade: '菜肉', share: 0.12 },
+  { trade: '五金日杂', share: 0.09 },
+  { trade: '理发修理', share: 0.09 },
+  { trade: '药店', share: 0.06 },
+];
+
+/** How many sleep in a home of ordinary size. */
+const HOME_BEDS = 4;
+
+/** `rents`: what the town's households pay a month when it opens. */
+export function townSettlement(endowment: string, rents: readonly number[]): TownSettlementTerms {
+  const middle = [...rents].sort((a, b) => a - b)[Math.floor(rents.length / 2)];
   const { land, builds = 'eu' } = townEndowment(endowment);
   return {
     town: {
       version: 'settlement-v1',
       models: HOUSES[builds],
       tap: SETTLEMENT_TAP,
+      trades: TRADES,
       ...BY_LAND[land.form],
     },
     trade: TRADE,
+    // Till homes were let here, one costs what a household of the opening pays.
+    home: { beds: HOME_BEDS, monthlyCents: middle ?? 60_000 },
   };
 }

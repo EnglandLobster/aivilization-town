@@ -11,6 +11,7 @@
  */
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { PropertySharesChangedPayload } from './w3PropertyEvents';
+import { withBuildingPlace } from './townFacilities';
 import { constructionLedgerConserves } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
@@ -25,7 +26,6 @@ import {
   type PropertyLienKind,
 } from '@aivilization/premises';
 import { type AccountingTransaction } from '@aivilization/economy';
-import { asLocationId } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -128,37 +128,6 @@ function applyConstructionCompleted(
   };
 }
 
-/** Puts a building site on the map, a short way off the street it stands on. */
-function withSite(projection: WorldProjection, site: ConstructionStartedPayload): WorldProjection {
-  const { place } = site;
-  const street = projection.locations[place.parentLocationId];
-  if (street?.connections === undefined || projection.locations[place.locationId] !== undefined)
-    throw new Error(`construction-site-off-the-map:${site.processId}`);
-  const locationId = asLocationId(place.locationId);
-  const way = { travelDurationSeconds: place.travelDurationSeconds };
-  return {
-    ...projection,
-    locations: {
-      ...projection.locations,
-      [locationId]: {
-        locationId,
-        name: place.name,
-        kind: place.kind,
-        capacity: place.capacity,
-        activityAffinities: [...place.activityAffinities],
-        source: `built-stock:${site.parcelId}:${site.buildingId}`,
-        connections: [{ targetLocationId: street.locationId, ...way }],
-        ...(street.regionId === undefined ? {} : { regionId: street.regionId }),
-        ...(street.areaId === undefined ? {} : { areaId: street.areaId }),
-      },
-      [street.locationId]: {
-        ...street,
-        connections: [...street.connections, { targetLocationId: locationId, ...way }],
-      },
-    },
-  };
-}
-
 /** A site changed by what happened on it. */
 const updateSite = (
   projection: WorldProjection,
@@ -204,23 +173,26 @@ export function applyW3PropertyEvent(
     }
     case 'ConstructionStarted': {
       const p = payload as ConstructionStartedPayload;
-      return update(withSite(projection, p), (state) => {
-        const construction = state.construction ?? { open: {}, completed: {}, waste: {} };
-        if (construction.open[p.processId] !== undefined || construction.completed[p.processId])
-          throw new Error(`construction-duplicate:${p.processId}`);
-        if (p.permitId !== undefined && construction.usedPermits?.[p.permitId] !== undefined)
-          throw new Error(`construction-permit-reused:${p.permitId}`);
-        return {
-          ...state,
-          construction: {
-            ...construction,
-            open: { ...construction.open, [p.processId]: { ...p, workedMs: 0, used: {} } },
-            ...(p.permitId === undefined
-              ? {}
-              : { usedPermits: { ...construction.usedPermits, [p.permitId]: p.processId } }),
-          },
-        };
-      });
+      return update(
+        withBuildingPlace(projection, p.place, `built-stock:${p.parcelId}:${p.buildingId}`),
+        (state) => {
+          const construction = state.construction ?? { open: {}, completed: {}, waste: {} };
+          if (construction.open[p.processId] !== undefined || construction.completed[p.processId])
+            throw new Error(`construction-duplicate:${p.processId}`);
+          if (p.permitId !== undefined && construction.usedPermits?.[p.permitId] !== undefined)
+            throw new Error(`construction-permit-reused:${p.permitId}`);
+          return {
+            ...state,
+            construction: {
+              ...construction,
+              open: { ...construction.open, [p.processId]: { ...p, workedMs: 0, used: {} } },
+              ...(p.permitId === undefined
+                ? {}
+                : { usedPermits: { ...construction.usedPermits, [p.permitId]: p.processId } }),
+            },
+          };
+        },
+      );
     }
     case 'ConstructionTakenOver': {
       const { processId, enterpriseId, dueAt } = payload as ConstructionTakenOverPayload;

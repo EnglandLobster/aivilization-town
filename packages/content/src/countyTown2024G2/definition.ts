@@ -744,7 +744,10 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           passersBy,
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
           townRules: COUNTY_G2_TOWN_RULES,
-          settlement: townSettlement(town.endowment),
+          settlement: townSettlement(
+            town.endowment,
+            opening.households.map(({ monthlyRent }) => monthlyRent).filter((rent) => rent > 0),
+          ),
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,

@@ -324,6 +324,7 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
         // A stopped run aborts background consolidations through the same signal; wait for them
         // to settle before the runtime closes.
         await waitForPendingConsolidations();
+        pool.save();
         print({
           ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
           ...(autopilot === undefined ? {} : { calmAutopilot: autopilot.metrics() }),

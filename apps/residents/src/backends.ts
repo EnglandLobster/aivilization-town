@@ -45,6 +45,7 @@ export const BACKENDS_FILE = 'llm-backends.json';
 export const ANSWERS_FILE = 'llm-answers.jsonl';
 /** Refusals kept in the file, the last ones. */
 const REFUSALS_KEPT = 20;
+const COUNT_EVERY_MS = 1000;
 /** These are of the moment, or follow from the count: a later run finds out for itself. */
 const PASSING = /^token-limit/u;
 
@@ -197,9 +198,14 @@ export function openBackends(input: {
   let kept: Kept = existsSync(file)
     ? (JSON.parse(readFileSync(file, 'utf8')) as Kept)
     : { homes: {}, backends: {} };
+  let writtenAt = 0;
+  const write = () => {
+    writtenAt = Date.now();
+    replaceFileDurably(file, `${JSON.stringify(kept, null, 2)}\n`);
+  };
   const keep = (change: Partial<Kept>) => {
     kept = { ...kept, ...change };
-    replaceFileDurably(file, `${JSON.stringify(kept, null, 2)}\n`);
+    write();
   };
   const now = input.now ?? Date.now;
   const sleep = input.sleep ?? sleepUnlessAborted;
@@ -220,13 +226,17 @@ export function openBackends(input: {
     if (maxTotalTokens === undefined && servedModel === undefined)
       return { name, concurrency, share, config: plan.configure(input.fetch) };
     const { [name]: before } = kept.backends;
+    const withChange = (change: Partial<Kept['backends'][string]>) => ({
+      ...kept.backends,
+      [name]: { usage: NO_USAGE, ...kept.backends[name], ...change },
+    });
     const record = (change: Partial<Kept['backends'][string]>) =>
-      keep({
-        backends: {
-          ...kept.backends,
-          [name]: { usage: NO_USAGE, ...kept.backends[name], ...change },
-        },
-      });
+      keep({ backends: withChange(change) });
+    /** The count changes twice a request: written at most once a second, and by `save`. */
+    const count = (usage: RunUsage) => {
+      kept = { ...kept, backends: withChange({ usage }) };
+      if (Date.now() - writtenAt >= COUNT_EVERY_MS) write();
+    };
     // What was only of the moment is asked again.
     if (before?.stopped !== undefined && !stopped.has(name)) {
       const { stopped: _passed, ...rest } = before;
@@ -235,7 +245,7 @@ export function openBackends(input: {
     }
     const guard = createRunGuard({
       before: before?.usage ?? NO_USAGE,
-      keep: (usage) => record({ usage }),
+      keep: count,
       concurrency,
       ...(stopped.has(name) ? { halted: before!.stopped!.why } : {}),
       limits: before?.limits ?? NO_LIMITS,
@@ -389,6 +399,8 @@ export function openBackends(input: {
 
   return {
     backends,
+    /** Writes down what was counted since the last time; whoever ends a run calls it. */
+    save: write,
     /**
      * Shares the residents out before a run: whoever's backend is gone, or holds more than the list
      * gives it now, gets a home; everybody else stays where their conversation is.

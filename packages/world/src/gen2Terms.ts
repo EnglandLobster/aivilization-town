@@ -575,6 +575,15 @@ export type CountyOpeningTerms = {
   readonly idPrefix: string;
   /** The surname somebody has from parents in another town, by their role in `households.ts`. */
   readonly surnames?: Readonly<Record<string, string>>;
+  /** Which of so many towns it is: their people's names are shared out so that none is borne twice. */
+  readonly namesShare?: { readonly share: number; readonly of: number };
+  /** Names of shops that another town of the county has already. */
+  readonly shopNamesTaken?: readonly string[];
+  /**
+   * What the terms came to: the people, families, firms and contracts the town opened with. Whoever
+   * needs them reads them here and never draws them again: content changes, a founded town does not.
+   */
+  readonly record?: Readonly<Record<string, unknown>>;
 };
 
 export const CHILDHOOD_VERSION = 'childhood-v1';
@@ -1002,6 +1011,13 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (!isRecord(o) || o.version !== COUNTY_OPENING_VERSION) throw new Error('opening:version');
     if (!positiveInteger(o.size) || !name(o.seed)) throw new Error('opening:size-or-seed');
     if (!name(o.endowment) || !name(o.idPrefix)) throw new Error('opening:endowment-or-prefix');
+    const names = o.namesShare;
+    if (
+      (names !== undefined &&
+        !(positiveInteger(names.of) && Number.isInteger(names.share) && names.share >= 0)) ||
+      (names !== undefined && names.share >= names.of)
+    )
+      throw new Error('opening:names-share');
   }
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');

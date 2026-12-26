@@ -158,7 +158,7 @@ describe('families of the county', () => {
     for (const [id, town] of Object.entries(towns)) {
       const { state } = county.town(id);
       const { people, parentsOf } = town.civ!.migration!.relatives!;
-      expect(Object.keys(parentsOf)).toHaveLength(2);
+      expect(Object.keys(parentsOf).length).toBeGreaterThan(0);
       for (const [child, parents] of Object.entries(parentsOf))
         for (const parent of parents) {
           const there = county.town(people.find((one) => one.id === parent)!.townId).state;

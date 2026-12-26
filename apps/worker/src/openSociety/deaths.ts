@@ -87,6 +87,10 @@ export function effectsOfDeaths(input: {
         ? successionOf(state, residentId, input.dead)
         : { householdSuccession: succeededBy(elsewhere.livedElsewhere.heirIds) };
     const heirIds = heirsOfTitles({ projection: world, ...succession }).toIds;
+    const mayRunFirm = (id: string) =>
+      Object.hasOwn(world.agents, id) &&
+      legalCapacityOf(state, id) === 'full' &&
+      isAtHomeHere(world, id);
     const estate = prepareResidentEstateSettlement({
       projection: world,
       residentId,
@@ -95,9 +99,8 @@ export function effectsOfDeaths(input: {
       nextSequence: running.worldSequence + died.length + 1,
       ...succession,
       settledAtHome: visitorOf !== undefined,
-      firmHeirIds: heirIds.filter(
-        (id) => legalCapacityOf(state, id) === 'full' && isAtHomeHere(world, id),
-      ),
+      firmHeirIds: heirIds.filter(mayRunFirm),
+      mayRunFirm,
     });
     estateEvents.push(...estate);
     add(

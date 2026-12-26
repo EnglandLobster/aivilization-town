@@ -34,6 +34,7 @@ export function smallCounty(count: number): TownDefinition {
             lifeScheduler: _lifeScheduler,
             temperament: _temperament,
             intentions: _intentions,
+            circumstances: _circumstances,
             ...restGen2
           } = rawGen2;
           void _opening;
@@ -41,6 +42,7 @@ export function smallCounty(count: number): TownDefinition {
           void _lifeScheduler;
           void _temperament;
           void _intentions;
+          void _circumstances;
           return restGen2;
         })();
   const { w1 } = baseDef;

@@ -7,7 +7,7 @@
 import type { TownDefinition } from '@aivilization/world';
 import type { CountyOpening } from './base';
 import { FISHBOWL_RENT_FLOOR } from './rentCalibration';
-import { TOWN_PLACES, withYards, type TownId } from './townMap';
+import { townPlace, withYards, type TownId } from './townMap';
 
 /** Nobody's shop: health, schools, the office, the gate, the market, utilities and the commons. */
 const PUBLIC_PLACES: ReadonlySet<string> = new Set([
@@ -33,7 +33,7 @@ export function withShopfronts(
 ): TownDefinition {
   const { w1, spatial } = definition;
   if (w1 === undefined) return definition;
-  const holds = new Map(TOWN_PLACES.map((place) => [place.locationId, place.capacity]));
+  const holds = new Map([...placeIds(definition)].map((id) => [id, townPlace(id).capacity]));
   const leaseOf = new Map(w1.land.leases.map((lease) => [lease.lesseeId, lease]));
   const taken = new Map(
     opening.enterprises.flatMap((firm) => {
@@ -49,10 +49,7 @@ export function withShopfronts(
     .sort((a, b) => a - b);
   const rate = rates[Math.floor(rates.length / 2)] ?? 0;
   const shopfronts = [...holds]
-    .filter(
-      ([placeId]) =>
-        !PUBLIC_PLACES.has(placeId) && placeIds(definition).has(placeId) && !isHome(placeId),
-    )
+    .filter(([placeId]) => !PUBLIC_PLACES.has(placeId) && !isHome(placeId))
     .map(([placeId, heads]) => {
       const lease = taken.get(placeId);
       return lease === undefined

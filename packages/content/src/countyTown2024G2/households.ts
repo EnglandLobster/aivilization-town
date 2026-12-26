@@ -1,92 +1,247 @@
 /**
  * Who lives in a generation-2 town: its people, their families and the home each family opens in.
- * One place for every town, alone or one of several: the headcount says how many of the households
- * below there are, the seed says who they are, and the prefix keeps ids apart between towns.
+ * The kinds of household are written once, below; which of them a town has, and how many, is drawn
+ * for each town from its headcount, its seed and what its trades bring there (`TownEndowment.people`):
+ * a mining town has more single men, a water town more old couples and shops with three generations.
+ * The draw keeps the working people of a town in proportion to its posts.
  *
- * The households are data written once: sixteen of them, forty people, of whom twenty-four are of
- * working age. A larger town has the same list again and again, and its last round takes, in order,
- * the households that still fit. The seed draws ages within each role's band, names, and which id
- * and which house everyone gets, so the order of ids says nothing about who anyone is.
+ * The seed also draws ages within each role's band, names (`peopleNames.ts`), and which id and which
+ * house everyone gets, so the order of ids says nothing about who anyone is.
  *
  * Homes are filled largest household first, each into the home with the most room, and are built
  * with the beds that takes (`g2HomeBeds`): a town always has room for the people it opens with.
  */
+import { givenNames, surnamesOf, type Gender, type NameShare } from './peopleNames';
 import { TOWN_HOME_IDS } from './townMap/places';
 
+export type { Gender } from './peopleNames';
 type Random = { nextFloat(): number };
-type Gender = 'female' | 'male';
 
-type Member = {
-  /** A stable key (`h01.father`); the forty-person street's work and circumstances name it. */
+export type Member = {
+  /** A stable key (`h01.father`); after the dot, what they are in the household. */
   readonly role: string;
   readonly gender: Gender;
   readonly age: readonly [number, number];
   /** Their parents in town, in this household or another (role keys). */
   readonly parents?: readonly string[];
 };
-const m = (
+export const member = (
   role: string,
   gender: Gender,
   age: readonly [number, number],
   parents?: readonly string[],
 ): Member => ({ role, gender, age, ...(parents === undefined ? {} : { parents }) });
 
-const HOUSEHOLDS: readonly (readonly Member[])[] = [
-  [
-    m('h01.grandfather', 'male', [68, 78]),
-    m('h01.father', 'male', [38, 48], ['h01.grandfather']),
-    m('h01.mother', 'female', [36, 46]),
-    m('h01.daughter', 'female', [16, 17], ['h01.father', 'h01.mother']),
-    m('h01.son', 'male', [9, 12], ['h01.father', 'h01.mother']),
+/** A kind of household: who is in it, given its key and the chance of the draw. */
+const KINDS = {
+  /** Two parents with one to three children. */
+  family: (key: string, rng: Random) => {
+    const base = 28 + Math.floor(rng.nextFloat() * 14);
+    return [...couple(key, base), ...children(key, base, 1 + Math.floor(rng.nextFloat() * 2.4))];
+  },
+  /** The same with the father's mother, his father, or both. */
+  generations: (key: string, rng: Random) => {
+    const base = 32 + Math.floor(rng.nextFloat() * 10);
+    const old = (['grandfather', 'grandmother'] as const).filter(
+      (_, i) => i === 1 || rng.nextFloat() < 0.5,
+    );
+    const elders = old.map((role) =>
+      member(`${key}.${role}`, role === 'grandfather' ? 'male' : 'female', [base + 27, base + 33]),
+    );
+    const [father, mother] = couple(key, base);
+    return [
+      { ...father!, parents: elders.map(({ role }) => role) },
+      mother!,
+      ...children(key, base, 1 + Math.floor(rng.nextFloat() * 2)),
+      ...elders,
+    ];
+  },
+  /** Two at the beginning, some with a small child. */
+  young: (key: string, rng: Random) => [
+    member(`${key}.husband`, 'male', [24, 31]),
+    member(`${key}.wife`, 'female', [23, 30]),
+    ...(rng.nextFloat() < 0.4
+      ? [
+          member(
+            `${key}.baby`,
+            rng.nextFloat() < 0.5 ? 'male' : 'female',
+            [1, 2],
+            [`${key}.husband`, `${key}.wife`],
+          ),
+        ]
+      : []),
   ],
-  [
-    m('h02.father', 'male', [32, 42]),
-    m('h02.mother', 'female', [30, 40]),
-    m('h02.child1', 'male', [6, 10], ['h02.father', 'h02.mother']),
-    m('h02.child2', 'female', [3, 5], ['h02.father', 'h02.mother']),
+  /** Two whose children have left home. */
+  settled: (key: string) => [
+    member(`${key}.husband`, 'male', [48, 58]),
+    member(`${key}.wife`, 'female', [46, 57]),
   ],
-  [
-    m('h03.father', 'male', [35, 45]),
-    m('h03.mother', 'female', [33, 43]),
-    m('h03.child', 'female', [12, 15], ['h03.father', 'h03.mother']),
+  oldCouple: (key: string) => [
+    member(`${key}.husband`, 'male', [62, 74]),
+    member(`${key}.wife`, 'female', [60, 72]),
   ],
-  [
-    m('h04.father', 'male', [45, 55], ['h04.grandmother']),
-    m('h04.mother', 'female', [44, 54]),
-    m('h04.grandmother', 'female', [75, 85]),
+  widowed: (key: string, rng: Random) => [
+    rng.nextFloat() < 0.7
+      ? member(`${key}.widow`, 'female', [66, 86])
+      : member(`${key}.widower`, 'male', [66, 82]),
   ],
-  [
-    m('h05.husband', 'male', [28, 36]),
-    m('h05.wife', 'female', [27, 35]),
-    m('h05.baby', 'male', [1, 2], ['h05.husband', 'h05.wife']),
+  /** Old people whose son or daughter works far away and has left a child with them. */
+  leftBehind: (key: string, rng: Random) => [
+    member(`${key}.grandfather`, 'male', [61, 70]),
+    member(`${key}.grandmother`, 'female', [60, 69]),
+    member(`${key}.grandchild`, rng.nextFloat() < 0.5 ? 'male' : 'female', [5, 14]),
   ],
-  [m('h06.husband', 'male', [50, 58]), m('h06.wife', 'female', [48, 57])],
-  [m('h07.husband', 'male', [24, 30]), m('h07.wife', 'female', [23, 29])],
-  [m('h08.man', 'male', [25, 35])],
-  [m('h09.mother', 'female', [40, 50]), m('h09.son', 'male', [14, 17], ['h09.mother'])],
-  [m('h10.husband', 'male', [62, 70]), m('h10.wife', 'female', [60, 68])],
-  [
-    m('h11.father', 'male', [36, 44]),
-    m('h11.mother', 'female', [34, 42]),
-    m('h11.child1', 'male', [8, 12], ['h11.father', 'h11.mother']),
-    m('h11.child2', 'female', [5, 8], ['h11.father', 'h11.mother']),
+  loneParent: (key: string, rng: Random) => {
+    const mother = rng.nextFloat() < 0.7;
+    const role = `${key}.${mother ? 'mother' : 'father'}`;
+    return [
+      member(role, mother ? 'female' : 'male', [34, 48]),
+      member(`${key}.child1`, rng.nextFloat() < 0.5 ? 'male' : 'female', [7, 16], [role]),
+    ];
+  },
+  bachelor: (key: string) => [member(`${key}.man`, 'male', [22, 40])],
+  /** A man past fifty who lives by himself. */
+  loner: (key: string) => [member(`${key}.man`, 'male', [50, 59])],
+  singleWoman: (key: string) => [member(`${key}.single`, 'female', [19, 32])],
+  brothers: (key: string) => [
+    member(`${key}.elder`, 'male', [27, 38]),
+    member(`${key}.younger`, 'male', [20, 26]),
   ],
-  [m('h12.single', 'female', [19, 23])],
-  [
-    m('h13.father', 'male', [40, 50], ['h13.grandmother']),
-    m('h13.mother', 'female', [38, 48]),
-    m('h13.child', 'male', [10, 14], ['h13.father', 'h13.mother']),
-    m('h13.grandmother', 'female', [70, 80]),
+  sisters: (key: string) => [
+    member(`${key}.elder`, 'female', [25, 35]),
+    member(`${key}.younger`, 'female', [19, 24]),
   ],
-  [m('h14.widow', 'female', [80, 88])],
-  [
-    m('h15.elder', 'male', [30, 38], ['h10.husband', 'h10.wife']),
-    m('h15.younger', 'male', [26, 34], ['h10.husband', 'h10.wife']),
-  ],
-  [m('h16.man', 'male', [55, 59])],
+} satisfies Readonly<Record<string, (key: string, rng: Random) => readonly Member[]>>;
+export type HouseholdKind = keyof typeof KINDS;
+
+const couple = (key: string, base: number) => [
+  member(`${key}.father`, 'male', [base, base + 5]),
+  member(`${key}.mother`, 'female', [base - 2, base + 3]),
 ];
-/** The people of one round of the list: the smallest town there is. */
-export const G2_SMALLEST_TOWN = HOUSEHOLDS.reduce((sum, members) => sum + members.length, 0);
+function children(key: string, base: number, count: number): Member[] {
+  const parents = [`${key}.father`, `${key}.mother`];
+  // The eldest came when their mother was twenty-three or more.
+  const eldest = Math.min(17, base - 25);
+  return Array.from({ length: count }, (_, i) => {
+    const age = Math.max(1, eldest - i * 3);
+    return member(
+      `${key}.child${i + 1}`,
+      // A seed of its own is not needed: the band and the names differ already.
+      (base + i) % 2 === 0 ? 'male' : 'female',
+      [Math.max(1, age - 2), age],
+      parents,
+    );
+  });
+}
+
+/** How often each kind is met where nothing in particular brings people. */
+const ORDINARY: Readonly<Record<HouseholdKind, number>> = {
+  family: 5,
+  generations: 3,
+  young: 2,
+  settled: 2,
+  oldCouple: 1.5,
+  widowed: 1,
+  leftBehind: 0.7,
+  loneParent: 1,
+  bachelor: 1.5,
+  loner: 0.6,
+  singleWoman: 1,
+  brothers: 0.7,
+  sisters: 0.5,
+};
+/** What a town is like to live in: how much more often than elsewhere, and its families' names. */
+export type TownPeople = {
+  readonly surnames: string;
+  readonly kinds?: Partial<Readonly<Record<HouseholdKind, number>>>;
+};
+/** The part of a town that is of working age, as its posts and shops need. */
+const WORKING: readonly [number, number] = [0.59, 0.66];
+const worksAge = ({ age: [from, to] }: Member) => from >= 18 && to < 60;
+
+/** The households of `n` people, drawn for one town. */
+function drawnHouseholds(
+  n: number,
+  { kinds = {} }: Pick<TownPeople, 'kinds'>,
+  rng: Random,
+): (readonly Member[])[] {
+  const list = (Object.keys(ORDINARY) as HouseholdKind[]).map((kind) => ({
+    kind,
+    weight: ORDINARY[kind] * (kinds[kind] ?? 1),
+  }));
+  const total = list.reduce((sum, { weight }) => sum + weight, 0);
+  const pick = (): HouseholdKind => {
+    let at = rng.nextFloat() * total;
+    for (const { kind, weight } of list) if ((at -= weight) < 0) return kind;
+    return 'family';
+  };
+  let best: { readonly drawn: (readonly Member[])[]; readonly off: number } | undefined;
+  for (let tries = 0; tries < 400; tries += 1) {
+    const drawn: (readonly Member[])[] = [];
+    let left = n;
+    for (let guard = 0; left > 0 && guard < n * 20; guard += 1) {
+      const key = `h${String(drawn.length + 1).padStart(2, '0')}`;
+      const one: readonly Member[] = KINDS[pick()](key, rng);
+      if (one.length > left) continue;
+      drawn.push(one);
+      left -= one.length;
+    }
+    if (left > 0) continue;
+    const people = drawn.flat();
+    const share = people.filter(worksAge).length / n;
+    const [low, high] = WORKING;
+    // Couples who may have a child, and children for the school, are in every town.
+    const lacks =
+      Number(!people.some(({ role }) => /\.wife$/u.test(role))) +
+      Number(people.filter(({ age }) => age[1] >= 7 && age[1] < 17).length < 2) +
+      // Old people by themselves, some with a child in another town.
+      Math.max(0, 2 - drawn.filter((one) => one.every(({ age }) => age[0] >= 60)).length) +
+      // Homes enough for each to have somebody.
+      Number(drawn.length < 11);
+    const off = Math.max(0, low - share, share - high) + lacks;
+    if (best === undefined || off < best.off) best = { drawn, off };
+    if (off === 0) break;
+  }
+  return withKin(best!.drawn, rng);
+}
+
+/** Grown children of the town's old people, living in homes of their own. */
+function withKin(households: readonly (readonly Member[])[], rng: Random): (readonly Member[])[] {
+  const old = households.filter(
+    (one) =>
+      one.some(({ role }) => /\.(husband|widow|widower)$/u.test(role)) &&
+      one.every(({ age }) => age[0] >= 60),
+  );
+  let out = [...households];
+  for (const elders of old) {
+    if (rng.nextFloat() < 0.35) continue;
+    const youngest = Math.min(...elders.map(({ age }) => age[0]));
+    const oldest = Math.max(...elders.map(({ age }) => age[1]));
+    const fits = ({ role, age, parents }: Member) =>
+      parents === undefined &&
+      /\.(father|husband|man|elder)$/u.test(role) &&
+      age[1] <= youngest - 20 &&
+      age[0] >= oldest - 48;
+    const at = out.findIndex((one) => one.some(fits));
+    if (at < 0) continue;
+    const parents = elders.map(({ role }) => role);
+    const [child] = out[at]!.filter(fits);
+    out = out.map((one, i) =>
+      i !== at
+        ? one
+        : one.map((each) =>
+            // Brothers and sisters under one roof have the same parents.
+            each === child || (child!.role.endsWith('.elder') && each.role.endsWith('.younger'))
+              ? { ...each, parents }
+              : each,
+          ),
+    );
+  }
+  return out;
+}
+
+/** The smallest town there is. */
+export const G2_SMALLEST_TOWN = 40;
 /** The town of one district the definitions are written for (`scale.capacity`). */
 export const G2_LARGEST_TOWN = 300;
 
@@ -95,20 +250,6 @@ export const SINGLE_TOWN_ID_PREFIX = 'g2-';
 
 export const isG2TownSize = (n: unknown): n is number =>
   Number.isInteger(n) && (n as number) >= G2_SMALLEST_TOWN && (n as number) <= G2_LARGEST_TOWN;
-
-const SURNAMES =
-  '王 李 张 刘 陈 杨 赵 黄 周 吴 徐 孙 胡 朱 高 林 何 郭 马 罗 梁 宋 郑 谢 韩 唐 冯 于 董 萧'.split(
-    ' ',
-  );
-const GIVEN_NAMES: Readonly<Record<Gender, readonly string[]>> = {
-  male: '建国 志强 国庆 德福 永强 明辉 大勇 志刚 振华 海涛 卫东 建军 春生 保平 新民 俊杰 浩然 子轩 宇航 博文 金宝 树林 长江 红兵 立新'.split(
-    ' ',
-  ),
-  female:
-    '秀兰 桂英 海燕 玉梅 春霞 秀英 丽娟 淑珍 红梅 雪梅 月兰 慧芳 美玲 晓燕 翠花 凤琴 欣怡 雨涵 梓萱 思琪 佳慧 素芬 巧云 爱华 冬梅'.split(
-      ' ',
-    ),
-};
 
 /** Fisher–Yates with the seeded generator. */
 export function shuffled<T>(items: readonly T[], rng: Random): T[] {
@@ -148,43 +289,30 @@ export type TownPopulation = {
   readonly households: readonly TownHousehold[];
 };
 
-/** The households of `n` people: the list again and again, then what still fits. */
-function householdsOf(n: number): (readonly Member[])[] {
-  const out: (readonly Member[])[] = [];
-  let left = n;
-  for (let round = 0; left > 0; round += 1) {
-    const again = (role: string) => (round === 0 ? role : `${role}#${round + 1}`);
-    for (const members of HOUSEHOLDS) {
-      if (members.length > left) continue;
-      left -= members.length;
-      out.push(
-        members.map((member) => ({
-          ...member,
-          role: again(member.role),
-          ...(member.parents === undefined ? {} : { parents: member.parents.map(again) }),
-        })),
-      );
-    }
-  }
-  return out;
-}
-
 /** The people and families of a town of `n`, each family in its home. */
 export function g2Population(
   n: number,
   {
     idPrefix,
     rng,
+    people: { surnames: common, kinds },
+    households: written,
+    names = { share: 0, of: 1 },
     surnames: inherited = {},
   }: {
     readonly idPrefix: string;
     readonly rng: Random;
+    readonly people: TownPeople;
+    /** The households where somebody has written them down; absent: drawn. */
+    readonly households?: readonly (readonly Member[])[];
+    /** Its share of the county's given names. */
+    readonly names?: NameShare;
     /** Surnames that come from parents elsewhere, by role. */
     readonly surnames?: Readonly<Record<string, string>>;
   },
 ): TownPopulation {
   if (!isG2TownSize(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
-  const households = householdsOf(n);
+  const households = written ?? drawnHouseholds(n, kinds === undefined ? {} : { kinds }, rng);
   const people = households.flatMap((members, household) =>
     members.map((member) => {
       const years =
@@ -224,31 +352,41 @@ export function g2Population(
   }
 
   // One surname per household: a wife or a grandmother keeps her own, a grown son carries his
-  // father's into a home of his own. Nobody in town has another's full name.
-  const surnames = shuffled(SURNAMES, rng);
+  // father's into a home of his own. Nobody in town has another's full name, and no other town of
+  // the county gives the same names.
+  const list = surnamesOf(common);
+  const surnames: string[] = [];
+  while (surnames.length < people.length * 2) surnames.push(...shuffled(list, rng));
   const given = {
-    male: shuffled(GIVEN_NAMES.male, rng),
-    female: shuffled(GIVEN_NAMES.female, rng),
+    male: shuffled(givenNames('male', names), rng),
+    female: shuffled(givenNames('female', names), rng),
   };
   const taken = new Set<string>();
+  const uses = new Map<string, number>();
   let own = households.length;
   const nameOf = new Map<string, string>();
-  for (const person of people) {
-    const family = people.find(({ role }) => person.parents?.includes(role)) ?? person;
-    const drawn = /\.(mother|wife|grandmother)(#|$)/u.test(person.role)
-      ? surnames[own++ % surnames.length]!
-      : surnames[family.household % surnames.length]!;
-    let surname = inherited[person.role] ?? drawn;
-    const pool = given[person.gender];
-    let next = pool.findIndex((name) => !taken.has(surname + name));
-    if (next < 0) {
-      pool.push(...shuffled(GIVEN_NAMES[person.gender], rng));
-      next = pool.findIndex((name) => !taken.has(surname + name));
-    }
-    if (next < 0) throw new Error(`county-g2-names-exhausted:${surname}`);
-    surname += pool.splice(next, 1)[0]!;
-    taken.add(surname);
-    nameOf.set(person.role, surname);
+  const surnameOf = (person: (typeof people)[number]): string => {
+    const known = inherited[person.role];
+    if (known !== undefined) return known;
+    if (/\.(mother|wife|grandmother|widow)$/u.test(person.role))
+      return surnames[own++ % surnames.length]!;
+    const father = people.find(
+      ({ role, gender }) => gender === 'male' && person.parents?.includes(role),
+    );
+    return father === undefined || father === person
+      ? surnames[person.household % surnames.length]!
+      : (nameOf.get(father.role)?.slice(0, 1) ?? surnameOf(father));
+  };
+  // Parents first: their children go by their names.
+  const inOrder = [...people].sort((a, b) => b.ageDays - a.ageDays);
+  for (const person of inOrder) {
+    const surname = surnameOf(person);
+    const free = given[person.gender].filter((name) => !taken.has(surname + name));
+    const next = free.sort((a, b) => (uses.get(a) ?? 0) - (uses.get(b) ?? 0))[0];
+    if (next === undefined) throw new Error(`county-g2-names-exhausted:${surname}`);
+    uses.set(next, (uses.get(next) ?? 0) + 1);
+    taken.add(surname + next);
+    nameOf.set(person.role, surname + next);
   }
 
   return {
@@ -264,9 +402,9 @@ export function g2Population(
     })),
     households: households.map((members, household) => {
       const couple = members
-        .filter(({ role }) => /\.(father|mother|husband|wife)(#|$)/u.test(role))
+        .filter(({ role }) => /\.(father|mother|husband|wife)$/u.test(role))
         .map(({ role }) => idOf.get(role)!);
-      const head = members.find(({ role }) => !/\.(grandfather|grandmother)(#|$)/u.test(role));
+      const head = members.find(({ role }) => !/\.(grandfather|grandmother)$/u.test(role));
       return {
         householdId: houseId(houses[household]!),
         surname: nameOf.get(members[0]!.role)!.slice(0, 1),

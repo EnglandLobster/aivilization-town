@@ -83,7 +83,7 @@ describe('shifts', () => {
     // Away from store: the shop by its place, its ID or its name, and the way there.
     (runtime.state.world.agents[employeeId] as { locationId: string | null }).locationId =
       'county-home-7';
-    for (const target of ['county-supermarket', 'supermarket', '惠民超市']) {
+    for (const target of ['county-supermarket', 'supermarket', supermarket.name]) {
       const awayRes = callTool(runtime, employeeId, 'work_shift', {
         action: 'start',
         firm_id: target,
@@ -259,7 +259,7 @@ describe('shifts', () => {
     expect((autoFitRes.effects ?? []).join(' ')).toContain('精力只够这么多');
 
     // Exhausted resident (< 0.5h remaining) gets clear exhausted message + recovery hint.
-    const exhaustedActor = adultsOf(runtime, [worker])[0]!;
+    const exhaustedActor = firm.employeeAgentIds.find((id) => id !== worker)!;
     setState(runtime, {
       ...runtime.state,
       world: {
@@ -359,7 +359,7 @@ describe('shifts', () => {
       (e) => e.enterpriseId === 'barber',
     )!;
     // Not while somebody is at work in it.
-    expect(move('county-furniture').ok).toBe(false);
+    expect(move('county-shop-1').ok).toBe(false);
     runtime.finishTurn(owner, { summary: '等下班' });
     runtime.finishTurn(worker, { summary: '上工' });
     const over = runtime.state.world.clock.now + 3 * 3_600_000;
@@ -370,9 +370,9 @@ describe('shifts', () => {
       ).toBe(true);
     expect(move(taken.placeId!).ok).toBe(false);
     expect(move('county-clinic').ok).toBe(false);
-    const moved = move('county-furniture');
+    const moved = move('county-shop-1');
     expect(moved.ok, moved.ok ? undefined : moved.error).toBe(true);
-    expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBe('county-furniture');
+    expect(runtime.state.world.enterprises[firm.enterpriseId]!.placeId).toBe('county-shop-1');
   });
 
   test('too short a shift says how long this worker needs', () => {
@@ -382,7 +382,7 @@ describe('shifts', () => {
       (id) => !Object.values(runtime.state.world.enterprises).some((e) => e.ownerAgentId === id),
     )!;
     giveCash(runtime, founder, 1_000_000);
-    const site = 'county-furniture';
+    const site = 'county-shop-1';
     moveTo(runtime, founder, site);
 
     const founded = callTool(runtime, founder, 'manage_enterprise', {

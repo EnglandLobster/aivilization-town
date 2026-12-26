@@ -16,11 +16,11 @@ import {
 } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import { COUNTY_LAND_GRANT } from '../base/w3/clauses/land';
-import { townEndowment } from '../endowments';
+import { placeOfEmployer, placeOfFirm, townEndowment } from '../endowments';
 import { distance, laidThrough, type Corner } from './corners';
 import { layoutOf, ROAD_WIDTHS, type Layout, type Outlying, type Way } from './landforms';
 import { ROAD_NAMES, STREET_NAMES } from './names';
-import { TOWN_HOME_IDS, TOWN_PLACES, type TownPlace } from './places';
+import { placesWith, TOWN_HOME_IDS, toLetAt, townPlace, type TownPlace } from './places';
 
 export type RentBand = 'prime' | 'main' | 'side' | 'back' | 'outer';
 /** A lot on one side of a street. */
@@ -35,7 +35,12 @@ export type Plot = {
 /** Where the town's stations stand, by the gate, once there are other towns to go to. */
 export const STATION_SITES = ['passenger-station', 'freight-station'] as const;
 export type StationSite = (typeof STATION_SITES)[number];
-export type SitedPlace = Plot & { readonly door: MapPoint; readonly nodeId: string };
+export type SitedPlace = Plot & {
+  /** The name of the street its door is on. */
+  readonly street: string;
+  readonly door: MapPoint;
+  readonly nodeId: string;
+};
 
 export type Geography = {
   readonly sites: ReadonlyMap<string, SitedPlace>;
@@ -84,6 +89,7 @@ const ZONES: Readonly<Record<Way['quarter'], RoadNetworkSegment['zone']>> = {
   gate: 'work',
   out: undefined,
 };
+const LOADED = /transport|warehouse|timber-yard|sawmill|carpentry/u;
 const SQUARE_BLOCK = '集市广场';
 
 type Site = { readonly way: Way; readonly s: number; readonly ground: RoadNetworkGround };
@@ -125,7 +131,17 @@ function distancesFrom(layout: Layout, open: readonly Way[], corners: readonly C
 }
 
 function drawGeography(endowment: string, idPrefix: string): Geography {
-  const { land } = townEndowment(endowment);
+  const { land, firms, posts } = townEndowment(endowment);
+  // Ground for all its trades and premises may need, however many people it opens with.
+  const places = placesWith(
+    [
+      ...firms.map(placeOfFirm),
+      ...posts.map(({ employer }) => placeOfEmployer(employer)),
+      'county-appliance',
+      'county-water',
+    ],
+    toLetAt(Infinity),
+  );
   const rng = createSeededRandom(`town-map:${endowment}:${idPrefix}`);
   const layout = layoutOf(land.form, land.faces, rng);
   const widths = ROAD_WIDTHS[land.form];
@@ -164,8 +180,8 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     };
   };
   const squareOn = (side: 1 | -1, back: number) => {
-    const hall = TOWN_PLACES.find((one) => one.locationId === 'county-office')!.ground;
-    const market = TOWN_PLACES.find((one) => one.locationId === 'county-market')!.ground;
+    const hall = townPlace('county-office').ground;
+    const market = townPlace('county-market').ground;
     const square = onSquare(side, 0, back, SQUARE.widthM, SQUARE.depthM);
     const office = onSquare(side, 0, back + SQUARE.depthM, ...hall);
     // The market looks onto the square from its side.
@@ -306,7 +322,10 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
         whim.get(way)! -
         // Homes keep apart, so that every part of the town has its own.
         0.5 * (others.length === 0 ? 0 : Math.min(130, ...others)) +
-        (locationId === 'county-fishpond' ? 1.5 * shore(ground) : 0)
+        // Where people live on the water, what is heavy is loaded from the bank.
+        (locationId === 'county-fishpond' || (land.form === 'bend' && LOADED.test(locationId))
+          ? 1.5 * shore(ground)
+          : 0)
       );
     };
   };
@@ -321,7 +340,7 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
   };
   const inTown = open.filter((way) => way.quarter !== 'out');
   const roadTo = (site: Outlying) => open.filter((way) => way.key === site);
-  for (const one of TOWN_PLACES) {
+  for (const one of places) {
     if (sites.has(one.locationId)) continue;
     settle(
       one.locationId,
@@ -432,7 +451,6 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
   for (const [locationId, name] of [
     ['county-gate', '车站路'],
     ['county-school', '学前街'],
-    ['county-warehouse', '仓前街'],
   ] as const) {
     const { key, of = key } = sites.get(locationId)!.way;
     if (!called.has(of)) called.set(of, name);
@@ -612,7 +630,12 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     sites: new Map(
       [...sites].map(([id, site]) => [
         id,
-        { ...plotOf(site), door: nodes.get(`node-${id}`)!, nodeId: `node-${id}` },
+        {
+          ...plotOf(site),
+          street: nameOf(site.way),
+          door: nodes.get(`node-${id}`)!,
+          nodeId: `node-${id}`,
+        },
       ]),
     ),
     granted: new Map([...granted].map(([id, site]) => [id, plotOf(site)])),

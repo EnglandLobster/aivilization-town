@@ -722,19 +722,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`missing jobs TSV footer: ${jobsRes.content}`);
       }
 
-      const occupiedPlaces = new Set(
-        Object.values(ctx.runtime.state.world.enterprises)
-          .filter((e) => e.status !== 'closed' && e.placeId !== undefined)
-          .map((e) => e.placeId!),
+      const [vacant] = vacantShopfronts(
+        ctx.runtime.state.world,
+        ctx.runtime.townDefinition.w1!.land.shopfronts!,
       );
-      const workPlace =
-        Object.values(ctx.runtime.state.world.locations).find(
-          (l) => l.activityAffinities.includes('work') && !occupiedPlaces.has(l.locationId),
-        )?.locationId ??
-        Object.values(ctx.runtime.state.world.locations).find((l) =>
-          l.activityAffinities.includes('work'),
-        )?.locationId ??
-        Object.keys(ctx.runtime.state.world.locations).sort()[0]!;
+      const workPlace = vacant!.placeId;
 
       await ctx.fundFromRichest(founder, 2000);
       await ctx.goToAndArrive(founder, workPlace);
@@ -1383,7 +1375,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         await ctx.goToAndArrive(pupil, now.residenceLocationId!);
       }
 
-      const [adult] = buildersIn(ctx.runtime.manifest) as [string];
+      const adult = String(
+        Object.values(world().agents).find((one) => one.lifeStage === 'adult' && one.job === null)!
+          .agentId,
+      );
+      await ctx.fundFromRichest(adult, 600);
       until(6, 8);
       await ctx.goToAndArrive(adult, school);
       // A pupil pays a small sum out of their pocket, face to face; a large one or one sent from
@@ -1543,7 +1539,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       const sold = sales.reduce((sum, sale) => sum + sale.quantity, 0);
       if (sold < 1) throw new Error('a market-day crowd bought nothing from the stall');
-      if (held() > goods - sold) throw new Error('goods sold at the stall are still in hand');
+      if (held() > goods - sold + 1e-6)
+        throw new Error('goods sold at the stall are still in hand');
       if (ctx.balanceOf(seller) <= money) throw new Error('the stall sold and was not paid');
     },
   },
@@ -2226,10 +2223,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const people = Object.values(world().agents).filter(
         (one) => legalCapacityOf(runtime.state, String(one.agentId)) === 'full',
       );
-      const landlord = String(
-        people.find((one) => one.residenceLocationId === placeId && table.includes(one.agentId))!
-          .agentId,
-      );
+      const landlord = Object.values(propertyRegistryOf(world()).records).find(
+        ({ parcelId, holderId }) =>
+          people.some((one) => one.agentId === holderId && one.residenceLocationId === placeId) &&
+          book.some((home) => home.parcelId === parcelId && home.locationId === placeId),
+      )!.holderId;
       const [tenant, other] = people
         .filter((one) => ![landlord, mayor].includes(one.agentId) && one.balance > 20_000)
         .filter((one) => one.residenceLocationId !== placeId)

@@ -11,7 +11,7 @@ describe('opening-tenure-v1 (g2 fishbowl)', () => {
     const tenure = definition.gen2!.tenure!;
     expect(tenure.titles).toHaveLength(opening.households.length);
     expect(new Set(tenure.titles.map((t) => t.parcelId)).size).toBe(opening.households.length);
-    const [tenancy] = tenure.tenancies;
+    const tenancy = tenure.tenancies.find((one) => one.arrearsObligationId !== undefined);
     const arrears = definition.gen2!.circumstances!.obligations.find(
       (o) => o.contractId === tenancy!.arrearsObligationId,
     )!;

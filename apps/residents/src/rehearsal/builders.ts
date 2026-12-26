@@ -23,7 +23,7 @@ type State = OpenSocietyRuntime['state'];
 /** One more than will build: whoever becomes mayor may not grant land to themselves. */
 const CANDIDATES = 6;
 /** An empty shop of the town's. */
-const TO_LET = 'county-furniture';
+const TO_LET = 'county-shop-1';
 const SAVINGS_CENTS = 15_000_000;
 const LOTS = {
   shop: 'parcel-grant-centre-1',

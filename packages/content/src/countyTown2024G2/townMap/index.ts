@@ -25,7 +25,7 @@ import {
 } from './geography';
 import type { Facing } from './landforms';
 import { COMPASS, counted } from './names';
-import { townPlace, TOWN_PLACE_TYPES, TOWN_PLACES } from './places';
+import { isToLet, placesWith, toLetAt, townPlace, TOWN_PLACE_TYPES } from './places';
 
 export * from './geography';
 export type { Facing, Landform } from './landforms';
@@ -74,33 +74,19 @@ function parcelOf(
   };
 }
 
-/** What stands for a trade in a street where no founding firm gives the place its name. */
-const SIGNS: Readonly<Record<string, string>> = {
-  镇口: '镇口',
-  球馆: '球馆',
-  运输队: '车队大院',
+/** What the town's own places are called after its name. */
+const TOWNS_OWN: Readonly<Record<string, string>> = {
+  菜市: '菜市场',
   卫生室: '卫生院',
   镇政府: '镇人民政府',
-  菜市: '菜市场',
   小学: '中心小学',
-  旅馆: '旅馆',
+  中学: '中学',
+  职教中心: '职教中心',
+  变电所: '变电所',
+  供水站: '供水站',
 };
-/** Named after the town, not after a street. */
-const TOWNS_OWN: ReadonlySet<string> = new Set([
-  '菜市',
-  '旅馆',
-  '球馆',
-  '职教中心',
-  '卫生室',
-  '小学',
-  '中学',
-  '镇政府',
-  '变电所',
-  '供水站',
-  '农田',
-]);
 
-/** What every place of a town is called: after the shop there, its street, or the town. */
+/** What every place of a town is called: after the firm there, the town or its street. */
 export function townPlaceNames(
   town: TownId,
   opening: Pick<CountyOpening, 'enterprises'>,
@@ -118,25 +104,20 @@ export function townPlaceNames(
       Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'east' : 'west') : dy > 0 ? 'south' : 'north';
     return COMPASS[facing];
   };
-  const streetOf = new Map(
-    geography.map.roadSegments.flatMap(({ fromNodeId, toNodeId, name = '' }) => [
-      [fromNodeId, name],
-      [toNodeId, name],
-    ]),
-  );
   return (locationId: string): string => {
     const { type } = townPlace(locationId);
     const site = geography.sites.get(locationId)!;
-    const street = streetOf.get(site.nodeId)!;
-    if (type === '住宅') return `${street}${counted(Number(/\d+$/u.exec(locationId)![0]))}号院`;
+    const number = () => counted(Number(/\d+$/u.exec(locationId)![0]));
+    if (type === '住宅') return `${site.street}${number()}号院`;
     if (type === '镇口') return '镇口';
     if (type === '林地') return `${side(site)}坡林地`;
-    if (type === '渔场') return `${street}鱼塘`;
-    const [firm, other] = firmsAt.get(locationId) ?? [];
-    // A place is known by the shop everybody has always known there.
-    if (firm !== undefined && other === undefined) return firm;
-    const sign = SIGNS[type] ?? type;
-    return TOWNS_OWN.has(type) ? `${land.name}${sign}` : `${street}${sign}`;
+    if (type === '渔场') return `${site.street}鱼塘`;
+    // Whoever takes it puts up a sign of their own; the house keeps its number.
+    if (isToLet(locationId)) return `${site.street}${number()}号${type}`;
+    const own = TOWNS_OWN[type];
+    if (own !== undefined) return `${land.name}${own}`;
+    const [firm] = firmsAt.get(locationId) ?? [];
+    return firm ?? `${site.street}${type}`;
   };
 }
 
@@ -144,22 +125,20 @@ export type BuildTownMapInput = {
   readonly town: TownId;
   readonly opening: CountyOpening;
   readonly homeCapacity: number;
-  readonly includeWater: boolean;
 };
 
-export function townMapOf({
-  town,
-  opening,
-  homeCapacity,
-  includeWater,
-}: BuildTownMapInput): RoadNetworkSpatial {
+export function townMapOf({ town, opening, homeCapacity }: BuildTownMapInput): RoadNetworkSpatial {
   const geography = geographyOf(town);
   const { land } = townEndowment(town.endowment);
   const { map, sites, granted } = geography;
   const { mapBounds } = map;
   const nameOf = townPlaceNames(town, opening);
-  const places = TOWN_PLACES.filter(
-    ({ locationId }) => includeWater || locationId !== 'county-water',
+  const places = placesWith(
+    [
+      ...opening.enterprises.map(({ placeId }) => placeId),
+      ...opening.publicEmployers.map(({ placeId }) => placeId),
+    ],
+    toLetAt(opening.n),
   ).map(({ locationId, type, capacity }) => {
     const { ground, door, block } = sites.get(locationId)!;
     return {
@@ -307,6 +286,7 @@ export function withStations(
   }[],
 ): RoadNetworkSpatial {
   const { sites } = geographyOf(town);
+  const { land } = townEndowment(town.endowment);
   const next = {
     ...spatial,
     places: [
@@ -315,7 +295,7 @@ export function withStations(
         const { ground, door, block } = sites.get(site)!;
         return {
           locationId,
-          name,
+          name: `${land.name}${name}`,
           type: '镇口',
           areaId: SETTLEMENT,
           capacity: 200,
@@ -410,6 +390,12 @@ export function withStreetRentDefaults(opening: CountyOpening, town: TownId): Co
   };
 }
 
+const DISTRICTS = {
+  centre: 'district-old-town-center',
+  west: 'district-west-residential',
+  east: 'district-east-industrial-logistics',
+} as const;
+
 type Walked = Pick<
   RoadNetworkSpatial,
   'places' | 'roadNodes' | 'roadSegments' | 'placeAccess' | 'walkSpeedMPerSecond'
@@ -421,13 +407,14 @@ export function busRideSeconds(map: Walked, stops: readonly string[]): number {
   return Math.max(60, Math.ceil(walk / BUS_SPEED));
 }
 
-/** The districts as far from each other as their gateways are by road. */
-export function withDistrictDistances(
+/** The districts with the places the town has, as far from each other as their gateways by road. */
+export function withDistricts(
   w3: NonNullable<TownDefinition['w3']>,
   spatial: RoadNetworkSpatial,
 ): NonNullable<TownDefinition['w3']> {
   const { districts, diffusion } = w3;
   if (districts === undefined) return w3;
+  const here = new Set(spatial.places.map(({ locationId }) => locationId));
   const gateway = new Map(
     districts.districts.flatMap(({ districtId, areaId, gatewayPlaceId = '' }) => [
       [districtId, gatewayPlaceId],
@@ -449,6 +436,12 @@ export function withDistrictDistances(
     ...w3,
     districts: {
       ...districts,
+      districts: districts.districts.map((district) => ({
+        ...district,
+        placeIds: [...here].filter(
+          (id) => DISTRICTS[townPlace(id).district] === district.districtId,
+        ),
+      })),
       ...(districts.distances === undefined
         ? {}
         : {
@@ -463,10 +456,12 @@ export function withDistrictDistances(
       : {
           diffusion: {
             ...diffusion,
-            edges: diffusion.edges.map((edge) => ({
-              ...edge,
-              distanceM: between(edge.fromLocationId, edge.toLocationId),
-            })),
+            edges: diffusion.edges
+              .filter(({ fromLocationId: from }) => gateway.has(from) || here.has(from))
+              .map((edge) => ({
+                ...edge,
+                distanceM: between(edge.fromLocationId, edge.toLocationId),
+              })),
           },
         }),
   };

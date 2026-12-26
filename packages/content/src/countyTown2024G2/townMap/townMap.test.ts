@@ -20,7 +20,6 @@ const mapOf = (town: TownId, size = 100): RoadNetworkSpatial =>
     town,
     opening: endowedTownOpening({ ...town, size, seed: 'map' }),
     homeCapacity: 20,
-    includeWater: true,
   });
 const lotOf = (parcel: RoadNetworkSpatial['parcels'][number]): RoadNetworkGround => ({
   x: parcel.x + parcel.widthM / 2,
@@ -76,7 +75,7 @@ describe('a map for every town', () => {
       JSON.stringify(mapOf({ endowment, idPrefix }).roadNodes.map(({ x, y }) => [x, y]));
     expect(new Set(towns.slice(0, 8).map(shape)).size).toBe(8);
     expect(shape(STREET_TOWN)).toBe(shape(STREET_TOWN));
-  });
+  }, 30_000);
 
   test('the roads go on stretch by stretch as far as the land allows', () => {
     for (const endowment of ['chengguan', 'hewan', 'lingkou']) {

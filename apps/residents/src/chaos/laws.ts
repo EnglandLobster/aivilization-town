@@ -608,7 +608,8 @@ const goodsMove: Reckoning = async (trial, rng) => {
         },
       ],
     ];
-    const before = fed();
+    // What they have when they sit down to it: getting it may take hours, and makes hungry.
+    let served = { held: 0, fed: 0 };
     const uses: readonly (readonly [string, Pursuit])[] = !isFood(trial, good)
       ? []
       : [
@@ -616,12 +617,14 @@ const goodsMove: Reckoning = async (trial, rng) => {
             '吃不了',
             {
               who: buyer,
-              has: () => held(buyer, good) < 1 || fed() > before,
+              has: () =>
+                held(buyer, good) < 1 || held(buyer, good) < served.held || fed() > served.fed,
               wants: () => ({ name: 'eat_or_use', args: { item: name, quantity: 1 } }),
             },
           ],
         ];
     for (const [what, pursuit] of [...steps, ...uses]) {
+      served = { held: held(buyer, good), fed: fed() };
       const [words] = (await trial.pursue([pursuit], 12, 1)).values();
       if (words === undefined) continue;
       // Nobody else moves in a trial: a shop that is full stays full.

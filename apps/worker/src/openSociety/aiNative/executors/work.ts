@@ -74,14 +74,24 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
   const { work } = found;
   const elsewhere = work.kind === 'post' ? notAtPost(input, work.occupation) : undefined;
   if (elsewhere !== undefined) return elsewhere;
-  const length = shiftLength(input, work);
+  const begin = (one: ToolInput<'work_shift'>) => {
+    const length = shiftLength(one, work);
+    if (!length.ok) return length;
+    const result = call('world.work', {
+      occupationName: work.occupation,
+      laborSeconds: length.seconds,
+      ...(work.kind === 'firm' ? { enterpriseId: work.firm.enterpriseId } : {}),
+      ...(work.kind === 'post' || work.recipeId === undefined ? {} : { recipeId: work.recipeId }),
+    });
+    return { ...length, result };
+  };
+  let length = begin(input);
+  // Whoever says no hours stays for as long as one piece of the work takes.
+  const short = length.ok ? refusedFor(length.result, 'shift-too-short') : undefined;
+  if (short !== undefined && input.args.hours === undefined)
+    length = begin({ ...input, args: { ...input.args, hours: Math.ceil(short.needMinutes / 60) } });
   if (!length.ok) return length.err;
-  const result = call('world.work', {
-    occupationName: work.occupation,
-    laborSeconds: length.seconds,
-    ...(work.kind === 'firm' ? { enterpriseId: work.firm.enterpriseId } : {}),
-    ...(work.kind === 'post' || work.recipeId === undefined ? {} : { recipeId: work.recipeId }),
-  });
+  const { result } = length;
   if (!result.ok) return work.kind === 'post' ? wrapResult(result) : whyNot(input, result, work);
   return wrapResult(
     result,

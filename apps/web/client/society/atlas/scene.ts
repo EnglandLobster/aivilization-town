@@ -16,7 +16,7 @@ import { themes } from './city/theme';
 import { Stage, type Standing } from './city/stage';
 import { Purse, speak, type Bubble } from './city/voices';
 import { buildingUse, type Chronicle } from './chronicle';
-import { parcelName } from './labels';
+import { parcelName, signOf } from './labels';
 import type { Selection } from './selection';
 import { isStreet } from './street';
 import { streetInk } from './streetInk';
@@ -156,7 +156,7 @@ export function winterScene(
           kind === 'place'
             ? (buildingOfPlace(style(), site.locationId ?? id) ?? buildingOfSite(style(), site))
             : buildingOfSite(style(), site),
-        name: site.firms.find((f) => f.status === 'active')?.name ?? site.name,
+        name: signOf(site),
       };
     // Until somebody builds on it, granted land lies as a garden or a playground.
     if (kind === 'place') return { building: undefined };
@@ -242,7 +242,7 @@ export function winterScene(
           : (tone === 'fresh' ? (site?.firms.length ? '新店 · ' : '新房 · ') : '') +
             (site?.building?.houseType?.name ||
               buildingUse(site?.building?.uses) ||
-              site?.name ||
+              (site && signOf(site)) ||
               parcelName(data.map, s.id)) +
             (count ? ` · ${count} 人` : ''));
       const top =

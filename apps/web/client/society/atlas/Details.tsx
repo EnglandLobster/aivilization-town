@@ -8,7 +8,7 @@ import { stageLabel, factLabel } from '../logic/stage';
 import { buildingUse, type Chronicle } from './chronicle';
 import type { Selection } from './selection';
 import { LotHistory, type LotReader } from './LotHistory';
-import { parcelName, placeName } from './labels';
+import { parcelName, placeName, signOf } from './labels';
 
 /** Reading a lot's history and moving the map to one of its records. */
 export type Lots = {
@@ -226,6 +226,8 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
     data.map && site.id.startsWith('place:')
       ? data.sites.filter((p) => p.id.startsWith('firm:') && p.locationId === site.locationId)
       : [];
+  const firms = [...site.firms, ...tenants.flatMap((t) => t.firms)];
+  const sign = signOf(site, firms);
   if (site.bankBalance !== undefined)
     return (
       <>
@@ -248,11 +250,11 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
         {site.building?.uses?.length && site.kind !== 'construction'
           ? '竣工建筑'
           : (kinds[site.kind] ?? site.kind)}{' '}
-        {site.locationId && site.id.startsWith('firm:')
+        {site.locationId && site.id.startsWith('firm:') && address(data, site.locationId) !== sign
           ? ' · ' + address(data, site.locationId)
           : ''}
       </small>
-      <h2>{site.building?.houseType?.name ?? (buildingUse(site.building?.uses) || site.name)}</h2>
+      <h2>{site.building?.houseType?.name ?? (buildingUse(site.building?.uses) || sign)}</h2>
       {parcel ? (
         <p>
           {parcel.block} · 地块 {parcel.areaSqm} m² · 西北角 ({parcel.x}, {parcel.y}) 米
@@ -288,12 +290,6 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
           <small>同址共计，每日分别去重。经过在出发时计，进店在到达时计。</small>
         </section>
       )}
-      {tenants.map((t) => (
-        <button key={t.id} className="at-row" onClick={() => select({ kind: 'site', id: t.id })}>
-          {t.name}
-          <ChevronRight />
-        </button>
-      ))}
       {site.id === 'place:county-office' &&
         data.people
           .filter((p) => p.office)
@@ -345,11 +341,11 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
           <Milestones news={news} id={site.building.parcel} />
         </>
       )}
-      {site.firms.map((f) => (
+      {firms.map((f) => (
         <section key={f.id}>
           <h3>
             <Store />
-            {ownership(f)} {f.name}
+            {ownership(f)} {f.name === sign ? '经营' : f.name}
             <em>{status[f.status]}</em>
           </h3>
           <p>

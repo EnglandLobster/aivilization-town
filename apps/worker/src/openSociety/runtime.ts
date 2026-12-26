@@ -3203,7 +3203,19 @@ export class OpenSocietyRuntime {
       const newbornId = birthResidentId(due.pregnancyId);
       // A newborn is known by family until named: 「罗秀兰家的孩子」, never by the record id.
       const parent = residentIdentity(this.state, this.manifest, due.partnerIds[0])?.displayName;
-      const newbornName = parent ? parent + '家的孩子' : '新生儿';
+      // The next one, while the first still goes by it: 「罗秀兰家的二娃」.
+      const borne = new Set([
+        ...Object.keys(this.state.world.agents).map(
+          (id) => residentIdentity(this.state, this.manifest, id)?.displayName,
+        ),
+        ...newIdentities.map(({ displayName }) => displayName),
+      ]);
+      const newbornName =
+        parent === undefined
+          ? '新生儿'
+          : (['孩子', '二娃', '三娃', '四娃', '五娃']
+              .map((what) => `${parent}家的${what}`)
+              .find((name) => !borne.has(name)) ?? `${parent}家的小娃`);
       const birth = completeBirth({
         pregnancy,
         nowMs: at,

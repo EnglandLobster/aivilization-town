@@ -38,6 +38,8 @@ export const TOWN_PLACE_TYPES: SpatialPlaceTypes = deepFreeze({
   成衣作坊: { role: 'production', activityAffinities: ['work', 'produce', 'trade'] },
   五金作坊: { role: 'production', activityAffinities: ['work', 'produce', 'trade'] },
   变电所: { role: 'production', activityAffinities: ['work', 'produce', 'trade'] },
+  铺面: { role: 'market', activityAffinities: ['trade', 'work', 'socialize'] },
+  工场: { role: 'production', activityAffinities: ['work', 'produce', 'trade'] },
   住宅: { role: 'residence', activityAffinities: ['sleep', 'socialize'] },
   林地: { role: 'production', activityAffinities: ['work', 'produce'] },
   渔场: { role: 'production', activityAffinities: ['work', 'produce'] },
@@ -48,6 +50,8 @@ export type TownPlace = {
   readonly locationId: string;
   readonly type: string;
   readonly capacity: number;
+  /** The part of the town it counts in (`COUNTY_DISTRICTS`). */
+  readonly district: 'centre' | 'west' | 'east';
   /** Its ground along the street and back from it, metres. */
   readonly ground: readonly [widthM: number, depthM: number];
   /**
@@ -56,6 +60,19 @@ export type TownPlace = {
    */
   readonly site: { readonly quarters: readonly Quarter[]; readonly nearM: number } | Outlying;
 };
+
+const RESIDENTIAL =
+  /school|middle|vocational|gym|furniture|appliance|repair|tofu|oil-press|farm-fields|woodlot|home-[3-7]$/u;
+const INDUSTRIAL = /gate|power|station/u;
+const districtOf = (
+  locationId: string,
+  quarters: readonly Quarter[] | Outlying,
+): TownPlace['district'] =>
+  RESIDENTIAL.test(locationId)
+    ? 'west'
+    : INDUSTRIAL.test(locationId) || typeof quarters === 'string' || quarters[0] === 'work'
+      ? 'east'
+      : 'centre';
 
 const place = (
   locationId: string,
@@ -68,12 +85,17 @@ const place = (
   locationId,
   type,
   capacity,
+  district: districtOf(locationId, quarters),
   ground,
   site: typeof quarters === 'string' ? quarters : { quarters, nearM },
 });
 
-/** In the order they choose their ground. The office and the market stand on the square. */
-export const TOWN_PLACES: readonly TownPlace[] = deepFreeze([
+/**
+ * Every place a town may have, in the order they choose their ground; the office and the market stand
+ * on the square. A town has the public ones and homes, those its firms are in, and some premises
+ * nobody is in, to let.
+ */
+const ALL_PLACES: readonly TownPlace[] = deepFreeze([
   place('county-office', '镇政府', 60, [25, 20], ['high']),
   place('county-market', '菜市', 160, [30, 20], ['high']),
   place('county-gate', '镇口', 300, [30, 20], ['gate'], 1_000),
@@ -107,6 +129,22 @@ export const TOWN_PLACES: readonly TownPlace[] = deepFreeze([
   place('county-oil-press', '油坊', 16, [15, 15], ['home', 'work'], 150),
   place('county-tofu', '豆腐坊', 16, [10, 10], ['home'], 110),
   place('county-repair', '修理铺', 16, [10, 10], ['high', 'home'], 170),
+  place('county-sawmill', '木工房', 24, [20, 15], ['work'], 190),
+  place('county-timber-yard', '木工房', 24, [25, 20], ['work'], 210),
+  place('county-shoe-works', '成衣作坊', 24, [15, 15], ['work'], 185),
+  ...[60, 90, 130, 75, 160, 110, 190, 140].map((nearM, i) =>
+    place(
+      `county-shop-${i + 1}`,
+      '铺面',
+      24,
+      [10, 15],
+      i % 2 === 0 ? ['high', 'home'] : ['home'],
+      nearM,
+    ),
+  ),
+  ...[200, 230, 180, 250, 210].map((nearM, i) =>
+    place(`county-workshop-${i + 1}`, '工场', 24, [15, 15], ['work', 'home'], nearM),
+  ),
   place('county-home-1', '住宅', 40, [20, 20], ['home', 'high'], 80),
   place('county-home-2', '住宅', 40, [20, 20], ['home', 'high'], 100),
   place('county-home-3', '住宅', 40, [20, 20], ['home'], 130),
@@ -119,12 +157,44 @@ export const TOWN_PLACES: readonly TownPlace[] = deepFreeze([
   place('county-woodlot', '林地', 40, [30, 25], 'wood'),
   place('county-brickworks', '砖窑', 36, [30, 25], 'kiln'),
   place('county-cement', '水泥作坊', 24, [30, 25], 'cement'),
+  place('county-sand-pit', '砖窑', 24, [25, 20], 'kiln'),
 ]);
 
 export const TOWN_HOME_IDS: readonly string[] = deepFreeze(
-  TOWN_PLACES.filter(({ type }) => type === '住宅').map(({ locationId }) => locationId),
+  ALL_PLACES.filter(({ type }) => type === '住宅').map(({ locationId }) => locationId),
 );
-const byId = new Map(TOWN_PLACES.map((one) => [one.locationId, one]));
+/** What every town has whoever lives there. */
+const EVERY_TOWNS: ReadonlySet<string> = new Set([
+  ...TOWN_HOME_IDS,
+  'county-office',
+  'county-market',
+  'county-gate',
+  'county-clinic',
+  'county-school',
+  'county-fishpond',
+  'county-woodlot',
+]);
+const TO_LET = /^county-(shop|workshop)-(\d+)$/u;
+/** Whether it is one of the town's premises that stood empty when it opened. */
+export const isToLet = (locationId: string): boolean => TO_LET.test(locationId);
+/** The places of a town whose firms are at `taken`, with so many empty shops and workshops. */
+export function placesWith(
+  taken: Iterable<string>,
+  toLet: { readonly shops: number; readonly workshops: number },
+): readonly TownPlace[] {
+  const firms = new Set(taken);
+  return ALL_PLACES.filter(({ locationId }) => {
+    const [, kind, n] = TO_LET.exec(locationId) ?? [];
+    if (kind !== undefined) return Number(n) <= (kind === 'shop' ? toLet.shops : toLet.workshops);
+    return EVERY_TOWNS.has(locationId) || firms.has(locationId);
+  });
+}
+/** Premises to let when a town of `n` opens. */
+export const toLetAt = (n: number) => ({
+  shops: Math.min(8, Math.max(3, Math.round(n / 14))),
+  workshops: Math.min(5, Math.max(2, Math.round(n / 40))),
+});
+const byId = new Map(ALL_PLACES.map((one) => [one.locationId, one]));
 export function townPlace(locationId: string): TownPlace {
   const found = byId.get(locationId);
   if (found === undefined) throw new Error(`town-map-unknown-place:${locationId}`);

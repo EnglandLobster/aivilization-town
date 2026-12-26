@@ -3,7 +3,7 @@
  * opening transcript, small enough to watch every life and rich enough in situation to give people
  * reasons to deal with each other.
  *
- * Its people and homes are those of any town of forty (`households.ts`); what is written here is who
+ * What is written here is its sixteen households, who
  * runs which shop and who works where: ten private firms that compete in pairs, four public posts
  * paid below the private trades of the same tier, three working-age adults without work.
  *
@@ -21,9 +21,72 @@ import {
 } from './base';
 import { withG2EbikeOpening } from './ebike';
 import { withoutFakeServiceOpening } from './fakeServices';
-import { g2Population, SINGLE_TOWN_ID_PREFIX, type TownPerson } from './households';
+import { COUNTY_ENDOWMENT_ID, townEndowment } from './endowments';
+import {
+  g2Population,
+  member,
+  SINGLE_TOWN_ID_PREFIX,
+  type Member,
+  type TownPerson,
+} from './households';
 import { writeOpening } from './townOpening';
 import { withG2ValueLevelOpening } from './valueLevel';
+
+/** The households of the street, written down one by one: its work and circumstances name them. */
+const HOUSEHOLDS: readonly (readonly Member[])[] = [
+  [
+    member('h01.grandfather', 'male', [68, 78]),
+    member('h01.father', 'male', [38, 48], ['h01.grandfather']),
+    member('h01.mother', 'female', [36, 46]),
+    member('h01.daughter', 'female', [16, 17], ['h01.father', 'h01.mother']),
+    member('h01.son', 'male', [9, 12], ['h01.father', 'h01.mother']),
+  ],
+  [
+    member('h02.father', 'male', [32, 42]),
+    member('h02.mother', 'female', [30, 40]),
+    member('h02.child1', 'male', [6, 10], ['h02.father', 'h02.mother']),
+    member('h02.child2', 'female', [3, 5], ['h02.father', 'h02.mother']),
+  ],
+  [
+    member('h03.father', 'male', [35, 45]),
+    member('h03.mother', 'female', [33, 43]),
+    member('h03.child', 'female', [12, 15], ['h03.father', 'h03.mother']),
+  ],
+  [
+    member('h04.father', 'male', [45, 55], ['h04.grandmother']),
+    member('h04.mother', 'female', [44, 54]),
+    member('h04.grandmother', 'female', [75, 85]),
+  ],
+  [
+    member('h05.husband', 'male', [28, 36]),
+    member('h05.wife', 'female', [27, 35]),
+    member('h05.baby', 'male', [1, 2], ['h05.husband', 'h05.wife']),
+  ],
+  [member('h06.husband', 'male', [50, 58]), member('h06.wife', 'female', [48, 57])],
+  [member('h07.husband', 'male', [24, 30]), member('h07.wife', 'female', [23, 29])],
+  [member('h08.man', 'male', [25, 35])],
+  [member('h09.mother', 'female', [40, 50]), member('h09.son', 'male', [14, 17], ['h09.mother'])],
+  [member('h10.husband', 'male', [62, 70]), member('h10.wife', 'female', [60, 68])],
+  [
+    member('h11.father', 'male', [36, 44]),
+    member('h11.mother', 'female', [34, 42]),
+    member('h11.child1', 'male', [8, 12], ['h11.father', 'h11.mother']),
+    member('h11.child2', 'female', [5, 8], ['h11.father', 'h11.mother']),
+  ],
+  [member('h12.single', 'female', [19, 23])],
+  [
+    member('h13.father', 'male', [40, 50], ['h13.grandmother']),
+    member('h13.mother', 'female', [38, 48]),
+    member('h13.child', 'male', [10, 14], ['h13.father', 'h13.mother']),
+    member('h13.grandmother', 'female', [70, 80]),
+  ],
+  [member('h14.widow', 'female', [80, 88])],
+  [
+    member('h15.elder', 'male', [30, 38], ['h10.husband', 'h10.wife']),
+    member('h15.younger', 'male', [26, 34], ['h10.husband', 'h10.wife']),
+  ],
+  [member('h16.man', 'male', [55, 59])],
+];
 
 export const FISHBOWL_SIZE = 40;
 const DAY_MS = 86_400_000;
@@ -188,7 +251,12 @@ export type FishbowlOpening = {
 export function countyFishbowlOpening(seed: string): FishbowlOpening {
   if (typeof seed !== 'string' || seed.trim() === '') throw new Error('fishbowl-seed-required');
   const rng = createSeededRandom(`county-town-2024-g2-n40:${seed}`);
-  const population = g2Population(FISHBOWL_SIZE, { idPrefix: SINGLE_TOWN_ID_PREFIX, rng });
+  const population = g2Population(FISHBOWL_SIZE, {
+    idPrefix: SINGLE_TOWN_ID_PREFIX,
+    rng,
+    people: townEndowment(COUNTY_ENDOWMENT_ID).people,
+    households: HOUSEHOLDS,
+  });
   const workOf = ({ role }: { readonly role: string }): Work => WORK[role] ?? none;
   const staffOf = (at: (work: Work) => boolean) =>
     population.people.filter((person) => at(workOf(person)));

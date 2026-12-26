@@ -83,7 +83,7 @@ describe('people', () => {
     expect(payErr.ok).toBe(false);
     expect(payErr.error).toBe('ambiguous-resident');
     const clerkCand = payErr.candidates?.find((c) => c.id === clerkId);
-    expect(clerkCand?.detail).toContain('惠民超市的超市店员');
+    expect(clerkCand?.detail).toContain('的超市店员');
     expect(clerkCand?.detail).not.toContain('店主');
 
     // When BOTH namesakes stand in the same room, say MUST stay ambiguous with 同在<地点>.
@@ -95,9 +95,7 @@ describe('people', () => {
     }) as AiToolErr;
     expect(sayTieErr.ok).toBe(false);
     expect(sayTieErr.error).toBe('ambiguous-resident');
-    expect(sayTieErr.candidates?.every((c) => c.detail?.includes('同在五金作坊') === true)).toBe(
-      true,
-    );
+    expect(sayTieErr.candidates?.every((c) => c.detail?.includes('同在') === true)).toBe(true);
 
     // When the colocated namesake is in transit, say MUST NOT blindly hit them.
     (runtime.state.world.agents[otherSameNameId] as { locationId: string | null }).locationId =

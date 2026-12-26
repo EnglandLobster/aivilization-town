@@ -1,7 +1,8 @@
 /**
  * Block Ⅲ district, network and environment clauses for `county-town-2024-v3` (RFC W3 §4 D11–D12).
  *
- * Three functional districts over the county's 42 places: the old town centre (market, shops,
+ * Three functional districts; which places count in each follows from the town's map
+ * (`townMap/places.ts`): the old town centre (market, shops,
  * public services, the oldest courtyards), the residential quarter (schools, newer and
  * village-style housing, small workshops) and the industrial and logistics quarter (kiln, mills,
  * workshops, warehouse and the county gate onto the national road). Where each place lies and how
@@ -19,23 +20,6 @@ const CENTRE = 'district-old-town-center';
 const WEST = 'district-west-residential';
 const EAST = 'district-east-industrial-logistics';
 
-/** One opening rent fact: a lease in force at the opening instant. */
-const rent = (
-  factId: string,
-  districtId: string,
-  placeId: string,
-  monthlyRent: number,
-  floorAreaM2: number,
-) => ({
-  factId,
-  districtId,
-  placeId,
-  monthlyRent,
-  floorAreaM2,
-  at: 0,
-  source: 'opening-slice' as const,
-});
-
 export const COUNTY_DISTRICTS = deepFreeze({
   version: 'functional-districts-v1',
   districts: [
@@ -45,23 +29,7 @@ export const COUNTY_DISTRICTS = deepFreeze({
       function: 'old-town-center',
       areaId: 'area-old-town-center',
       gatewayPlaceId: 'county-market',
-      placeIds: [
-        'county-market',
-        'county-supermarket',
-        'county-noodle-shop',
-        'county-restaurant',
-        'county-teahouse',
-        'county-tavern',
-        'county-inn',
-        'county-clothing',
-        'county-grocery',
-        'county-barber',
-        'county-clinic',
-        'county-office',
-        'county-home-1',
-        'county-home-2',
-        'county-home-8',
-      ],
+      placeIds: [],
     },
     {
       districtId: WEST,
@@ -69,23 +37,7 @@ export const COUNTY_DISTRICTS = deepFreeze({
       function: 'west-residential',
       areaId: 'area-west-residential',
       gatewayPlaceId: 'county-school',
-      placeIds: [
-        'county-school',
-        'county-middle',
-        'county-vocational',
-        'county-gym',
-        'county-furniture',
-        'county-appliance',
-        'county-repair',
-        'county-tofu',
-        'county-oil-press',
-        'farm-fields',
-        'county-home-3',
-        'county-home-4',
-        'county-home-5',
-        'county-home-6',
-        'county-home-7',
-      ],
+      placeIds: [],
     },
     {
       districtId: EAST,
@@ -93,20 +45,7 @@ export const COUNTY_DISTRICTS = deepFreeze({
       function: 'east-industrial-logistics',
       areaId: 'area-east-industrial-logistics',
       gatewayPlaceId: 'county-gate',
-      placeIds: [
-        'county-gate',
-        'county-transport',
-        'county-warehouse',
-        'county-brickworks',
-        'county-cement',
-        'county-textile',
-        'county-garment',
-        'county-hardware',
-        'county-carpentry',
-        'county-mill',
-        'county-slaughter',
-        'county-power',
-      ],
+      placeIds: [],
     },
   ],
   utilityNetworkLawVersion: 'utility-network-v1',
@@ -203,25 +142,6 @@ export const COUNTY_DISTRICTS = deepFreeze({
       },
     ],
   },
-  // County monitoring rents (yuan per month for the floor area in square metres): street shops in
-  // the old centre, flats and village-style rooms in the west, sheds and yards in the east.
-  openingRents: [
-    rent('opening-rent-centre-shop-1', CENTRE, 'county-noodle-shop', 360_000, 90),
-    rent('opening-rent-centre-shop-2', CENTRE, 'county-clothing', 220_000, 60),
-    rent('opening-rent-centre-shop-3', CENTRE, 'county-barber', 140_000, 40),
-    rent('opening-rent-centre-flat-1', CENTRE, 'county-home-1', 110_000, 55),
-    rent('opening-rent-centre-flat-2', CENTRE, 'county-home-8', 95_000, 50),
-    rent('opening-rent-west-shop-1', WEST, 'county-furniture', 180_000, 120),
-    rent('opening-rent-west-flat-1', WEST, 'county-home-3', 75_000, 60),
-    rent('opening-rent-west-flat-2', WEST, 'county-home-5', 60_000, 55),
-    rent('opening-rent-west-room-1', WEST, 'county-home-6', 38_000, 30),
-    rent('opening-rent-west-room-2', WEST, 'county-home-7', 42_000, 35),
-    rent('opening-rent-east-yard-1', EAST, 'county-warehouse', 240_000, 400),
-    rent('opening-rent-east-shed-1', EAST, 'county-textile', 150_000, 260),
-    rent('opening-rent-east-shed-2', EAST, 'county-hardware', 130_000, 200),
-    rent('opening-rent-east-yard-2', EAST, 'county-brickworks', 200_000, 450),
-    rent('opening-rent-east-shed-3', EAST, 'county-garment', 140_000, 240),
-  ],
   seriesSuppressionK: 3,
 } satisfies NonNullable<W3Terms['districts']>);
 

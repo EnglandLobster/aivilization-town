@@ -124,7 +124,7 @@ test('random calls the contract allows are always answered in words', async () =
 });
 
 test('the heuristic feeds, employs and rests a resident', async () => {
-  const actorId = adults[14]!;
+  const actorId = adults.find((id) => runtime.state.world.agents[id]!.job === '农民')!;
   const done = new Set<string>();
   for (let hour = 0; hour < 48; hour += 2) {
     if (runtime.state.world.transitByAgent?.[actorId] === undefined)

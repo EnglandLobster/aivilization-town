@@ -60,6 +60,59 @@ describe('towns that open together', () => {
       }
     });
 
+  for (const [preset, options] of [
+    [CIVILIZATION_2024_G2_ID, { seed: 'n', residentsPerTown: 40 }],
+    [CIVILIZATION_NTOWN_G2_ID, { seed: 'n', residentsPerTown: 40, townCount: 24 }],
+  ] as const)
+    test(`${preset}: no two people and no two shops of the county have one name`, () => {
+      const towns = Object.values(civilizationOf(preset, options).towns);
+      const people = new Set<string>();
+      const shops = new Set<string>();
+      const makeups = new Set<string>();
+      for (const town of towns) {
+        const opening = countyOpeningOfDefinition(town)!;
+        for (const { displayName } of opening.residents) {
+          expect(people.has(displayName), displayName).toBe(false);
+          people.add(displayName);
+        }
+        makeups.add(
+          opening.households
+            .map(({ memberIds }) => memberIds.length)
+            .sort()
+            .join(),
+        );
+        if (!('parcels' in town.spatial)) throw new Error('expected a map');
+        const placeOf = new Map(town.spatial.places.map((one) => [one.locationId, one.name]));
+        for (const { name, placeId, ownership } of opening.enterprises) {
+          // A shop and the place it is in are called the same.
+          expect(placeOf.get(placeId)).toBe(name);
+          if (ownership === 'state-owned') continue;
+          expect(shops.has(name), name).toBe(false);
+          shops.add(name);
+        }
+        // A trade nobody is in has no place of its own.
+        const taken = new Set([
+          ...opening.enterprises.map(({ placeId }) => placeId),
+          ...opening.publicEmployers.map(({ placeId }) => placeId),
+        ]);
+        for (const { locationId, type } of town.spatial.places)
+          expect(
+            taken.has(locationId) ||
+              ['铺面', '工场', '住宅', '镇口', '林地', '渔场', '菜市'].includes(type),
+            `${locationId} ${type}`,
+          ).toBe(true);
+      }
+      expect(makeups.size).toBeGreaterThan(towns.length * 0.8);
+      // Nor does anybody who comes later bear a name somebody has.
+      const given = towns.map((town) => town.w3!.outsideCandidates!.givenNames);
+      expect(new Set(given.flat()).size).toBe(given.flat().length);
+      for (const name of given.flat())
+        expect(
+          [...people].some((one) => one.slice(1) === name),
+          name,
+        ).toBe(false);
+    }, 60_000);
+
   test('every map joins all its towns, none closer than an epoch of driving', () => {
     const maps: readonly CivilizationMap[] = [
       threeTownsMap(),

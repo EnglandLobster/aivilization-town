@@ -16,7 +16,26 @@ function record(value: unknown): value is Record<string, unknown> {
 export function readObserverManifest(root: string): OpenSocietyManifest {
   const value: unknown = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
   if (!record(value)) throw new Error('observer-manifest-not-an-object');
-  return value as OpenSocietyManifest;
+  const manifest = value as OpenSocietyManifest;
+  // Until 2026-12-25 a town did not say with whom it had opened; for one that is still looked at, a
+  // file beside its manifest does, written once by the program it ran on.
+  const definition = manifest.townDefinition;
+  const beside = join(root, 'opening.json');
+  if (
+    definition?.gen2?.opening === undefined ||
+    definition.gen2.opening.record !== undefined ||
+    !existsSync(beside)
+  )
+    return manifest;
+  const { gen2 } = definition;
+  const opened: unknown = JSON.parse(readFileSync(beside, 'utf8'));
+  return {
+    ...manifest,
+    townDefinition: {
+      ...definition,
+      gen2: { ...gen2, opening: { ...gen2.opening!, record: opened as Record<string, unknown> } },
+    },
+  };
 }
 
 /** Whether somebody writes this town now. A lock that cannot be read just then is being taken. */

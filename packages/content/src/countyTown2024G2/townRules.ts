@@ -10,7 +10,15 @@ import { TOWN_RULES_VERSION } from '@aivilization/world';
 
 import { COUNTY_LAND_RESERVE } from './base/w3/clauses/land';
 
-export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
+/** Neighbouring towns hold their markets on different days, so that who trades can go to each. */
+const MARKET_DAYS: readonly (readonly number[])[] = [
+  [1, 4, 7],
+  [2, 5, 8],
+  [3, 6, 9],
+];
+
+/** The rules a town opens with; `place` says which of the county's towns it is. */
+export const townRulesOf = (place: number): TownRulesTerms => ({
   version: TOWN_RULES_VERSION,
   rules: [
     {
@@ -46,7 +54,7 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
       description:
         '农历日子的末位是几就赶集，每旬都算；例：[1,4,7] 是逢一四七：初一、初四、初七、十一、十四、十七、廿一、廿四、廿七。10 表示逢十。',
       kind: 'integer-list',
-      defaultValue: [1, 4, 7],
+      defaultValue: MARKET_DAYS[place % MARKET_DAYS.length]!,
       bounds: { min: 1, max: 10, minItems: 1, maxItems: 7 },
       changeBy: 'mayor',
     },
@@ -67,8 +75,8 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
       defaultValue: ['county-market'],
       bounds: {
         minItems: 1,
-        maxItems: 6,
-        options: ['county-market', 'county-supermarket', 'county-restaurant', 'county-gate'],
+        maxItems: 2,
+        options: ['county-market', 'county-gate'],
       },
       changeBy: 'mayor',
     },
@@ -91,4 +99,4 @@ export const COUNTY_G2_TOWN_RULES: TownRulesTerms = {
       changeBy: 'mayor',
     },
   ],
-};
+});

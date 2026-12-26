@@ -52,7 +52,7 @@ const commute = (overrides: Partial<Extract<RoutineSpec, { kind: 'commute-work' 
     leaveAt: '08:00',
     workUntil: '17:00',
     occupationName: '农民',
-    placeId: 'county-warehouse',
+    placeId: 'county-workshop-1',
     travel: { mode: 'walk' },
     returnHome: true,
     ...overrides,
@@ -464,7 +464,7 @@ test('an expectedRevision change affects only the next occurrence, not the runni
     leaveAt: '08:00',
     workUntil: '17:00',
     occupationName: '农民',
-    placeId: 'county-warehouse',
+    placeId: 'county-workshop-1',
     travelMode: 'walk',
   });
   expect(oldIntent.origin).toMatchObject({ routineRevision: 1 });
@@ -479,7 +479,7 @@ test('an expectedRevision change affects only the next occurrence, not the runni
         leaveAt: '08:00',
         workUntil: '17:00',
         occupationName: '农民',
-        placeId: 'county-warehouse',
+        placeId: 'county-workshop-1',
         travelMode: 'walk',
       }),
     ).data,
@@ -582,7 +582,7 @@ test('routine completeness lists every missing term and refuses disabled or over
     leaveAt: '08:00',
     workUntil: '12:00',
     occupationName: '农民',
-    placeId: 'county-warehouse',
+    placeId: 'county-workshop-1',
     travelMode: 'walk',
   });
   const overlap = t.refusal(() =>
@@ -591,7 +591,7 @@ test('routine completeness lists every missing term and refuses disabled or over
       leaveAt: '11:00',
       workUntil: '15:00',
       occupationName: '农民',
-      placeId: 'county-warehouse',
+      placeId: 'county-workshop-1',
       travelMode: 'walk',
     }),
   );

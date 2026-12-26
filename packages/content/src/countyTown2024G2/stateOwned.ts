@@ -76,7 +76,6 @@ export function withG2WaterRecipe(definition: TownDefinition): TownDefinition {
   };
 }
 
-const EAST_DISTRICT = 'district-east-industrial-logistics';
 const DAY_MS = 86_400_000;
 
 /** Default governed state-owned utility parameters for county-g2 (150/300 bands). */
@@ -296,7 +295,7 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
   });
 }
 
-/** Attach the district membership of `county-water` and the `gen2.stateOwned` terms to county-g2. */
+/** Attach the published tariffs and the `gen2.stateOwned` terms to county-g2. */
 export function withG2StateOwned(
   definition: TownDefinition,
   opening: CountyOpening,
@@ -320,18 +319,6 @@ export function withG2StateOwned(
           ...w3,
           districts: {
             ...w3.districts,
-            districts: hasWater
-              ? w3.districts.districts.map((district) =>
-                  district.districtId === EAST_DISTRICT
-                    ? {
-                        ...district,
-                        placeIds: district.placeIds.includes(COUNTY_G2_WATER_LOCATION)
-                          ? district.placeIds
-                          : [...district.placeIds, COUNTY_G2_WATER_LOCATION],
-                      }
-                    : district,
-                )
-              : w3.districts.districts,
             ...(w3.districts.utilityLaw === undefined
               ? {}
               : {

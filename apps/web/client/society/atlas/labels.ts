@@ -1,4 +1,4 @@
-import { parcelName, type TownAtlas } from '@aivilization/observability';
+import { parcelName, type AtlasSite, type TownAtlas } from '@aivilization/observability';
 
 /**
  * Human labels for what the fishbowl names. An internal id (`parcel-grant-west-2`, `cg:r100`) is a key for clicking, never text: a label falls back to a plain
@@ -24,3 +24,12 @@ export const nameless = () => '一位居民';
 /** A firm that is not on the map at this commit. */
 export const firmName = (data: Pick<TownAtlas, 'sites'>, id: string) =>
   data.sites.flatMap((s) => s.firms).find((f) => f.id === id)?.name ?? '一家企业';
+
+/** Premises the town had to let when it opened (`townMap/places.ts`). */
+const toLet = /^county-(?:shop|workshop)-\d+$/u;
+/** What is over the door: the one name a place goes by, its firm's where one is in it. */
+export function signOf(site: AtlasSite, firms: AtlasSite['firms'] = site.firms): string {
+  const [firm, other] = firms.filter((f) => f.status === 'active');
+  if (firm && !other) return firm.name;
+  return toLet.test(site.locationId ?? '') && !firm ? `${site.name}（空）` : site.name;
+}

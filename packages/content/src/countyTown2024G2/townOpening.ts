@@ -5,7 +5,7 @@
  * street (`fishbowl.ts`) brings its own hands and purses and is written up by the same function.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
-import type { OpeningBalanceSheet } from '@aivilization/world';
+import type { CountyOpeningTerms, OpeningBalanceSheet } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { openingEducationScore } from './base/schooling';
 import {
@@ -47,7 +47,12 @@ import {
   type TownId,
 } from './townMap';
 import { applyG2OpeningTierCash } from './opening';
-import { COUNTY_G2_POWER_ENTERPRISE_ID, withG2StateOwnedOpening } from './stateOwned';
+import { shopNames } from './shopNames';
+import {
+  COUNTY_G2_POWER_ENTERPRISE_ID,
+  COUNTY_G2_WATER_ENTERPRISE_ID,
+  withG2StateOwnedOpening,
+} from './stateOwned';
 import { withG2ValueLevelOpening } from './valueLevel';
 
 const DAY_MS = 86_400_000;
@@ -449,7 +454,8 @@ function firmAt(plan: FirmPlan, n: number, hands: number): StaffedFirm['template
   return {
     ...base,
     id: plan.id,
-    name: plan.name,
+    // Named once everybody has their place (`named`).
+    name: plan.id,
     cash: Math.round(base.cash * scale) + hands * HIRING_BUFFER_CENTS,
     fixedCapitalValue: Math.round(base.fixedCapitalValue * scale),
     inventory: Object.fromEntries(
@@ -525,7 +531,7 @@ function staffTown(endowment: TownEndowment, n: number, adults: readonly string[
 }
 
 /** The cooperative's fields as the season stands when the town opens, by the size of the town. */
-function cropsAt(n: number): CountyV2StandingCrop[] {
+function cropsAt(n: number, { fields = {} }: TownEndowment): CountyV2StandingCrop[] {
   return (
     [
       ['稻谷', 48_000, 210, 42_000],
@@ -536,14 +542,17 @@ function cropsAt(n: number): CountyV2StandingCrop[] {
       ),
       ['大豆', 10_000, 190, 3_600],
     ] as [string, number, number, number][]
-  ).map(([crop, areaSqm, expectedHarvestDay, expectedQuantity]) => ({
-    parcelId: 'parcel-e-farm-coop',
-    crop,
-    areaSqm: Math.round((areaSqm * n) / 150),
-    plantedOnDay: 0,
-    expectedHarvestDay,
-    expectedQuantity: Math.round((expectedQuantity * n) / 150),
-  }));
+  ).map(([crop, areaSqm, expectedHarvestDay, expectedQuantity]) => {
+    const share = (n / 150) * (fields[crop as keyof typeof fields] ?? 1);
+    return {
+      parcelId: 'parcel-e-farm-coop',
+      crop,
+      areaSqm: Math.round(areaSqm * share),
+      plantedOnDay: 0,
+      expectedHarvestDay,
+      expectedQuantity: Math.round(expectedQuantity * share),
+    };
+  });
 }
 
 /** The year's outside guests: fourteen for a town of 150. */
@@ -585,7 +594,7 @@ function pregnanciesAt(n: number, { people, households }: TownPopulation): Count
     }));
 }
 
-type EndowedTown = {
+type EndowedTown = Pick<CountyOpeningTerms, 'namesShare' | 'shopNamesTaken'> & {
   readonly size: number;
   readonly seed: string;
   readonly endowment?: string;
@@ -593,16 +602,31 @@ type EndowedTown = {
   readonly surnames?: Readonly<Record<string, string>>;
 };
 
-function peopled({ size, seed, endowment = COUNTY_ENDOWMENT_ID, idPrefix, surnames }: EndowedTown) {
+function peopled({
+  size,
+  seed,
+  endowment = COUNTY_ENDOWMENT_ID,
+  idPrefix,
+  surnames,
+  namesShare,
+}: EndowedTown) {
   if (seed.trim() === '') throw new Error('county-g2-seed-required');
   const rng = createSeededRandom(`county-town-2024-g2:${endowment}:${idPrefix}:n${size}:${seed}`);
   const population = g2Population(size, {
     idPrefix,
     rng,
+    people: townEndowment(endowment).people,
+    ...(namesShare === undefined ? {} : { names: namesShare }),
     ...(surnames === undefined ? {} : { surnames }),
   });
   return { population, rng };
 }
+
+/** The town's own works, called after it. */
+const UTILITIES: Readonly<Record<string, string>> = {
+  [COUNTY_G2_POWER_ENTERPRISE_ID]: '变电所',
+  [COUNTY_G2_WATER_ENTERPRISE_ID]: '供水站',
+};
 
 /** Who lives in the town `endowedTownOpening` opens. */
 export const endowedTownPeople = (terms: EndowedTown): readonly TownPerson[] =>
@@ -632,28 +656,73 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
     publicWage: countyV2OccupationWage,
     cashOf: () => 0, // set by station below, once everybody has their place
     monthlyRemittance: (members) => (members > 3 ? 60_000 : 0),
-    standingCrops: firms.some(({ template }) => template.id === 'farm-coop') ? cropsAt(n) : [],
+    standingCrops: firms.some(({ template }) => template.id === 'farm-coop')
+      ? cropsAt(n, townEndowment(endowmentId))
+      : [],
     pregnancies: pregnanciesAt(n, population),
     visitors: visitorsAt(n, rng),
+    // The market, and wherever people eat, shop or stay.
     wasteStops: [
       'county-market',
-      'county-noodle-shop',
-      'county-restaurant',
-      'county-supermarket',
-      'county-grocery',
-      'county-teahouse',
-      'county-inn',
+      ...firms
+        .map(({ template }) => template.placeId)
+        .filter((id) => /noodle|restaurant|supermarket|grocery|teahouse|inn$/u.test(id)),
     ],
     treasury: n * COUNTY_OPENING_PURSE.treasury,
     bankReserves: n * COUNTY_OPENING_PURSE.bankReserves,
   });
+  /** Every firm by the name its town knows it by. */
+  const named = (open: CountyOpening): CountyOpening => {
+    const { land, firms: plans } = townEndowment(endowmentId);
+    const { sites } = geographyOf(town);
+    const who = new Map(open.residents.map(({ id, displayName }) => [id, displayName]));
+    const words = new Map(plans.map(({ id, word }) => [id, word]));
+    const names = new Map([
+      ...shopNames(
+        open.enterprises
+          .filter(({ id }) => !(id in UTILITIES))
+          .map(({ id, ownerId, placeId }) => {
+            const word = words.get(id);
+            return {
+              id,
+              ownerName: who.get(ownerId)!,
+              street: sites.get(placeId)!.street,
+              ...(word === undefined ? {} : { word }),
+            };
+          }),
+        land,
+        terms.shopNamesTaken ?? [],
+        createSeededRandom(`shop-names:${own}`),
+      ),
+      ...Object.entries(UTILITIES).map(([id, what]) => [id, `${land.name}${what}`] as const),
+    ]);
+    return {
+      ...open,
+      enterprises: open.enterprises.map((firm) => ({
+        ...firm,
+        name: names.get(firm.id)!,
+        note: firm.note === firm.name ? names.get(firm.id)! : firm.note,
+      })),
+      publicEmployers: open.publicEmployers.map((employer) => ({
+        ...employer,
+        name: `${land.name}${employer.name.replace(/^[镇县](?!人民政府)/u, '')}`,
+      })),
+      foundingFacts: open.foundingFacts.map((fact) =>
+        fact.kind === 'enterprise-founded'
+          ? { ...fact, detail: { ...fact.detail, name: names.get(fact.subject)! } }
+          : fact,
+      ),
+    };
+  };
   // Each town's own draws: the seed is shared by the towns that open together.
   const own = `${idPrefix}${seed}`;
   return deepFreeze(
     withG2ValueLevelOpening(
       withoutFakeServiceOpening(
         withStreetRentDefaults(
-          applyG2OpeningTierCash(withG2EbikeOpening(withG2StateOwnedOpening(opening), own), own),
+          named(
+            applyG2OpeningTierCash(withG2EbikeOpening(withG2StateOwnedOpening(opening), own), own),
+          ),
           town,
         ),
       ),

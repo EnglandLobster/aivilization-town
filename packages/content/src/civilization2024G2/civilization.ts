@@ -18,7 +18,7 @@ import { deepFreeze } from '../deepFreeze';
 import { g2TownDefinition } from '../countyTown2024G2/definition';
 import type { TownPerson } from '../countyTown2024G2/households';
 import { withStations, type TownId } from '../countyTown2024G2/townMap';
-import { endowedTownPeople } from '../countyTown2024G2/townOpening';
+import { endowedTownOpening, endowedTownPeople } from '../countyTown2024G2/townOpening';
 import { threeTownsMap, ringMap, type CivilizationMap, type TownNode } from './map';
 
 /** 岭口, 河湾 and 城关: building materials, timber and furniture, trade and food. */
@@ -32,6 +32,7 @@ const DEFAULT_SEED = 'civ-g2-default';
 
 export const CIV_G2_EPOCH_MS = 3_600_000;
 export const CIV_G2_DAY_MS = 86_400_000;
+const YEAR_DAYS = 365;
 export const CIV_G2_STARTS_AT = 0;
 
 /** The town with its stations by its gate, where its map keeps their ground (`townMap/`). */
@@ -54,48 +55,107 @@ function withTownStations(
 type Size = { readonly size: number; readonly seed: string };
 
 /**
- * Families of the county are not all of one town. A wife comes from a town down the road, where her
- * parents and brothers live, and a man has left his mother in another; by role in `households.ts`.
- * No parents have more than one child who left.
+ * Families of the county are not all of one town: a wife comes from a town down the road, where her
+ * parents live, and a man has left his mother in another. Who that is follows from the people the
+ * towns drew. No parents have more than one child who left.
  */
-const PARENTS_ELSEWHERE = [
-  { child: 'h05.wife', parents: ['h10.husband', 'h10.wife'], fathersName: true },
-  { child: 'h16.man', parents: ['h14.widow'], fathersName: false },
+const TIES = [
+  { child: /\.(wife|mother|single)$/u, parents: /\.(husband|wife)$/u },
+  {
+    child: /\.(man|father|husband|elder)$/u,
+    parents: /\.(widow|widower|husband|wife)$/u,
+  },
 ] as const;
+/** Years between a parent and the child who left. */
+const APART: readonly [number, number] = [20, 46];
 
 type OpeningOfMember = Omit<CountyOpeningTerms, 'version'>;
 
 /** What each town opens with, and who of its people has whom in which other town. */
 function familiesOf(map: CivilizationMap, { size, seed }: Size) {
   const openings = new Map<string, OpeningOfMember>(
-    map.nodes.map(({ townId, endowment, namespacePrefix: idPrefix }) => [
+    map.nodes.map(({ townId, endowment, namespacePrefix: idPrefix }, share) => [
       townId,
-      { size, seed, endowment, idPrefix },
+      {
+        size,
+        seed,
+        endowment,
+        idPrefix,
+        namesShare: { share, of: map.nodes.length },
+      },
     ]),
   );
   const taken = new Set<string>();
+  const drawnPeople = new Map(
+    map.nodes.map(({ townId }) => [townId, endowedTownPeople(openings.get(townId)!)]),
+  );
+  /** The old people of a town who have a household to themselves. */
+  const eldersIn = (townId: string, role: RegExp) => {
+    const all = drawnPeople.get(townId)!;
+    const homes = [...new Set(all.map(({ householdId }) => householdId))].map((home) =>
+      all.filter(({ householdId }) => householdId === home),
+    );
+    return homes.filter(
+      (home) =>
+        home.every((one) => one.ageDays >= 60 * YEAR_DAYS && role.test(one.role)) &&
+        !home.some(({ id }) => taken.has(id)),
+    );
+  };
   const ties = map.nodes.flatMap(({ townId: from }, at) => {
     // The towns with a road from here, in the order they come after this one.
     const roads = [...map.nodes.slice(at + 1), ...map.nodes.slice(0, at)]
       .map(({ townId }) => townId)
       .filter((to) => map.routes.some(({ towns }) => towns.includes(from) && towns.includes(to)));
-    return PARENTS_ELSEWHERE.flatMap((tie, index) => {
-      const free = roads.filter((to) => !taken.has(`${tie.child} ${to}`));
-      const to = index === 0 ? free[0] : free.at(-1);
-      if (to === undefined) return [];
-      taken.add(`${tie.child} ${to}`);
-      return [{ ...tie, from, to }];
+    return TIES.flatMap(({ child, parents }, index) => {
+      for (const to of index === 0 ? roads : [...roads].reverse())
+        for (const elders of eldersIn(to, parents)) {
+          const one = drawnPeople.get(from)!.find(
+            (each) =>
+              child.test(each.role) &&
+              each.parentIds.length === 0 &&
+              !taken.has(each.id) &&
+              elders.every((elder) => {
+                const years = (elder.ageDays - each.ageDays) / YEAR_DAYS;
+                return years >= APART[0] && years <= APART[1];
+              }),
+          );
+          if (one === undefined) continue;
+          for (const { id } of [one, ...elders]) taken.add(id);
+          const father = elders.find(({ gender }) => gender === 'male')?.role;
+          return [{ child: one.role, parents: elders.map(({ role }) => role), father, from, to }];
+        }
+      return [];
     });
   });
   const personOf = (townId: string, role: string) =>
     endowedTownPeople(openings.get(townId)!).find((one) => one.role === role)!;
   // A father's surname does not hang on anybody else's: the towns can be named in any order.
-  for (const { child, parents, fathersName, from, to } of ties)
-    if (fathersName)
+  for (const { child, father, from, to } of ties)
+    if (father !== undefined)
       openings.set(from, {
         ...openings.get(from)!,
-        surnames: { [child]: personOf(to, parents[0]).displayName.slice(0, 1) },
+        surnames: {
+          ...openings.get(from)!.surnames,
+          [child]: personOf(to, father).displayName.slice(0, 1),
+        },
       });
+  // No two shops of the county have one name: a later town leaves the names there are.
+  const shops = new Set<string>();
+  for (const { townId } of map.nodes) {
+    let opening = openings.get(townId)!;
+    let names: readonly string[] = [];
+    for (;;) {
+      names = endowedTownOpening(opening).enterprises.map(({ name }) => name);
+      const clash = names.filter((name) => shops.has(name));
+      if (clash.length === 0) break;
+      opening = {
+        ...opening,
+        shopNamesTaken: [...(opening.shopNamesTaken ?? []), ...clash],
+      };
+    }
+    openings.set(townId, opening);
+    names.forEach((name) => shops.add(name));
+  }
   const people = new Map(
     [...openings].map(([townId, opening]) => [townId, endowedTownPeople(opening)]),
   );

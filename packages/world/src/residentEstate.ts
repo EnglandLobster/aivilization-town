@@ -224,7 +224,8 @@ export function wagesLeftOwing(
  *    creditor's recorded loss;
  * 3. an enterprise the dead resident wholly owned, with nobody employed and nothing owed, closes:
  *    its cash and goods join the estate. One where people work goes on as it stands with the heirs
- *    who can run it (`firmHeirIds`); with none it is kept, and reported;
+ *    who can run it (`firmHeirIds`), else with whoever has worked there longest; with none it is kept,
+ *    and reported;
  * 4. the rest passes to the heirs, else to the public, or leaves with whoever left.
  *
  * Money and goods are only moved; the totals and the money supply are asserted unchanged.
@@ -238,6 +239,8 @@ export function prepareResidentEstateSettlement(
     readonly settledAtHome?: boolean;
     /** The heirs who are grown and live here. */
     readonly firmHeirIds?: readonly string[];
+    /** Whether somebody is grown and lives here, to run a firm. */
+    readonly mayRunFirm?: (id: string) => boolean;
   },
 ): readonly WorldEvent[] {
   const id = input.residentId;
@@ -257,26 +260,31 @@ export function prepareResidentEstateSettlement(
     events.push(e);
   };
   for (const event of wagesLeftOwing({ ...input, projection: w })) append(event);
-  const { firmHeirIds = [] } = input;
-  if (firmHeirIds.length > 0)
-    for (const firm of Object.values(w.enterprises).sort((a, b) =>
-      cmp(a.enterpriseId, b.enterpriseId),
-    )) {
-      if (firm.status === 'closed' || firm.ownerAgentId !== id || isStateOwnedEnterprise(firm))
-        continue;
-      if (enterpriseClosureBlocker(w, firm) === undefined) continue;
-      const { type, ...change } = firmInherited(firmHeirIds);
-      append(
-        createEventEnvelope({
-          id: `${input.requestId}:firm:${firm.enterpriseId}`,
-          simulationId: input.simulationId,
-          sequence: input.nextSequence + events.length,
-          occurredAt: w.clock.now,
-          type,
-          payload: { enterpriseId: firm.enterpriseId, ...change },
-        }),
-      );
-    }
+  const { firmHeirIds = [], mayRunFirm = () => false } = input;
+  for (const firm of Object.values(w.enterprises).sort((a, b) =>
+    cmp(a.enterpriseId, b.enterpriseId),
+  )) {
+    if (firm.status === 'closed' || firm.ownerAgentId !== id || isStateOwnedEnterprise(firm))
+      continue;
+    if (enterpriseClosureBlocker(w, firm) === undefined) continue;
+    // With no family to take it, whoever works there keeps it open.
+    const heirs =
+      firmHeirIds.length > 0
+        ? firmHeirIds
+        : firm.employeeAgentIds.map(String).filter(mayRunFirm).slice(0, 1);
+    if (heirs.length === 0) continue;
+    const { type, ...change } = firmInherited(heirs);
+    append(
+      createEventEnvelope({
+        id: `${input.requestId}:firm:${firm.enterpriseId}`,
+        simulationId: input.simulationId,
+        sequence: input.nextSequence + events.length,
+        occurredAt: w.clock.now,
+        type,
+        payload: { enterpriseId: firm.enterpriseId, ...change },
+      }),
+    );
+  }
   const settled = settlementPayload(
     w,
     id,

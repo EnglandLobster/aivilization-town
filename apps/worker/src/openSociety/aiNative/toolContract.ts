@@ -307,7 +307,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           description: 'What to produce, for the owner of a producing firm (default: its line)',
         },
-        hours: { ...HOURS, description: 'Shift length (default 4)' },
+        hours: { ...HOURS, description: 'Shift length (default 4 or more)' },
       },
       required: ['action'],
       additionalProperties: false,

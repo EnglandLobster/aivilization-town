@@ -466,7 +466,13 @@ class Day {
   /** Begins a better house where this one stands, those who live there staying. */
   private renew(house: House, better: HouseModel): void {
     const { day } = this.input;
-    this.put({ ...rebuilt(house, better), care: 0, state: 'site', since: day, doneOn: day + 2 });
+    this.replace(house, better, { care: 0, state: 'site', since: day, doneOn: day + 2 });
+  }
+  /** The better house in the place of the old, on the ground it takes: it may reach further back. */
+  replace(house: House, better: HouseModel, change: Partial<House>): void {
+    const renewed = { ...rebuilt(house, better), ...change };
+    this.put(renewed);
+    this.lots.take(renewed);
   }
   /** A house one grade better that finds room on the same lot. */
   betterFor(house: House): HouseModel | undefined {
@@ -644,7 +650,7 @@ export function foundSettlement(input: {
     // The middle is the oldest and best kept part.
     const old = [...day.houses.values()][n - 1 - Math.floor(terms.opening / 3)];
     const better = old === undefined || rng.nextFloat() > 0.5 ? undefined : day.betterFor(old);
-    if (better !== undefined) day.put({ ...rebuilt(old!, better), households: better.homes });
+    if (better !== undefined) day.replace(old!, better, { households: better.homes });
   }
   const { houses, nextHouse } = day.result();
   // Some homes are free on any day, and who works elsewhere had that work before.

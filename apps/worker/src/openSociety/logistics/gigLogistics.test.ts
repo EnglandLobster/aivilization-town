@@ -325,8 +325,13 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
     expect(parcel.bountyHeld).toBeGreaterThanOrEqual(200);
 
     // Advance past transit arrival so parcel is in 'waiting' phase for self-pickup.
-    const waitMs = Math.max(0, parcel.arrivesAt - runtime.state.world.clock.now) + 1_000;
-    expect(runtime.advanceTime(waitMs, 'parcel-arrive').ok).toBe(true);
+    for (let i = 0; runtime.state.world.clock.now < parcel.arrivesAt && i < 20; i += 1)
+      expect(
+        runtime.advanceTime(
+          parcel.arrivesAt - runtime.state.world.clock.now + 1_000,
+          `parcel-arrive-${i}`,
+        ).ok,
+      ).toBe(true);
     const moneyBeforePickup = runtime.state.world.moneySupply;
     const sellerCash = runtime.state.world.agents[seller!]!.balance;
     const pickupRes = runTool(

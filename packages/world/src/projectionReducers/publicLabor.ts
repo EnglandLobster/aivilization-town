@@ -16,7 +16,6 @@ import {
   publicLaborAvailability,
 } from '../publicLabor';
 import { publicLaborTransactions } from '../publicLaborAccounting';
-import { withSettlementTrade } from '../settlement';
 import {
   movePublicServiceBalance,
   publicLaborQuotedWage,
@@ -192,7 +191,6 @@ export function applyPublicLaborProjection(
     treasury = w.treasury;
   const fund = c.occupationFunds?.[first.terms.occupation];
   let funded = fund === undefined ? 0 : publicServiceBalance(w, fund);
-  let wages = 0;
   for (const e of p.events) {
     const fx = publicLaborEffects(process, e);
     if (fx.reservedCents > Math.floor(fund === undefined ? treasury : funded))
@@ -200,7 +198,6 @@ export function applyPublicLaborProjection(
     treasury += fx.withheldCents;
     if (fund === undefined) treasury += fx.refundedCents - fx.reservedCents;
     else funded += fx.refundedCents - fx.reservedCents;
-    wages += fx.paidCents;
     balance += fx.paidCents - fx.withheldCents;
     process = applyPublicLaborEvent(process, e);
   }
@@ -228,11 +225,7 @@ export function applyPublicLaborProjection(
   const paid =
     fund === undefined
       ? w
-      : withSettlementTrade(
-          movePublicServiceBalance(w, fund, funded - publicServiceBalance(w, fund)),
-          event.occurredAt,
-          { wages },
-        );
+      : movePublicServiceBalance(w, fund, funded - publicServiceBalance(w, fund));
   return {
     ...paid,
     treasury,

@@ -1356,6 +1356,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(world().treasury! >= treasury, 'the town paid for a building site of others');
       ctx.advance(3 * HOUR_MS);
       need(ctx.balanceOf(hand) > before, 'a day at the building sites paid nothing');
+      // Their hours are written down as they end and not by the minute, for the whole town with them.
+      const written = ctx.runtime.journal.commits.flatMap(({ worldEvents }) =>
+        (worldEvents ?? []).filter(({ type }) => type === 'PublicLaborCommitted'),
+      );
+      need(written.length < 20, `two hours of work were written down in ${written.length} lines`);
 
       const { trade, town } = settlementOf(world())!;
       need(trade.reduce((sum, day) => sum + day.households, 0) > 0, 'they bought of nobody');

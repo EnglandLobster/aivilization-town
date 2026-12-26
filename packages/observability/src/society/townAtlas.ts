@@ -152,12 +152,11 @@ export type AtlasHouse = AtlasGround & {
 export type AtlasSettlement = {
   readonly houses: readonly AtlasHouse[];
   readonly households: number;
-  /** What they paid residents, by town day, in cents. */
+  /** What they bought of residents, by town day, in cents. */
   readonly paid: readonly {
     readonly day: number;
     readonly households: number;
     readonly builders: number;
-    readonly wages: number;
     readonly nights: number;
   }[];
   readonly days: readonly {

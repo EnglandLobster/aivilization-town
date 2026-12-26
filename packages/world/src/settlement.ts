@@ -102,7 +102,6 @@ export type SettlementTrade = {
   readonly day: number;
   readonly households: number;
   readonly builders: number;
-  readonly wages: number;
   readonly nights: number;
 };
 export type SettlementWorldState = {
@@ -261,19 +260,17 @@ export function withSettlementTrade(
   if (state === undefined) return w;
   const day = Math.floor(at / DAY_MS);
   const before = state.trade.at(-1);
-  const today =
-    before?.day === day ? before : { day, households: 0, builders: 0, wages: 0, nights: 0 };
+  const today = before?.day === day ? before : { day, households: 0, builders: 0, nights: 0 };
   const next: SettlementTrade = {
     day,
     households: today.households + (more.households ?? 0),
     builders: today.builders + (more.builders ?? 0),
-    wages: today.wages + (more.wages ?? 0),
     nights: today.nights + (more.nights ?? 0),
   };
   return writeSettlement(w, {
     ...state,
     trade: [...state.trade.filter((one) => one.day !== day), next].slice(-DAYS_KEPT),
-    ...(more.wages === undefined ? { servedAt: at } : {}),
+    servedAt: at,
   });
 }
 

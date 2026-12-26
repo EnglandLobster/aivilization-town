@@ -101,7 +101,8 @@ declare module '@aivilization/sim-core' {
     /** Of a home in an ordinary house: what it costs for as long as was asked. */
     'rent:below-asking': { readonly askedCents: number; readonly offeredCents: number };
     'rent:no-ordinary-home': null;
-    'case:outside-the-town': null;
+    /** The place of the lease the case was about: with several, it says which one to end. */
+    'case:outside-the-town': { readonly placeId: string | null };
     'outwork-away': {
       readonly working: boolean;
       readonly until: number | undefined;

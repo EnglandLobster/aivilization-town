@@ -45,7 +45,7 @@ import { stringArrayArg, ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
-import { givenBack } from '../housing/renting';
+import { givenBack, leasesBetween } from '../housing/renting';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
 import type { ToolExecution } from '../informationTools';
@@ -699,7 +699,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       );
       // The town's court has no hold on somebody outside the town; its leases end when asked.
       if (d.case.respondentId === BUILDERS_PARTY)
-        throw new ToolRefusal(refusal('case:outside-the-town'));
+        throw new ToolRefusal(
+          refusal('case:outside-the-town', {
+            placeId:
+              leasesBetween(state, actorId, BUILDERS_PARTY).find(({ leaseId }) =>
+                [cited?.source.id, 'id' in subject ? subject.id : undefined].includes(leaseId),
+              )?.placeId ?? null,
+          }),
+        );
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
       const { fee } = d.case;
       const data = {

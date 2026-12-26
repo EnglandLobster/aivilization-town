@@ -863,10 +863,10 @@ const WORDS: Dictionary = {
     message: '普通楼里现在没有空房。',
     next: '新楼盖好会有；别处的空房见 query_table(topic="property")。',
   },
-  'case:outside-the-town': {
+  'case:outside-the-town': ({ placeId }) => ({
     message: '开发商不在镇上，镇上的法官管不到。',
-    next: '不想租了当场就能退：propose_agreement(template="end_rent", to_person="开发商", text="<为什么>")。',
-  },
+    next: `不想租了当场就能退：propose_agreement(template="end_rent", to_person="开发商"${placeId === null ? '' : `, place_id="${placeId}"`}, text="<为什么>")。`,
+  }),
   'no-building-site-hires': {
     message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',

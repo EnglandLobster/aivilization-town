@@ -6,6 +6,7 @@ import {
   foundTraffic,
   graphOf,
   HOUR_MS,
+  lorryTimes,
   runKey,
   secondsOf,
   standAt,
@@ -213,6 +214,29 @@ describe('the list of an hour', () => {
     expect(way([fair])).toBeGreaterThan(way([plain]));
   });
 
+  test('goods are loaded once they are in, and are there later when the street is crowded', () => {
+    const readyAt = 8 * HOUR_MS + 50 * 60_000;
+    const lorry = (fair: boolean) => {
+      const load = { from: 'gate', to: 'school', goods: '砖', of: 'shop' };
+      const hour = trafficHour(
+        {
+          ...town(),
+          loads: [
+            { ...load, id: 'a', readyAt },
+            { ...load, id: 'b', readyAt: 0 },
+          ],
+        },
+        input(8, { fair }),
+      );
+      const carrying = hour.trips.filter(({ carries }) => carries !== undefined);
+      expect(carrying.map(({ carries, n }) => [carries, n])).toEqual([[['a', 'b'], 1]]);
+      return lorryTimes(carrying[0]!);
+    };
+    const [calm, crowded] = [lorry(false), lorry(true)];
+    expect(calm.departsAt).toBe(readyAt);
+    expect(calm.arrivesAt).toBeGreaterThan(readyAt);
+    expect(crowded.arrivesAt).toBeGreaterThan(calm.arrivesAt);
+  });
   test('goods that changed hands are driven there, and the lorry goes back empty', () => {
     const state = {
       ...town(),

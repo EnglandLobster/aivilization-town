@@ -287,12 +287,10 @@ const endOf = ({ place, street }: End) => ({
 export function atlasTraffic({ world }: OpenSocietyState): AtlasTraffic | undefined {
   const traffic = trafficOf(world);
   if (traffic === undefined) return undefined;
-  const shown = ({ from, to, legs, ...trip }: Trip): AtlasTrip => ({
-    ...trip,
-    from: endOf(from),
-    to: endOf(to),
-    legs: legs.map(legOf),
-  });
+  const shown = ({ from, to, legs, carries: _loads, house: _house, ...trip }: Trip): AtlasTrip => {
+    void [_loads, _house];
+    return { ...trip, from: endOf(from), to: endOf(to), legs: legs.map(legOf) };
+  };
   return {
     at: traffic.at,
     trips: traffic.trips.map(shown),

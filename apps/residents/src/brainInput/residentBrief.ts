@@ -293,6 +293,9 @@ function factLines(input: ResidentBriefInput, scenePeople: ReadonlySet<string>):
   return lines;
 }
 
+/** Reminders and permissions bear on a decision whoever it is with. */
+const isForAnybody = ({ category }: NecessaryFactItem): boolean =>
+  category === 'reminder' || category === 'authority-permission';
 function orderedNecessary(
   necessary: NecessaryFactsResult | undefined,
   scenePeople: ReadonlySet<string>,
@@ -301,7 +304,10 @@ function orderedNecessary(
   const order = NECESSARY_DECISION_CATEGORIES['普通醒来'];
   const inScene = (item: NecessaryFactItem) =>
     (item.peerId !== undefined && scenePeople.has(item.peerId)) ||
-    item.participantIds.some((id) => scenePeople.has(id));
+    item.participantIds.some((id) => scenePeople.has(id)) ||
+    // Whatever they decide with anybody has to be read beside these (`renderedMarks`): they do not
+    // give way to the history of people who are not here.
+    (scenePeople.size > 0 && isForAnybody(item));
   return necessary.items
     .map((item, index) => ({ item, index }))
     .sort(
@@ -960,10 +966,7 @@ function renderedMarks(
           return necessary.items.every((item) => {
             if (!categories.has(item.category)) return true;
             const related =
-              item.peerId === peerId ||
-              item.participantIds.includes(peerId) ||
-              item.category === 'reminder' ||
-              item.category === 'authority-permission';
+              item.peerId === peerId || item.participantIds.includes(peerId) || isForAnybody(item);
             return !related || shownIds.has(item.itemId);
           });
         });

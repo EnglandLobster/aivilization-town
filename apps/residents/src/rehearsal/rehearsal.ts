@@ -809,6 +809,8 @@ export function playerOf(
       one.waitTold = undefined;
       one.freeFrom = undefined;
       one.trip = undefined;
+      // What was on whose shelf when they bought something in all that time, nobody looked.
+      one.wokeAt = now();
     }
   };
   const lookedOver = (started: number): RehearsalReport => {

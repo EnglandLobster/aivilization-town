@@ -262,7 +262,7 @@ function dealsFor(
     who,
     brings: '在新楼里开店',
     reached: (now) => firmAt(now, place(now)) !== undefined,
-    written: (now) => new RegExp(`action="found".*place_id="${place(now)}"`, 'u'),
+    written: (now) => new RegExp(`action="(?:found|move)".*place_id="${place(now)}"`, 'u'),
   });
   const buyIn = (
     who: string,

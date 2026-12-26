@@ -3,6 +3,7 @@
  * between the two (open obligations, agreements, unpaid wages, orders) and cites it. One open
  * obligation and nothing else: the case is about that obligation, so a ruling can enforce it.
  */
+import { bondsBetween } from '../agreements/bonds';
 import { agreementParties } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
 import { enterprisePartyId, parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
@@ -295,8 +296,10 @@ export function executePlainCaseFile(input: {
   const enrichedClaim = enrichClaimWithAmount(rawClaim, amountYuan, evidence.wageClaims);
 
   // If a single open/defaulted obligation matches and there are no competing wage/order claims,
-  // bind directly to that obligation for exact contract enforcement.
+  // bind directly to that obligation for exact contract enforcement. Not between a couple or partners
+  // in a firm: a suit that names no debt may be about what else binds them.
   if (
+    bondsBetween(state, actorId, defendant.respondentId).length === 0 &&
     evidence.obligations.length === 1 &&
     evidence.wageClaims.length === 0 &&
     evidence.orders.length === 0

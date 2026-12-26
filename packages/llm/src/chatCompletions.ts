@@ -573,6 +573,8 @@ function parseResponse(value: unknown, requestedModel: string, serializedChars?:
     typeof message.content !== 'string'
   )
     throw new Error('message content must be a string');
+  // DeepSeek, Qwen: `reasoning_content`; OpenRouter and those like it: `reasoning`.
+  const reasoning = message.reasoning_content ?? message.reasoning;
   const toolCalls = (Array.isArray(message.tool_calls) ? message.tool_calls : []).map(
     (item: unknown, index): ChatToolCall => {
       const call = record(item, 'tool call');
@@ -611,9 +613,7 @@ function parseResponse(value: unknown, requestedModel: string, serializedChars?:
       role: 'assistant' as const,
       content: typeof message.content === 'string' ? message.content : null,
       ...(toolCalls.length === 0 ? {} : { toolCalls }),
-      ...(typeof message.reasoning_content === 'string'
-        ? { reasoningContent: message.reasoning_content }
-        : {}),
+      ...(typeof reasoning === 'string' ? { reasoningContent: reasoning } : {}),
     },
     finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason : 'unknown',
     ...(usage === undefined

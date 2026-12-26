@@ -99,7 +99,8 @@ test('a request that was sent and never answered counts; one that never arrived 
   const away = guarded(() =>
     Promise.reject(new Error('fetch failed', { cause: { code: 'ECONNREFUSED' } })),
   );
-  await expect(away.ask()).rejects.toThrow('fetch failed');
+  // Whoever asked is told to wait, as when the rate is limited.
+  expect((await away.ask()).status).toBe(429);
   expect(away.tokens()).toBe(0);
 });
 

@@ -98,37 +98,26 @@ test('one that refuses is asked nothing more, in later runs neither, until it is
   expect(released.homes()).toEqual(before);
   await released.ask('cloud');
   released.answers.own = good('another');
-  // The one that carries more is gone: the smaller one does not get its people, the run ends.
   await expect(released.ask('own')).rejects.toThrow('model-mismatch:another');
-  expect(released.told).toEqual(['own model-mismatch:another', 'stop model-mismatch:another']);
-  // Nor in a later run: no wake begins.
-  expect(pool({ own: 4, cloud: 3 }, first.root).told).toEqual([
-    'drain own is stopped: model-mismatch:another',
-  ]);
+  expect(released.told).toEqual(['own model-mismatch:another']);
+  expect(count(released.homes(), 'cloud')).toBe(21);
 });
 
-test('the one that carries the town ends the run at its quota and at its own limit', async () => {
+test('at its quota or its own limit the others take its people; with nobody left the run ends', async () => {
   const spent = pool({ cloud: 9, own: 1 });
   spent.opened.settle(people);
-  const before = spent.homes();
   spent.answers.cloud = () => new Response('quota has been exhausted', { status: 429 });
   await expect(spent.ask('cloud')).rejects.toThrow('provider-refused:429:quota');
-  expect(spent.told.at(-1)).toBe('stop provider-refused:429:quota');
-  expect(spent.homes()).toEqual(before);
+  expect(spent.told).toEqual(['cloud provider-refused:429:quota']);
+  expect(count(spent.homes(), 'own')).toBe(21);
+  spent.answers.own = () => new Response('no', { status: 401 });
+  await expect(spent.ask('own')).rejects.toThrow('provider-refused:401');
+  expect(spent.told.at(-1)).toBe('stop provider-refused:401:access');
 
-  const near = pool({ cloud: 9, own: 1 });
+  const near = pool({ cloud: 9 });
   near.opened.settle(people);
-  const were = near.homes();
   for (let i = 0; i < 85; i++) await near.ask('cloud');
   expect([...new Set(near.told)]).toEqual(['drain token-limit-near']);
-  expect(near.homes()).toEqual(were);
-  // The small one's people go to the large one.
-  const small = pool({ cloud: 9, own: 1 });
-  small.opened.settle(people);
-  small.answers.own = () => new Response('no', { status: 401 });
-  await expect(small.ask('own')).rejects.toThrow('provider-refused:401');
-  expect(small.told).toEqual(['own provider-refused:401:access']);
-  expect(count(small.homes(), 'cloud')).toBe(21);
 });
 
 test('a limited one is waited for where one is; only one that ended its use is left', async () => {
@@ -196,12 +185,22 @@ test('a limited one is waited for where one is; only one that ended its use is l
   seen.length = 0;
   refuses.set('cloud', limited());
   await expect(
-    both.backends[0]!.config.client.complete({ model: 'm', messages: [], tools: [] }),
+    both.backends[0]!.config.client.complete({
+      model: 'm',
+      messages: [{ role: 'user', content: 'nobody' }],
+      tools: [],
+    }),
   ).rejects.toThrow();
   expect([both.of('a').name, both.of('a').concurrency]).toEqual(['cloud', 3]);
   expect((await say(both.configOf('a').client, 'three')).model).toBe('cloud');
   expect((await say(both.any().client, 'four')).model).toBe('cloud');
   expect(seen.slice(1)).toEqual(['waits 120000', 'cloud three', 'cloud four']);
+
+  // The way there is lost, or it says it is not there: the very request waits for it.
+  seen.length = 0;
+  refuses.set('cloud', new Response('bad gateway', { status: 502 }));
+  expect((await say(client, 'away')).model).toBe('cloud');
+  expect(seen).toEqual(['cloud away', 'waits 5000', 'cloud away']);
 
   // No quota is left: the very request goes to the other one, and so do all after it.
   seen.length = 0;
@@ -209,20 +208,6 @@ test('a limited one is waited for where one is; only one that ended its use is l
   expect((await say(client, 'five')).model).toBe('own');
   expect(seen).toEqual(['cloud five', 'own five']);
   expect(both.of('a').name).toBe('own');
-});
-
-test('one that is silent is left for another that carries as much, and for no smaller one', async () => {
-  for (const [slots, told] of [
-    [{ own: 1, cloud: 1 }, ['own not-answering']],
-    [{ own: 1, cloud: 9 }, ['own not-answering']],
-    [{ own: 9, cloud: 1 }, []],
-    [{ own: 1 }, []],
-  ] as const) {
-    const { ask, answers, told: said } = pool({ ...slots });
-    answers.own = () => new Response('bad gateway', { status: 502 });
-    for (let i = 0; i < 8; i++) await ask('own').catch(() => undefined);
-    expect(said).toEqual(told);
-  }
 });
 
 test('a file that leaves something out is refused', () => {

@@ -6,7 +6,7 @@
 //
 //   node scripts/live-town.mjs prepare --dir DIR [--towns 1] [--count 40, in each] [--seed SEED]
 //   node scripts/live-town.mjs start   --dir DIR --backends FILE (--until-day 1 | --hours 2)
-//                                      [--thinking on|off]   (prepares first where nothing is yet)
+//                                      (prepares first where nothing is yet)
 //   node scripts/live-town.mjs status  --dir DIR
 //   node scripts/live-town.mjs stop    --dir DIR      (running wakes finish first; start goes on)
 //   node scripts/live-town.mjs release --dir DIR --backend NAME   (asks again one that was stopped)
@@ -19,19 +19,23 @@
 // DIR holds `program/` (the CLI in one piece, without node_modules, and this script), `town/` (one
 // town, or several under `town/towns/`), `run.log`, `days.jsonl` (what each check found) and
 // `story/` (start at 目录.md; written new each day).
-// FILE lists the model backends, one or several, all of the same model; each resident lives on one,
+// FILE lists the model backends, one or several, each of its own model; each resident lives on one,
 // so many on each as its `share` says beside the others' (9 and 1: nine in ten, and one):
 //   [{ "name": "own", "endpoint": "http://HOST:PORT/v1", "keyFile": "/path/key", "model": "NAME",
 //      "concurrency": 4, "share": 1, "contextWindowTokens": 131072, "compactTokens": 48000,
 //      "hardLimitTokens": 64000, "maxTotalTokens": 50000000, "tokensPerMinute": 2600000,
-//      "extraBody": { "strata_prefix": { "messages": 1 } } }, …]
+//      "sessionHeader": "X-Session-Id",
+//      "extraBody": { "chat_template_kwargs": { "enable_thinking": true } } }, …]
+// `sessionHeader` (the header it keeps a conversation together by) and `extraBody` (what is added to
+// each request) are sent to that one alone: say there what only its server understands.
 // A rented model with a large window: "compactTokens": 100000, "hardLimitTokens": 130000.
 // An address with several machines behind it names them: "machines": { "header": "x-backend",
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
 // `tokensPerMinute` (may be left out) is what it is asked for in any minute, cached tokens included:
 // requests wait to stay under it. One that limits the rate all the same rests, its residents wait, and
 // the line goes down a little, and slowly back; one that refuses the key or says its quota is spent is stopped and its residents
-// go to one with as large a share, and where there is none the run ends. That stays so in later starts until it is released.
+// go to the others, and where there is none the run ends. One that cannot be reached is waited for: its
+// residents stay, the others go on. That stays so in later starts until it is released.
 // A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
@@ -68,7 +72,6 @@ const { values, positionals } = parseArgs({
     'until-day': { type: 'string' },
     hours: { type: 'string' },
     'until-ms': { type: 'string' },
-    thinking: { type: 'string', default: 'on' },
     to: { type: 'string' },
   },
 });
@@ -121,9 +124,7 @@ const used = () => {
 };
 /** What keeps a backend out of later starts too (`backends.ts`): it refused, or was not itself. */
 const lastingStop = (one) =>
-  one?.stopped !== undefined && !/^(not-answering|token-limit)/u.test(one.stopped.why)
-    ? one.stopped
-    : undefined;
+  one?.stopped !== undefined && !/^token-limit/u.test(one.stopped.why) ? one.stopped : undefined;
 const REFUSED = { access: '不认密钥', quota: '额度用尽', rate: '限流' };
 /** How a backend stands with its server: resting, limited lately, and the last refusals. */
 const refusals = ({ limits, refusals: said = [] }) => [
@@ -314,11 +315,8 @@ async function start() {
   if (existsSync(town)) check();
   const backends = json(resolve(need('backends')));
   const stopped = (one) => lastingStop(used()[one.name]);
-  // Nobody who carries less takes its residents.
-  const lost = backends.find(
-    (one) => stopped(one) && !backends.some((other) => !stopped(other) && other.share >= one.share),
-  );
-  if (lost) fail(`${lost.name} 停用着（${stopped(lost).why}），没有份额不比它小的后端可以接手`);
+  if (backends.every(stopped)) fail('清单里的后端都停用着');
+  let there = 0;
   for (const one of backends) {
     accessSync(one.keyFile);
     if ((statSync(one.keyFile).mode & 0o077) !== 0)
@@ -326,15 +324,14 @@ async function start() {
     if (readFileSync(one.keyFile, 'utf8').trim() === '') fail(`${one.name}: the key file is empty`);
     const url = new URL(one.endpoint);
     // One that is stopped is not asked anything.
-    if (!stopped(one) && !(await reachable(url))) fail(`${one.name}: ${url.host} does not answer`);
-    one.extraBody = {
-      chat_template_kwargs: { enable_thinking: values.thinking === 'on' },
-      ...one.extraBody,
-    };
+    if (stopped(one)) continue;
+    if (await reachable(url)) there += 1;
+    else
+      process.stdout.write(`${one.name}: ${url.host} does not answer; its residents will wait\n`);
   }
+  if (there === 0) fail('no backend answers');
   if ((values['until-day'] === undefined) === (values.hours === undefined))
     fail('give --until-day or --hours');
-  if (!['on', 'off'].includes(values.thinking)) fail('--thinking is on or off');
   if (!existsSync(town)) await prepare();
   const now = clock();
   const until =
@@ -350,7 +347,6 @@ async function start() {
     AIVILIZATION_LLM_BACKENDS: list,
     AIVILIZATION_LLM_MAX_TOKENS: 8_192,
     AIVILIZATION_LLM_TIMEOUT_MS: 240_000,
-    AIVILIZATION_LLM_SESSION_HEADER: 'X-Session-Id',
     // One id per resident, compactions and restarts included: behind one address with several
     // machines it keeps them on the machine that holds their prefix.
     AIVILIZATION_LLM_SESSION_SCOPE: 'resident',
@@ -381,7 +377,7 @@ async function start() {
   ]);
   appendFileSync(
     starts,
-    `${JSON.stringify({ at: new Date().toISOString(), backends, thinking: values.thinking, until, clock: now, used: used() })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), backends, until, clock: now, used: used() })}\n`,
   );
   process.stdout.write(
     `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；${backends

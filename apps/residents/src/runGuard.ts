@@ -15,6 +15,8 @@ import { estimateTokens } from './brainInput/tokens';
  * - `tokensPerMinute`: requests are spaced (`admit`), each after the one before by as long as that one's
  *   tokens take at this pace, cached ones included. A minute's worth sent at once is refused though the
  *   minute is far from full: servers hold a rate by the second. First come, first sent.
+ * - One that cannot be reached, or says it is not there just now (502, 503, 504), rests a little,
+ *   longer each time: nobody who thinks there is at fault, and nobody goes elsewhere for it.
  * - An answer about the rate rests it, for as long as the server says or a minute, twice as long each
  *   time it is refused again soon after. The first refusal of such a spell sets the line to what was
  *   really used in the minutes before; a tenth comes back each half hour without another. What a
@@ -31,6 +33,9 @@ const MINUTE_MS = 60_000;
 const HALF_HOUR_MS = 1_800_000;
 /** Refused again within this time after a rest, it is the same spell. */
 const SPELL_MS = 600_000;
+/** One that is not there is asked again after this long, then twice as long, up to a minute. */
+const AWAY_MS = 5_000;
+const AWAY = new Set([502, 503, 504]);
 /** What was used is measured over this long, or since it was first asked. */
 const MEASURED_MS = 300_000;
 /** Spaced as they are, requests tell their pace after this long. */
@@ -152,7 +157,13 @@ const withoutKey = (text: string, headers: Headers): string => {
     .slice(0, 500);
 };
 /** The server was never reached, so nothing was used. */
-const NOT_REACHED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH']);
+const NOT_REACHED = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
 const numberOf = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
@@ -179,8 +190,10 @@ export function createRunGuard(input: {
   readonly drain: (reason: string) => void;
   /** End now: no request can or may succeed. */
   readonly stop: (reason: string) => void;
-  /** This many requests in a row found no working server. */
-  readonly failing?: (inARow: number) => void;
+  /** It cannot be reached (true), or answers again (false). */
+  readonly onAway?: (isAway: boolean) => void;
+  /** The header that carries the conversation's ID, for the record of answers. */
+  readonly sessionHeader?: string;
   readonly fetch?: OpenAiCompatibleFetch;
 }): RunGuard {
   const send = input.fetch ?? ((url, init) => fetch(url, init));
@@ -199,7 +212,8 @@ export function createRunGuard(input: {
   let limitedAt = 0;
   let busy = 0;
   const waiting: (() => void)[] = [];
-  let failed = 0;
+  /** Not there: since which request was sent, how often in a row, and until when it is left alone. */
+  let away = { at: 0, times: 0, until: 0 };
   const save = (change: Partial<RunUsage>) => {
     usage = { ...usage, ...change };
     input.keep(usage);
@@ -224,7 +238,10 @@ export function createRunGuard(input: {
   const near = () => {
     if (tokensOf(usage) + usage.heldTokens >= limit - reserve) input.drain('token-limit-near');
   };
-  const restsUntil = () => (limits.restUntil > now() ? limits.restUntil : undefined);
+  const restsUntil = () => {
+    const until = Math.max(limits.restUntil, away.until);
+    return until > now() ? until : undefined;
+  };
   /** The requests of the last minutes: what each took, or is thought to while it is out. */
   let lately: { tokens: number; readonly sentAt: number; answeredAt?: number }[] = [];
   const isRecent = ({ answeredAt }: (typeof lately)[number]) =>
@@ -271,6 +288,16 @@ export function createRunGuard(input: {
   /** Not to be asked again by whoever asked before the rest has ended. */
   const resting = (text: string) =>
     new Response(text, { status: 429, headers: { 'x-should-retry': 'false' } });
+  const notThere = (sentAt: number): Response => {
+    // Those sent before it was first missed are one with it.
+    if (sentAt >= away.at) {
+      const times = away.times + 1;
+      if (times === 1) input.onAway?.(true);
+      const rest = Math.min(AWAY_MS * 2 ** (times - 1), REST_MS);
+      away = { at: now(), times, until: now() + rest };
+    }
+    return resting('not there');
+  };
   const limited = (sentAt: number, stated: number | undefined) => {
     // Those sent before the server first said so are one with it.
     const again = sentAt > limitedAt;
@@ -369,17 +396,19 @@ export function createRunGuard(input: {
       ({ status, headers } = response);
       text = await response.text();
     } catch (error) {
-      const code = ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code;
+      const { name, cause } = error as Error;
+      const code = (cause as NodeJS.ErrnoException | undefined)?.code;
       if (code !== undefined && NOT_REACHED.has(code)) settle({});
       else unanswered();
-      // A wake that was cut off says nothing of the server.
-      if (init?.signal?.aborted !== true || (error as Error).name === 'TimeoutError')
-        input.failing?.((failed += 1));
-      throw error;
+      // A wake that was cut off, or a long answer, says nothing of the way there; what lost it
+      // says why (`cause`).
+      if (init?.signal?.aborted === true || name === 'TimeoutError' || cause === undefined)
+        throw error;
+      return notThere(sentAt);
     }
     if (status < 200 || status > 299) {
       settle({});
-      if (status >= 500) input.failing?.((failed += 1));
+      if (AWAY.has(status)) return notThere(sentAt);
       const kind = refusalKind(status, text);
       if (kind !== undefined) {
         const words = withoutKey(text, new Headers(init?.headers));
@@ -390,7 +419,10 @@ export function createRunGuard(input: {
       }
       return new Response(text, { status, headers });
     }
-    failed = 0;
+    if (away.times > 0) {
+      away = { at: 0, times: 0, until: 0 };
+      input.onAway?.(false);
+    }
     let answer: { model?: unknown; usage?: Record<string, unknown> } | undefined;
     try {
       answer = JSON.parse(text) as typeof answer;
@@ -410,7 +442,10 @@ export function createRunGuard(input: {
     }
     if (answer !== undefined) {
       const by = servedBy(headers, answer.model);
-      const session = new Headers(init?.headers).get('x-session-id');
+      const session =
+        input.sessionHeader === undefined
+          ? null
+          : new Headers(init?.headers).get(input.sessionHeader);
       const details = used?.prompt_tokens_details as Record<string, unknown> | undefined;
       input.onAnswer?.({
         at: new Date().toISOString(),

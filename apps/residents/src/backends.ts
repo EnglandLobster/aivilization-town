@@ -31,24 +31,22 @@ import {
  *   who carries the town is the operator's to say, not what a server could take.
  * - Each backend has its own guard (`runGuard.ts`): token limit, served model, refusals. One that
  *   refuses the key, has no quota left, answers as another model or reaches its limit takes no
- *   request any more; its residents go on at once on another that carries as much or more, the very
- *   request that was refused included: nothing had come of it. Where there is none the run ends: a
- *   small one is never left to carry the town.
+ *   request any more; its residents go on at once on another, the very request that was refused
+ *   included: nothing had come of it. Where there is none the run ends.
  * - One that limits the rate rests a while, and one with a line of tokens a minute is asked no
  *   faster than that (`runGuard.ts`): its residents wait where they are, off their wakes' time.
- * - One that does not answer is left in the same way, and waited for where there is no such other.
+ * - One that cannot be reached is waited for in the same way: its residents stay with it, the others
+ *   go on, and the town waits where its clock needs them.
  * - What refused or answered as another model stays stopped in later runs too, until `stopped` is
  *   taken out of the file (`live-town.mjs release`).
  */
 export const BACKENDS_FILE = 'llm-backends.json';
 /** One line per answer: which backend and machine, to whose session, how long, how many tokens. */
 export const ANSWERS_FILE = 'llm-answers.jsonl';
-/** With another backend to go to that carries as much, this many failures in a row are enough. */
-const SILENT_AFTER = 6;
 /** Refusals kept in the file, the last ones. */
 const REFUSALS_KEPT = 20;
 /** These are of the moment, or follow from the count: a later run finds out for itself. */
-const PASSING = /^(not-answering|token-limit)/u;
+const PASSING = /^token-limit/u;
 
 /** One entry of the file `AIVILIZATION_LLM_BACKENDS` names. */
 export type BackendSettings = {
@@ -71,10 +69,14 @@ export type BackendSettings = {
    * exact model name each answers with. Without it the answer's name is `model` itself.
    */
   readonly machines?: MachineModels;
-  /** Merged into every request to this backend, e.g. what only one's own server understands. */
+  /** The header its server keeps a conversation together by; absent: none is sent. */
+  readonly sessionHeader?: string;
+  /** Merged into every request to this backend: what only its own server understands. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
 };
-const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'count?' | 'object?'>> = {
+const FIELDS: Readonly<
+  Record<keyof BackendSettings, 'text' | 'text?' | 'count' | 'count?' | 'object?'>
+> = {
   name: 'text',
   endpoint: 'text',
   keyFile: 'text',
@@ -86,6 +88,7 @@ const FIELDS: Readonly<Record<keyof BackendSettings, 'text' | 'count' | 'count?'
   hardLimitTokens: 'count',
   maxTotalTokens: 'count',
   tokensPerMinute: 'count?',
+  sessionHeader: 'text?',
   extraBody: 'object?',
   machines: 'object?',
 };
@@ -103,10 +106,10 @@ export function parseBackends(value: unknown): readonly BackendSettings[] {
     for (const [key, kind] of Object.entries(FIELDS)) {
       const given = one[key];
       const right =
-        kind === 'text'
-          ? typeof given === 'string' && given !== ''
-          : given === undefined
-            ? kind.endsWith('?')
+        given === undefined
+          ? kind.endsWith('?')
+          : kind.startsWith('text')
+            ? typeof given === 'string' && given !== ''
             : kind === 'object?'
               ? given !== null && typeof given === 'object' && !Array.isArray(given)
               : Number.isSafeInteger(given) && (given as number) > 0;
@@ -134,6 +137,7 @@ export const backendEnvironment = (one: BackendSettings) => ({
   AIVILIZATION_LLM_MODEL: one.model,
   AIVILIZATION_LLM_MAX_CONCURRENCY: String(one.concurrency),
   AIVILIZATION_LLM_MIN_CONCURRENCY: '1',
+  AIVILIZATION_LLM_SESSION_HEADER: one.sessionHeader ?? '',
   AIVILIZATION_LLM_EXTRA_BODY: one.extraBody === undefined ? '' : JSON.stringify(one.extraBody),
   AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: String(one.contextWindowTokens),
   AIVILIZATION_RESIDENT_COMPACT_TOKENS: String(one.compactTokens),
@@ -147,6 +151,7 @@ export type BackendPlan = {
   readonly maxTotalTokens?: number;
   readonly tokensPerMinute?: number;
   readonly servedModel?: string | MachineModels;
+  readonly sessionHeader?: string;
   /** The driver's settings, its requests sent through `fetch`. */
   readonly configure: (fetch: OpenAiCompatibleFetch | undefined) => ResidentDriverConfig;
 };
@@ -182,6 +187,7 @@ export function openBackends(input: {
   /** Every refusal, in the server's words without the key. */
   readonly onRefusal?: (name: string, refusal: ProviderRefusal) => void;
   readonly onLowered?: (name: string, to: number) => void;
+  readonly onAway?: (name: string, isAway: boolean) => void;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly fetch?: OpenAiCompatibleFetch;
@@ -205,14 +211,12 @@ export function openBackends(input: {
   const guards = new Map<string, RunGuard>();
   /** It has not ended its use, whether or not it rests now. */
   const open = (name: string) => !stopped.has(name) && !full.has(name);
-  /** Who may take the residents of one that ended its use: those that carry as much or more. */
-  const heirs = (name: string) => {
-    const share = plans.find((one) => one.name === name)?.share ?? 0;
-    return plans.filter((one) => one.name !== name && one.share >= share && open(one.name));
-  };
+  /** Who may take the residents of one that ended its use. */
+  const heirs = (name: string) => plans.filter((one) => one.name !== name && open(one.name));
   const rests = (name: string) => guards.get(name)?.restsUntil();
   const backends = plans.map((plan): Backend => {
     const { name, concurrency, share, maxTotalTokens, tokensPerMinute, servedModel } = plan;
+    const { sessionHeader } = plan;
     if (maxTotalTokens === undefined && servedModel === undefined)
       return { name, concurrency, share, config: plan.configure(input.fetch) };
     const { [name]: before } = kept.backends;
@@ -262,10 +266,8 @@ export function openBackends(input: {
         input.onStopped?.(name, reason);
         if (heirs(name).length === 0) input.stop(reason);
       },
-      failing: (inARow) => {
-        if (inARow >= SILENT_AFTER && heirs(name).length > 0)
-          guards.get(name)!.halt('not-answering');
-      },
+      onAway: (isAway) => input.onAway?.(name, isAway),
+      ...(sessionHeader === undefined ? {} : { sessionHeader }),
       ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
     });
     guards.set(name, guard);

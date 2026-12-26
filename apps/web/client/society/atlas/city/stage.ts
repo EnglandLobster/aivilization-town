@@ -32,6 +32,7 @@ import {
 } from './dressing';
 import { Afloat } from './afloat';
 import { Garage, Herd, Marks, Troupe } from './figures';
+import { Ghosts } from './ghosts';
 import { modelOf, season, thing, type House } from './assets';
 import { groundwork, riverworks, stonework, waterBoxes } from './ground';
 import { snowy, themes } from './theme';
@@ -92,6 +93,7 @@ export class Stage {
   private readonly fog = new Fog('#000', 1, 2);
   private readonly ground: GroundLight;
   private houses: Row[] = [];
+  private readonly ghosts = new Ghosts(this.scene);
   private readonly names = new Map<string, string>();
   private readonly still: Scatter[] = [];
   private readonly train: Train | undefined;
@@ -335,6 +337,7 @@ export class Stage {
   }
   /** Puts up what stands on every lot; `fresh` ones grow out of the ground. */
   build(standing: (lot: Lot) => Standing, fresh: ReadonlySet<string>) {
+    this.ghosts.dispose();
     for (const row of this.houses) {
       row.scatter.dispose();
       row.signs.forEach(unhang);
@@ -579,6 +582,33 @@ export class Stage {
     }
     return found;
   }
+  /** The houses that hide somebody from the eye. */
+  private inTheWay(p: P): Map<string, readonly [Scatter, number]> {
+    const eye = this.camera.position,
+      feet = lies(p.x, p.z) + 0.9,
+      found = new Map<string, readonly [Scatter, number]>();
+    for (const { scatter, lots } of this.houses)
+      lots.forEach((lot, i) => {
+        // Not even a tower reaches further against this view.
+        if (Math.hypot(lot.x - p.x, lot.z - p.z) > 90) return;
+        const a = local(lot, eye),
+          b = local(lot, p),
+          top = lot.base + (this.heights.get(lot.id) ?? 0) * 0.95;
+        // Where the line from the eye (0) to the resident (1) runs inside the house.
+        let [t0, t1] = [Math.max(0, (eye.y - top) / (eye.y - feet)), 0.995];
+        for (const [from, to, half] of [
+          [a.x, b.x, lot.w / 2],
+          [a.z, b.z, lot.d / 2],
+        ] as const) {
+          const way = to - from || 1e-9;
+          const [u, v] = [(-half - from) / way, (half - from) / way];
+          t0 = Math.max(t0, Math.min(u, v));
+          t1 = Math.min(t1, Math.max(u, v));
+        }
+        if (t0 < t1) found.set(lot.id, [scatter, i]);
+      });
+    return found;
+  }
   /** The hour of the picture: sun or moon, the colour of the air, and how bright the lamps are. */
   private illuminate(time: number) {
     const { hour, day, dusk, lamps } = winterLight(time);
@@ -679,13 +709,18 @@ export class Stage {
     this.crowd.step(step, this.hour, this.fair);
     const { view, troupe, garage, marks } = this;
     this.receive();
+    const followed = chosen === undefined ? undefined : people.get(chosen);
+    this.ghosts.step(followed && !this.rising ? this.inTheWay(followed) : new Map(), dt, view);
     for (const layer of this.still) layer.show(view);
     for (const row of this.houses) {
       this.refine(row);
       row.scatter.show(view);
       row.signs.forEach((board, i) => {
         const lot = row.lots[i]!;
-        board.visible = view.scale >= 6 && Math.hypot(lot.x - view.x, lot.z - view.z) < detailed;
+        board.visible =
+          !this.ghosts.has(lot.id) &&
+          view.scale >= 6 &&
+          Math.hypot(lot.x - view.x, lot.z - view.z) < detailed;
       });
     }
     for (const pools of [troupe, garage, marks, this.herd]) pools.begin();
@@ -790,6 +825,7 @@ export class Stage {
       if (o instanceof Mesh) (o.geometry as { dispose(): void }).dispose();
     });
     this.alive = false;
+    this.ghosts.dispose();
     lay(undefined);
     shared.wash.value = shared.cream.value = shared.mirrored.value = 0;
     this.mirror?.dispose();

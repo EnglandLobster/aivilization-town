@@ -206,7 +206,7 @@ function paint(
 }
 
 /** The same shape for somebody else, who adds places of their own to it and disposes of it. */
-function share(geometry: BufferGeometry): BufferGeometry {
+export function share(geometry: BufferGeometry): BufferGeometry {
   const own = new BufferGeometry();
   for (const [name, attribute] of Object.entries(geometry.attributes))
     own.setAttribute(name, attribute);

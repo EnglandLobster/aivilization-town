@@ -1,4 +1,10 @@
-import type { AtlasJourney, AtlasMap, AtlasSite, TownAtlas } from '@aivilization/observability';
+import {
+  openAir,
+  type AtlasJourney,
+  type AtlasMap,
+  type AtlasSite,
+  type TownAtlas,
+} from '@aivilization/observability';
 import { driving, profile, type Lot, type StreetKind, type TownPlan } from './plan';
 import { Line, seed, type P } from './shape';
 
@@ -184,7 +190,6 @@ export function journeyFraction(j: AtlasJourney, at: number) {
   return Math.max(0, Math.min(1, (at - j.departedAt) / Math.max(1, j.arrivesAt - j.departedAt)));
 }
 
-const open = /market|gate|station|farm|woodlot|fishpond|brickworks|cement|gym/u;
 /** Where the record puts everybody: on the way, in front of an open-air place, or indoors. */
 export function whereabouts(plan: TownPlan, journeys: Journeys, people: TownAtlas['people']) {
   const indoors = new Map<string, Lot>(),
@@ -207,7 +212,7 @@ export function whereabouts(plan: TownPlan, journeys: Journeys, people: TownAtla
     if (
       stage !== 'waiting-transit' &&
       stage !== 'leaving' &&
-      (stage === 'sleeping' || !open.test(p.locationId))
+      (stage === 'sleeping' || !openAir.test(p.locationId))
     ) {
       indoors.set(id, lot);
       continue;

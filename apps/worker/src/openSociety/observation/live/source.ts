@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OpenSocietyManifest } from '../../types';
+import { readWriterLock, writerLockHolderAlive } from '../../writerLock';
 
 const DAY_MS = 86_400_000;
 
@@ -16,6 +17,16 @@ export function readObserverManifest(root: string): OpenSocietyManifest {
   const value: unknown = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
   if (!record(value)) throw new Error('observer-manifest-not-an-object');
   return value as OpenSocietyManifest;
+}
+
+/** Whether somebody writes this town now. A lock that cannot be read just then is being taken. */
+export function isBeingWritten(root: string): boolean {
+  const lock = join(root, 'writer.lock');
+  try {
+    return existsSync(lock) && writerLockHolderAlive(readWriterLock(lock));
+  } catch {
+    return true;
+  }
 }
 
 /** The town's own unit when its definition records one; v0 records none, so the document says `unit`. */

@@ -140,6 +140,7 @@ export default function AtlasApp({ member }: { member: Member }) {
   const day = simClock(data?.at ?? 0).day + 1;
   const days = useMemo(() => dates(frames, day), [frames, day]);
   const openingStory = useRef(focus);
+  const opened = useRef(false);
   useEffect(() => {
     document.title = nameOf(member.town.id) + ' · AIvilization';
     document.documentElement.lang = 'zh-CN';
@@ -184,6 +185,18 @@ export default function AtlasApp({ member }: { member: Member }) {
           openingStory.current = undefined;
           setFrames(next.keyframes);
           seek(index);
+          return;
+        }
+        // A town that has stopped is first seen on its last lively day, not at the midnight it ended in.
+        const first = !opened.current;
+        opened.current = true;
+        const opening =
+          first && commit === null
+            ? next.keyframes.findIndex((f) => f.commit === next.opening)
+            : -1;
+        if (opening >= 0) {
+          setFrames(next.keyframes);
+          seek(opening);
           return;
         }
         if (commit === null) setLiveAt(next.at);
@@ -770,7 +783,7 @@ export default function AtlasApp({ member }: { member: Member }) {
                 ? '正在回到'
                 : cursor === null
                   ? '最新记录'
-                  : '历史回放'}{' '}
+                  : '回放 ' + clock.label}{' '}
               · #{commit ?? data.commit}
             </span>
             <span>

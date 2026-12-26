@@ -1,6 +1,6 @@
 import { sayings } from '@aivilization/information';
 import { IncidentIndex } from './incidents';
-import { observedResidentName, type AtlasEntry } from '@aivilization/observability';
+import { observedResidentName, openAir, type AtlasEntry } from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
 import { isResidentPresent } from '@aivilization/world';
 import { exportCountyG2Map } from '@aivilization/content/countyTown2024G2';
@@ -163,6 +163,8 @@ export class ObservationHistory {
   private readonly quotes = new Map<string, ObservationQuote[]>();
   /** What was said to people's faces and posted where all can read. Letters and whispers are not. */
   private readonly public: AtlasSaying[] = [];
+  /** Every frame of a daytime: how many were to be seen in the streets, and who of them had spoken. */
+  private readonly daytimes: { commit: number; day: number; out: number; heard: number }[] = [];
   private readonly interactions: ObservationInteraction[] = [];
   private readonly stages = new Map<string, StageRecord>();
   private readonly balances = new Map<string, number>();
@@ -398,7 +400,7 @@ export class ObservationHistory {
       commit.sequence % this.keyframeEveryCommits === 0 ||
       changedDay
     )
-      this.atlasFrames.push(moment ?? { commit: commit.sequence, at });
+      this.showFrame(moment ?? { commit: commit.sequence, at });
     this.addresses.record(next, this.state);
     this.state = next;
     this.lastSequence = commit.sequence;
@@ -539,18 +541,55 @@ export class ObservationHistory {
     }
   }
 
-  /** The words and the money of the last minutes before a commit. */
-  lately(commit: number, state: OpenSocietyState): AtlasLately {
-    const at = this.times[commit]!,
-      from = at - LATELY_MS;
+  private showFrame(frame: AtlasMoment): void {
+    this.atlasFrames.push(frame);
+    const { commit, at } = frame,
+      hour = ((at % this.dayLength) / this.dayLength) * 24;
+    if (hour < 8.5 || hour > 15.5) return;
+    const out = new Set(
+      [...this.stages].flatMap(([id, { absent, stage, locationId }]) =>
+        !absent &&
+        (/^(?:walking|riding|waiting-transit|leaving)$/u.test(stage) ||
+          (stage !== 'sleeping' && openAir.test(locationId)))
+          ? [id]
+          : [],
+      ),
+    );
+    const heard = new Set(this.said(commit, at).map((said) => said.resident));
+    this.daytimes.push({
+      commit,
+      day: Math.floor(at / this.dayLength),
+      out: out.size,
+      heard: [...heard].filter((id) => out.has(id)).length,
+    });
+  }
+
+  /** Of the last daytime with talk in the streets, the frame with the most people in them. */
+  lively(): number | undefined {
+    const day = this.daytimes.filter((one) => one.heard > 0).at(-1)?.day;
+    return this.daytimes
+      .filter((one) => one.day === day && one.heard > 0)
+      .sort((a, b) => b.out - a.out || b.heard - a.heard)[0]?.commit;
+  }
+
+  private said(commit: number, at: number): AtlasSaying[] {
     const sayings: AtlasSaying[] = [];
     for (let i = this.public.length - 1; i >= 0; i--) {
       const said = this.public[i]!;
       if (said.commit > commit) continue;
-      if (said.at < from) break;
+      if (said.at < at - LATELY_MS) break;
       sayings.unshift(said);
     }
-    return { sayings, payments: this.street.payments(from, at, commit, state) };
+    return sayings;
+  }
+
+  /** The words and the money of the last minutes before a commit. */
+  lately(commit: number, state: OpenSocietyState): AtlasLately {
+    const at = this.times[commit]!;
+    return {
+      sayings: this.said(commit, at),
+      payments: this.street.payments(at - LATELY_MS, at, commit, state),
+    };
   }
 
   private rememberReviewAuthors(commit: OpenSocietyCommit): void {

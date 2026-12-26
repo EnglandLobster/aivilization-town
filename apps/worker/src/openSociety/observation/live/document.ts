@@ -16,7 +16,7 @@ import { residentActivityStage } from '../../body/activityStage';
 import { officeHolders } from './atlasFacts';
 import { journeyOf } from './atlas';
 import type { ObservationHistory } from './history';
-import { observerDayLengthMs } from './source';
+import { isBeingWritten, observerDayLengthMs } from './source';
 import { townStatsLayerOf } from '../../gen2/townStats';
 import { observationMarketDay } from './marketDay';
 
@@ -315,6 +315,8 @@ export function observationAtlas(
   const names = displayNames(history.manifest, state);
   const at = state.world.clock.now;
   const keyframes = history.atlasThrough(commit);
+  const opening =
+    commit === history.revision && !isBeingWritten(history.root) ? history.lively() : undefined;
   const offices = officeHolders(state);
   const people = residentIdsOf(state)
     .filter((id) => Object.hasOwn(state.world.agents, id) && isResidentPresent(state.world, id))
@@ -346,6 +348,7 @@ export function observationAtlas(
       },
     },
     lately: history.lately(commit, state),
+    ...(opening === undefined ? {} : { opening }),
     keyframes,
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
     sites: history.addresses.sites(state, keyframes, history.map),

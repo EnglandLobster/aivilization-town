@@ -160,7 +160,9 @@ export function winterScene(
     if (!data || !stage || !plan || !journeys || !data.map) return;
     const { scale } = stage;
     const project = stage.project.bind(stage);
-    const labels = new Labels(ctx, { width, height });
+    // Nothing is written under the paper that lies open on the right.
+    const right = paper && width > 840 ? width - 385 : width;
+    const labels = new Labels(ctx, { width: right, height });
     const chosen = onMap(selected);
     if (chosen?.kind === 'person') {
       const path = where?.trips.get(chosen.id)?.path;
@@ -223,7 +225,7 @@ export function winterScene(
         if (!at) return undefined;
         const top = lot ? (stage!.heights.get(lot.id) ?? 5) + 1 : 3.9;
         const v = project(at, top);
-        return v.x < 0 || v.x > width || v.y < 0 || v.y > height
+        return v.x < 0 || v.x > right || v.y < 0 || v.y > height
           ? undefined
           : { ...v, indoors: !!lot };
       },
@@ -539,6 +541,13 @@ export function winterScene(
         people = where.at(simulated);
         if (initial) {
           downtown();
+          // With talk not far from the square, that is where one looks first.
+          const { square } = plan;
+          const far = (p: P) => Math.hypot(p.x - square.x, p.z - square.z);
+          const talk = next.lately.sayings
+            .flatMap(({ resident }) => people.get(resident) ?? where?.indoors.get(resident) ?? [])
+            .sort((a, b) => far(a) - far(b))[0];
+          if (talk) Object.assign(goal, { x: talk.x, z: talk.z });
           stage.centre = { x: goal.x, z: goal.z };
           stage.distance = goal.distance;
         }

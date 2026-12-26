@@ -123,6 +123,22 @@ export class Scatter {
     m.toArray(this.matrix, i * 16);
     this.last = { ...this.last, scale: 0 };
   }
+  /** One of them by itself in its coarsest shape and in other surfaces. */
+  apart(i: number, as: (part: Part) => Part): Scatter {
+    const [r, g, b, on] = this.dye.subarray(i * 4, i * 4 + 4) as unknown as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const parts = this.levels.at(-1)!.level.parts.map(as);
+    return new Scatter([{ ...this.stands[i]!, dye: [r, g, b] }], [{ parts }], this.cast, on);
+  }
+  /** Takes one of them out of the picture or puts it back. */
+  hide(i: number, hidden: boolean) {
+    const m = new Matrix4();
+    this.place(i, hidden ? m.makeScale(0, 0, 0) : pose(m, this.stands[i]!));
+  }
   /** Returns whether anything changed on the screen's edge, so shadows need another look. */
   show(view: View): boolean {
     const { last } = this;

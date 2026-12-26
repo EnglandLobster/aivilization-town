@@ -367,6 +367,15 @@ test('the street hears what was said aloud in its minutes, and no letters', () =
   expect(o.atlas({ commit: heard[0]!.commit - 1 }).lately.sayings).toEqual([]);
   const first = o.atlas({ at: 7 * HOUR });
   expect(first.lately.sayings.map((s) => s.text)).toEqual(['我先去市场，回来再聊。']);
+  // Somebody still writes this town, so it is seen as it is now; once it has stopped, by daylight.
+  expect(o.atlas().opening).toBeUndefined();
+  for (let i = 0; i < 80; i += 1) runtime.advanceTime(10 * 60_000, `night-${i}`);
+  runtime.close();
+  o.refresh();
+  const opening = o.atlas({ commit: o.atlas().opening! });
+  expect(opening.keyframes.at(-1)!.commit).toBe(opening.commit);
+  expect(opening.lately.sayings.map((s) => s.text)).toEqual(['你回来了。']);
+  expect(opening.opening).toBeUndefined();
   // The letters of the same minute are in the record and not in the street.
   expect(JSON.stringify(first)).not.toMatch(/晚上一起|看完医生/);
 });

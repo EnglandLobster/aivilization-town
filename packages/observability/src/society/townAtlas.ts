@@ -88,6 +88,9 @@ export type AtlasMap = {
   }[];
 };
 
+/** Places by their id where people are in the open air and seen from the street. */
+export const openAir = /market|gate|station|farm|woodlot|fishpond|brickworks|cement|gym/u;
+
 export type AtlasSite = {
   /** Unique residents at the location, shared by all tenants at this address. */
   readonly footfall?: { readonly today: DailyFootfall; readonly yesterday: DailyFootfall };
@@ -373,6 +376,8 @@ export type TownAtlas = {
   /** One street layer at this commit, when asked for. */
   readonly street?: AtlasStreet;
   readonly lately: AtlasLately;
+  /** With the last frame of a town that has stopped: the frame of its last lively daytime to open at. */
+  readonly opening?: number;
   readonly keyframes: readonly AtlasMoment[];
   /** Periodic Town Statistics Bulletin layer, when published on this town. */
   readonly townStats?: SocietyTownStatsLayer;

@@ -12,8 +12,8 @@ import { propertyRegistryOf } from './property';
 /**
  * A security right's foreclosure (agreements-v1): after a default the lien holder takes the title
  * in full satisfaction of what the right secured. The lien is released in the same fact; no money
- * moves in it and no price is recorded. For a loan of the town's bank the town takes the title, by a
- * ruling; what it pays for it goes beside this fact (the worker's `mortgage/arrears.ts`). Refused
+ * moves in it and no price is recorded. A house the court sells goes to whoever bought it at
+ * `soldForCents`; that money goes beside this fact (the worker's `mortgage/courtSale.ts`). Refused
  * when another lien is on it.
  */
 export function handlePropertySecurityForeclosure(input: {
@@ -24,6 +24,7 @@ export function handlePropertySecurityForeclosure(input: {
   readonly holderId: string;
   readonly transferId: string;
   readonly at: number;
+  readonly soldForCents?: number;
 }):
   | {
       readonly accepted: true;
@@ -71,7 +72,7 @@ export function handlePropertySecurityForeclosure(input: {
         propertyId: input.propertyId,
         sellerId: property.holderId,
         buyerId: input.holderId,
-        price: 0,
+        price: input.soldForCents ?? 0,
         custodyId: `custody:foreclosure:${input.transferId}`,
         at: input.at,
       },
@@ -86,7 +87,7 @@ export function handlePropertySecurityForeclosure(input: {
         toLender: 0,
         toOwner: 0,
         shortfall: 0,
-        foreclosure: true,
+        ...(input.soldForCents === undefined ? { foreclosure: true as const } : {}),
       },
     },
   };

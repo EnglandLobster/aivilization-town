@@ -98,7 +98,6 @@ export function buildCaseJudgeDossier(input: {
             missedPayments: stake.loan.missedPayments,
             debtYuan: centsToYuan(stake.debtCents),
             houseWorthYuan: centsToYuan(stake.worthCents),
-            goesBackToOwnerYuan: centsToYuan(stake.overCents),
           },
         ];
   });

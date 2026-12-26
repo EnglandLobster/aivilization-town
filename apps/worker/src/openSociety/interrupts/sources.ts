@@ -15,6 +15,7 @@ import {
 import type { OpenSocietyState } from '../types';
 import { addressedRequests } from '../attention';
 import { shortInstalmentText } from '../mortgage/arrears';
+import { soldHouseText } from '../mortgage/courtSaleWords';
 import { stallText } from '../property/buildingLines';
 import { materialsReach } from '../property/siteSupply';
 import { residentActivityStage } from '../body/activityStage';
@@ -550,12 +551,22 @@ const buildingStalledSource: InterruptSource = {
     }),
 };
 
-/** `mortgage-short`: an instalment of a house loan came up short; the house stands for it. */
+/**
+ * `mortgage-short`: an instalment of a house loan came up short, the house stands for it; or the court
+ * has sold the house.
+ */
 const mortgageShortSource: InterruptSource = {
   type: 'mortgage-short',
   urgency: 'next-checkpoint',
   detect: ({ state, after, effects, at, manifest }) =>
     (effects.worldEvents ?? []).flatMap((event) => {
+      if (event.type === 'DefaultedLoanRecovered') {
+        const { loanId, borrowerAgentId, paidAmount } = event.payload;
+        const text = soldHouseText(state, manifest, effects, loanId, paidAmount);
+        return text === undefined
+          ? []
+          : [detected(borrowerAgentId, at, `${loanId}:sold`, text, [loanId])];
+      }
       if (event.type !== 'LoanInstallmentCollected' || event.payload.missedPayments === 0)
         return [];
       const { loanId, borrowerAgentId, missedPayments } = event.payload;

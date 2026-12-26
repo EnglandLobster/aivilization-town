@@ -3,7 +3,8 @@
  */
 import { refusal } from '@aivilization/sim-core';
 import { executePlainCaseFile } from '../../justiceCredit';
-import type { forecloseMortgage } from '../../mortgage/arrears';
+import type { CourtSale } from '../../mortgage/courtSale';
+import { courtSaleText } from '../../mortgage/courtSaleWords';
 import { readTime } from '../../units/humanUnits';
 import { aiErr, type AiToolResult, centsToYuan, dayLengthOfState, explained } from '../selfHeal';
 import { type AiNativeCallFn, type ToolInput, wrapResult } from './shared';
@@ -69,8 +70,6 @@ function courtRemedy(
   }
 }
 
-type House = ReturnType<typeof forecloseMortgage>['taken'];
-
 function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolResult {
   const caseId = input.args.case_id!;
   const now = input.state.world.clock.now;
@@ -104,15 +103,9 @@ function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
         `${enforcement.enterpriseCashSeizedCents > 0 ? `（含扣划企业现金 ${centsToYuan(enforcement.enterpriseCashSeizedCents)} 元）` : ''}` +
         `${enforcement.inventoryValueSeizedCents > 0 ? `（含查封抵债库存折价 ${centsToYuan(enforcement.inventoryValueSeizedCents)} 元）` : ''}` +
         `${enforcement.remainingJudgmentDebtCents > 0 ? `；尚余失信欠款 ${centsToYuan(enforcement.remainingJudgmentDebtCents)} 元已登记入征信失信账` : '；判决已全部履行完毕'}`;
-  const { houses = [], ...ruled } = (ruleRes.data ?? {}) as { readonly houses?: readonly House[] };
+  const { sale, ...ruled } = (ruleRes.data ?? {}) as { readonly sale?: CourtSale };
   const effects = [
-    ...houses.map(
-      (one) =>
-        `${one.propertyId} 收归镇里，作价 ${one.worthYuan} 元抵掉房贷 ${one.debtYuan} 元，镇里付给银行 ${one.bankPaidYuan} 元` +
-        (one.owedToOwnerYuan > 0
-          ? `；多出来的 ${one.owedToOwnerYuan} 元归原房主，由镇里分期付`
-          : ''),
-    ),
+    ...(sale === undefined ? [] : [courtSaleText(input.state, input.manifest, sale)]),
     ...(enforcementNote === undefined ? [] : [enforcementNote]),
   ];
   const enrichedData =

@@ -253,6 +253,10 @@ export const GEN2_CLAUSES: Gen2Terms = {
     // A ruling against the town it cannot pay at once: daily installments of at most half the
     // treasury, so the town keeps paying its posts (repository choice).
     townDebt: { version: 'town-debt-v1', installmentHours: 24, treasuryShareBps: 5_000 },
+    // 最高人民法院《关于人民法院网络司法拍卖若干问题的规定》（法释〔2016〕18 号）: the first sale opens
+    // at no less than 70% of what the house is worth (第十条), a second may ask up to 20% less (第二十六条).
+    // How long each lasts is the town's own clock, on which a loan is in default after four days.
+    courtSale: { version: 'court-sale-v1', roundHours: 72, shareBpsByRound: [7_000, 5_600] },
   },
   habits: {
     version: 'habit-v3',

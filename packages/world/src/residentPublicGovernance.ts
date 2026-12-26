@@ -63,6 +63,7 @@ import {
   type StandingPolicies,
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
+import { freeTreasuryCents } from './superiorAdvance';
 import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
@@ -99,7 +100,7 @@ const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 /**
  * public-offices-v3: what the world knows of the holder when an office pays (read only): the
  * enterprises they control, own any share of or work in, the common accounts of the collectives
- * they belong to, and the treasury the daily pay cap is a share of.
+ * they belong to, and what of the treasury the daily pay cap is a share of.
  */
 export function publicOfficeActContext(
   input: Pick<Context, 'projection' | 'memberCollectives'>,
@@ -121,7 +122,7 @@ export function publicOfficeActContext(
     )
     .map((e) => e.enterpriseId)
     .sort();
-  return { holderEnterprises, treasury: w.treasury ?? 0 };
+  return { holderEnterprises, treasury: freeTreasuryCents(w) };
 }
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(

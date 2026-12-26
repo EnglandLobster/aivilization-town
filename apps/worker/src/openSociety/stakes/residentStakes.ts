@@ -81,6 +81,7 @@ import {
   officeRefusal,
 } from '../gen2/townVoice';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
+import { purseLasts } from '../fiscal/publicPurse';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -595,10 +596,11 @@ export function residentStakes(
           });
     if (holds) {
       const n = townNumbers(state, homeOf);
+      const purseSays = purseLasts(state);
       const groups = openPetitionGroups(state, actorId, homeOf);
       duty.push({
         relation: 'town-duty',
-        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（能调的政策见 query_table(topic="gov")，再用 civic_governance 颁布、拨款或提案）`,
+        text: `全镇底数：镇财政 ${numberYuan(n.treasuryCents)} 元${purseSays === undefined ? '' : `（${purseSays}）`}；吃不上饭的 ${n.hungryHouseholds} 户；失业 ${n.unemployed} 人；欠费 ${n.arrearsHouseholds} 户；缺货 ${n.firmsOutOfStock} 家；待办反映 ${groups.length} 条（能调的政策见 query_table(topic="gov")，再用 civic_governance 颁布、拨款或提案）`,
       });
       const latestStats = state.townStats?.bulletins.at(-1);
       if (latestStats !== undefined) {

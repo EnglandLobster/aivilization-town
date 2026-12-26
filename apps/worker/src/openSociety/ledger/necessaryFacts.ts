@@ -81,7 +81,7 @@ function remedyLine(
     case 'judgment-obligation':
       return `${displayNameOf(state, manifest, remedy.debtorId)} 应向 ${displayNameOf(state, manifest, remedy.creditorId)} 支付 ${yuanText(remedy.amountCents)}`;
     case 'foreclose':
-      return '抵押的房子收来还贷';
+      return '抵押的房子由法院卖掉还贷';
     case 'discharge':
       return `解除义务 ${remedy.obligationId}`;
     case 'dismiss':

@@ -295,6 +295,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     ...Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
       order.side === 'buyer' &&
       order.status === 'ordered' &&
+      order.buyerWorksId === undefined &&
       (order.buyerId === actorId ||
         (order.buyerEnterpriseId !== undefined &&
           w.enterprises[order.buyerEnterpriseId] !== undefined &&

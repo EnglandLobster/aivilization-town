@@ -756,7 +756,7 @@ function judgeLine(
   // The bank asks for the house and nothing else: a payment is not what this case can be ruled to.
   const orders =
     bankLoansOf(c, TOWN_PARTY).length > 0
-      ? `判收房还贷，房子值多出来的钱退给房主：${rule}, remedies=[{kind:"foreclose"}])`
+      ? `判卖房还贷，还完剩下的钱归房主：${rule}, remedies=[{kind:"foreclose"}])`
       : `判${name(c.respondentId)}付钱：${rule}, remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
           state,
           c.filerId,

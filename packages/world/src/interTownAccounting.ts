@@ -48,12 +48,13 @@ export function interTownBuyerAccount(
 
 /**
  * Whose hands take it when goods or money back come: the firm that ordered, while it is open; the
- * person who ordered, while they are known here; nobody.
+ * person who ordered, while they are known here; nobody, as for the town's works.
  */
 export function interTownReceiver(
   projection: WorldProjection,
-  { buyerId, buyerEnterpriseId }: InterTownOrder,
+  { buyerId, buyerEnterpriseId, buyerWorksId }: InterTownOrder,
 ): InterTownParty | undefined {
+  if (buyerWorksId !== undefined) return undefined;
   const firm =
     buyerEnterpriseId === undefined ? undefined : projection.enterprises[buyerEnterpriseId];
   if (firm !== undefined && isEnterpriseOperational(firm))
@@ -61,18 +62,20 @@ export function interTownReceiver(
   return projection.agents[buyerId] === undefined ? undefined : { kind: 'agent', id: buyerId };
 }
 
-/** Money that finds nobody goes where the money of the dead goes: to the town. */
+/** The town pays for its works; and money that finds nobody goes where the money of the dead goes. */
 const purseOf = (receiver: InterTownParty | undefined) =>
   receiver === undefined
-    ? economicAccount('treasury', 'town')
+    ? economicAccount('treasury', 'public-treasury')
     : economicAccount(receiver.kind, receiver.id);
 
 /** The buyer pays: the price goes with the order to the seller's town, the freight to the carrier. */
 export function interTownPurchase(order: InterTownOrder): readonly AccountingTransaction[] {
   const buyer = purseOf(
-    order.buyerEnterpriseId === undefined
-      ? { kind: 'agent', id: order.buyerId }
-      : { kind: 'enterprise', id: order.buyerEnterpriseId },
+    order.buyerWorksId !== undefined
+      ? undefined
+      : order.buyerEnterpriseId === undefined
+        ? { kind: 'agent', id: order.buyerId }
+        : { kind: 'enterprise', id: order.buyerEnterpriseId },
   );
   return transfers([
     {

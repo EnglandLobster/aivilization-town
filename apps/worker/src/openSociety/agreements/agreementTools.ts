@@ -7,6 +7,7 @@
  * ledger stays conserved and a refusal anywhere leaves nothing committed.
  */
 import { refusal } from '@aivilization/sim-core';
+import { bankLoansOf } from '@aivilization/agreements';
 import {
   answerCase,
   creditorActs,
@@ -91,7 +92,8 @@ import {
   waitingForText,
   performedLine,
 } from './agreementViews';
-import { forecloseMortgage } from '../mortgage/arrears';
+import { mortgageAtStake } from '../mortgage/arrears';
+import { courtSaleOfCase } from '../mortgage/courtSale';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import { bondsBetween } from './bonds';
 import {
@@ -217,7 +219,13 @@ function templateValues(
   return values;
 }
 
-function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[] {
+function remediesOf(
+  raw: unknown,
+  now: number,
+  dayLengthMs: number,
+  /** What the pledged house is worth now, where the case is about one. */
+  worthCents: () => number,
+): CaseRemedy[] {
   if (!Array.isArray(raw)) throw new ToolRefusal(refusal('remedies-required'));
   return raw.map((r, index): CaseRemedy => {
     const at = `remedy-${index + 1}`;
@@ -248,7 +256,7 @@ function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[
         };
       }
       case 'foreclose':
-        return { kind: 'foreclose' };
+        return { kind: 'foreclose', worthCents: worthCents() };
       case 'discharge':
         return { kind: 'discharge', obligationId: id('obligation') };
       case 'dismiss':
@@ -779,6 +787,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const heard = agreements.cases[ref];
       const bonds =
         heard === undefined ? [] : bondsBetween(state, heard.filerId, heard.respondentId);
+      const houseWorth = (): number => {
+        const [loanId] = heard === undefined ? [] : bankLoansOf(heard, TOWN_PARTY);
+        // Of no house at all: the ruling is refused for what it is.
+        if (loanId === undefined) return 1;
+        const stake = mortgageAtStake({ state, manifest, policies: ports.policies, loanId });
+        if (stake === undefined) throw new ToolRefusal(refusal('case:loan-is-paid'));
+        return stake.worthCents;
+      };
       const d = decided(
         ruleCase({
           state: agreements,
@@ -786,7 +802,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           caseId: ref,
           actorId,
           text: str(args, 'text'),
-          remedies: remediesOf(args.remedies, at, dayLengthMs),
+          remedies: remediesOf(args.remedies, at, dayLengthMs, houseWorth),
           at,
           // The town pays from its treasury, up to what an installment may take (town-debt-v1);
           // the rest becomes the town's judgment debt, paid in installments.
@@ -838,19 +854,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
               requestId: `${requestId}:${id}`,
             }).effects,
           );
-      const taken = d.foreclosed.map((loanId) => {
-        const foreclosed = forecloseMortgage({
-          state,
-          manifest,
-          policies: ports.policies,
-          loanId,
-          caseId: ref,
-          requestId: `${requestId}:${loanId}`,
-          before: effects,
-        });
-        effects = foreclosed.effects;
-        return foreclosed.taken;
-      });
+      const sale = courtSaleOfCase(applyOpenSocietyEffects(state, effects), manifest, ref);
       return {
         data: {
           ref,
@@ -859,7 +863,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             ? {}
             : { paid: transferLines(state, manifest, d.transfers, actorId) }),
           ...(d.fee === undefined ? {} : { fee: borneLine(state, manifest, d.fee, actorId) }),
-          ...(taken.length === 0 ? {} : { houses: taken }),
+          ...(sale === undefined ? {} : { sale }),
         },
         effects,
       };

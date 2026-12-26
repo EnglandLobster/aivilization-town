@@ -1562,8 +1562,6 @@ export function ruleCase(input: {
     readonly to?: string;
     readonly amountCents: number;
   }[];
-  /** The bank loans whose pledged house goes for them, for the caller to carry out. */
-  readonly foreclosed: readonly string[];
   /** The agreements that are over by this ruling: what they gave the use of goes back. */
   readonly ended: readonly string[];
   /** Those of `bonds` the filer is out of by this ruling, for the caller to carry out. */
@@ -1584,7 +1582,6 @@ export function ruleCase(input: {
   const canDischarge = dischargeable(input.state, c.subject);
   const events: AgreementEvent[] = [];
   const transfers: { from: string; to?: string; amountCents: number }[] = [];
-  const foreclosed: string[] = [];
   const over = endable(input.state, c.subject);
   const ended: string[] = [];
   const parted: string[] = [];
@@ -1647,7 +1644,8 @@ export function ruleCase(input: {
         return refuse(refusal('case:judgment-due'));
       judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
     } else if (remedy.kind === 'foreclose') {
-      foreclosed.push(...loans);
+      // Its sale is read from the ruling, and carried out when somebody buys.
+      if (!cents(remedy.worthCents)) return refuse(refusal('case:amount'));
     } else if (
       remedy.kind === 'discharge' &&
       over !== undefined &&
@@ -1734,7 +1732,6 @@ export function ruleCase(input: {
     ok: true,
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
-    foreclosed,
     ended,
     parted,
     ...(fee === undefined ? {} : { fee }),

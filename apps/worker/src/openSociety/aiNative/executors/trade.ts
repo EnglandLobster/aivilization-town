@@ -14,6 +14,7 @@ import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
+import { courtSales } from '../../mortgage/courtSale';
 import { parcelPhase } from '@aivilization/society';
 import {
   affairsElsewhereOf,
@@ -415,6 +416,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
 
   const special =
     ownMoneyOnly(input, item, asEnterpriseId) ??
+    buyAtCourtSale(input, item, maxPriceYuan) ??
     buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
   if (special !== undefined) return special;
 
@@ -759,6 +761,29 @@ function ownMoneyOnly(
         '自己付就去掉 as_enterprise_id；要店里出钱，和对方说好，用 transfer_pay(to_account="<对方>", amount_yuan=<元>, as_enterprise_id="<店>") 付。',
       )
     : undefined;
+}
+
+/** A house the court sells, by the ID it stands in the property table with. */
+function buyAtCourtSale(
+  input: ToolInput<'market_buy'>,
+  item: string,
+  maxPriceYuan: number | undefined,
+): AiToolResult | undefined {
+  const sale = courtSales(input.state, input.manifest).find(
+    ({ record }) => record.propertyId === item,
+  );
+  if (sale === undefined) return undefined;
+  if (maxPriceYuan !== undefined && sale.askCents > yuanToCents(maxPriceYuan)!)
+    return aiErr(
+      'price-above-cap',
+      `这房子现在卖 ${centsToYuan(sale.askCents)} 元，高于你的上限 ${maxPriceYuan} 元，没有买。`,
+      `接受现价就把 max_price_yuan 改成 ${centsToYuan(sale.askCents)}。`,
+    );
+  return input.hooks.onBuyAtCourtSale({
+    actorId: input.actorId,
+    caseId: sale.caseId,
+    requestId: input.requestId,
+  });
 }
 
 /**

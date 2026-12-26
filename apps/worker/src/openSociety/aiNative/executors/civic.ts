@@ -11,6 +11,7 @@ import {
 } from '@aivilization/governance';
 import { mayVote, parsePublicInfraTarget } from '@aivilization/world';
 import { freshId } from '../../mechanicalArguments';
+import { purseAfter, reliefTermsText } from '../../fiscal/publicPurse';
 import { policyChange } from '../publicPolicies';
 import {
   aiErr,
@@ -139,7 +140,7 @@ export function execCivicGovernance(
           action,
           text: args.text === undefined ? told : `${told}：${args.text}`,
         }),
-        `颁布：${told}，${wait ? `${formatTownTime(input.state.world.clock.now + wait, dayMs)} 起` : '现在就'}生效`,
+        `颁布：${told}${costOf(input, action)}，${wait ? `${formatTownTime(input.state.world.clock.now + wait, dayMs)} 起` : '现在就'}生效`,
       );
     }
     case 'public_spend':
@@ -185,6 +186,14 @@ export function execCivicGovernance(
       );
     }
   }
+}
+
+/** What a change of relief costs the town, said when it is made. */
+function costOf(input: ToolContext, action: PublicAction): string {
+  if (action.kind !== 'set-relief') return '';
+  const { axis, below, amount } = action.terms;
+  const terms = { axis, below, amount: yuanToCents(amount, { allowZero: true })! };
+  return `（${reliefTermsText(input.state, terms)}）`;
 }
 
 /** The office the resident holds that may issue this kind of action. */
@@ -328,7 +337,7 @@ function proposeBill(
   });
   return wrapResult(
     proposed.ok ? { ...proposed, data: { billId } } : proposed,
-    `议案已提交表决，${formatTownTime(closesAt, dayMs)} 截止；通过后自动生效`,
+    `议案已提交表决，${formatTownTime(closesAt, dayMs)} 截止；通过后自动生效${costOf(input, action)}`,
   );
 }
 
@@ -379,6 +388,6 @@ function publicSpend(input: ToolInput<'civic_governance'>, call: AiNativeCallFn)
       },
       text: purpose,
     }),
-    `从镇财政拨款 ${amountYuan} 元给 ${target}（${purpose}）`,
+    `从镇财政拨款 ${amountYuan} 元给 ${target}（${purpose}）；${purseAfter(input.state, { onceCents: yuanToCents(amountYuan)! })}`,
   );
 }

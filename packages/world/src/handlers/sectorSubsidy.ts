@@ -11,6 +11,7 @@ import {
   type SectorTaxSchedule,
 } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
+import { freeTreasuryCents } from '../superiorAdvance';
 import type { W2AEventOf } from '../w2aEvents';
 
 /** What a firm of the trade is paid for a period's sales, or why not; undefined: nothing is due. */
@@ -38,7 +39,7 @@ export function sectorSubsidyEvent(input: {
     occurredAt: at,
     sequence: input.nextSequence,
   };
-  const available = Math.max(0, input.projection.treasury ?? 0);
+  const available = freeTreasuryCents(input.projection);
   if (amount > available)
     return createEventEnvelope({
       ...envelope,

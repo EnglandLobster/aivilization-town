@@ -15,6 +15,7 @@ import {
 import type { AgreementLeg } from '@aivilization/agreements';
 import { refusal } from '@aivilization/sim-core';
 import {
+  freeTreasuryCents,
   builtLocationId,
   enterprisePartyId,
   handleConstructionStart,
@@ -288,7 +289,7 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
   if (payerId === TOWN_PARTY && context.agreementId === undefined) {
     // What the officer in charge may order with the town's money: no more than it has, and in
     // advance no more than may leave the treasury today.
-    const treasuryCents = Math.max(0, Math.floor(state.world.treasury ?? 0));
+    const treasuryCents = Math.floor(freeTreasuryCents(state.world));
     const today = publicMoneyToday(state.world);
     const advanceCents =
       today === undefined ? treasuryCents : Math.max(0, today.capCents - today.paidCents);

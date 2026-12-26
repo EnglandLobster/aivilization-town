@@ -267,8 +267,11 @@ export type CaseRemedy =
       readonly amountCents: number;
       readonly dueAt: number;
     }
-  /** The house pledged for the bank loan the case is about goes for what is owed on it. */
-  | { readonly kind: 'foreclose' }
+  /**
+   * The house pledged for the bank loan the case is about is put up for sale for what is owed on it;
+   * what it was worth that day is what its price is reckoned from.
+   */
+  | { readonly kind: 'foreclose'; readonly worthCents: number }
   /**
    * Releases an open or defaulted obligation of the case's subject; named by its agreement, ends
    * that as a whole; named by what else binds the two (their marriage, a firm both hold), lets the

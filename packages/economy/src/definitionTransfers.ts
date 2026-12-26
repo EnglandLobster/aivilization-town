@@ -22,6 +22,14 @@ export type TransferCadence = (typeof TRANSFER_CADENCES)[number];
 /** v1 schedules keep their original cadences; daily is additive in definition-transfers-v2. */
 const V1_TRANSFER_CADENCES = ['monthly', 'quarterly', 'annual'] as const;
 
+export type SuperiorAdvanceTerms = {
+  readonly version: 'superior-advance-v1';
+  /** Owed at most: so many days' grants. */
+  readonly mostGrantDays: number;
+  /** Of each day's grant, how much is held back until it is paid. */
+  readonly heldBackBps: number;
+};
+
 /** One rule. Amounts are non-negative magnitudes paid in the town's currency. */
 export type DefinitionTransferRule = {
   readonly ruleId: string;
@@ -33,6 +41,8 @@ export type DefinitionTransferRule = {
   readonly perOffice?: number;
   /** Whole amount when neither per-capita nor per-office applies. */
   readonly fixedAmount?: number;
+  /** What a grant may be drawn on ahead of its days, when the treasury is empty. */
+  readonly advance?: SuperiorAdvanceTerms;
   /** A resident household id for a remittance; absent for a grant. */
   readonly householdId?: string;
   /**
@@ -93,6 +103,15 @@ export function assertDefinitionTransferRule(rule: DefinitionTransferRule): void
     throw new Error('invalid-definition-transfer:recipient');
   if (rule.kind === 'superior-grant' && rule.recipientResidentId !== undefined)
     throw new Error('invalid-definition-transfer:grant-recipient');
+  const { advance } = rule;
+  if (
+    advance !== undefined &&
+    (rule.kind !== 'superior-grant' ||
+      advance.version !== 'superior-advance-v1' ||
+      !(advance.mostGrantDays > 0) ||
+      !(advance.heldBackBps > 0 && advance.heldBackBps <= 10_000))
+  )
+    throw new Error('invalid-definition-transfer:advance');
 }
 
 /** Throws `invalid-definition-transfers:<detail>`. */

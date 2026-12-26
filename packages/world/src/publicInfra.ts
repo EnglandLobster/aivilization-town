@@ -151,7 +151,12 @@ export type PublicInfraSpendEntry = {
 export type PublicInfraWorks = Pick<
   PublicInfraOrderedPayload,
   'targetId' | 'nextTier' | 'deltaCapacity' | 'nextAddedCapacity' | 'unitLabel' | 'actorId' | 'at'
->;
+> & {
+  /** When the last of what was ordered in another town is to be at the edge of this one. */
+  readonly nextDoorAt?: number;
+  /** What a counter in another town could not serve after all: paid back, to be bought again. */
+  readonly short?: Readonly<Record<string, number>>;
+};
 
 export type PublicInfraState = {
   readonly version: typeof PUBLIC_INFRA_VERSION;
@@ -206,6 +211,10 @@ export type PublicInfraOrderedPayload = {
   readonly localSpendCents: number;
   readonly importSpendCents: number;
   readonly totalSpendCents: number;
+  /** Bought in other towns: each order beside this fact moves its own money. */
+  readonly nextDoor?: { readonly cents: number; readonly arrivesAt: number };
+  /** Bought again for works that go on, in place of what another town could not serve. */
+  readonly again?: true;
   /** Shops the spender has a part in, against what the goods cost elsewhere. */
   readonly insiders?: readonly InsiderCompared[];
   readonly transactions: readonly AccountingTransaction[];
@@ -283,7 +292,7 @@ export function buildPublicInfraTransactions(input: {
       createMoneyTransfer({
         transactionId: `${input.transactionPrefix}:local:${i}`,
         reason: 'public-infra-local-procurement',
-        from: economicAccount('treasury', 'town'),
+        from: economicAccount('treasury', 'public-treasury'),
         to: economicAccount(lp.sellerAccount.kind, lp.sellerAccount.id),
         amount: lp.totalCents,
       }),
@@ -295,7 +304,7 @@ export function buildPublicInfraTransactions(input: {
       createMoneyTransfer({
         transactionId: `${input.transactionPrefix}:import:${i}`,
         reason: 'external-trade-import',
-        from: economicAccount('treasury', 'town'),
+        from: economicAccount('treasury', 'public-treasury'),
         to: economicAccount('external', 'port'),
         amount: ip.totalCents,
       }),
@@ -315,7 +324,8 @@ export function applyPublicInfraEvent(
   if (event.type === 'PublicInfraUpgraded') return withWorksDone(projection, event.payload);
   if (event.type !== 'PublicInfraOrdered') return undefined;
   const p = event.payload;
-  if (readPublicInfraState(projection)?.works?.[p.targetId] !== undefined)
+  const underWay = readPublicInfraState(projection)?.works?.[p.targetId];
+  if ((underWay !== undefined) !== (p.again === true))
     throw new Error('public-infra-works-under-way');
   const spec = PUBLIC_INFRA_SPECS[p.targetId];
   if (spec === undefined) throw new Error(`public-infra-unknown-target:${String(p.targetId)}`);
@@ -439,7 +449,8 @@ export function applyPublicInfraEvent(
     targetId: p.targetId,
     tier: prevTarget?.tier ?? 0,
     addedCapacity: prevTarget?.addedCapacity ?? 0,
-    totalInvestedCents: (prevTarget?.totalInvestedCents ?? 0) + p.totalSpendCents,
+    totalInvestedCents:
+      (prevTarget?.totalInvestedCents ?? 0) + p.totalSpendCents + (p.nextDoor?.cents ?? 0),
     localSpendCents: (prevTarget?.localSpendCents ?? 0) + p.localSpendCents,
     importSpendCents: (prevTarget?.importSpendCents ?? 0) + p.importSpendCents,
     lastUpgradedAt: p.at,
@@ -447,7 +458,7 @@ export function applyPublicInfraEvent(
   };
   const recentSpends = [
     ...(prevState?.recentSpends ?? []).filter((e) => e.at > p.at - MAX_RECENT_SPEND_AGE_MS),
-    { targetId: p.targetId, at: p.at, amountCents: p.totalSpendCents },
+    { targetId: p.targetId, at: p.at, amountCents: p.totalSpendCents + (p.nextDoor?.cents ?? 0) },
   ];
   return writePublicInfraState(next, {
     version: PUBLIC_INFRA_VERSION,
@@ -465,6 +476,7 @@ export function applyPublicInfraEvent(
         unitLabel: p.unitLabel,
         actorId: p.actorId,
         at: p.at,
+        ...(p.nextDoor === undefined ? {} : { nextDoorAt: p.nextDoor.arrivesAt }),
       },
     },
     recentSpends,
@@ -473,9 +485,26 @@ export function applyPublicInfraEvent(
 }
 
 /** Where the works on a target are, as far as it is one place; the materials for a road go to it. */
-function worksPlace(w: WorldProjection, targetId: PublicInfraTargetId): string | undefined {
+export function worksPlace(w: WorldProjection, targetId: string): string | undefined {
   if (targetId === 'clinic') return trafficOf(w)?.terms.clinic;
   return w.enterprises[targetId]?.placeId;
+}
+
+/** What another town could not serve is paid back, and the works still need it. */
+export function withWorksShort(
+  w: WorldProjection,
+  targetId: string,
+  commodity: string,
+  quantity: number,
+): WorldProjection {
+  const state = readPublicInfraState(w);
+  const works = state?.works?.[targetId as PublicInfraTargetId];
+  if (state === undefined || works === undefined) throw new Error('public-infra-no-works');
+  const short = { ...works.short, [commodity]: (works.short?.[commodity] ?? 0) + quantity };
+  return writePublicInfraState(w, {
+    ...state,
+    works: { ...state.works, [targetId]: { ...works, short } },
+  });
 }
 
 /** The capacity is there from now on. */

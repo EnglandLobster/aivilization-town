@@ -16,6 +16,7 @@ import {
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { freeTreasuryCents } from './superiorAdvance';
 
 /** One boundary's relief: who qualified and each whole treasury-to-resident transfer it made. */
 export type PublicReliefSettledPayload = {
@@ -84,7 +85,7 @@ export function nextPublicReliefBoundary(w: WorldProjection): number | undefined
 function facts(w: WorldProjection) {
   return {
     bodies: Object.fromEntries(Object.entries(w.agents).map(([id, a]) => [id, a.physiology])),
-    treasury: w.treasury ?? 0,
+    treasury: freeTreasuryCents(w),
   };
 }
 function reliefTransactions(eventId: string, s: PublicReliefSettlement): AccountingTransaction[] {

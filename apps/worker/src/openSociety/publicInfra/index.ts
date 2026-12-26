@@ -7,6 +7,7 @@ export {
   insidersText,
   planPublicInfraUpgrade,
   publicMoneyToday,
+  worksBoughtAgain,
   type InfrastructureProjectView,
   type PublicInfraPlanResult,
 } from './publicInfra';

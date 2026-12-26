@@ -6,6 +6,7 @@ import { applyWorldEvent, type WorldProjection } from '../projection';
 import { readPublicInfraState } from '../publicInfra';
 import { resumedWorkEvents } from '../residentLabor';
 import { trafficOf } from '../traffic';
+import { worksWaitNextDoor } from './interTownTrade';
 
 type Input = Omit<Parameters<typeof resumedWorkEvents>[0], 'at'>;
 
@@ -49,7 +50,11 @@ export function freightArrivedEvents(input: Input): readonly WorldEvent[] {
     Object.values(freightOf(next)).flatMap((one) => (one.for.kind === 'works' ? one.for.id : [])),
   );
   for (const works of Object.values(readPublicInfraState(next)?.works ?? {}))
-    if (!waiting.has(works.targetId))
+    if (
+      !waiting.has(works.targetId) &&
+      works.short === undefined &&
+      !worksWaitNextDoor(next, works.targetId)
+    )
       emit(
         createEventEnvelope({
           ...base,

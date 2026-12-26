@@ -230,7 +230,7 @@ describe('the outside', () => {
           transaction: createMoneyTransfer({
             transactionId: 'tx-works',
             reason: 'external-trade-import',
-            from: economicAccount('treasury', 'town'),
+            from: economicAccount('treasury', 'public-treasury'),
             to: economicAccount('external', 'port'),
             amount: 400_000,
           }),

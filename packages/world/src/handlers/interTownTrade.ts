@@ -343,16 +343,21 @@ export function handleOrderNextDoorCommand(
     readonly counterId: string;
     readonly quantity: number;
     readonly asEnterpriseId?: string;
+    /** For the town's works, by an officer who may order them: the treasury pays. */
+    readonly forWorksId?: string;
   },
 ): W3HandlerResult {
-  const { projection, command, counterId, quantity, asEnterpriseId } = input;
+  const { projection, command, counterId, quantity, asEnterpriseId, forWorksId } = input;
   const state = readInterTownTradeState(projection);
   if (state === undefined) return rejected(refusal('trade:route-unknown'));
   if (!isName(counterId) || !isWhole(quantity)) return rejected('trade:payload');
   const [found] = countersNextDoor(input, { id: counterId });
   if (found === undefined) return rejected(refusal('trade:counter-empty'));
   if (quantity > found.left) return rejected(refusal('trade:counter-short', { left: found.left }));
-  const buyer = interTownBuyerAccount(projection, command.actorId, asEnterpriseId);
+  const buyer =
+    forWorksId === undefined
+      ? interTownBuyerAccount(projection, command.actorId, asEnterpriseId)
+      : { balance: projection.treasury ?? 0 };
   if (buyer === undefined) return rejected(refusal('trade:not-authorized'));
   const { goodsCents, freightCents, totalCents, arrivesAt } = found.quote(quantity);
   if (buyer.balance < totalCents)
@@ -371,6 +376,7 @@ export function handleOrderNextDoorCommand(
     buyerTown: federation.townId,
     buyerId: command.actorId,
     ...(asEnterpriseId === undefined ? {} : { buyerEnterpriseId: asEnterpriseId }),
+    ...(forWorksId === undefined ? {} : { buyerWorksId: forWorksId }),
     commodity: counter.commodity,
     quantity,
     unitPriceCents: counter.unitPriceCents,
@@ -571,6 +577,12 @@ function serveOrder(
     at,
   });
 }
+
+/** Whether works of the town's still wait for something ordered in another town. */
+export const worksWaitNextDoor = (projection: WorldProjection, worksId: string): boolean =>
+  Object.values(readInterTownTradeState(projection)?.orders ?? {}).some(
+    (one) => one.side === 'buyer' && one.status === 'ordered' && one.buyerWorksId === worksId,
+  );
 
 /** What a firm has bought and still waits for, by good: ordered in other towns, or on the way here. */
 export function comingTo(

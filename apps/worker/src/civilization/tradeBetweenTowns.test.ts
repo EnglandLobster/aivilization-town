@@ -2,7 +2,7 @@
  * What passes between two real towns: an order's money, goods and road time, posts, a made good. Every
  * town's own books must close at the end, each cent under its name.
  */
-import { comingTo, firmBookOf } from '@aivilization/world';
+import { comingTo, firmBookOf, publicInfraTierOf, readPublicInfraState } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
 import { resultsToTell } from '../openSociety/toldResults';
 import {
@@ -114,6 +114,58 @@ describe('an order at a counter in another town', () => {
     await county.until(48);
     expect(orders().map((one) => one.quantity)).toEqual([BRICKS]);
     expect(stock()).toBe(HAS + BRICKS);
+    expect(audits(county)).toEqual([]);
+  });
+});
+
+describe("a town's own works", () => {
+  const starts = (county: County) => {
+    const { world } = county.town(BUYER).state;
+    const mayorId = world.publicGovernance!.authority.offices!.seats['mayor']!.holder!.residentId;
+    const spent = county.call(BUYER, mayorId, 'civic_governance', {
+      action: 'public_spend',
+      to_account: 'infra:clinic',
+      amount_yuan: 4_400,
+    });
+    expect(spent, JSON.stringify(spent)).toMatchObject({ ok: true });
+    return world.treasury! - county.town(BUYER).state.world.treasury!;
+  };
+  const isBuilt = (county: County) =>
+    publicInfraTierOf(county.town(BUYER).state.world, 'clinic') === 1;
+  const forWorks = (county: County) =>
+    ordersOf(county, BUYER).filter((one) => one.buyerWorksId === 'clinic');
+
+  test('buy next door what lands cheaper than at the port, and are done when it is there', async () => {
+    const { county } = await bricksOnTheCounter();
+    const paid = starts(county);
+    const bricks = forWorks(county).find((one) => one.commodity === '砖')!;
+    expect(bricks).toMatchObject({ quantity: 2, status: 'ordered', unitPriceCents: 1_000 });
+    expect(paid).toBeGreaterThan(bricks.goodsCents + bricks.freightCents);
+    expect(isBuilt(county)).toBe(false);
+    await county.until(36);
+    expect(forWorks(county).every((one) => one.status === 'arrived')).toBe(true);
+    expect(isBuilt(county)).toBe(true);
+    expect(audits(county)).toEqual([]);
+  });
+
+  test('what is not to be had there after all is paid back and bought another way', async () => {
+    const { county } = await bricksOnTheCounter();
+    starts(county);
+    // The price goes up before the order gets there.
+    const dearer = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'set_shop_policy', {
+      firm_id: 'brickworks',
+      skus: [{ commodity: '砖', retail_price_yuan: 900, target_shelf: 4 }],
+    });
+    expect(dearer).toMatchObject({ ok: true });
+    await county.until(16);
+    expect(forWorks(county).find((one) => one.commodity === '砖')).toMatchObject({
+      status: 'refunded',
+    });
+    expect(isBuilt(county)).toBe(false);
+    await county.until(44);
+    const { world } = county.town(BUYER).state;
+    expect(isBuilt(county)).toBe(true);
+    expect(readPublicInfraState(world)!.works).toEqual({});
     expect(audits(county)).toEqual([]);
   });
 });

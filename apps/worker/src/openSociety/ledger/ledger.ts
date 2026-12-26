@@ -233,6 +233,7 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/upkeep/u, '住处的维护费'],
   [/^sector-subsidy$/u, '行业补贴'],
   [/^definition-transfer-superior-grant$/u, '上级拨款'],
+  [/^superior-advance/u, '上级垫的钱'],
   [/tax/u, '税'],
 ];
 

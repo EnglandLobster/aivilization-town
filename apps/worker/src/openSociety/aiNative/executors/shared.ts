@@ -183,6 +183,12 @@ export type AiNativeHooks = {
     readonly cardId: string;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Buys the house the court sells over a case, at what it is asked for now. */
+  readonly onBuyAtCourtSale: (input: {
+    readonly actorId: string;
+    readonly caseId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Batch B1: tax-funded public infrastructure expansion (`civic_governance`, public_spend `infra:<id>`). */
   readonly onPublicInfraUpgrade: (input: {
     readonly actorId: string;

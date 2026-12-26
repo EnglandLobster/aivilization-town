@@ -36,6 +36,8 @@ import {
 import { townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { courtSales } from '../../mortgage/courtSale';
+import { buyCall, courtSaleText } from '../../mortgage/courtSaleWords';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
 import { homeRef, ordinaryHomeCall, ordinaryHomes } from '../../housing/ordinaryHomes';
 import { goingRents, homesWithRoom, type HomeWithRoom } from '../../newcomers/townOpenings';
@@ -476,6 +478,11 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     actorId,
   });
 
+  const soldByCourt = courtSales(state, input.manifest).map((sale) => ({
+    propertyId: sale.record.propertyId,
+    terms: courtSaleText(state, input.manifest, sale),
+    toBuy: buyCall(sale),
+  }));
   return {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
@@ -531,6 +538,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     openConstructions,
     ...(args.scope === 'mine' ? {} : { shopsToLet: shopsToLet(input) }),
     recentSales,
+    ...(soldByCourt.length === 0 ? {} : { soldByCourt }),
   };
 }
 

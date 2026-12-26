@@ -67,6 +67,7 @@ function heldHereBlocker(input: {
       order.side === 'buyer' &&
       order.buyerId === id &&
       order.buyerEnterpriseId === undefined &&
+      order.buyerWorksId === undefined &&
       order.status === 'ordered',
   );
   const goods = underWay?.commodity ?? freightFor(w, { kind: 'agent', id })[0]?.goods;

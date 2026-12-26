@@ -17,7 +17,7 @@ import {
   holdsPayOffice,
   publicMoneyToday,
 } from '../../publicInfra';
-import { publicMoneyWhy } from '../../fiscal/publicMoneyWhy';
+import { publicPurseText, reliefNow } from '../../fiscal/publicPurse';
 import { ordinaryPeople } from '../../settlement';
 import { publicPolicies } from '../publicPolicies';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
@@ -156,6 +156,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           axis: w.publicRelief.current.terms.axis,
           below: w.publicRelief.current.terms.below,
           amountYuan: centsToYuan(w.publicRelief.current.terms.amount),
+          costPerDayYuan: centsToYuan(reliefNow(state, w.publicRelief.current.terms).perDayCents),
           paidCount: w.publicRelief.paid,
           lapsedCount: w.publicRelief.lapsed,
         };
@@ -176,12 +177,24 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     }));
   // The rule counts lunar days; whoever reads it lives by the town's.
   const calendar = queryCalendar(input);
+  const reliefTerms = w.publicRelief?.current.terms;
+  const whoWouldGet =
+    reliefTerms === undefined
+      ? ''
+      : [30, 50, 70, 100]
+          .map(
+            (below) =>
+              `填 ${below} 有 ${reliefNow(state, { ...reliefTerms, below }).people} 人能领`,
+          )
+          .join('，');
   const policies = publicPolicies(input).map(({ key, name, value, unit, allowed, changedBy }) => ({
     policyKey: key,
     name:
       key === 'market.days' && calendar.nextMarketDays !== undefined
         ? `${name}，不是镇上第几天；今天${calendar.isMarketDay ? '是' : '不是'}集日，下几次：${calendar.nextMarketDays}`
-        : name,
+        : key === 'relief.below'
+          ? `${name}（照现在大家的身体，${whoWouldGet}）`
+          : name,
     value,
     unit,
     allowed,
@@ -191,12 +204,12 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   // Whoever governs decides where they may build and which way the roads go.
   const ordinary = ordinaryPeople(w);
   const streets = streetsOfLate(w);
-  const moneyWhy = publicMoneyWhy(state);
+  const purseText = publicPurseText(state);
   return {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
     treasuryBalanceYuan: centsToYuan(treasuryCents),
-    ...(moneyWhy === undefined ? {} : { publicMoney: moneyWhy }),
+    ...(purseText === undefined ? {} : { publicMoney: purseText }),
     ...(ordinary === undefined ? {} : { ordinaryPeople: ordinary }),
     ...(streets === undefined ? {} : { streets }),
     ...(publicSpend === undefined ? {} : { publicSpend }),

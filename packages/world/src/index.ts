@@ -83,6 +83,7 @@ export * from './residentEmploymentDeparture';
 export * from './publicPayment';
 export * from './publicOffices';
 export * from './publicRelief';
+export * from './superiorAdvance';
 export * from './publicServices';
 export * from './residentLogistics';
 export * from './agreementSettlement';

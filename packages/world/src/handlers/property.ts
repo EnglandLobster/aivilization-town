@@ -70,7 +70,7 @@ export function propertyPartyBalance(
   return projection.enterprises[partyId]?.balance ?? projection.agents[partyId]?.balance;
 }
 
-export const TREASURY_ACCOUNT: EconomicAccount = economicAccount('treasury', 'town');
+export const TREASURY_ACCOUNT: EconomicAccount = economicAccount('treasury', 'public-treasury');
 
 /**
  * One balanced transaction from signed entries. Zero entries are dropped and entries on the same

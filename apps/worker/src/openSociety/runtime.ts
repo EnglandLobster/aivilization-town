@@ -212,7 +212,10 @@ import {
 } from '@aivilization/world';
 import { aiErr, aiOk, type AiToolResult, centsToYuan, explained, residentNameOf } from './aiNative';
 import { soloSpendingProblem } from './enterprise/soloLimit';
-import { insidersText, planPublicInfraUpgrade } from './publicInfra';
+import { insidersText, planPublicInfraUpgrade, worksBoughtAgain } from './publicInfra';
+import { superiorAdvanceEffects } from './fiscal/superiorAdvance';
+import { purseAfter, purseLasts } from './fiscal/publicPurse';
+import { courtSaleEffects, courtSaleOfCase } from './mortgage/courtSale';
 import {
   planBookCustomVenue,
   planBuyBundle,
@@ -257,6 +260,7 @@ import {
   type LaidRoad,
 } from '@aivilization/world';
 import { BUILDERS_PARTY } from '@aivilization/world';
+import { propertyName } from './housing/homeNames';
 import { homeToLet } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
@@ -1243,6 +1247,23 @@ export class OpenSocietyRuntime {
         );
         return enforced.report;
       },
+      onBuyAtCourtSale: ({ actorId, caseId, requestId }) => {
+        const { state, manifest } = this;
+        const sale = courtSaleOfCase(state, manifest, caseId);
+        if (sale === undefined) return explained(refusal('case:loan-is-paid'), this.dayLengthMs());
+        const effects = courtSaleEffects({
+          state,
+          manifest,
+          policies: this.policies(),
+          sale,
+          buyerId: actorId,
+          requestId,
+        });
+        this.systemCommit(actorId, requestId, 'property.court_sale', effects, { caseId });
+        return aiOk({ propertyId: sale.record.propertyId }, [
+          `向法院买下 ${propertyName(state.world, manifest.townDefinition, sale.record.propertyId)}，付了 ${centsToYuan(sale.askCents)} 元，产权归你`,
+        ]);
+      },
       onPublicInfraUpgrade: ({ actorId, target, maxBudgetCents, note, requestId }) => {
         const state = this.state;
         const handled = planPublicInfraUpgrade({
@@ -1267,13 +1288,14 @@ export class OpenSocietyRuntime {
           actorId,
           requestId,
           'gov.public_infra_upgrade',
-          { worldEvents: [handled.event] },
+          { worldEvents: [...handled.events] },
           {
             targetId: handled.targetId,
             nextTier: handled.nextTier,
             deltaCapacity: handled.deltaCapacity,
             nextAddedCapacity: handled.nextAddedCapacity,
             localSpendCents: handled.localSpendCents,
+            nextDoorSpendCents: handled.nextDoorSpendCents,
             importSpendCents: handled.importSpendCents,
             totalSpendCents: handled.totalSpendCents,
             materials: handled.materials,
@@ -1288,13 +1310,14 @@ export class OpenSocietyRuntime {
             addedCapacity: handled.nextAddedCapacity,
             unitLabel: handled.unitLabel,
             localSpendYuan: centsToYuan(handled.localSpendCents),
+            nextDoorSpendYuan: centsToYuan(handled.nextDoorSpendCents),
             importSpendYuan: centsToYuan(handled.importSpendCents),
             totalSpendYuan: centsToYuan(handled.totalSpendCents),
             remainingDailyCapYuan: centsToYuan(handled.remainingDailyCapCents),
             materials: handled.materials,
           },
           [
-            `「${handled.label}」第 ${handled.nextTier} 档扩容已付款开工，材料在路上，约 ${formatTownTime(handled.expectedAt, this.dayLengthMs())} 到齐，到齐即完工（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）`,
+            `「${handled.label}」第 ${handled.nextTier} 档扩容已付款开工，材料在路上，约 ${formatTownTime(handled.expectedAt, this.dayLengthMs())} 到齐，到齐即完工（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，邻镇采购连运费 ${centsToYuan(handled.nextDoorSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）。${purseAfter(state, { onceCents: handled.totalSpendCents })}`,
             ...(handled.insiders.length === 0 ? [] : [insidersText(state.world, handled.insiders)]),
           ],
         );
@@ -2531,6 +2554,7 @@ export class OpenSocietyRuntime {
     this.settleFreight();
     this.settleOnlineSales();
     this.settleMortgages();
+    this.settleSuperiorAdvance();
     this.settleAgreements();
     this.settleServices();
     this.settleTerms();
@@ -2858,6 +2882,7 @@ export class OpenSocietyRuntime {
     this.settleSettlement();
     this.settleOnlineSales();
     this.settleMortgages();
+    this.settleSuperiorAdvance();
     this.settleAgreements();
     this.settleServices();
     this.settleTerms();
@@ -3641,6 +3666,7 @@ export class OpenSocietyRuntime {
     const dueAt = stats.periodStartAt + stats.periodDays * this.dayLengthMs();
     if (this.state.world.clock.now < dueAt) return;
     const now = this.state.world.clock.now;
+    const lasts = purseLasts(this.state);
     const bulletin = buildTownStatsBulletin({
       state: this.state,
       manifest: this.manifest,
@@ -3660,7 +3686,7 @@ export class OpenSocietyRuntime {
                 spaceId: 'app-community',
                 path: `town-stats-p${bulletin.period}.md`,
                 title: `第 ${bulletin.period} 期镇统计公报（第 ${bulletin.fromDay}–${bulletin.toDay} 天）`,
-                content: formatTownStatsNotice(bulletin),
+                content: `${formatTownStatsNotice(bulletin)}${lasts === undefined ? '' : `\n- 镇库：${lasts}`}`,
                 tags: ['统计公报', '告示'],
               },
               policy: this.manifest.informationPolicy,
@@ -4004,6 +4030,7 @@ export class OpenSocietyRuntime {
   }
   /** Lorries that are there now are unloaded: goods into stock and on the shelf, and work goes on. */
   private settleFreight(): void {
+    this.settleWorksShort();
     const { world, worldSequence, revision } = this.state;
     const requestId = `freight-${world.clock.now}-${revision}`;
     const nextSequence = worldSequence + 1;
@@ -4063,11 +4090,40 @@ export class OpenSocietyRuntime {
       | undefined;
     return calendar?.dayLengthMs ?? 86_400_000;
   }
+  /** The town's works buy again what another town could not serve. */
+  private settleWorksShort(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `works-again-${now}-${this.state.revision}`;
+    const { state, manifest } = this;
+    const events = worksBoughtAgain({ state, manifest, requestId });
+    if (events === undefined) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.public-works',
+      { worldEvents: [...events] },
+      { at: now },
+    );
+  }
+  /** An empty treasury is lent what must be paid every day, and pays it back out of its grants. */
+  private settleSuperiorAdvance(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `superior-advance-${now}-${this.state.revision}`;
+    const { state, manifest } = this;
+    const effects = superiorAdvanceEffects({ state, manifest, requestId });
+    if (effects === undefined) return;
+    this.systemCommit('system', requestId, 'system.superior-advance', effects, { at: now });
+  }
   /** What the bank does about house loans that are paid off, or are not being paid. */
   private settleMortgages(): void {
     const { now } = this.state.world.clock;
     const requestId = `mortgages-${now}-${this.state.revision}`;
-    const effects = settleMortgages({ state: this.state, manifest: this.manifest, requestId });
+    const effects = settleMortgages({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
     if (effects === undefined) return;
     this.systemCommit('system', requestId, 'system.mortgages', effects, { at: now });
   }

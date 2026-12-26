@@ -11,7 +11,11 @@ import {
   type AgreementEvent,
   type Obligation,
 } from '@aivilization/agreements';
-import { agreementSettlementEvent, type TownDefinition } from '@aivilization/world';
+import {
+  agreementSettlementEvent,
+  freeTreasuryCents,
+  type TownDefinition,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 export const TOWN = 'public';
@@ -19,7 +23,7 @@ const HOUR_MS = 3_600_000;
 
 /** What the treasury may pay toward the town's debts now. */
 export function townSpendable(state: OpenSocietyState, definition: TownDefinition): number {
-  const treasury = Math.max(0, Math.floor(state.world.treasury ?? 0));
+  const treasury = Math.floor(freeTreasuryCents(state.world));
   const terms = definition.gen2?.agreements?.townDebt;
   return terms === undefined ? treasury : Math.floor((treasury * terms.treasuryShareBps) / 10_000);
 }

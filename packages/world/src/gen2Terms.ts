@@ -272,6 +272,17 @@ export type AgreementTerms = {
     readonly installmentHours: number;
     readonly treasuryShareBps: number;
   };
+  /**
+   * `court-sale-v1`: a house the court has put up for sale over an unpaid loan of the town's bank is
+   * offered to anybody for so many hours at the first of these shares of what it was worth when it was
+   * ruled, then for as long at the next; after the last somebody from outside the town takes it at
+   * that price.
+   */
+  readonly courtSale?: {
+    readonly version: 'court-sale-v1';
+    readonly roundHours: number;
+    readonly shareBpsByRound: readonly number[];
+  };
 };
 
 /**
@@ -893,6 +904,14 @@ export function assertGen2Terms(terms: Gen2Terms): void {
         a.townDebt.treasuryShareBps > 10_000)
     )
       throw new Error('agreements:town-debt');
+    if (
+      a.courtSale !== undefined &&
+      (a.courtSale.version !== 'court-sale-v1' ||
+        !positiveInteger(a.courtSale.roundHours) ||
+        a.courtSale.shareBpsByRound.length === 0 ||
+        a.courtSale.shareBpsByRound.some((bps) => !positiveInteger(bps) || bps > 10_000))
+    )
+      throw new Error('agreements:court-sale');
     const ids = new Set<string>();
     for (const template of a.templates) {
       try {

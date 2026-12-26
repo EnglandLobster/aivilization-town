@@ -35,6 +35,7 @@ import { withGoodsFromElsewhere } from './industryProjection';
 import { soldToOutsiders } from './projectionReducers/residentCommerce';
 import type { InterTownParty } from './interTownAccounting';
 import { withFreight } from './freight';
+import { withWorksShort, worksPlace } from './publicInfra';
 import { soldAt, withLoad } from './traffic';
 
 const TYPES: ReadonlySet<string> = new Set(INTER_TOWN_TRADE_EVENT_TYPES);
@@ -246,17 +247,21 @@ export function applyInterTownTradeEvent(
         (flows) => ({ ...flows, arrived: addQty(flows.arrived, p.commodity, p.quantity) }),
       );
       // From the freight station it goes on through town like anything else.
-      const { buyerId, buyerEnterpriseId, orderedAt } = state.orders[p.orderId]!;
+      const { buyerId, buyerEnterpriseId, buyerWorksId, orderedAt } = state.orders[p.orderId]!;
+      const site = buyerWorksId === undefined ? undefined : worksPlace(projection, buyerWorksId);
       return writeInterTownTradeState(
         withFreight(projection, {
           id: p.orderId,
           goods: p.commodity,
           quantity: p.quantity,
           for:
-            buyerEnterpriseId === undefined
-              ? { kind: 'agent', id: buyerId }
-              : { kind: 'enterprise', id: buyerEnterpriseId, buyerId },
+            buyerWorksId !== undefined
+              ? { kind: 'works', id: buyerWorksId }
+              : buyerEnterpriseId === undefined
+                ? { kind: 'agent', id: buyerId }
+                : { kind: 'enterprise', id: buyerEnterpriseId, buyerId },
           from: p.stationId,
+          ...(site === undefined ? {} : { to: site }),
           orderedAt,
           readyAt: p.at,
         }),
@@ -266,12 +271,19 @@ export function applyInterTownTradeEvent(
     case 'InterTownOrderRefunded': {
       const p = raw as Payload<'InterTownOrderRefunded'>;
       const heard = received(state, p.envelopeId);
-      const { goodsCents } = heard.orders[p.orderId] ?? fail(`unknown-order:${p.orderId}`);
+      const { goodsCents, buyerWorksId, commodity, quantity } =
+        heard.orders[p.orderId] ?? fail(`unknown-order:${p.orderId}`);
       const next = withFlows(closed(heard, p.orderId, 'refunded'), p.fromTown, (flows) => ({
         ...flows,
         refundsCents: flows.refundsCents + goodsCents,
       }));
-      return writeInterTownTradeState(moveMoney(projection, p.transactions, type), next);
+      const refunded = moveMoney(projection, p.transactions, type);
+      return writeInterTownTradeState(
+        buyerWorksId === undefined
+          ? refunded
+          : withWorksShort(refunded, buyerWorksId, commodity, quantity),
+        next,
+      );
     }
   }
 }

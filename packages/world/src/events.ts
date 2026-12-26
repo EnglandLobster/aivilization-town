@@ -27,6 +27,7 @@ import type { PublicBankChanged } from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
+import type { SuperiorAdvanceSettledPayload } from './superiorAdvance';
 import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import type { ResidentLogisticsPayload } from './residentLogistics';
 import type { AgreementSettlementPayload } from './agreementSettlement';
@@ -1230,6 +1231,7 @@ export type WorldEventPayloadByType = {
   SettlementEventPayloadByType & {
     readonly TrafficHourBegan: TrafficHourBeganPayload;
     readonly LandPriced: LandPricedPayload;
+    readonly SuperiorAdvanceSettled: SuperiorAdvanceSettledPayload;
     readonly FreightArrived: FreightArrivedPayload;
   };
 

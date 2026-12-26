@@ -27,6 +27,8 @@ export type InterTownOrder = {
   readonly buyerTown: string;
   readonly buyerId: string;
   readonly buyerEnterpriseId?: string;
+  /** For the town's own works, out of its treasury; `buyerId` is who ordered them. */
+  readonly buyerWorksId?: string;
   readonly commodity: string;
   readonly quantity: number;
   /** The price on the counter when they ordered; the goods cost `quantity × unitPriceCents`. */

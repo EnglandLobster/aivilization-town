@@ -3416,7 +3416,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'house-loan-unpaid',
     domain: 'governance-court',
     description:
-      'Two borrow on their houses and stop paying: told each time, then sued; one pays up and keeps the house, the other loses it by a ruling and gets back what it was worth beyond the debt',
+      "Two borrow on their houses and stop paying: told each time, then sued; one pays up and keeps the house, the court sells the other's and what it brings beyond the debt is theirs",
     async run(ctx) {
       const { runtime } = ctx;
       const world = () => runtime.state.world;
@@ -3523,22 +3523,38 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         remedies: [{ kind: 'foreclose' }],
       });
       ctx.assertNoMoneyFromOutside(before, 'house-loan-unpaid');
-      if (!ruled.content.includes('收归镇里'))
-        throw new Error(`the judge is not told what became of the house: ${ruled.content}`);
-      const house = propertyRegistryOf(world()).records[pledged[1]!]!;
-      if (house.holderId !== 'public' || house.liens.length > 0)
-        throw new Error('the ruling did not move the title');
-      if (loansOf(loses).some((loan) => loan.status === 'active' || loan.status === 'defaulted'))
-        throw new Error('the house is gone and the loan still stands');
-      const owed = () =>
-        Object.values(runtime.state.agreements!.obligations).find(
-          (o) => o.source.id === suit.id && o.creditorId === loses,
+      if (!ruled.content.includes('由法院挂牌卖'))
+        throw new Error(`the judge is not told what becomes of the house: ${ruled.content}`);
+      const purse = world().treasury!;
+      const listed = (await ctx.mustOk(friend, 'query_table', { topic: 'property' })).content;
+      if (!listed.includes('sold_by_court') || !listed.includes(pledged[1]!))
+        throw new Error(
+          `the property table does not say how to buy the house: ${listed.slice(-1500)}`,
         );
-      if (owed()?.debtorId !== 'public')
-        throw new Error('what the house was worth beyond the debt is not owed to its owner');
       const had = ctx.balanceOf(loses);
-      ctx.advance(48 * HOUR_MS);
-      if (!(ctx.balanceOf(loses) > had)) throw new Error('the town pays nothing of it');
+      const debt = Math.ceil(loansOf(loses)[0]!.principal);
+      const bought = await ctx.call(friend, 'market_buy', { item_or_offer_id: pledged[1] });
+      // Who has not the money for it leaves it to somebody from outside.
+      if (!bought.ok) {
+        if (!bought.content.includes('元')) throw new Error(`no price told: ${bought.content}`);
+        for (let day = 0; day < 6; day += 1) ctx.advance(24 * HOUR_MS);
+      }
+      const house = propertyRegistryOf(world()).records[pledged[1]!]!;
+      if (house.holderId === loses || house.liens.length > 0)
+        throw new Error('the house was not sold');
+      if (loansOf(loses).some((loan) => loan.principal + loan.accruedInterest > 0))
+        throw new Error('the house is gone and the loan still stands');
+      if (
+        Object.values(runtime.state.agreements!.obligations).some(
+          (o) => o.source.id === suit.id && o.debtorId === 'public',
+        )
+      )
+        throw new Error('the town owes for a house that was sold');
+      const price = propertyRegistryOf(world()).lastPrice[pledged[1]!]!.price;
+      if (bought.ok && Math.abs(world().treasury! - purse) > 5_000)
+        throw new Error('the treasury paid for a house the court sold');
+      if (price > debt && !(ctx.balanceOf(loses) > had))
+        throw new Error('what the house brought beyond the debt did not reach its owner');
     },
   },
   {

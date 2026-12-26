@@ -42,7 +42,8 @@ export function crossingsIn(
   const { who, town } = names;
   const orders = new Map<string, Order>();
   const goods = ({ commodity, quantity }: Order) => `${commodity} ×${quantity}`;
-  const buyer = (one: Order) => who(one.buyerEnterpriseId ?? one.buyerId);
+  const buyer = (one: Order) =>
+    one.buyerWorksId === undefined ? who(one.buyerEnterpriseId ?? one.buyerId) : '镇上的工程';
   const moved = ({ actorId, fromTown, toTown, mode, returning, cashCents }: Journey) => ({
     who: who(actorId),
     how: returning ? '回家' : mode === 'settle' ? '搬家' : '出门',

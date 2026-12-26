@@ -13,7 +13,9 @@ import { portGateAt } from '@aivilization/economy';
 import {
   applyWorldEvent,
   buildPublicInfraTransactions,
+  freeTreasuryCents,
   freightFor,
+  handleOrderNextDoorCommand,
   effectiveClinicCapacity,
   parsePublicInfraTarget,
   planMarketProcurement,
@@ -27,6 +29,7 @@ import {
   readPublicInfraState,
   readStateOwnedState,
   type InsiderCompared,
+  type ProcurementAllocation,
   type PublicInfraImportPurchase,
   type PublicInfraLocalPurchase,
   type PublicInfraSpec,
@@ -60,6 +63,8 @@ export type InfrastructureProjectView = {
   readonly nextMaterials: Readonly<Record<string, number>>;
   readonly estimatedCostYuan: number | null;
   readonly estimatedLocalSpendYuan: number | null;
+  /** In the neighbour towns, freight and all. */
+  readonly estimatedNextDoorSpendYuan: number | null;
   readonly estimatedImportSpendYuan: number | null;
   /** Works on it are paid and wait for their materials. */
   readonly underWay?: string;
@@ -192,9 +197,24 @@ function estimateProcurement(
     insidersAtBest: true,
     maxTotalCents: Number.MAX_SAFE_INTEGER,
     ...(port === undefined ? {} : { port }),
+    ...worksCanWait(manifest, materials),
     at: state.world.clock.now,
   });
 }
+
+/** Works begin when all is there, so a lorry from a neighbour town is as good as any other. */
+const worksCanWait = (
+  manifest: OpenSocietyManifest,
+  materials: Readonly<Record<string, number>>,
+) => ({
+  definition: manifest.townDefinition,
+  stock: Object.fromEntries(Object.keys(materials).map((good) => [good, { has: 0, perHour: 0 }])),
+});
+
+const nextDoorOf = (allocations: readonly ProcurementAllocation[]) =>
+  allocations.flatMap((one) => (one.source === 'neighbour-town' ? [one] : []));
+const centsOf = (all: readonly { readonly totalCents: number }[]): number =>
+  all.reduce((sum, { totalCents }) => sum + totalCents, 0);
 
 /** Whether this resident holds the office that pays out of the treasury now. */
 export function holdsPayOffice(state: OpenSocietyState, actorId: string): boolean {
@@ -239,7 +259,7 @@ export function publicMoneyToday(
   if (offices === undefined || checks === undefined || office === undefined) return undefined;
   return {
     share: checks.maxDailyPayShare,
-    capCents: Math.floor(checks.maxDailyPayShare * Math.max(0, world.treasury ?? 0)),
+    capCents: Math.floor(checks.maxDailyPayShare * freeTreasuryCents(world)),
     paidCents:
       officePaidWithinDay(offices, office.id, world.clock.now) +
       publicInfraSpentWithinDay(world, world.clock.now, offices.policy.dayMs),
@@ -248,7 +268,11 @@ export function publicMoneyToday(
 
 /** When the last of what works on a target wait for is there. */
 const worksDoneAt = (w: WorldProjection, targetId: PublicInfraTargetId): number =>
-  freightFor(w, { kind: 'works', id: targetId }).at(-1)?.expectedAt ?? w.clock.now;
+  Math.max(
+    w.clock.now,
+    freightFor(w, { kind: 'works', id: targetId }).at(-1)?.expectedAt ?? 0,
+    readPublicInfraState(w)?.works?.[targetId]?.nextDoorAt ?? 0,
+  );
 
 /** Compact read-side catalog of public infrastructure projects for `query(gov)` & `query(utilities)`. */
 export function buildInfrastructureProjectsView(
@@ -289,7 +313,10 @@ export function buildInfrastructureProjectsView(
       nextMaterials: materials,
       estimatedCostYuan,
       estimatedLocalSpendYuan: quote.ok ? toYuan(quote.localSpendCents) : null,
-      estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
+      estimatedNextDoorSpendYuan: quote.ok ? toYuan(centsOf(nextDoorOf(quote.allocations))) : null,
+      estimatedImportSpendYuan: quote.ok
+        ? toYuan(quote.importSpendCents - centsOf(nextDoorOf(quote.allocations)))
+        : null,
       ...(under === undefined
         ? {}
         : {
@@ -313,7 +340,7 @@ export function buildInfrastructureProjectsView(
 export type PublicInfraPlanResult =
   | {
       readonly ok: true;
-      readonly event: WorldEvent;
+      readonly events: readonly WorldEvent[];
       /** When the last of the materials is there. */
       readonly expectedAt: number;
       readonly targetId: PublicInfraTargetId;
@@ -323,6 +350,7 @@ export type PublicInfraPlanResult =
       readonly nextAddedCapacity: number;
       readonly unitLabel: string;
       readonly localSpendCents: number;
+      readonly nextDoorSpendCents: number;
       readonly importSpendCents: number;
       readonly totalSpendCents: number;
       readonly insiders: readonly InsiderCompared[];
@@ -394,7 +422,7 @@ export function planPublicInfraUpgrade(input: {
   }
 
   // 3. Treasury balance & combined daily fiscal cap check.
-  const treasuryCents = w.treasury ?? 0;
+  const treasuryCents = freeTreasuryCents(w);
   const today = publicMoneyToday(w);
   const remainingCapCents = Math.max(
     0,
@@ -418,6 +446,7 @@ export function planPublicInfraUpgrade(input: {
     insidersAtBest: true,
     maxTotalCents: Math.max(0, budgetCap),
     ...(port === undefined ? {} : { port }),
+    ...worksCanWait(manifest, materials),
     at: now,
   });
 
@@ -463,6 +492,70 @@ export function planPublicInfraUpgrade(input: {
     };
   }
 
+  const nextTier = currentTier + 1;
+  const nextAddedCapacity = publicInfraAddedCapacityOf(w, targetId) + spec.deltaCapacity;
+  const bought = worksPurchaseEvents({
+    state,
+    manifest,
+    requestId,
+    nextSequence,
+    plan,
+    works: {
+      targetId,
+      nextTier,
+      deltaCapacity: spec.deltaCapacity,
+      nextAddedCapacity,
+      unitLabel: spec.unitLabel,
+      actorId,
+      at: now,
+    },
+    more: {
+      officeId: heldOffice.id,
+      materials,
+      ...(input.note === undefined ? {} : { note: input.note.slice(0, 500) }),
+    },
+  });
+  const nextDoorSpendCents = centsOf(nextDoorOf(plan.allocations));
+
+  return {
+    ok: true,
+    events: bought,
+    expectedAt: worksDoneAt(bought.reduce(applyWorldEvent, w), targetId),
+    targetId,
+    label: spec.label,
+    nextTier,
+    deltaCapacity: spec.deltaCapacity,
+    nextAddedCapacity,
+    unitLabel: spec.unitLabel,
+    localSpendCents: plan.localSpendCents,
+    nextDoorSpendCents,
+    importSpendCents: plan.importSpendCents - nextDoorSpendCents,
+    totalSpendCents: plan.totalSpendCents,
+    insiders: plan.insiders,
+    materials,
+    remainingDailyCapCents: Math.max(0, remainingCapCents - plan.totalSpendCents),
+  };
+}
+
+type WorksPurchase = Extract<ReturnType<typeof planMarketProcurement>, { readonly ok: true }>;
+
+/** What works take is bought: here and at the port in one fact, and an order for each counter next door. */
+function worksPurchaseEvents(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly plan: WorksPurchase;
+  readonly works: Pick<
+    PublicInfraOrderedPayload,
+    'targetId' | 'nextTier' | 'deltaCapacity' | 'nextAddedCapacity' | 'unitLabel' | 'actorId' | 'at'
+  >;
+  readonly more: Pick<PublicInfraOrderedPayload, 'officeId' | 'materials' | 'note' | 'again'>;
+}): readonly WorldEvent[] {
+  const { state, manifest, requestId, nextSequence, plan, works, more } = input;
+  const { targetId, actorId, at: now } = works;
+  const { simulationId, townDefinition: definition } = manifest;
+  const port = outsidePortOf(state, manifest);
   const localPurchases: PublicInfraLocalPurchase[] = [];
   const importPurchases: PublicInfraImportPurchase[] = [];
   for (const allocation of plan.allocations) {
@@ -493,53 +586,103 @@ export function planPublicInfraUpgrade(input: {
     localPurchases,
     importPurchases,
   });
-  const nextTier = currentTier + 1;
-  const nextAddedCapacity = publicInfraAddedCapacityOf(w, targetId) + spec.deltaCapacity;
+  const orders: WorldEvent[] = [];
+  let nextDoorCents = 0;
+  let arrivesAt = 0;
+  let world = state.world;
+  for (const [index, one] of nextDoorOf(plan.allocations).entries()) {
+    const ordered =
+      definition === undefined
+        ? undefined
+        : handleOrderNextDoorCommand({
+            command: {
+              id: `${requestId}:next-door:${index}`,
+              simulationId,
+              issuedAt: now,
+              actorId,
+              nextSequence: nextSequence + 1 + orders.length,
+            },
+            projection: world,
+            definition,
+            counterId: one.counterId,
+            quantity: one.quantity,
+            forWorksId: targetId,
+          });
+    // The plan was made of this very state: nothing can have come between.
+    if (ordered?.status !== 'accepted') throw new Error('public-infra-order-next-door-refused');
+    for (const event of ordered.events) {
+      orders.push(event);
+      world = applyWorldEvent(world, event);
+    }
+    nextDoorCents += one.totalCents;
+    arrivesAt = Math.max(arrivesAt, one.arrivesAt);
+  }
+  const importSpendCents = centsOf(importPurchases);
   const payload: PublicInfraOrderedPayload = {
     version: PUBLIC_INFRA_VERSION,
-    targetId,
-    nextTier,
-    deltaCapacity: spec.deltaCapacity,
-    nextAddedCapacity,
-    unitLabel: spec.unitLabel,
-    actorId,
-    officeId: heldOffice.id,
-    at: now,
-    materials,
+    ...works,
+    ...more,
     localPurchases,
     importPurchases,
     localSpendCents: plan.localSpendCents,
-    importSpendCents: plan.importSpendCents,
-    totalSpendCents: plan.totalSpendCents,
+    importSpendCents,
+    totalSpendCents: plan.localSpendCents + importSpendCents,
+    ...(orders.length === 0 ? {} : { nextDoor: { cents: nextDoorCents, arrivesAt } }),
     ...(plan.insiders.length === 0 ? {} : { insiders: plan.insiders }),
     transactions,
-    ...(input.note === undefined ? {} : { note: input.note.slice(0, 500) }),
   };
+  return [
+    createEventEnvelope({
+      id: `${requestId}:public-infra:${targetId}`,
+      simulationId,
+      type: 'PublicInfraOrdered',
+      sequence: nextSequence,
+      occurredAt: now,
+      payload,
+    }) as unknown as WorldEvent,
+    ...orders,
+  ];
+}
 
-  const event = createEventEnvelope({
-    id: `${requestId}:public-infra:${targetId}`,
-    simulationId: manifest.simulationId,
-    type: 'PublicInfraOrdered',
-    sequence: nextSequence,
-    occurredAt: now,
-    payload,
-  }) as unknown as WorldEvent;
-
-  return {
-    ok: true,
-    event,
-    expectedAt: worksDoneAt(applyWorldEvent(w, event), targetId),
-    targetId,
-    label: spec.label,
-    nextTier,
-    deltaCapacity: spec.deltaCapacity,
-    nextAddedCapacity,
-    unitLabel: spec.unitLabel,
-    localSpendCents: plan.localSpendCents,
-    importSpendCents: plan.importSpendCents,
-    totalSpendCents: plan.totalSpendCents,
-    insiders: plan.insiders,
-    materials,
-    remainingDailyCapCents: Math.max(0, remainingCapCents - plan.totalSpendCents),
-  };
+/**
+ * Works another town could not serve after all buy what they lack here or at the port, out of what
+ * came back; when that is not to be had yet, at the next hour. Undefined: none lack anything.
+ */
+export function worksBoughtAgain(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly requestId: string;
+}): readonly WorldEvent[] | undefined {
+  const { state, manifest, requestId } = input;
+  const { world } = state;
+  for (const { short, nextDoorAt: _late, ...works } of Object.values(
+    readPublicInfraState(world)?.works ?? {},
+  )) {
+    void _late;
+    if (short === undefined) continue;
+    const port = outsidePortOf(state, manifest);
+    const plan = planMarketProcurement({
+      projection: world,
+      buyerId: 'treasury',
+      buyerKind: 'enterprise',
+      actorAgentId: works.actorId,
+      needs: short,
+      buyFrom: 'town-first',
+      insidersAtBest: true,
+      maxTotalCents: Math.max(0, world.treasury ?? 0),
+      ...(port === undefined ? {} : { port }),
+      at: world.clock.now,
+    });
+    if (!plan.ok) continue;
+    return worksPurchaseEvents({
+      state,
+      manifest,
+      requestId,
+      nextSequence: state.worldSequence + 1,
+      plan,
+      works: { ...works, at: world.clock.now },
+      more: { materials: short, again: true },
+    });
+  }
+  return undefined;
 }

@@ -467,7 +467,7 @@ function caseRemedySummary(
         return `${nameOf(remedy.from)} 被罚 ${yuanText(remedy.amountCents)}`;
       if (remedy.kind === 'judgment-obligation')
         return `${nameOf(remedy.debtorId)} 应向 ${nameOf(remedy.creditorId)} 支付 ${yuanText(remedy.amountCents)}`;
-      if (remedy.kind === 'foreclose') return '抵押的房子收来还贷';
+      if (remedy.kind === 'foreclose') return '抵押的房子由法院卖掉还贷';
       if (remedy.kind === 'discharge') return `解除义务 ${remedy.obligationId}`;
       return '驳回请求';
     })

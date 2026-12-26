@@ -175,6 +175,7 @@ export {
   type W2bStateEventApplier,
 } from './openSociety/w2bStateAppliers';
 export type { ResidentSelfContextFragment } from './openSociety/contextDelivery';
+export { buildInfrastructureProjectsView, publicMoneyToday } from './openSociety/publicInfra';
 export { canMessage } from './openSociety/communicationTools';
 export { familyOf } from './openSociety/household/family';
 export {

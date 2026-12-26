@@ -7,9 +7,11 @@
  * words is what is so. It walks the paths that take a month; it says nothing of how people live.
  */
 import {
+  buildInfrastructureProjectsView,
   canMessage,
   familyOf,
   legalCapacityOf,
+  publicMoneyToday,
   residentIdentity,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
@@ -196,8 +198,32 @@ export class Affairs {
               policy_value: '15',
               text: '饱腹低于 30 的人，每天发 15 元买吃的。',
             }),
-          ))
+          )) ??
+      this.works(actorId, day)
     );
+  }
+
+  /** One of the town's own places made larger, as soon as a day's money reaches for one. */
+  private works(mayorId: string, day: number): Call | undefined {
+    const today = publicMoneyToday(this.state.world);
+    if (day < 5 || today === undefined) return undefined;
+    const { manifest } = this.runtime;
+    const project = buildInfrastructureProjectsView(this.state, manifest, mayorId).find(
+      ({ estimatedCostYuan, investCommand }) =>
+        investCommand !== undefined &&
+        estimatedCostYuan !== null &&
+        estimatedCostYuan * 100 <= today.capCents - today.paidCents,
+    );
+    return project === undefined
+      ? undefined
+      : this.ever('works', () =>
+          call('civic_governance', {
+            action: 'public_spend',
+            to_account: project.commandTarget,
+            amount_yuan: project.estimatedCostYuan!,
+            text: `${project.label}。`,
+          }),
+        );
   }
 
   /** What an owner settles with the people of the firm: contracts, a bonus, a partner. */

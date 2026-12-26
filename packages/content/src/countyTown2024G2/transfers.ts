@@ -25,6 +25,10 @@ export const COUNTY_G2_SUPERIOR_GRANT_DAILY = deepFreeze({
   kind: 'superior-grant' as const,
   cadence: 'daily' as const,
   perCapita: 2_510,
+  // A county whose treasury cannot meet wages, running costs and basic services is lent part of its
+  // coming transfers by the level above (库款调度, for the 三保), and has it held back later. How
+  // much and how fast is a repository choice: a month's grants at most, a fifth of each day's back.
+  advance: { version: 'superior-advance-v1' as const, mostGrantDays: 30, heldBackBps: 2_000 },
   source:
     '安远县 2024 上级补助收入 314,572 万元 ÷ 34.33 万人 = 9,163 元/人/年 ÷ 365 = 25.10 元/人/天 (specs/data/snapshot-2024-calibration.md §7b)',
 });

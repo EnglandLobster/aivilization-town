@@ -20,10 +20,12 @@ import {
   propertyRegistryOf,
   readInterTownTradeState,
   countersNextDoor,
+  PUBLIC_INFRA_TARGET_IDS,
 } from '@aivilization/world';
 import { BRAIN_ACTS } from '../brains/actionSpace';
 import type { BrainRng } from '../brains/random';
 import type { Call } from '../rehearsal/follower';
+import { holderOf } from '../rehearsal/dealers';
 import { busyUntil } from '../rehearsal/truth';
 import type { WrittenCall } from '../rehearsal/writtenCalls';
 
@@ -543,9 +545,34 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
     [me, { name: 'job_employment', args: { action: 'apply', public_post: '建筑工' } }],
     [me, { name: 'go_to', args: { destination: 'county-gate' } }],
   ],
+  // The mayor spends: works that buy here, next door and at the port, or money for everybody.
+  'public money': ({ runtime: { state }, rng }) => {
+    const mayorId = holderOf(state, 'mayor');
+    const decree = (policy_key: string, policy_value: string) => ({
+      name: 'civic_governance',
+      args: { action: 'decree', policy_key, policy_value },
+    });
+    const spend = {
+      name: 'civic_governance',
+      args: {
+        action: 'public_spend',
+        to_account: `infra:${rng.pick(PUBLIC_INFRA_TARGET_IDS)}`,
+        amount_yuan: 20_000,
+      },
+    };
+    if (mayorId === undefined) return [];
+    return rng.chance(0.7)
+      ? [[mayorId, spend]]
+      : [
+          [mayorId, decree('relief.below', '100')],
+          [mayorId, decree('relief.amount_yuan', '50')],
+        ];
+  },
   'gone for good': (scene) => [[scene.me, callOf('leave_town', 'migrate', scene)]],
 };
-const BETWEEN_TOWNS = new Set(['to another town', 'home again', 'missed at home', 'gone for good']);
+const BETWEEN_TOWNS = new Set([
+  ...['to another town', 'home again', 'missed at home', 'gone for good', 'public money'],
+]);
 export const troubleFor = (scene: Scene, cast: readonly string[]) => {
   const several = readInterTownTradeState(scene.runtime.state.world) !== undefined;
   // Several towns are lived in for what goes on between them.

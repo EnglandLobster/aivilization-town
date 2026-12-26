@@ -248,6 +248,8 @@ function withTown(
 ): readonly Told[] {
   if (order === undefined) return [];
   const bought = side === 'buyer';
+  // What the town's works wait for is nobody's own: it is in the table of them.
+  if (bought && order.buyerWorksId !== undefined) return [];
   const firmId = bought ? order.buyerEnterpriseId : order.sellerEnterpriseId;
   const firm = firmId === undefined ? undefined : state.world.enterprises[firmId];
   return [

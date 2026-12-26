@@ -12,6 +12,8 @@ import {
   effectiveHouseholdResidentialTier,
   residentialTierLabel,
 } from './household';
+import { courtSales } from './courtSale';
+import { courtSaleText } from './courtSaleWords';
 import {
   buildMortgagePlans,
   findMortgageLienForLoan,
@@ -96,11 +98,13 @@ export function buildBankMortgageView(input: ViewInput) {
   const bank = w.bank;
   const policy = input.policies.credit;
   const borrowerId = asAgentId(input.actorId);
+  const sales = courtSales(input.state, input.manifest);
   const myLoans = Object.values(bank?.loans ?? {})
     .filter((loan) => loan.borrowerAgentId === borrowerId && loan.status !== 'repaid')
     .sort((a, b) => a.issuedAt - b.issuedAt || a.loanId.localeCompare(b.loanId, 'en'))
     .map((loan) => {
       const lien = findMortgageLienForLoan(w, loan.loanId);
+      const sale = sales.find((one) => one.loan.loanId === loan.loanId);
       return {
         loanId: loan.loanId,
         status: loan.status,
@@ -115,6 +119,9 @@ export function buildBankMortgageView(input: ViewInput) {
         termDays: loan.termDays,
         missedPayments: loan.missedPayments,
         unresolvedDefault: isUnresolvedDefault(loan),
+        ...(sale === undefined
+          ? {}
+          : { courtSale: courtSaleText(input.state, input.manifest, sale) }),
       };
     });
   const totalOwedCents = Object.values(bank?.loans ?? {})

@@ -408,7 +408,12 @@ export function handlePublicLabor(input: {
           ...c.effort,
         },
       });
-      if (!d.accepted) throw Error(d.reason);
+      if (!d.accepted)
+        throw Error(
+          d.reason !== 'public-wage-full-funding-required'
+            ? d.reason
+            : refusal(isFunded ? 'no-building-site-hires' : 'treasury-short-of-wages'),
+        );
       events = d.events;
     } else {
       const p = input.command.payload as { id?: unknown; expectedRevision?: unknown };

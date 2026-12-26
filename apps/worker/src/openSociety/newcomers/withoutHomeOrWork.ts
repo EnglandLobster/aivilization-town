@@ -148,14 +148,16 @@ export function withoutHomeOrWorkLines(input: {
     resolveAgentResidenceLocationId(world, me) === null &&
     homeRentedBy(state, actorId) === undefined
   )
+    // How to sign stands in a line of its own: what is long is cut at its end.
     lines.push(
-      `普通楼里空着 ${ordinary.free} 套房，一套住 ${ordinary.beds} 人：${ordinary.homes
+      `普通楼里空着 ${ordinary.free} 套房，开发商当场签：${ordinaryHomeCall(ordinary.homes[0])}`,
+      `普通楼一套住 ${ordinary.beds} 人，比如${ordinary.homes
         .slice(0, 3)
         .map(
-          ({ houseId, name, monthlyCents, walkMin }) =>
-            `${name}一个月 ${yuanText(monthlyCents)}，走 ${walkMin} 分钟（写作「${homeRef({ houseId })}」）`,
+          (home) =>
+            `「${homeRef(home)}」一个月 ${yuanText(home.monthlyCents)}、走 ${home.walkMin} 分钟`,
         )
-        .join('；')}。开发商当场签：${ordinaryHomeCall(ordinary.homes[0])}`,
+        .join('，')}`,
     );
 
   const owner = Object.values(world.enterprises).some(

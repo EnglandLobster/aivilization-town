@@ -887,6 +887,10 @@ const WORDS: Dictionary = {
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',
   },
   'public-labor-enterprise-owner': { message: '名下有在营企业的人不能领公职工资。' },
+  'treasury-short-of-wages': {
+    message: '镇库现在的钱不够付你这一班的工钱，班没有开。',
+    next: '职位还是你的，等镇库进了钱再来；镇库有多少钱见 query_table(topic="gov")。',
+  },
   'public-worker-physically-unavailable': {
     message: '你现在精力或健康太低，上不了公职的班。',
     next: '先吃饭、睡觉；健康低就去看病：go_to(destination="卫生院")。',

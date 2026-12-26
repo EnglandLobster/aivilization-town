@@ -93,6 +93,8 @@ declare module '@aivilization/sim-core' {
     'public-labor-enterprise-owner': null;
     /** Too little energy or health left for a public post's shift. */
     'public-worker-physically-unavailable': null;
+    /** The treasury holds less than the wage of the shift. */
+    'treasury-short-of-wages': null;
     'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here': null;
     /** As many are there, or on the way there, as it has room for. */
     'place-full': { readonly placeId: string; readonly room: number };

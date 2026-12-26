@@ -55,8 +55,7 @@ export * from './exposure';
 
 export * from './injury';
 
-// W3 Wave 0 contracts: cross-district lines; who may move here, and when they vote.
-export * from './transit/crossDistrictTransit';
+// W3 Wave 0 contracts: who may move here, and when they vote.
 export * from './outsideCandidates';
 export * from './votingQualification';
 

@@ -56,7 +56,7 @@ import type { WorldProjection } from './projection';
 import type { WorldEnterpriseState } from './enterprise';
 import { rejectCommand } from './handlers/shared';
 import { isAgentOnOutwork } from './outwork';
-import { travelSecondsFrom } from './spatial';
+import { secondsOnFoot, withLoad } from './traffic';
 import {
   parcelDeliveryArrivalAt,
   parcelPickupTerms,
@@ -482,10 +482,8 @@ export function onlineShippingFee(
   });
 }
 
-function travelSeconds(projection: WorldProjection, from: string, to: string): number | undefined {
-  if (!projection.locations[from] || !projection.locations[to]) return undefined;
-  return travelSecondsFrom(projection.locations, asLocationId(from)).get(asLocationId(to));
-}
+const travelSeconds = (projection: WorldProjection, from: string, to: string): number | undefined =>
+  secondsOnFoot(projection, from)(to);
 
 export type ActiveOnlineStation = {
   readonly enterprise: WorldEnterpriseState;
@@ -1492,26 +1490,35 @@ export function applyOnlineTradeEvent(
       const order = state?.orders[p.orderId];
       if (state === undefined || order === undefined || order.delivery === undefined)
         throw new Error('online-delivery-start-missing');
-      return {
-        ...projection,
-        onlineTrade: {
-          ...state,
-          orders: {
-            ...state.orders,
-            [order.id]: {
-              ...order,
-              delivery: {
-                ...order.delivery,
-                status: 'in-transit',
-                courierId: p.courierId,
-                startedAt: p.at,
-                arrivesAt: p.arrivesAt,
-                wageCents: p.wageCents,
+      return withLoad(
+        {
+          ...projection,
+          onlineTrade: {
+            ...state,
+            orders: {
+              ...state.orders,
+              [order.id]: {
+                ...order,
+                delivery: {
+                  ...order.delivery,
+                  status: 'in-transit',
+                  courierId: p.courierId,
+                  startedAt: p.at,
+                  arrivesAt: p.arrivesAt,
+                  wageCents: p.wageCents,
+                },
               },
             },
           },
         },
-      };
+        {
+          from: order.pickupLocationId,
+          to: order.delivery.destinationLocationId,
+          goods: order.commodity,
+          of: p.courierId,
+          courier: true,
+        },
+      );
     }
     case 'OnlineDeliveryCompleted': {
       const p = event.payload;
@@ -1585,7 +1592,19 @@ export function applyOnlineTradeEvent(
           : {}),
       };
       const received = withOrderParty(
-        { ...projection, agents: { ...projection.agents, [p.courierId]: nextCourier } },
+        withLoad(
+          { ...projection, agents: { ...projection.agents, [p.courierId]: nextCourier } },
+          // Whoever is hired by the piece takes it there on the spot.
+          p.gig === true
+            ? {
+                from: order.pickupLocationId,
+                to: nextDelivery.destinationLocationId,
+                goods: p.commodity,
+                of: p.courierId,
+                courier: true,
+              }
+            : {},
+        ),
         p,
         { cents: 0, commodity: p.commodity, quantity: p.quantity },
       );

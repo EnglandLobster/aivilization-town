@@ -116,8 +116,17 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'move',
     'AgentMoveTo',
-    'Travel to a known location. World checks route/capacity and returns a journey, not immediate arrival. Observe action status and wait for arrival.',
-    { targetLocationId: text('Destination ID', 96), reason: text('Your reason', 300) },
+    'Travel to a known location. World finds the way along the streets and returns a journey, not immediate arrival. Observe action status and wait for arrival.',
+    {
+      targetLocationId: text('Destination ID', 96),
+      by: choice(['walk', 'ebike', 'bus']),
+      // Any amount: whoever says a million means that the fare is no matter.
+      maxFareCents: {
+        ...number('The most you pay for the bus', 0),
+        maximum: Number.MAX_SAFE_INTEGER,
+      },
+      reason: text('Your reason', 300),
+    },
     ['targetLocationId'],
   ),
   world(

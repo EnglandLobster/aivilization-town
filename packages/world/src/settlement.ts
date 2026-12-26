@@ -42,6 +42,7 @@ import type { WorldProjection } from './projection';
 import { movePublicServiceBalance, publicServiceBalance } from './publicServices';
 import { serviceStateOf } from './serviceProjection';
 import { withBuildingPlace } from './townFacilities';
+import { withRoadOpened } from './traffic';
 import type { BuildingPlace } from './w3PropertyEvents';
 
 /** The town's account that holds what builders have paid in. */
@@ -333,13 +334,16 @@ function applySettlementEvent(w: WorldProjection, event: WorldEvent): WorldProje
   if (event.type === 'RoadLaid') {
     const state = settlementOf(w);
     if (state === undefined) throw new Error('settlement-not-founded');
-    return writeSettlement(w, { ...state, town: withLaidRoad(state.town, event.payload.road) });
+    return withRoadOpened(
+      writeSettlement(w, { ...state, town: withLaidRoad(state.town, event.payload.road) }),
+      event.payload.road,
+    );
   }
   if (event.type === 'SettlementDayPassed') {
     const state = settlementOf(w);
     if (state === undefined) throw new Error('settlement-not-founded');
     const { day, sites, paidIn, paidBack } = event.payload;
-    let next = writeSettlement(w, {
+    let next = writeSettlement(day.road === undefined ? w : withRoadOpened(w, day.road), {
       ...state,
       town: applySettlementDay(state.town, day),
       sites: { ...openSites(state.sites, day), ...sites },

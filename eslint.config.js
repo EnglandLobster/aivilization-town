@@ -27,6 +27,8 @@ const WORKSPACE_LAYERS = {
   'packages/services': [],
   // Who lives in town without a name of their own: their houses, the lots and the roads.
   'packages/settlement': ['sim-core'],
+  // Streets, ways, who is on them and how fast one gets along.
+  'packages/traffic': ['sim-core', 'settlement'],
   'packages/commerce': ['sim-core', 'economy'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a leaf above the foundation.
   'packages/agreements': ['sim-core'],
@@ -52,6 +54,7 @@ const WORKSPACE_LAYERS = {
     'industry',
     'services',
     'settlement',
+    'traffic',
   ],
   // Data above the domains: the v0 definition and its tables (type imports from the domains).
   'packages/content': ['sim-core', 'economy', 'enterprise', 'society', 'world', 'industry'],
@@ -149,6 +152,7 @@ const PURE_LAYER = [
   'packages/content',
   'packages/industry',
   'packages/services',
+  'packages/traffic',
 ];
 const PURE_LAYER_MESSAGE =
   'The pure layer (domain packages, authority, world, content) must replay deterministically and do no I/O (AGENTS.md §4): take time, randomness and configuration as arguments; I/O belongs to the apps.';

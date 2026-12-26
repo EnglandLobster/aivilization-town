@@ -293,10 +293,6 @@ const WORDS: Dictionary = {
         : '等期满，或 leave_town(action="return") 提前回来。'
       : '现在用 wait_until 收尾。',
   }),
-  'walk-leg-exceeds-checkpoint-bound': {
-    message: '路太远，一次走不到（步行一程最多 60 分钟）。',
-    next: '换 mode="transit" 或 mode="ebike"，或先去中间的地点。',
-  },
   'no-active-intent': { message: '你现在没有在做需要停下来的事。' },
   'not-found': { message: '找不到它。', next: '帖子编号见 query_table(topic="board")。' },
   'ward-cannot-spend-money': {
@@ -1304,7 +1300,7 @@ const WORDS: Dictionary = {
   'habit-tolerance-above-cap': { message: '你给这个习惯定的最高价太高了。', next: MARKET },
   'route-unavailable': {
     message: '这样去不了那里。',
-    next: '换个 mode 试试（walk 最稳），或先去中间的地点。',
+    next: '换个 mode 试试（walk 最稳）。',
   },
   'ebike-unavailable': { message: '你没有能骑的电动车。', next: '改用 mode="walk"。' },
   'feature-not-enabled': {
@@ -1328,34 +1324,14 @@ const WORDS: Dictionary = {
   }),
   'utility:already-open': { message: '这条水电已经通了。' },
   'not-yours-to-change': { message: '这不是你的，改不了也删不了。' },
-  ...same(['transit-ride-already-booked', 'transit:ride-already-booked'], {
-    message: '你已经订了一趟车。',
+  'no-bus-there-now': {
+    message: '现在没有去那里的班车：没有线路到那边，或今天的末班车开走了，或停开了。',
+    next: '去掉 mode，按最省的走法去。',
+  },
+  'bus-fare-above': ({ fareCents }, { yuan }) => ({
+    message: `车费要 ${yuan(fareCents)}，高过你定的上限。`,
+    next: '把 max_fare_yuan 提到这个数，或去掉 mode。',
   }),
-  'transit-service-suspended': { message: '车停运了。', next: '改用 mode="walk"。' },
-  ...same(['transit-departures-full', 'transit:departure-full'], {
-    message: '这一班坐满了。',
-    next: '等下一班，或改用 mode="walk"。',
-  }),
-  ...same(['transit-fare-unaffordable', 'transit:fare-unaffordable'], {
-    message: '钱不够买车票。',
-    next: '改用 mode="walk"。',
-  }),
-  ...same(
-    [
-      'transit-no-route',
-      'transit-unknown-stop',
-      'transit:unknown-line',
-      'transit:line-end-not-a-district',
-    ],
-    { message: '没有车去那里。', next: '改用 mode="walk"。' },
-  ),
-  ...same(['transit-not-at-a-stop', 'transit:rider-not-at-stop', 'transit:rider-not-at-line-end'], {
-    message: '你不在车站。',
-    next: '先走到车站，或改用 mode="walk"。',
-  }),
-  'transit:unknown-rider': { message: '你不在镇上，坐不了车。' },
-  'transit:rider-travelling': { message: '你正在路上，到了再说。' },
-  'transit:rider-resting': { message: '你还在休息，醒了再坐车。' },
   'counter-withdraw-at-place': AT_THE_COUNTER,
   'founder-must-be-at': ({ placeId }) => ({
     message: '在这里开店，人要先到这里看场地。',

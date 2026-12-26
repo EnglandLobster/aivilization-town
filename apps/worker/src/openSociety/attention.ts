@@ -89,8 +89,7 @@ export function isEventWake(reason: string | undefined): boolean {
       reason.startsWith('body-stopped:') ||
       reason.startsWith('activity-completed:') ||
       reason === 'arrived' ||
-      reason.startsWith('reminder:') ||
-      reason.startsWith('transit-cancelled:'))
+      reason.startsWith('reminder:'))
   );
 }
 

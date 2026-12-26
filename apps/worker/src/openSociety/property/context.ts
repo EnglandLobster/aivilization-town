@@ -45,8 +45,6 @@ export function w3KeyEnabled(context: FeatureOperationContext, key: string): boo
       return w3.property !== undefined;
     case 'functional-districts-v1':
       return w3.districts !== undefined;
-    case 'cross-district-transit-v1':
-      return w3.transit !== undefined;
     case 'field-diffusion-v1':
       return w3.diffusion !== undefined;
     case 'outside-candidates-v1':

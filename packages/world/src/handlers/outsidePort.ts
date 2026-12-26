@@ -7,6 +7,8 @@
  * `projection.ts` dispatch line is the integration seam (RFC §7: the projection core belongs to
  * Track S); this file owns the rule and the effect so the line is one call.
  */
+import { resolveEnterpriseTradingPlaceId } from '../townFacilities';
+import { trafficOf, withLoad } from '../traffic';
 import {
   addInventory,
   assertMoneySupplyDelta,
@@ -273,14 +275,27 @@ export function applyPortTradeSettled(
       payload.direction === 'import'
         ? addInventory(enterprise.inventory, payload.commodity, payload.quantity)
         : removeInventory(enterprise.inventory, payload.commodity, payload.quantity);
-    return {
-      ...projection,
-      moneySupply: projection.moneySupply + delta,
-      enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
-        ...paid,
-        inventory,
-      }),
-    };
+    const gate = trafficOf(projection)?.terms.gate;
+    const place = resolveEnterpriseTradingPlaceId(projection, enterprise);
+    return withLoad(
+      {
+        ...projection,
+        moneySupply: projection.moneySupply + delta,
+        enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
+          ...paid,
+          inventory,
+        }),
+      },
+      {
+        ...(gate === undefined || place === undefined
+          ? {}
+          : payload.direction === 'import'
+            ? { from: gate, to: place }
+            : { from: place, to: gate }),
+        goods: payload.commodity,
+        of: payload.asEnterpriseId,
+      },
+    );
   }
 
   const agent = projection.agents[actorId];

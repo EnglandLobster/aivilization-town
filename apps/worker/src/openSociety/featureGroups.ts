@@ -61,7 +61,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     key: 'infrastructure',
     plain: '市政：功能区地图、水电网络与配给扩容、跨区公交线路、垃圾、环境扩散',
-    members: ['utility.*', 'transit-line.*', 'waste.*', 'diffusion.*'],
+    members: ['utility.*', 'waste.*', 'diffusion.*'],
   },
   {
     key: 'realty',

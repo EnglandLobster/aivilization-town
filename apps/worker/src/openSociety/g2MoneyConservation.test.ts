@@ -58,13 +58,18 @@ describe('county-g2 money conservation', () => {
         expect(auditTown(runtime, dir)).toEqual([]);
         expect(capital()).toEqual(putIn);
 
-        // Idle, the only services money spent outside is the prenatal care of expecting mothers.
+        // Idle, the only services money spent outside is the prenatal care of expecting mothers, and
+        // the town's buses, which run whoever rides.
         let prenatal = 0;
+        let buses = 0;
         let landValueUpdated = 0;
         let upkeep = 0;
         forEachCommittedRecord(dir, (record) => {
           for (const event of record.worldEvents ?? []) {
             if (event.type === 'RegionalLandValueUpdated') landValueUpdated += 1;
+            if (event.type === 'TrafficHourBegan')
+              for (const { reason, entries } of event.payload.transactions ?? [])
+                if (reason === 'bus-running') buses += Math.max(...entries.map((e) => e.amount));
             if (event.type === 'ResidentTimeSettled')
               for (const amount of Object.values(event.payload.upkeep)) upkeep += amount;
             if (
@@ -76,8 +81,9 @@ describe('county-g2 money conservation', () => {
         });
         const { totals, monetaryAuthority } = balanceOfPaymentsOfTown(dir);
         expect(totals.byCategory.find((row) => row.category === 'services')?.debits ?? 0).toBe(
-          prenatal,
+          prenatal + buses,
         );
+        expect(buses).toBeGreaterThan(0);
         expect(monetaryAuthority.net).toBe(0);
         expect(landValueUpdated).toBeGreaterThanOrEqual(7);
         expect(upkeep).toBe(0);

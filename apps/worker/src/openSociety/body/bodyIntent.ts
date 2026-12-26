@@ -13,15 +13,7 @@ import {
 import { timeText } from '../units/humanUnits';
 import { digest } from '../journal';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
-import {
-  bodyPlanningLocation,
-  chooseTransitPair,
-  ebikeMsBetween,
-  hasActiveEbike,
-  travelModeAt,
-  walkMsBetween,
-} from './bodyRoute';
-import { hasCityLines } from './cityLines';
+import { bodyPlanningLocation, hasActiveEbike, walkMsBetween } from './bodyRoute';
 import { personallyControls } from '@aivilization/authority';
 import { driftCandidates, examplesFor, normalizeBodyLegs } from './bodyInput';
 
@@ -85,15 +77,11 @@ function normalizeLeg(raw: unknown): unknown {
   return { ...value, kind };
 }
 
-/**
- * A `go` leg may omit `travel` only when the town opted into the friendly tier, has exactly one
- * settlement and no public transport: walking is then the only mode. The term is filled in only
- * when it is missing; every other town still requires the resident to choose.
- */
-function withTownTravelDefault(leg: unknown, defaultWalk: boolean): unknown {
-  if (!defaultWalk || !isRecord(leg) || legKind(leg) !== 'go' || 'travel' in leg) return leg;
-  return { ...leg, travel: { mode: 'walk' } };
-}
+/** Who says nothing about how they go takes the way that costs least. */
+const withTravel = (leg: unknown): unknown =>
+  !isRecord(leg) || legKind(leg) !== 'go' || 'travel' in leg
+    ? leg
+    : { ...leg, travel: { mode: 'auto' } };
 
 /** The compact intent shape attached to `body-intent-incomplete`, which changes no term. */
 const bodyIntentExample = (now: number, dayLengthMs: number | undefined) => {
@@ -157,17 +145,7 @@ function inspect(leg: Record<string, unknown>, index: number, structure: Structu
         travel.mode !== 'auto'
       )
         invalid('travel.mode');
-      if (travel.mode === 'transit' || travel.mode === 'auto') {
-        if (!('maxFare' in travel)) missing('travel.maxFare');
-        else if (!isNonNegative(travel.maxFare)) invalid('travel.maxFare');
-        if (!('ifUnavailable' in travel)) missing('travel.ifUnavailable');
-        else if (travel.ifUnavailable !== 'stop' && travel.ifUnavailable !== 'walk')
-          invalid('travel.ifUnavailable');
-      }
-      if (travel.mode === 'auto') {
-        if (!('walkUpToMinutes' in travel)) missing('travel.walkUpToMinutes');
-        else if (!isNonNegative(travel.walkUpToMinutes)) invalid('travel.walkUpToMinutes');
-      }
+      if ('maxFare' in travel && !isNonNegative(travel.maxFare)) invalid('travel.maxFare');
       break;
     }
     case 'board':
@@ -530,9 +508,7 @@ export function validateBodyIntent(
   policy: OpenAgentBodyPolicy,
   dayLengthMs: number | undefined,
   requestId?: string,
-  /** The manifest's authoritative founding layout, for the friendly input tier. */
   town?: {
-    readonly soleSettlement: boolean;
     readonly residents?: readonly { readonly id: string; readonly displayName: string }[];
   },
 ): ValidatedBodyIntent {
@@ -560,11 +536,8 @@ export function validateBodyIntent(
   // Friendly input is an explicit opt-in recorded by the town: a plain stage 1 town accepts
   // exactly the strict shapes it always did.
   const shorthand = policy.acceptShorthandLegs === true;
-  const defaultWalk = policy.defaultWalkInSoleSettlement === true && town?.soleSettlement === true;
   const shaped = normalizeBodyLegs(input.legs, policy);
-  const legsInput = shaped.legs.map((raw) =>
-    withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
-  );
+  const legsInput = shaped.legs.map((raw) => withTravel(shorthand ? normalizeLeg(raw) : raw));
   const normalized = shaped?.normalized.length ? { normalized: shaped.normalized } : {};
   legsInput.forEach((raw, index) => {
     if (!isRecord(raw)) {
@@ -696,109 +669,6 @@ export function validateBodyIntent(
             },
           },
         };
-      const transit = hasCityLines(state.world);
-      const ridesEbike = leg.travel.mode === 'auto' && hasActiveEbike(state, actorId);
-      if (leg.travel.mode !== 'walk' && leg.travel.mode !== 'ebike' && !transit && !ridesEbike) {
-        const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
-        if (
-          leg.travel.mode === 'transit' ||
-          walkMs === undefined ||
-          walkMs > leg.travel.walkUpToMinutes * 60_000
-        )
-          return {
-            ok: false,
-            reason: 'transit-not-in-this-town',
-            facts: { leg: index, to: leg.to },
-            data: { leg: index, to: leg.to },
-          };
-      }
-      if (leg.travel.mode === 'walk') {
-        const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
-        if (walkMs === undefined)
-          return {
-            ok: false,
-            reason: refusal('route-unavailable'),
-            facts: { leg: index, to: leg.to },
-            data: { leg: index, to: leg.to },
-          };
-        if (walkMs > policy.maxWalkLegMs)
-          return {
-            ok: false,
-            reason: refusal('walk-leg-exceeds-checkpoint-bound'),
-            facts: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
-            data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
-          };
-      } else if (leg.travel.mode === 'ebike') {
-        if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
-          return {
-            ok: false,
-            reason: refusal('ebike-unavailable'),
-            facts: {
-              leg: index,
-              to: leg.to,
-              ...(state.ebikes === undefined
-                ? { ebikes: 'not-in-this-town' }
-                : { owned: false, commodity: state.ebikes.commodity }),
-            },
-            data: {
-              leg: index,
-              to: leg.to,
-              ...(state.ebikes === undefined
-                ? { ebikes: 'not-in-this-town' }
-                : { owned: false, commodity: state.ebikes.commodity }),
-            },
-          };
-        const ebikeMs = ebikeMsBetween(
-          state.world,
-          plannedLocationId,
-          leg.to,
-          state.ebikes.speedMPerSecond,
-        );
-        if (ebikeMs === undefined)
-          return {
-            ok: false,
-            reason: refusal('route-unavailable'),
-            facts: { leg: index, to: leg.to },
-            data: { leg: index, to: leg.to },
-          };
-        if (ebikeMs > policy.maxWalkLegMs)
-          return {
-            ok: false,
-            reason: refusal('route-unavailable'),
-            facts: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
-            data: { leg: index, ebikeLegMs: ebikeMs, maxWalkLegMs: policy.maxWalkLegMs },
-          };
-      } else if (
-        transit &&
-        // On the town's bus lines an auto leg that walks needs no stop pair.
-        travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId) === 'transit'
-      ) {
-        const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
-        if ('ok' in pair)
-          return {
-            ok: false,
-            reason: pair.reason,
-            facts: { leg: index, ...pair.facts },
-            data: { leg: index, ...pair.facts },
-          };
-        if (pair.walkToStopMs > policy.maxWalkLegMs || pair.walkFromStopMs > policy.maxWalkLegMs)
-          return {
-            ok: false,
-            reason: refusal('walk-leg-exceeds-checkpoint-bound'),
-            facts: {
-              leg: index,
-              walkToStopMs: pair.walkToStopMs,
-              walkFromStopMs: pair.walkFromStopMs,
-              maxWalkLegMs: policy.maxWalkLegMs,
-            },
-            data: {
-              leg: index,
-              walkToStopMs: pair.walkToStopMs,
-              walkFromStopMs: pair.walkFromStopMs,
-              maxWalkLegMs: policy.maxWalkLegMs,
-            },
-          };
-      }
     }
     const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, plannedLocationId);
     if (!terms.ok)

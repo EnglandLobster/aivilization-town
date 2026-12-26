@@ -1,16 +1,9 @@
-import { timeText } from '../units/humanUnits';
+import { modeNow } from '@aivilization/world';
 import type { ActivityStage } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
-import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 const placeName = (state: OpenSocietyState, id: string): string =>
   state.world.locations[id]?.name ?? id;
-const rideText = (
-  state: OpenSocietyState,
-  ride: { readonly fromStopId: string; readonly toStopId: string; readonly departureAt: number },
-): string =>
-  `${placeName(state, ride.fromStopId)} → ${placeName(state, ride.toStopId)}，${timeText(ride.departureAt, state.interruptClock?.dayLengthMs ?? 86_400_000)} 开车`;
-
 /**
  * The pure activity stage (`resident-body-v1`): what the resident's body is doing, derived only
  * from committed facts. It is not a world event and creates nothing; the body executor records
@@ -34,28 +27,14 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
   const legIndex = intent?.status === 'active' ? intent.leg : undefined;
   const journey = world.transitByAgent?.[actorId];
   if (journey !== undefined) {
-    if (journey.reason === CITY_RIDE_REASON || journey.reason === 'ebike')
-      return {
-        stage: 'riding',
-        since: journey.departedAt,
-        ...(legIndex === undefined ? {} : { legIndex }),
-        detail: `${placeName(state, journey.fromLocationId)} → ${placeName(state, journey.toLocationId)}`,
-      };
+    const mode = modeNow(journey, now);
     return {
-      stage: 'walking',
+      stage: mode === 'wait' ? 'waiting-transit' : mode === 'walk' ? 'walking' : 'riding',
       since: journey.departedAt,
       ...(legIndex === undefined ? {} : { legIndex }),
       detail: `${placeName(state, journey.fromLocationId)} → ${placeName(state, journey.toLocationId)}`,
     };
   }
-  const cityRide = bookedCityRide(world, actorId);
-  if (cityRide !== undefined)
-    return {
-      stage: 'waiting-transit',
-      since: cityRide.bookedAt,
-      ...(legIndex === undefined ? {} : { legIndex }),
-      detail: rideText(state, cityRide),
-    };
   const restId = world.residentRest?.activeByActor[actorId];
   if (restId !== undefined) {
     const session = world.residentRest?.sessions[restId];

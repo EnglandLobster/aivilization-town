@@ -113,14 +113,11 @@ declare module '@aivilization/sim-core' {
     'spouse-insufficient-balance': null;
     'template-value-unreadable': null;
     'utility:connection-not-yours': null;
-    'walk-leg-exceeds-checkpoint-bound': null;
     'ward-cannot-spend-money': null;
 
     'in-transit': null;
     'routine-spec-incomplete': null;
     'habit-tolerance-above-cap': null;
-    'route-unavailable': null;
-    'ebike-unavailable': null;
     'feature-not-enabled': null;
     'utility:already-open': null;
     'not-yours-to-change': null;

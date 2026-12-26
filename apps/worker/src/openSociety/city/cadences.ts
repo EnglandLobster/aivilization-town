@@ -1,8 +1,6 @@
 /**
  * W3 block Ⅲ's live cadences (`live-cadences-v1` entries, RFC W3 §4 D3 and §6 base debts).
  *
- * - `transit-departure`: each booked departure in `(from, now]` leaves; riders at the stop start a
- *   real journey, the others miss it.
  * - `diffusion-day-end`: the diffusion steps due in `(settled, now]`, on fixed step boundaries, so
  *   one settlement and any segmentation give the same bytes.
  * - `statistics-month-end`: the W2b monthly release of every period whose lag ended in
@@ -21,11 +19,8 @@ import {
   rentPerSquareMetre,
   type StatisticsPricePoint,
 } from '@aivilization/economy';
-import { asAgentId } from '@aivilization/sim-core';
 import {
-  dueCrossDistrictDepartures,
   movePublicServiceBalance,
-  planCrossDistrictDeparture,
   planFieldDiffusion,
   publishStatistics,
   readW3CityProjection,
@@ -51,7 +46,6 @@ type W3CityCadenceInput = {
 
 /** The cadence ids this block implements, in the order one advance runs them. */
 const W3_CITY_CADENCE_IDS = [
-  'transit-departure',
   'diffusion-day-end',
   'statistics-month-end',
   'district-series-month-end',
@@ -86,40 +80,6 @@ function eventSink(input: W3CityCadenceInput) {
     );
   };
   return { events, push };
-}
-
-function transitDepartures(
-  input: W3CityCadenceInput,
-  definition: TownDefinition,
-  push: ReturnType<typeof eventSink>['push'],
-) {
-  const world = input.state.world;
-  for (const due of dueCrossDistrictDepartures(world, input.from, input.now)) {
-    const planned = planCrossDistrictDeparture({
-      projection: world,
-      lineId: due.lineId,
-      departureAt: due.departureAt,
-    });
-    push('TransitDeparted', planned.departed, input.now);
-    for (const journey of planned.journeys)
-      push(
-        'AgentTravelStarted',
-        {
-          agentId: asAgentId(journey.agentId),
-          fromLocationId: journey.fromLocationId,
-          toLocationId: journey.toLocationId,
-          routeLocationIds: [journey.fromLocationId, journey.toLocationId],
-          spatialPolicyVersion: 'cross-district-transit-v1',
-          baseTravelDurationSeconds: journey.rideSeconds,
-          congestionMultiplier: 1,
-          travelDurationSeconds: journey.rideSeconds,
-          departedAt: input.now,
-          arrivesAt: Math.max(journey.arrivesAt, input.now + journey.rideSeconds * 1000),
-          reason: 'cross-district-transit',
-        },
-        input.now,
-      );
-  }
 }
 
 function diffusionSettlement(
@@ -244,16 +204,12 @@ function districtSeries(
       // One entry per receipt keeps the sample size the count of committed receipts.
       for (let n = 0; n < cell.count; n += 1) list.push(n === 0 ? cell.sum : 0);
     }
-    const commuteTrips: Record<string, number> = {};
-    for (const ride of Object.values(city?.transit?.rides ?? {}))
-      if (ride.status === 'departed' && ride.departureAt >= start && ride.departureAt < end)
-        commuteTrips[ride.fromDistrictId] = (commuteTrips[ride.fromDistrictId] ?? 0) + 1;
     const publication = planDistrictSeriesPublication({
       publicationId: `district-series:${period}`,
       period,
       districtIds: plan.districtIds,
       suppressionThresholdK: k,
-      samples: { rentPerM2, turnover, commuteTrips },
+      samples: { rentPerM2, turnover },
     });
     push('DistrictSeriesPublished', { publication }, input.now);
   }
@@ -326,8 +282,6 @@ export function advanceW3CityCadences(
   if (readW3CityProjection(input.state.world) === undefined) return undefined;
   const definition = definitionOf(input);
   const sink = eventSink(input);
-  if (implemented.has('transit-departure') && w3.transit !== undefined)
-    transitDepartures(input, definition, sink.push);
   if (implemented.has('diffusion-day-end') && w3.diffusion !== undefined)
     diffusionSettlement(input, definition, sink.push);
   if (implemented.has('statistics-month-end') && w3.districts !== undefined)

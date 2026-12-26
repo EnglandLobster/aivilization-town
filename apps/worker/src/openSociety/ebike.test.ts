@@ -9,7 +9,7 @@ import {
   COUNTY_G2_EBIKE_LIFETIME_DAYS,
   COUNTY_G2_EBIKE_TERMS,
 } from '@aivilization/content/countyTown2024G2';
-import { resolveSpatialRoute, utilityNetworkLedgerOf } from '@aivilization/world';
+import { secondsOnFoot, utilityNetworkLedgerOf } from '@aivilization/world';
 import { forEachCommittedRecord } from './journal';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -165,13 +165,7 @@ describe('generation-2 electric bikes at runtime', () => {
     setLocation(runtime, buyer.agentId, 'county-appliance');
     const destination = 'county-brickworks';
     const from = runtime.state.world.agents[buyer.agentId]!.locationId!;
-    const walkRoute = resolveSpatialRoute({
-      locations: runtime.state.world.locations,
-      fromLocationId: from,
-      toLocationId: destination as never,
-      destinationOccupancy: 0,
-      activeTransits: [],
-    })!;
+    const onFoot = secondsOnFoot(runtime.state.world, from)(destination)!;
     const beforeEvents = eventsOf(dir).length;
     const rode = bodyGo(runtime, buyer.agentId, destination, { mode: 'ebike' });
     expect(rode.ok, rode.error).toBe(true);
@@ -181,21 +175,16 @@ describe('generation-2 electric bikes at runtime', () => {
         (event) =>
           event.type === 'AgentTravelStarted' &&
           event.payload.agentId === buyer.agentId &&
-          event.payload.reason === 'ebike',
+          event.payload.by === 'ebike',
       );
     expect(rideEvent).toBeDefined();
     const rideSeconds = Number(rideEvent!.payload.travelDurationSeconds);
     expect(rideSeconds).toBeGreaterThan(0);
-    expect(rideSeconds).toBeLessThan(walkRoute.travelDurationSeconds / 2);
+    expect(rideSeconds).toBeLessThan(onFoot / 2);
 
     setLocation(runtime, buyer.agentId, 'county-home-1');
     const autoBefore = eventsOf(dir).length;
-    const auto = bodyGo(runtime, buyer.agentId, 'county-market', {
-      mode: 'auto',
-      walkUpToMinutes: 30,
-      maxFare: 0,
-      ifUnavailable: 'walk',
-    });
+    const auto = bodyGo(runtime, buyer.agentId, 'county-market', { mode: 'auto', maxFare: 0 });
     expect(auto.ok, auto.error).toBe(true);
     const autoEvent = eventsOf(dir)
       .slice(autoBefore)
@@ -203,9 +192,9 @@ describe('generation-2 electric bikes at runtime', () => {
         (event) =>
           event.type === 'AgentTravelStarted' &&
           event.payload.agentId === buyer.agentId &&
-          event.payload.reason === 'ebike',
+          event.payload.by === 'ebike',
       );
-    expect(autoEvent, 'auto rides an owned bike first').toBeDefined();
+    expect(autoEvent, 'auto rides an owned bike where that is quicker').toBeDefined();
   }, 90_000);
 
   test('charging an active bike adds usage to the household electricity meter and the bill stays conserved', () => {

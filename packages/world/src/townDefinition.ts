@@ -39,6 +39,7 @@
  * Domain code never reads a definition: the application layer (policy assembly) turns its parts
  * into the policies and catalogs decisions take as arguments. Event appliers never need it.
  */
+import { assertTrafficTerms, streetsOf } from '@aivilization/traffic';
 import { assertTownSettlementTerms } from './settlement';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { assertCreditTerms, type CreditTerms } from '@aivilization/credit';
@@ -251,6 +252,10 @@ export function assertTownDefinition(definition: TownDefinition): void {
     part('gen2', () => assertGen2Terms(gen2));
     if (gen2.units !== undefined && definition.currencyUnit === undefined)
       fail('gen2:units-needs-currency-unit');
+    if (gen2.traffic !== undefined) {
+      const { traffic } = gen2;
+      part('gen2', () => assertTrafficTerms(traffic, streetsOf(definition.spatial)));
+    }
     if (gen2.settlement !== undefined) {
       const { settlement } = gen2;
       part('gen2', () => assertTownSettlementTerms(settlement));

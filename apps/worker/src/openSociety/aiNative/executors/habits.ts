@@ -3,7 +3,8 @@
  */
 import { endTimeText } from '../../units/humanUnits';
 import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
-import { travelModeAt } from '../../body/bodyRoute';
+import type { Way } from '@aivilization/world';
+import { bodyPlanningLocation, wayBy } from '../../body/bodyRoute';
 import type { TravelRule } from '../../body/bodyTypes';
 import { residentMoneyArguments } from '../../units/residentMoney';
 import {
@@ -18,7 +19,7 @@ import {
 import { travelMinutesFrom } from '../travelFacts';
 import {
   type AiNativeCallFn,
-  buildBodyTravelRule,
+  travelRule,
   dayLengthOf,
   firstEdibleInInventory,
   normalizeClockText,
@@ -74,7 +75,7 @@ export function execManageHabit(
           ...revFields,
           triggerAt,
           until: wakeAt,
-          travelMode: 'walk',
+          travelMode: 'auto',
         };
         break;
       }
@@ -128,7 +129,7 @@ export function execManageHabit(
           occupationName,
           placeId,
           ...(firm === undefined ? {} : { enterpriseId: firm.enterpriseId }),
-          travelMode: 'walk',
+          travelMode: 'auto',
           returnHome: true,
         };
         break;
@@ -167,7 +168,7 @@ export function execManageHabit(
           upTo,
           maxUnitPrice: maxPriceYuan ?? centsToYuan(matchedCounter.unitPrice),
           orSamePlace: true,
-          travelMode: 'walk',
+          travelMode: 'auto',
         };
         break;
       }
@@ -224,21 +225,49 @@ export function execManageHabit(
   return wrapResult(res, `习惯 ${habitId} 已执行 ${action}`);
 }
 
-/** About how long the way takes the way `go_to` chooses it, when the town can tell. */
-export function journeyMinutes(
+/** The way they go by when they say how: how long, for what fare, and what it is on empty streets. */
+export function journeyOf(
   input: ToolContext,
   placeId: string,
   how: string,
   maxFareYuan?: number,
-): number | undefined {
+):
+  | {
+      readonly by: Way['by'];
+      readonly minutes: number;
+      readonly cents: number;
+      readonly usual?: number;
+    }
+  | undefined {
   const { state, actorId } = input;
   const { travel } = residentMoneyArguments('body.plan', {
-    travel: buildBodyTravelRule(state, actorId, how, maxFareYuan),
+    travel: travelRule(how, maxFareYuan),
   });
-  const { walkMinutes, ebikeMinutes, transitMinutes } = travelMinutesFrom(input, placeId);
-  const mode = travelModeAt(state, actorId, placeId, travel as TravelRule);
-  return mode === 'transit' ? transitMinutes : mode === 'ebike' ? ebikeMinutes : walkMinutes;
+  const from = bodyPlanningLocation(state, actorId);
+  if (from === placeId) return undefined;
+  const way = wayBy(state, actorId, placeId, travel as TravelRule, from);
+  if ('ok' in way) return undefined;
+  const minutes = Math.max(1, Math.round(way.seconds / 60));
+  const { usualWalkMinutes } =
+    way.by === 'walk' ? travelMinutesFrom(input, placeId) : { usualWalkMinutes: undefined };
+  return {
+    by: way.by,
+    minutes,
+    cents: way.cents,
+    ...(usualWalkMinutes === undefined ? {} : { usual: usualWalkMinutes }),
+  };
 }
+const HOW = { walk: '走路', ebike: '骑电动车', car: '开车', bus: '坐班车' } as const;
+/** The same in words. */
+export const journeyText = ({
+  by,
+  minutes,
+  cents,
+  usual,
+}: NonNullable<ReturnType<typeof journeyOf>>): string =>
+  `${HOW[by]}约 ${minutes} 分钟${
+    usual === undefined ? '' : `（平时 ${usual} 分钟，这会儿街上人多）`
+  }${cents === 0 ? '' : `，车费 ${centsToYuan(cents)} 元，动身时付`}`;
 
 /** Ends the wake. The handoff in `summary` is what the resident reads first next time. */
 export function execWaitUntil(input: ToolInput<'wait_until'>, call: AiNativeCallFn): AiToolResult {

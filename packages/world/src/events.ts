@@ -80,6 +80,7 @@ import type {
   TaxPolicy,
 } from '@aivilization/society';
 import type { SettlementEventPayloadByType } from './settlement';
+import type { AgentTravelStartedPayload, TrafficHourBeganPayload } from './traffic';
 import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
@@ -921,38 +922,7 @@ export type AgentLocationChangedPayload = {
   readonly previousLocationId: LocationId | null;
   readonly nextLocationId: LocationId;
   readonly reason: string;
-  readonly spatialPolicyVersion?: string;
-  readonly routeLocationIds?: readonly LocationId[];
-  readonly baseTravelDurationSeconds?: number;
-  readonly congestionMultiplier?: number;
-  readonly edgeCongestionMultiplier?: number;
-  readonly destinationCongestionMultiplier?: number;
-  readonly routeEdgeFlows?: readonly SpatialRouteEdgeFlowPayload[];
   readonly travelDurationSeconds?: number;
-};
-
-export type SpatialRouteEdgeFlowPayload = {
-  readonly fromLocationId: LocationId;
-  readonly toLocationId: LocationId;
-  readonly activeTraversalCount: number;
-  readonly congestionMultiplier: number;
-};
-
-export type AgentTravelStartedPayload = {
-  readonly agentId: AgentId;
-  readonly fromLocationId: LocationId;
-  readonly toLocationId: LocationId;
-  readonly routeLocationIds: readonly LocationId[];
-  readonly spatialPolicyVersion: string;
-  readonly baseTravelDurationSeconds: number;
-  readonly congestionMultiplier: number;
-  readonly edgeCongestionMultiplier?: number;
-  readonly destinationCongestionMultiplier?: number;
-  readonly routeEdgeFlows?: readonly SpatialRouteEdgeFlowPayload[];
-  readonly travelDurationSeconds: number;
-  readonly departedAt: number;
-  readonly arrivesAt: number;
-  readonly reason: string;
 };
 
 export type ActionRejectedPayload = {
@@ -1262,7 +1232,7 @@ export type WorldEventPayloadByType = {
   ServiceEventPayloadByType &
   FactoryEventPayloadByType &
   OnlineTradeEventPayloadByType &
-  SettlementEventPayloadByType;
+  SettlementEventPayloadByType & { readonly TrafficHourBegan: TrafficHourBeganPayload };
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

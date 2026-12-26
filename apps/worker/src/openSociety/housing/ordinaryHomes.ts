@@ -16,6 +16,10 @@ import {
   type TownDefinition,
   type WorldEvent,
   type WorldProjection,
+  EMPTY_ROADS,
+  houseDoor,
+  trafficOf,
+  walkFrom,
 } from '@aivilization/world';
 import { agreementRulesOf } from '../agreements/agreementPolicy';
 import { mergeStepEffects } from '../agreements/settlement';
@@ -68,31 +72,22 @@ export function homeToLet(input: {
   const { world } = state;
   const settled = settlementOf(world);
   const definition = manifest.townDefinition;
-  const spatial = definition?.spatial;
   const terms = definition?.gen2?.settlement?.home;
-  if (settled === undefined || terms === undefined || spatial === undefined) return undefined;
-  if (!('roadNodes' in spatial)) return undefined;
+  if (settled === undefined || terms === undefined) return undefined;
   const me = world.agents[actorId];
   const works = Object.values(world.enterprises).find(
     (firm) => firm.status === 'active' && firm.employeeAgentIds.some((id) => id === actorId),
   )?.placeId;
-  const placed = spatial.places.flatMap(({ locationId, x, y }) =>
-    x === undefined || y === undefined || world.locations[locationId]?.connections === undefined
-      ? []
-      : [{ locationId, x, y }],
-  );
-  const near =
-    placed.find(({ locationId }) => locationId === works) ??
-    placed.find(({ locationId }) => locationId === me?.locationId) ??
-    placed[0]!;
-  const far = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-    Math.hypot(a.x - b.x, a.y - b.y);
+  const traffic = trafficOf(world);
+  if (traffic === undefined) return undefined;
+  const { doors } = traffic.streets;
+  const near = doors[works ?? ''] ?? doors[me?.locationId ?? ''] ?? doors[traffic.terms.market]!;
+  const walk = walkFrom({ ...traffic, roads: EMPTY_ROADS }, near);
+  const doorOf = (house: House) => houseDoor(traffic.streets, house);
   const free = freeIn(world);
   const house = Object.values(settled.town.houses)
     .filter((one) => free(one) > 0)
-    .sort(
-      (a, b) => far(a.ground, near) - far(b.ground, near) || (a.houseId < b.houseId ? -1 : 1),
-    )[0];
+    .sort((a, b) => walk(doorOf(a)) - walk(doorOf(b)) || (a.houseId < b.houseId ? -1 : 1))[0];
   if (house === undefined) return undefined;
   // One that somebody rented before is let again.
   const inUse = new Set(
@@ -109,7 +104,6 @@ export function homeToLet(input: {
       ),
   );
   if (empty !== undefined) return { placeId: empty[0] };
-  const street = [...placed].sort((a, b) => far(a, house.ground) - far(b, house.ground))[0]!;
   const placeId = `flat-${house.houseId}-${ofHouse.length + 1}`;
   const place: BuildingPlace = {
     locationId: placeId,
@@ -117,11 +111,7 @@ export function homeToLet(input: {
     kind: 'residence',
     activityAffinities: ['sleep', 'socialize'],
     capacity: terms.beds,
-    parentLocationId: street.locationId,
-    travelDurationSeconds: Math.max(
-      60,
-      Math.round(far(street, house.ground) / spatial.walkSpeedMPerSecond),
-    ),
+    door: { node: doorOf(house).node, metres: doorOf(house).metres },
   };
   return {
     placeId,

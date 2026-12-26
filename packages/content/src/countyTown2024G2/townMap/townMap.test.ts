@@ -5,7 +5,8 @@ import {
   LAND_DEPTH_M,
   roadHeads,
   roadsAndWater,
-  roadTravelSeconds,
+  metresBetween,
+  streetsOf,
   townLand,
   type RoadNetworkGround,
   type RoadNetworkSpatial,
@@ -13,6 +14,7 @@ import {
 import { COUNTY_LAND_GRANT } from '../base/w3/clauses/land';
 import { TOWN_ENDOWMENTS } from '../endowments';
 import { endowedTownOpening } from '../townOpening';
+import { townTraffic } from '../traffic';
 import { STREET_TOWN, townMapOf, type TownId } from '.';
 
 const mapOf = (town: TownId, size = 100): RoadNetworkSpatial =>
@@ -61,9 +63,15 @@ describe('a map for every town', () => {
         const lot = map.parcels.find((one) => one.parcelId === parcelId)!;
         expect(Math.round(lot.widthM * lot.heightM), parcelId).toBe(areaSqm);
       }
+      const streets = streetsOf(map);
       // What is in town is reached from the market in the time a town takes to cross.
       for (const { locationId } of map.places) {
-        const minutes = roadTravelSeconds(map, 'county-market', locationId)! / 60;
+        const metres = metresBetween(
+          streets,
+          streets.doors['county-market']!,
+          streets.doors[locationId]!,
+        )!;
+        const minutes = metres / townTraffic(town).pace.walk / 60;
         expect(minutes, locationId).toBeLessThan(70);
       }
     },

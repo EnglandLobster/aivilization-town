@@ -131,8 +131,7 @@ test('a completed stock and its street address share one plot and one growth eve
     kind: 'residence',
     activityAffinities: ['sleep', 'socialize'],
     capacity: 4,
-    parentLocationId: 'gate',
-    travelDurationSeconds: 180,
+    door: { node: 0, metres: 0 },
   } as const;
   const built = createEventEnvelope({
     ...base,

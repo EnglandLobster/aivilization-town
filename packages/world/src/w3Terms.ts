@@ -11,10 +11,8 @@ import {
   type FieldDiffusionTerms,
 } from '@aivilization/premises';
 import {
-  assertCrossDistrictTransitTerms,
   assertOutsideCandidatesTerms,
   assertVotingQualificationTerms,
-  type CrossDistrictTransitTerms,
   type OutsideCandidatesTerms,
   type VotingQualificationTerms,
 } from '@aivilization/society';
@@ -91,7 +89,7 @@ export type FunctionalDistrictDefinition = {
   readonly function: FunctionalDistrictFunction;
   readonly placeIds: readonly string[];
   readonly areaId: string;
-  /** Block Ⅲ additive: the place where cross-district lines stop in this district. */
+  /** The place its distances are measured from. */
   readonly gatewayPlaceId?: string;
 };
 
@@ -124,7 +122,6 @@ export type W3Terms = {
   readonly landGrant?: LandGrantTerms;
   readonly property?: PropertyTerms;
   readonly districts?: FunctionalDistrictsTerms;
-  readonly transit?: CrossDistrictTransitTerms;
   readonly diffusion?: FieldDiffusionTerms;
   readonly carriage?: PrivateCarriageTerms;
   /** Who outside may move here. */
@@ -141,7 +138,6 @@ const W3_KEYS = [
   'landGrant',
   'property',
   'districts',
-  'transit',
   'diffusion',
   'carriage',
   'outsideCandidates',
@@ -328,8 +324,6 @@ export function assertW3Terms(terms: W3Terms): void {
   if (terms.property !== undefined) part('property', () => assertPropertyTerms(terms.property!));
   if (terms.districts !== undefined)
     part('districts', () => assertDistrictsTerms(terms.districts!));
-  if (terms.transit !== undefined)
-    part('transit', () => assertCrossDistrictTransitTerms(terms.transit!));
   if (terms.diffusion !== undefined)
     part('diffusion', () => assertFieldDiffusionTerms(terms.diffusion!));
   if (terms.carriage !== undefined) part('carriage', () => assertCarriageTerms(terms.carriage!));

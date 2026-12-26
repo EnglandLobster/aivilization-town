@@ -18,6 +18,7 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { enablePublicLaborEvent } from '@aivilization/world';
+import { foundTownTraffic, settlementOf } from '@aivilization/world';
 import { foundTownSettlement } from './settlement';
 import {
   enableResidentStudyEvent,
@@ -500,6 +501,13 @@ export function createOpenSocietyManifest(input: {
       world = writeTownRulesState(world, createInitialTownRules(entries, world.clock.now));
   }
   world = foundTownSettlement(world, definition);
+  if (definition.gen2?.traffic !== undefined)
+    world = foundTownTraffic(
+      world,
+      definition.gen2.traffic,
+      definition.spatial,
+      settlementOf(world)?.town.roads ?? [],
+    );
   // state-owned-v1: open founding utility counters (stock moves enterprise -> counter shelf,
   // conserving total stock) so town electricity/water are immediately available from Day 0.
   if (definition.gen2?.stateOwned !== undefined && world.residentCommerce?.counter !== undefined) {
@@ -856,7 +864,6 @@ export function createOpenSocietyManifest(input: {
       ? []
       : [
           ...(definition.w3.districts === undefined ? [] : ['functional-districts-v1']),
-          ...(definition.w3.transit === undefined ? [] : ['cross-district-transit-v1']),
           ...(definition.w3.diffusion === undefined ? [] : ['field-diffusion-v1']),
           ...(definition.w3.carriage === undefined ? [] : ['private-carriage-v1']),
         ],

@@ -17,7 +17,7 @@ import { isSiteCrew, sitesOfFirm } from './construction';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { makeEvent } from './handlers/shared';
-import { travelSecondsFrom } from './spatial';
+import { secondsOnFoot, withDoor } from './traffic';
 import { readTownRule } from './townRules';
 import type { BuildingPlace } from './w3PropertyEvents';
 
@@ -86,38 +86,34 @@ export const builtPlaces = (
     locationId: builtLocationId(buildingId),
   }));
 
-/** A new place on the map, off a place on a street. */
+/** A new place on the map, with its door on a street. */
 export function withBuildingPlace(
   projection: WorldProjection,
-  place: BuildingPlace,
+  { door, ...place }: BuildingPlace,
   source: string,
 ): WorldProjection {
-  const street = projection.locations[place.parentLocationId];
-  if (street?.connections === undefined || projection.locations[place.locationId] !== undefined)
-    throw new Error(`place-off-the-map:${place.locationId}`);
+  if (projection.locations[place.locationId] !== undefined)
+    throw new Error(`place-on-the-map-already:${place.locationId}`);
   const locationId = asLocationId(place.locationId);
-  const way = { travelDurationSeconds: place.travelDurationSeconds };
-  return {
-    ...projection,
-    locations: {
-      ...projection.locations,
-      [locationId]: {
-        locationId,
-        name: place.name,
-        kind: place.kind,
-        capacity: place.capacity,
-        activityAffinities: [...place.activityAffinities],
-        source,
-        connections: [{ targetLocationId: street.locationId, ...way }],
-        ...(street.regionId === undefined ? {} : { regionId: street.regionId }),
-        ...(street.areaId === undefined ? {} : { areaId: street.areaId }),
-      },
-      [street.locationId]: {
-        ...street,
-        connections: [...street.connections, { targetLocationId: locationId, ...way }],
+  const { regionId, areaId } = Object.values(projection.locations)[0] ?? {};
+  return withDoor(
+    {
+      ...projection,
+      locations: {
+        ...projection.locations,
+        [locationId]: {
+          ...place,
+          locationId,
+          activityAffinities: [...place.activityAffinities],
+          source,
+          ...(regionId === undefined ? {} : { regionId }),
+          ...(areaId === undefined ? {} : { areaId }),
+        },
       },
     },
-  };
+    locationId,
+    door,
+  );
 }
 
 /** The map location of a finished building. */
@@ -176,9 +172,9 @@ export function nearestWorkplace(
 ): { readonly nearestPlaceId?: string } {
   const here = w.agents[actorId]?.locationId;
   if (!here) return {};
-  const seconds = travelSecondsFrom(w.locations, here);
+  const seconds = secondsOnFoot(w, here);
   const nearestPlaceId = [...openWorkplaces(w, enterpriseId)]
-    .filter((id) => seconds.has(asLocationId(id)))
-    .sort((a, b) => seconds.get(asLocationId(a))! - seconds.get(asLocationId(b))!)[0];
+    .filter((id) => seconds(id) !== undefined)
+    .sort((a, b) => seconds(a)! - seconds(b)!)[0];
   return nearestPlaceId === undefined ? {} : { nearestPlaceId };
 }

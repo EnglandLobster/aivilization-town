@@ -16,6 +16,7 @@
  *   circumstances written by hand (`circumstances.ts`), public posts paid below the private trades
  *   of the same tier, one public opening, and a public purse that can run out.
  */
+import { busHeadwayOf, townTraffic } from './traffic';
 import type { PortGoodTerms } from '@aivilization/economy';
 import type { PublicPostTerms } from '@aivilization/society';
 import {
@@ -70,7 +71,7 @@ import { BUILDER_POST, townSettlement } from './settlement';
 import { townRulesOf } from './townRules';
 import { withG2StandingCrops } from './standingCrops';
 import { COUNTY_G2_POWER_ENTERPRISE_ID, withG2StateOwned, withG2WaterRecipe } from './stateOwned';
-import { busRideSeconds, STREET_TOWN, townMapOf, withDistricts, type TownId } from './townMap';
+import { STREET_TOWN, townMapOf, withDistricts, type TownId } from './townMap';
 import { withG2ValueLevel } from './valueLevel';
 import { withG2Transfers } from './transfers';
 import { withG2EbikeGoods, COUNTY_G2_EBIKE_TERMS } from './ebike';
@@ -197,31 +198,6 @@ const g2Spatial = (town: TownId, opening: CountyOpening): RoadNetworkSpatial =>
     opening,
     homeCapacity: g2HomeBeds(opening.residents),
   });
-
-/** The two bus lines' in-vehicle time comes from the map's road distance. */
-function g2Transit(
-  w3: NonNullable<TownDefinition['w3']>,
-  spatial: RoadNetworkSpatial,
-): NonNullable<TownDefinition['w3']> {
-  if (w3.transit === undefined) return w3;
-  return {
-    ...w3,
-    transit: {
-      ...w3.transit,
-      lines: spatial.transitLines.map((line) => ({
-        version: 'cross-district-transit-v1' as const,
-        lineId: line.lineId,
-        fromAreaId: line.fromAreaId,
-        toAreaId: line.toAreaId,
-        headwayMs: line.headwayMs,
-        seatCapacity: line.seatCapacity,
-        farePerSegment: line.farePerSegment,
-        rideSeconds: busRideSeconds(spatial, line.stops),
-        ...(line.waitForNextSeat === true ? { waitForNextSeat: true as const } : {}),
-      })),
-    },
-  };
-}
 
 /**
  * The g2 society terms on top of a base: the staffed public clinic, and no exogenous v0 housing
@@ -729,7 +705,7 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           ? {}
           : {
               w3: {
-                ...withDistricts(g2Transit(w3, spatial), spatial),
+                ...withDistricts(w3, spatial),
                 houseTypes: HOUSE_TYPES[builds],
               },
             }),
@@ -755,11 +731,12 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           opening: { ...terms, record: opening },
           passersBy,
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
-          townRules: townRulesOf(terms.namesShare?.share ?? 0),
+          townRules: townRulesOf(terms.namesShare?.share ?? 0, busHeadwayOf(town)),
           settlement: townSettlement(
             town.endowment,
             opening.households.map(({ monthlyRent }) => monthlyRent).filter((rent) => rent > 0),
           ),
+          traffic: townTraffic(town),
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,

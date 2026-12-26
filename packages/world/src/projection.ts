@@ -92,6 +92,7 @@ import type {
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
 import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
+import { withTravelStarted, type AgentTravelStartedPayload } from './traffic';
 import type { MarketDayState } from './marketCalendar';
 import { applyTownSafeguardsProjection, type TownSafeguardsState } from './townSafeguards';
 import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } from './areas';
@@ -227,10 +228,6 @@ export type WorldLocationState = {
     readonly width: number;
     readonly height: number;
   };
-  readonly connections?: readonly {
-    readonly targetLocationId: LocationId;
-    readonly travelDurationSeconds: number;
-  }[];
   /**
    * Optional regional market this location belongs to. When the regional-markets
    * switch is enabled, locations sharing a regionId trade against one shared AMM
@@ -318,27 +315,8 @@ export type WorldAgentActivityTimeState = {
   readonly committedAt: number;
 };
 
-export type WorldAgentTransitState = {
-  readonly agentId: AgentId;
-  readonly fromLocationId: LocationId;
-  readonly toLocationId: LocationId;
-  readonly routeLocationIds: readonly LocationId[];
-  readonly spatialPolicyVersion: string;
-  readonly baseTravelDurationSeconds: number;
-  readonly congestionMultiplier: number;
-  readonly edgeCongestionMultiplier?: number;
-  readonly destinationCongestionMultiplier?: number;
-  readonly routeEdgeFlows?: readonly {
-    readonly fromLocationId: LocationId;
-    readonly toLocationId: LocationId;
-    readonly activeTraversalCount: number;
-    readonly congestionMultiplier: number;
-  }[];
-  readonly travelDurationSeconds: number;
-  readonly departedAt: number;
-  readonly arrivesAt: number;
-  readonly reason: string;
-};
+/** Somebody under way, as they set out. */
+export type WorldAgentTransitState = AgentTravelStartedPayload;
 
 /**
  * Simulation-wide calendar slice (town-calendar-v1): the day/night phase
@@ -563,9 +541,6 @@ export function createWorldProjection(input: {
       ...location,
       activityAffinities: [...location.activityAffinities],
       ...(location.mapPosition === undefined ? {} : { mapPosition: { ...location.mapPosition } }),
-      ...(location.connections === undefined
-        ? {}
-        : { connections: location.connections.map((connection) => ({ ...connection })) }),
     };
   }
   validateSpatialLocations(locations);
@@ -677,16 +652,7 @@ export function createWorldProjection(input: {
       ? {}
       : {
           transitByAgent: Object.fromEntries(
-            Object.entries(input.transitByAgent).map(([agentId, transit]) => [
-              agentId,
-              {
-                ...transit,
-                routeLocationIds: [...transit.routeLocationIds],
-                ...(transit.routeEdgeFlows === undefined
-                  ? {}
-                  : { routeEdgeFlows: transit.routeEdgeFlows.map((edge) => ({ ...edge })) }),
-              },
-            ]),
+            Object.entries(input.transitByAgent).map(([agentId, transit]) => [agentId, transit]),
           ),
         }),
     ...(input.calendar === undefined ? {} : { calendar: { ...input.calendar } }),
@@ -760,46 +726,6 @@ function validateSpatialLocations(locations: Readonly<Record<string, WorldLocati
             `location ${location.locationId} mapPosition.${field} must be ${minimum === 0 ? 'between 0 and 1' : 'greater than 0 and at most 1'}`,
           );
         }
-      }
-    }
-    const targets = new Set<LocationId>();
-    for (const connection of location.connections ?? []) {
-      if (locations[connection.targetLocationId] === undefined) {
-        throw new Error(
-          `location ${location.locationId} connection targets unknown location ${connection.targetLocationId}`,
-        );
-      }
-      if (connection.targetLocationId === location.locationId) {
-        throw new Error(`location ${location.locationId} cannot connect to itself`);
-      }
-      if (targets.has(connection.targetLocationId)) {
-        throw new Error(
-          `location ${location.locationId} has duplicate connection ${connection.targetLocationId}`,
-        );
-      }
-      if (
-        !Number.isFinite(connection.travelDurationSeconds) ||
-        connection.travelDurationSeconds <= 0
-      ) {
-        throw new Error(
-          `location ${location.locationId} connection duration must be positive finite`,
-        );
-      }
-      targets.add(connection.targetLocationId);
-    }
-  }
-  for (const location of Object.values(locations)) {
-    for (const connection of location.connections ?? []) {
-      const reciprocal = locations[connection.targetLocationId]?.connections?.find(
-        (candidate) => candidate.targetLocationId === location.locationId,
-      );
-      if (
-        reciprocal === undefined ||
-        reciprocal.travelDurationSeconds !== connection.travelDurationSeconds
-      ) {
-        throw new Error(
-          `location connection ${location.locationId}<->${connection.targetLocationId} must be reciprocal with equal duration`,
-        );
       }
     }
   }
@@ -1258,18 +1184,10 @@ function applyWorldEventUnobserved(
         throw new Error(`agent ${event.payload.agentId} is already in transit`);
       }
       return {
-        ...projection,
+        ...withTravelStarted(projection, event.payload),
         transitByAgent: {
           ...(projection.transitByAgent ?? {}),
-          [event.payload.agentId]: {
-            ...event.payload,
-            routeLocationIds: [...event.payload.routeLocationIds],
-            ...(event.payload.routeEdgeFlows === undefined
-              ? {}
-              : {
-                  routeEdgeFlows: event.payload.routeEdgeFlows.map((edge) => ({ ...edge })),
-                }),
-          },
+          [event.payload.agentId]: event.payload,
         },
       };
     }

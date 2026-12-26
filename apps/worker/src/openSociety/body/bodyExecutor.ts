@@ -21,7 +21,6 @@ import { residentActivityStage } from './activityStage';
 import { residentBusyUntil, isAttentionWake } from '../attention';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../journal';
-import { bookedCityRide } from './cityLines';
 import { handBackHabit, isHabitExceptionReason } from '../routines/habitHandback';
 
 /**
@@ -128,8 +127,6 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
       }
       if (live !== undefined && live.status === 'running') return;
       if (residentBusyUntil(state, actorId) > now) return;
-      // A bus of the town's lines is booked: the body waits at the stop until it leaves.
-      if (bookedCityRide(state.world, actorId) !== undefined) return;
       let result: OpenToolResult;
       try {
         result = invokeBody(ports, actorId, pending);
@@ -148,8 +145,6 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
     }
     if (live !== undefined && live.status === 'running') return;
     if (residentBusyUntil(state, actorId) > now) return;
-    // A bus of the town's lines is booked: the body waits at the stop until it leaves.
-    if (bookedCityRide(state.world, actorId) !== undefined) return;
     if (intent.stopAfterCurrent !== undefined) {
       const status = intent.stopAfterCurrent === 'cancel' ? 'cancelled' : 'exited';
       const next = finishIntent(intent, status, now);
@@ -284,7 +279,7 @@ function applyOutcome(
     commitFinal(ports, actorId, stopped, pending.request.requestId, 'stopped', reason, now);
     return false;
   }
-  const completes = stepCompletesLeg(intent, pending.step, pending.request.name);
+  const completes = stepCompletesLeg(intent);
   const done = completes && intent.leg + 1 >= intent.legs.length;
   const stage = residentActivityStage(ports.state, actorId);
   const { pending: _pending, started: _started, ...rest } = intent;
@@ -331,46 +326,24 @@ const requestOf = (
 ): string =>
   `body-${digest([actorId, intent.id, intent.createdRevision, leg, step, kind]).slice(0, 32)}`;
 
-function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boolean {
+function stepCompletesLeg(intent: BodyIntent): boolean {
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return true;
-  if (leg.kind !== 'go') return true;
-  // A bus booking (feature.invoke) is waited for.
-  if (name === 'feature.invoke') return false;
-  if (name === 'world.move') {
-    // A normal walk/ride leg stays open until the arrival is reached, so `body.stop` can still
-    // take effect on the way. The `ifUnavailable: 'walk'` fallback is the exception: it replaces
-    // the ride itself and completes the leg when that walk is issued.
-    const bound = intent.bound[intent.leg];
-    if (bound === null || bound === undefined) return false;
-    return step !== 2 && step !== 0;
-  }
-  return true;
+  // Under way: it is over when they are there, so `body.stop` can still take effect on the way.
+  return leg.kind !== 'go';
 }
 
 /** What a refused step means for an intent; any other refusal stops it under its own code. */
 const STOPS: Partial<Record<RefusalCode, BodyStopReason>> = {
   'ebike-unavailable': 'ebike-unavailable',
-  'transit-departures-full': 'seats-full',
-  'transit:departure-full': 'seats-full',
-  'transit-service-suspended': 'service-suspended',
-  'transit-no-route': 'route-unavailable',
-  'transit-unknown-stop': 'route-unavailable',
-  'transit:unknown-line': 'route-unavailable',
-  'transit:rider-not-at-line-end': 'route-unavailable',
-  'transit:line-end-not-a-district': 'route-unavailable',
   'route-unavailable': 'route-unavailable',
+  'no-bus-there-now': 'no-bus-there-now',
+  'bus-fare-above': 'bus-fare-above',
   'place-full': 'place-full',
-  'transit-ride-already-booked': 'state-drifted',
-  'transit:ride-already-booked': 'state-drifted',
-  'transit:rider-not-at-stop': 'state-drifted',
-  'transit-not-at-a-stop': 'state-drifted',
   'agent-busy': 'state-drifted',
   'counter-buyer-must-be-at': 'state-drifted',
   'not-in-one-place': 'state-drifted',
   'offer-unavailable-or-revised': 'state-drifted',
-  'transit-fare-unaffordable': 'insufficient-funds',
-  'transit:fare-unaffordable': 'insufficient-funds',
   'insufficient-balance': 'insufficient-funds',
   'balance-short': 'insufficient-funds',
   'goods-short': 'out-of-stock',

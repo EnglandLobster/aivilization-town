@@ -6,7 +6,7 @@ import type { OpenSocietyState } from '../../types';
 import type { QueryContext } from '../queryContext';
 import { DAY_MS_DEFAULT } from '../selfHeal';
 import type { ToolArgs } from '../toolContract';
-import { travelMinutesFrom } from '../travelFacts';
+import { walkMinutesTo } from '../travelFacts';
 
 export type AiQueryArgs = ToolArgs<'query_table'> &
   Required<Pick<ToolArgs<'query_table'>, 'side' | 'scope'>>;
@@ -18,7 +18,7 @@ export const dayMsOf = (policies: WorldCommandPolicies): number =>
 
 export const walkMinOf = (c: QueryContext, placeId: string | undefined): number | undefined => {
   if (placeId === undefined || placeId === '') return undefined;
-  return travelMinutesFrom(c, placeId).walkMinutes;
+  return walkMinutesTo(c, placeId);
 };
 
 export const matchesText = (haystack: string | undefined, needle: string | undefined): boolean => {

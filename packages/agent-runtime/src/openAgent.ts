@@ -221,19 +221,12 @@ export type OpenAgentBodyPolicy = {
   readonly maxLegs: number;
   /** `validUntil - createdAt`: how far ahead a submitted intent may reach. */
   readonly maxIntentLifetimeMs: number;
-  /** A single walking leg longer than this must be split or travelled by transit. */
-  readonly maxWalkLegMs: number;
   /**
    * Friendly input tier for newly founded towns: a leg may be written as its single-key object
-   * form (`{ go: { to } }`), and a `go` leg in a one-settlement town with no public transport may
-   * omit `travel` (walking is the only mode). Absent keeps the strict stage 1 shape.
+   * form (`{ go: { to } }`), and a `go` leg may omit `travel` (the
+   * way that costs least). Absent keeps the strict stage 1 shape.
    */
   readonly acceptShorthandLegs?: boolean;
-  /**
-   * Implicit walking for a `go` leg that omitted `travel`, only when the town has exactly one
-   * settlement and no public transit. Absent: `travel` is always required.
-   */
-  readonly defaultWalkInSoleSettlement?: boolean;
   /**
    * `body-input-v2` (W5 Wave 0 contract): normalize the input shape (scalar travel, a recoverable
    * leg kind, an unambiguous stock reference) and report each rewrite; never fills an amount
@@ -256,11 +249,6 @@ export type OpenAgentRoutinesPolicy = {
   readonly maxLegsPerRoutine: number;
   /** Kinds this version can run. `open-shop` is reserved and refused until a later version. */
   readonly kinds: readonly OpenAgentRoutineKind[];
-  /**
-   * A sleep/commute routine in a one-settlement town with no public transport may omit
-   * `travelMode`; walking is the only mode there. Absent: the mode is always required.
-   */
-  readonly defaultWalkInSoleSettlement?: boolean;
 };
 /**
  * `resident-interrupts-v1`: the one hook that may wake a resident while an activity runs. Signals
@@ -632,12 +620,8 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.body.maxLegs > 32 ||
         !Number.isSafeInteger(policy.body.maxIntentLifetimeMs) ||
         policy.body.maxIntentLifetimeMs < 1 ||
-        !Number.isSafeInteger(policy.body.maxWalkLegMs) ||
-        policy.body.maxWalkLegMs < 1 ||
         (policy.body.acceptShorthandLegs !== undefined &&
           typeof policy.body.acceptShorthandLegs !== 'boolean') ||
-        (policy.body.defaultWalkInSoleSettlement !== undefined &&
-          typeof policy.body.defaultWalkInSoleSettlement !== 'boolean') ||
         (policy.body.inputTolerance !== undefined &&
           policy.body.inputTolerance !== BODY_INPUT_TOLERANCE))) ||
     (policy.scaleEngine !== undefined &&
@@ -650,8 +634,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         !Number.isSafeInteger(policy.routines.maxLegsPerRoutine) ||
         policy.routines.maxLegsPerRoutine < 1 ||
         policy.routines.maxLegsPerRoutine > 32 ||
-        (policy.routines.defaultWalkInSoleSettlement !== undefined &&
-          typeof policy.routines.defaultWalkInSoleSettlement !== 'boolean') ||
         !Array.isArray(policy.routines.kinds) ||
         policy.routines.kinds.length < 1 ||
         policy.routines.kinds.some(

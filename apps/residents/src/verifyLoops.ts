@@ -31,7 +31,8 @@ import {
   propertyRegistryOf,
   sharesOf,
   siteOnParcel,
-  travelSecondsFrom,
+  secondsOnFoot,
+  trafficOf,
   serviceStateOf,
   settlementOf,
   vacantShopfronts,
@@ -1344,6 +1345,70 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'getting-about',
+    domain: 'employment-business',
+    description:
+      'Read how long each way takes, go by bus with its fare to the town, and find the streets slower on a market day; the mayor lets the buses run less often',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const [rider] = buildersIn(runtime.manifest) as [string];
+      const traffic = () => trafficOf(world())!;
+      const { market, school } = traffic().terms;
+      await ctx.goToAndArrive(rider, market);
+      await ctx.fundFromRichest(rider, 50);
+      const midday = (Math.floor(world().clock.now / DAY_MS) + 1) * DAY_MS + 10 * HOUR_MS;
+      ctx.advance(midday - world().clock.now);
+      if (world().agents[rider]!.locationId !== market) await ctx.goToAndArrive(rider, market);
+      const told = await ctx.mustOk(rider, 'query_table', { topic: 'places', place_id: school });
+      need(/transit/u.test(told.content), `no word of the bus: ${told.content}`);
+      const cash = ctx.balanceOf(rider);
+      const set = await ctx.mustOk(rider, 'go_to', { destination: school, mode: 'transit' });
+      need(
+        /坐班车约 \d+ 分钟.*车费 1 元/u.test(set.content),
+        `not told what it takes: ${set.content}`,
+      );
+      ctx.advance(60_000);
+      const trip = world().transitByAgent?.[rider];
+      need(trip?.by === 'bus' && trip.legs.some(({ mode }) => mode === 'bus'), 'not on the bus');
+      need(ctx.balanceOf(rider) === cash - 100, 'the fare is not what was said');
+      need(traffic().days.at(-1)!.residents.fareCents >= 100, 'the fare is in no book');
+      ctx.advance(trip.arrivesAt - world().clock.now);
+      need(world().agents[rider]!.locationId === school, 'the bus took them nowhere');
+
+      // A week has market days and others.
+      ctx.advance(4 * DAY_MS);
+      const { days } = traffic();
+      const slowest = (fair: boolean) =>
+        Math.min(
+          ...days
+            .filter((day) => day.fair === fair)
+            .flatMap(({ streets }) => Object.values(streets).map(({ wheels }) => wheels)),
+        );
+      need(slowest(true) < slowest(false), 'a market day is like any other on the streets');
+      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+        ({ officeId, holder }) =>
+          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
+      )[0]!;
+      const read = await ctx.mustOk(mayor, 'query_table', { topic: 'gov' });
+      need(/riding_takes_longer/u.test(read.content), 'the mayor reads nothing of the streets');
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'bus.headway',
+        policy_value: '60',
+        text: '班车一个钟头一班，省点钱。',
+      });
+      ctx.advance(DAY_MS + 2 * HOUR_MS);
+      need(
+        traffic().terms.lines.every(({ headwayMinutes }) => headwayMinutes === 60),
+        'the mayor said how often the buses run and they run as before',
+      );
+    },
+  },
+  {
     id: 'school-week',
     domain: 'daily-life',
     description:
@@ -2363,7 +2428,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const opened = () =>
         Object.values(world().enterprises).find(({ name }) => name === '四天铺子')!;
       need(opened().placeId === shop.placeId, 'who rented the shop is not in it');
-      need(world().treasury === treasury + 3_000, 'the town took its rent twice');
+      need(paid(lease, 'public').join() === '3000', 'the town took its rent twice');
       await ctx.goToAndArrive(tenant, 'county-gate');
 
       // Several who share a place of the town's pay the town, not whoever signs for it.
@@ -2461,11 +2526,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       await ctx.goToAndArrive(boss, 'county-gate');
       // Somebody who has set out is not here any more: they are met where they are going.
-      const inn = [...travelSecondsFrom(world().locations, asLocationId('county-gate'))]
-        .filter(
-          ([place, seconds]) => seconds > 180 && world().locations[place]!.kind !== 'residence',
-        )
-        .sort(([, x], [, y]) => x - y)[0]![0];
+      const seconds = secondsOnFoot(world(), 'county-gate');
+      const inn = Object.values(world().locations)
+        .filter(({ locationId, kind }) => kind !== 'residence' && seconds(locationId)! > 180)
+        .sort((x, y) => seconds(x.locationId)! - seconds(y.locationId)!)[0]!.locationId;
       await ctx.mustOk(id, 'go_to', { destination: inn });
       ctx.advance(60_000);
       need(world().transitByAgent?.[id] !== undefined, 'they did not set out');

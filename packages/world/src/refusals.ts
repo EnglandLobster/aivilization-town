@@ -6,6 +6,11 @@ import type { AgentActivityKind } from './events';
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'already-applied': { readonly occupation: string };
+    'route-unavailable': null;
+    'ebike-unavailable': null;
+    /** No bus goes there, or none any more today. */
+    'no-bus-there-now': null;
+    'bus-fare-above': { readonly fareCents: number };
     'agent-busy': { readonly activity: AgentActivityKind; readonly until: number };
     'already away on outwork': null;
     'bank-unavailable': null;
@@ -159,13 +164,6 @@ declare module '@aivilization/sim-core' {
     /** Whoever pays in a settlement, a person, a firm or the town, has not that much. */
     'settlement:payer-short': { readonly payerId: string };
     'property:unknown-lien': null;
-    'transit:unknown-rider': null;
-    'transit:rider-travelling': null;
-    'transit:rider-resting': null;
-    'transit:rider-not-at-stop': null;
-    'transit:ride-already-booked': null;
-    'transit:line-end-not-a-district': null;
-    'transit:unknown-line': null;
     /** Somebody makes things at home, or for a firm at its place of work. */
     'recipe:place-required': { readonly placeId: string | null; readonly firmName: string | null };
     'recipe:tool-needed': { readonly capability: string };

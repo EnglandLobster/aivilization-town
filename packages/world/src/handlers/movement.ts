@@ -1,22 +1,22 @@
+/**
+ * Setting out for a place. The way is found once, when somebody leaves (`packages/traffic`): on foot,
+ * on their own electric bicycle, or by bus with the walks and the wait that belong to it, by the
+ * streets as they are this hour. The seat and the fare are taken there and then, and they are under
+ * way until the time that was found is over.
+ */
 import {
   asLocationId,
   refusal,
   type CommandEnvelope,
-  type LocationId,
   type RefusalReason,
 } from '@aivilization/sim-core';
+import { bestWay, EMPTY_ROADS, waysBetween, type Purpose, type Way } from '@aivilization/traffic';
 import { assertAgentMoveToPayload } from '../commands';
 import type { WorldEvent } from '../events';
-import { standingRoomOf, type WorldProjection } from '../projection';
-import {
-  activeTransitFlows,
-  countAgentsAtLocation,
-  countTransitReservations,
-} from '../locationOccupancy';
-import { resolveSpatialRoute, TOWN_SPATIAL_GRAPH_POLICY_VERSION } from '../spatial';
-import { TOWN_WALKING_SPEED_M_PER_SECOND } from '../townRoadNetwork';
 import type { EbikeTerms } from '../gen2Terms';
-import type { handleAdvanceSimulationTimeCommand } from './timeAdvance';
+import { countAgentsAtLocation, countTransitReservations } from '../locationOccupancy';
+import { standingRoomOf, type WorldProjection } from '../projection';
+import { busFare, trafficOf } from '../traffic';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -25,6 +25,7 @@ import {
   rejectCommand,
   resolveCommandAgent,
 } from './shared';
+import type { handleAdvanceSimulationTimeCommand } from './timeAdvance';
 
 /**
  * Whether an agent currently owns a usable electric bike: either an active durable lot of
@@ -55,179 +56,186 @@ export function hasOwnedEbike(
   return (agent.inventory?.[commodity] ?? 0) >= 1;
 }
 
-/** How many are in a place or on the way there. */
-const comingTo = ({ agents, transitByAgent }: WorldProjection, placeId: LocationId): number =>
-  countAgentsAtLocation(agents, placeId) + countTransitReservations(transitByAgent, placeId);
-
 /** Why nobody more can set off for a place: as many are there, or on the way, as it has room for. */
 export function placeFull(projection: WorldProjection, placeId: string): RefusalReason | undefined {
   const location = projection.locations[placeId];
   const room = location === undefined ? null : standingRoomOf(location);
-  return room !== null && comingTo(projection, asLocationId(placeId)) >= room
-    ? refusal('place-full', { placeId, room })
-    : undefined;
+  const id = asLocationId(placeId);
+  const coming =
+    countAgentsAtLocation(projection.agents, id) +
+    countTransitReservations(projection.transitByAgent, id);
+  return room !== null && coming >= room ? refusal('place-full', { placeId, room }) : undefined;
+}
+
+/** Every way a resident has to get to a place now, from where they are or from another place. */
+export function waysFor(
+  projection: WorldProjection,
+  input: {
+    readonly agentId: string;
+    readonly to: string;
+    readonly from?: string;
+    readonly at?: number;
+    readonly ebike?: EbikeTerms | undefined;
+  },
+): readonly Way[] {
+  const traffic = trafficOf(projection);
+  const agent = projection.agents[input.agentId];
+  const from = input.from ?? agent?.locationId ?? undefined;
+  const [here, there] = [from, input.to].map((id) =>
+    id === undefined ? undefined : traffic?.streets.doors[id],
+  );
+  if (traffic === undefined || here === undefined || there === undefined) return [];
+  const { now } = projection.clock;
+  return waysBetween(traffic, {
+    from: here,
+    to: there,
+    at: input.at ?? now,
+    ebike: input.ebike !== undefined && hasOwnedEbike(agent, input.ebike.commodity, now),
+  });
+}
+
+/** What somebody goes to a place for, as far as the place and their life tell. */
+export function purposeOfGoing(w: WorldProjection, agentId: string, to: string): Purpose {
+  const agent = w.agents[agentId];
+  const place = w.locations[to];
+  const works = Object.values(w.enterprises).some(
+    ({ status, placeId, ownerAgentId, employeeAgentIds }) =>
+      status === 'active' &&
+      placeId === to &&
+      (ownerAgentId === agentId || employeeAgentIds.some((id) => id === agentId)),
+  );
+  if (agent?.residenceLocationId === to) return 'home';
+  const post = agent?.job ?? undefined;
+  const labor = w.publicLabor?.configuration;
+  if (works || (post !== undefined && labor?.occupationPlaces?.[post]?.includes(to) === true))
+    return 'work';
+  if (place?.kind === 'education') return 'school';
+  if (place?.kind === 'healthcare') return 'care';
+  if (place?.kind === 'food') return 'meal';
+  if (place?.kind === 'market') return 'shopping';
+  if (place?.kind === 'residence') return 'visit';
+  return 'errand';
 }
 
 export function handleAgentMoveToCommand(input: {
   readonly command: CommandEnvelope<'AgentMoveTo', unknown>;
   readonly projection: WorldProjection;
-  /** ebike-mobility-v1: the town's bicycle terms when the command asks to ride (`reason: 'ebike'`). */
   readonly ebike?: EbikeTerms;
   readonly nextSequence: number;
 }): WorldEvent[] {
-  const agent = resolveCommandAgent(input.projection, input.command);
-  const payloadResult = parsePayload(() => assertAgentMoveToPayload(input.command.payload));
-  if (payloadResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentMoveTo', payloadResult.reason);
-  }
-
-  const payload = payloadResult.payload;
-  const targetLocation = input.projection.locations[payload.targetLocationId];
-  if (targetLocation === undefined) {
-    return rejectCommand(
-      input,
-      'AgentMoveTo',
-      `unknown target location ${payload.targetLocationId}`,
-    );
-  }
-  if (agent.locationId === payload.targetLocationId) {
-    return rejectCommand(input, 'AgentMoveTo', `agent already at ${payload.targetLocationId}`);
-  }
-
-  const full = placeFull(input.projection, payload.targetLocationId);
+  const { projection } = input;
+  const agent = resolveCommandAgent(projection, input.command);
+  const parsed = parsePayload(() => assertAgentMoveToPayload(input.command.payload));
+  if (parsed.status === 'invalid') return rejectCommand(input, 'AgentMoveTo', parsed.reason);
+  const { targetLocationId: to, by, maxFareCents, reason = 'move' } = parsed.payload;
+  const target = projection.locations[to];
+  if (target === undefined)
+    return rejectCommand(input, 'AgentMoveTo', `unknown target location ${to}`);
+  if (agent.locationId === to) return rejectCommand(input, 'AgentMoveTo', `agent already at ${to}`);
+  const full = placeFull(projection, to);
   if (full !== undefined) return rejectCommand(input, 'AgentMoveTo', full);
-  const route = resolveSpatialRoute({
-    locations: input.projection.locations,
-    fromLocationId: agent.locationId,
-    toLocationId: payload.targetLocationId,
-    destinationOccupancy: comingTo(input.projection, payload.targetLocationId),
-    activeFlowByEdge: activeTransitFlows(input.projection.transitByAgent),
-  });
-  if (route === null) {
-    return rejectCommand(
-      input,
-      'AgentMoveTo',
-      `no route from ${agent.locationId ?? 'unplaced'} to ${payload.targetLocationId}`,
+  const moved = (events: readonly WorldEvent[], seconds: number): WorldEvent[] => [
+    ...events,
+    makeMemoryEvent(input, events.length, {
+      summary:
+        seconds === 0
+          ? `Moved to ${target.name}.`
+          : `Set out for ${target.name}; arrival is due in ${seconds} seconds.`,
+      status: 'succeeded',
+      tags: ['move', to, target.kind],
+      consolidationHint: {
+        kind: 'habit',
+        patternKey: `move:${to}`,
+        statement: `Goes to ${target.name} for ${target.kind} activities.`,
+      },
+    }),
+  ];
+  const arrivedAtOnce = () =>
+    moved(
+      [
+        makeEvent(input, 0, 'AgentLocationChanged', {
+          agentId: agent.agentId,
+          previousLocationId: agent.locationId,
+          nextLocationId: to,
+          reason,
+        }),
+      ],
+      0,
     );
-  }
-  // ebike-mobility-v1: a ride uses the same road route at the bicycle speed, and only a resident
-  // with an active durable lot of the town's electric bike may take it. The walking duration is
-  // scaled by the speed ratio; the route's congestion ratios still apply.
-  const ride = payload.reason === 'ebike';
-  let travelDurationSeconds = route.travelDurationSeconds;
-  let baseTravelDurationSeconds = route.baseTravelDurationSeconds;
-  let effectiveRoute = route;
-  if (ride) {
+  const traffic = trafficOf(projection);
+  if (traffic === undefined || agent.locationId === null) return arrivedAtOnce();
+
+  if (by === 'ebike') {
     if (input.ebike === undefined)
       return rejectCommand(input, 'AgentMoveTo', 'ebike-movement-not-enabled');
-    const hasBike = hasOwnedEbike(agent, input.ebike.commodity, input.projection.clock.now);
-    if (!hasBike)
-      return rejectCommand(input, 'AgentMoveTo', `ebike-not-owned:${input.ebike.commodity}`);
-    const ratio = TOWN_WALKING_SPEED_M_PER_SECOND / input.ebike.speedMPerSecond;
-    baseTravelDurationSeconds =
-      route.baseTravelDurationSeconds === 0
-        ? 0
-        : Math.max(1, Math.ceil(route.baseTravelDurationSeconds * ratio));
-    travelDurationSeconds =
-      route.travelDurationSeconds === 0
-        ? 0
-        : Math.max(
-            1,
-            Math.ceil(
-              route.baseTravelDurationSeconds *
-                ratio *
-                route.edgeCongestionMultiplier *
-                route.destinationCongestionMultiplier,
-            ),
-          );
-    effectiveRoute = {
-      ...route,
-      baseTravelDurationSeconds,
-      travelDurationSeconds,
-    };
+    if (!hasOwnedEbike(agent, input.ebike.commodity, projection.clock.now))
+      return rejectCommand(input, 'AgentMoveTo', refusal('ebike-unavailable'));
   }
-  const usesSpatialGraph =
-    targetLocation.connections !== undefined ||
-    (agent.locationId !== null &&
-      input.projection.locations[agent.locationId]?.connections !== undefined);
-
-  const events: WorldEvent[] = [];
-  if (usesSpatialGraph && travelDurationSeconds > 0 && agent.locationId !== null) {
-    events.push(
-      makeEvent(input, events.length, 'AgentTravelStarted', {
+  const ways = waysFor(projection, { agentId: agent.agentId, to, ebike: input.ebike });
+  const way = bestWay(traffic, ways, {
+    ...(by === undefined ? {} : { by }),
+    maxCents: Math.min(maxFareCents ?? Infinity, agent.balance),
+  });
+  if (way === undefined) return rejectCommand(input, 'AgentMoveTo', noWay(ways, by, agent.balance));
+  if (way.seconds === 0) return arrivedAtOnce();
+  const { now } = projection.clock;
+  // The same way on empty streets, by which it is known what the others on them cost.
+  const usual = bestWay(
+    traffic,
+    waysBetween(
+      { ...traffic, roads: EMPTY_ROADS },
+      {
+        from: traffic.streets.doors[agent.locationId]!,
+        to: traffic.streets.doors[to]!,
+        at: now,
+        ebike: way.by === 'ebike',
+      },
+    ),
+    { by: way.by },
+  );
+  return moved(
+    [
+      makeEvent(input, 0, 'AgentTravelStarted', {
         agentId: agent.agentId,
         fromLocationId: agent.locationId,
-        toLocationId: payload.targetLocationId,
-        routeLocationIds: effectiveRoute.locationIds,
-        spatialPolicyVersion: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-        baseTravelDurationSeconds,
-        congestionMultiplier: effectiveRoute.congestionMultiplier,
-        edgeCongestionMultiplier: effectiveRoute.edgeCongestionMultiplier,
-        destinationCongestionMultiplier: effectiveRoute.destinationCongestionMultiplier,
-        routeEdgeFlows: effectiveRoute.edgeFlows,
-        travelDurationSeconds,
-        departedAt: input.projection.clock.now,
-        arrivesAt: input.projection.clock.now + travelDurationSeconds * 1000,
-        reason: payload.reason ?? 'move',
+        toLocationId: to,
+        by: way.by,
+        purpose: purposeOfGoing(projection, agent.agentId, to),
+        legs: way.legs,
+        usualSeconds: usual?.seconds ?? way.seconds,
+        travelDurationSeconds: way.seconds,
+        departedAt: now,
+        arrivesAt: now + way.seconds * 1000,
+        ...(way.runs.length === 0 ? {} : { runs: way.runs }),
+        ...(way.cents === 0
+          ? {}
+          : { fare: busFare(`${input.command.id}:fare`, agent.agentId, way.cents) }),
+        reason,
       }),
-    );
-  } else {
-    events.push(
-      makeEvent(input, events.length, 'AgentLocationChanged', {
-        agentId: agent.agentId,
-        previousLocationId: agent.locationId,
-        nextLocationId: payload.targetLocationId,
-        reason: payload.reason ?? 'move',
-        ...(usesSpatialGraph
-          ? {
-              spatialPolicyVersion: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-              routeLocationIds: effectiveRoute.locationIds,
-              baseTravelDurationSeconds,
-              congestionMultiplier: effectiveRoute.congestionMultiplier,
-              edgeCongestionMultiplier: effectiveRoute.edgeCongestionMultiplier,
-              destinationCongestionMultiplier: effectiveRoute.destinationCongestionMultiplier,
-              routeEdgeFlows: effectiveRoute.edgeFlows,
-              travelDurationSeconds,
-            }
-          : {}),
-      }),
-    );
-  }
-  if (travelDurationSeconds > 0) {
-    events.push(
-      makeAgentActivityTimeCommittedEvent(input, events.length, {
+      makeAgentActivityTimeCommittedEvent(input, 1, {
         agentId: agent.agentId,
         activity: 'travel',
         commandType: 'AgentMoveTo',
-        durationSeconds: travelDurationSeconds,
+        durationSeconds: way.seconds,
         settlementTiming: 'effects-at-completion',
       }),
-    );
-  }
-  events.push(
-    makeMemoryEvent(input, events.length, {
-      summary:
-        travelDurationSeconds === 0
-          ? `Moved to ${targetLocation.name}.`
-          : `${ride ? 'Started riding' : 'Started traveling'} to ${targetLocation.name}; arrival is due in ${travelDurationSeconds} seconds via ${effectiveRoute.locationIds.join(' -> ')}.`,
-      status: 'succeeded',
-      tags: [
-        'move',
-        payload.targetLocationId,
-        targetLocation.kind,
-        ...(ride ? ['ebike'] : []),
-        ...(usesSpatialGraph ? [TOWN_SPATIAL_GRAPH_POLICY_VERSION] : []),
-      ],
-      consolidationHint: {
-        kind: 'habit',
-        patternKey: `move:${payload.targetLocationId}`,
-        statement: usesSpatialGraph
-          ? `Travels to ${targetLocation.name} when the current plan requires ${targetLocation.kind} activities; the route costs ${travelDurationSeconds} seconds under current congestion.`
-          : `Moves to ${targetLocation.name} when the current plan requires ${targetLocation.kind} activities.`,
-      },
-    }),
+    ],
+    way.seconds,
   );
-  return events;
+}
+
+/** Why somebody cannot go the way they want. */
+export function noWay(
+  ways: readonly Way[],
+  by: Way['by'] | undefined,
+  balance: number,
+): RefusalReason {
+  const wanted = ways.find((way) => way.by === by);
+  if (wanted !== undefined)
+    return wanted.cents > balance
+      ? refusal('balance-short', { requiredCents: wanted.cents, availableCents: balance })
+      : refusal('bus-fare-above', { fareCents: wanted.cents });
+  return refusal(by === 'bus' ? 'no-bus-there-now' : 'route-unavailable');
 }
 
 export function appendCompletedTravelArrivals(input: {
@@ -235,35 +243,17 @@ export function appendCompletedTravelArrivals(input: {
   readonly events: WorldEvent[];
   readonly nextSimulationTime: number;
 }): void {
-  const completed = Object.values(input.input.projection.transitByAgent ?? {})
-    .filter((transit) => transit.arrivesAt <= input.nextSimulationTime)
-    .sort((left, right) =>
-      left.arrivesAt === right.arrivesAt
-        ? left.agentId.localeCompare(right.agentId)
-        : left.arrivesAt - right.arrivesAt,
-    );
-  for (const transit of completed) {
+  const arrived = Object.values(input.input.projection.transitByAgent ?? {})
+    .filter(({ arrivesAt }) => arrivesAt <= input.nextSimulationTime)
+    .sort((a, b) => a.arrivesAt - b.arrivesAt || a.agentId.localeCompare(b.agentId));
+  for (const { agentId, fromLocationId, toLocationId, travelDurationSeconds } of arrived)
     input.events.push(
       makeEvent(input.input, input.events.length, 'AgentLocationChanged', {
-        agentId: transit.agentId,
-        previousLocationId: transit.fromLocationId,
-        nextLocationId: transit.toLocationId,
+        agentId,
+        previousLocationId: fromLocationId,
+        nextLocationId: toLocationId,
         reason: 'travel-arrival',
-        spatialPolicyVersion: transit.spatialPolicyVersion,
-        routeLocationIds: transit.routeLocationIds,
-        baseTravelDurationSeconds: transit.baseTravelDurationSeconds,
-        congestionMultiplier: transit.congestionMultiplier,
-        ...(transit.edgeCongestionMultiplier === undefined
-          ? {}
-          : { edgeCongestionMultiplier: transit.edgeCongestionMultiplier }),
-        ...(transit.destinationCongestionMultiplier === undefined
-          ? {}
-          : { destinationCongestionMultiplier: transit.destinationCongestionMultiplier }),
-        ...(transit.routeEdgeFlows === undefined
-          ? {}
-          : { routeEdgeFlows: transit.routeEdgeFlows.map((edge) => ({ ...edge })) }),
-        travelDurationSeconds: transit.travelDurationSeconds,
+        travelDurationSeconds,
       }),
     );
-  }
 }

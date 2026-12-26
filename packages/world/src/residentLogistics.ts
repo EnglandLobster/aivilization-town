@@ -39,7 +39,7 @@ import {
 import { type WorldEvent } from './events';
 import { isAgentOnOutwork } from './outwork';
 import type { WorldProjection } from './projection';
-import { travelSecondsFrom } from './spatial';
+import { secondsOnFoot, withLoad } from './traffic';
 
 /**
  * town-logistics-v1 in the world: a resident's parcel commands, decided on the world's facts (who
@@ -110,14 +110,13 @@ const no = (reason: RefusalReason): Refusal => ({ accepted: false, reason });
 export function isPickupPoint(w: WorldProjection, placeId: string): boolean {
   return Object.hasOwn(w.locations, placeId);
 }
-/** Uncongested travel seconds between two pickup points; undefined when unreachable. */
+/** Seconds on foot this hour between two pickup points; undefined when unreachable. */
 export function pickupTravelSeconds(
   w: WorldProjection,
   fromId: string,
   toId: string,
 ): number | undefined {
-  if (fromId === toId) return 0;
-  return travelSecondsFrom(w.locations, fromId as never).get(toId as never);
+  return secondsOnFoot(w, fromId)(toId);
 }
 /** Where the resident is, when they are there, idle and not travelling; null otherwise. */
 export function idleAt(w: WorldProjection, id: string): string | null {
@@ -615,7 +614,11 @@ export function applyResidentLogisticsProjection(
       }
     }
   }
-  return {
+  const { courierEffect } = p;
+  const carried = p.events.flatMap((ev) =>
+    'parcelId' in ev ? (w.residentLogistics!.parcels[ev.parcelId] ?? []) : [],
+  )[0];
+  const next: WorldProjection = {
     ...w,
     agents,
     activityTimeByAgent,
@@ -624,6 +627,15 @@ export function applyResidentLogisticsProjection(
     residentLogistics: logistics,
     ...(commerce ? { residentCommerce: commerce } : {}),
   };
+  return courierEffect === undefined || carried === undefined
+    ? next
+    : withLoad(next, {
+        from: carried.originId,
+        to: carried.destinationId,
+        goods: carried.commodity,
+        of: courierEffect.courierId,
+        courier: true,
+      });
 }
 
 /** `set-logistics`, decided on current facts; shared by decisions and office acts. */

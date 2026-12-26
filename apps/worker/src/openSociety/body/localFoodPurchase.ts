@@ -19,6 +19,7 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
+  secondsOnFoot,
 } from '@aivilization/world';
 import { ownShopGoods, ownShopsOf } from '../enterprise/ownShop';
 import { digest } from '../journal';
@@ -32,40 +33,6 @@ export type LocalFoodOffer = {
   readonly costPerSatiety: number;
   readonly travelSeconds: number;
 };
-
-/** Shortest walking travel duration (seconds) from `fromLocationId` to every reachable location. */
-function travelSecondsMap(
-  world: WorldProjection,
-  fromLocationId: string | null | undefined,
-): ReadonlyMap<string, number> {
-  const dist = new Map<string, number>();
-  if (fromLocationId == null || !Object.hasOwn(world.locations, fromLocationId)) return dist;
-  dist.set(fromLocationId, 0);
-  const unvisited = new Set<string>([fromLocationId]);
-  while (unvisited.size > 0) {
-    let bestId: string | undefined;
-    let bestCost = Infinity;
-    for (const id of unvisited) {
-      const cost = dist.get(id) ?? Infinity;
-      if (cost < bestCost) {
-        bestCost = cost;
-        bestId = id;
-      }
-    }
-    if (bestId === undefined) break;
-    unvisited.delete(bestId);
-    const loc = world.locations[bestId];
-    for (const edge of loc?.connections ?? []) {
-      const nextId = String(edge.targetLocationId);
-      const nextCost = bestCost + Math.max(0, edge.travelDurationSeconds);
-      if (nextCost < (dist.get(nextId) ?? Infinity)) {
-        dist.set(nextId, nextCost);
-        unvisited.add(nextId);
-      }
-    }
-  }
-  return dist;
-}
 
 /**
  * List stocked local food counters eligible for `buyerId`, ranked by staple/meal tier
@@ -84,7 +51,7 @@ export function stockedLocalFoodCounters(input: {
     return { hasAnyLocalFood: false, candidates: [] };
   }
   const buyerLoc = state.world.agents[buyerId]?.locationId;
-  const distances = travelSecondsMap(state.world, buyerLoc);
+  const secondsTo = secondsOnFoot(state.world, buyerLoc);
   const preferred = input.preferredFoods ?? [];
   const recoveryTable = policies.satietyRecoveryByCommodity;
 
@@ -112,7 +79,7 @@ export function stockedLocalFoodCounters(input: {
       offer: offer as Offer & { readonly shelf: number; readonly placeId: string },
       recovery,
       costPerSatiety: offer.unitPrice / recovery,
-      travelSeconds: distances.get(offer.placeId) ?? Number.MAX_SAFE_INTEGER,
+      travelSeconds: secondsTo(offer.placeId) ?? Number.MAX_SAFE_INTEGER,
     });
   }
 

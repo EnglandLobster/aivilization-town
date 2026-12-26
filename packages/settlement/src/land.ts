@@ -44,6 +44,9 @@ export type LandMap = {
   }[];
 };
 
+/** The roads of a map, open and to come. */
+export type RoadMap = Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth'>;
+
 export type MapPoint = { readonly x: number; readonly y: number };
 
 /** A line walked by its length. */
@@ -317,10 +320,7 @@ export function roadHeads(
 }
 
 /** The map with one more stretch of road, joined to the streets it goes on from. */
-export function extendRoads<T extends Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth'>>(
-  map: T,
-  stretchId: string,
-): T {
+export function extendRoads<T extends RoadMap>(map: T, stretchId: string): T {
   const { growth } = map;
   if (growth === undefined || !roadHeads(map).some((head) => head.stretchId === stretchId))
     throw new Error(`road-not-open-there:${stretchId}`);
@@ -348,10 +348,7 @@ export function extendRoads<T extends Pick<LandMap, 'roadNodes' | 'roadSegments'
 }
 
 /** The map with a stretch opened wherever it lies, and those that lead to it. */
-export function extendRoadsTo<T extends Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth'>>(
-  map: T,
-  stretchId: string,
-): T {
+export function extendRoadsTo<T extends RoadMap>(map: T, stretchId: string): T {
   // Each stretch that can be opened, by the ones opened before it, until the wanted one is reached.
   let ways: { readonly map: T; readonly last: string }[] = [{ map, last: '' }];
   const seen = new Set<string>();

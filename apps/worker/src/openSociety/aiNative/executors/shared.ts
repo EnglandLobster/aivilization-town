@@ -11,7 +11,6 @@ import {
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
-import { hasCityLines } from '../../body/cityLines';
 import { ownShopGoods, type OwnShopGoods } from '../../enterprise/ownShop';
 import { digest } from '../../journal';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
@@ -444,22 +443,14 @@ export function isPrivateEnterprise(state: OpenSocietyState, enterpriseId: strin
   return ent.ownerAgentId !== undefined && ent.ownerAgentId !== '' && ent.ownerAgentId !== 'public';
 }
 
-/** Derive a sensible canonical `TravelRule` object for `body.plan`. */
-export function buildBodyTravelRule(
-  state: OpenSocietyState,
-  actorId: string,
+/** How they said they would go, as the body's rule; the most they pay in yuan. */
+export const travelRule = (
   how: string,
   maxFareYuan: number | undefined,
-): Readonly<Record<string, unknown>> {
-  const hasTransit = hasCityLines(state.world);
-  const hasEbike = hasActiveEbike(state, actorId);
-  const fare = maxFareYuan ?? 20;
-  if (how === 'walk') return { mode: 'walk' };
-  if (how === 'ebike') return { mode: 'ebike' };
-  if (how === 'transit') return { mode: 'transit', maxFare: fare, ifUnavailable: 'walk' };
-  if (!hasTransit && !hasEbike) return { mode: 'walk' };
-  return { mode: 'auto', maxFare: fare, ifUnavailable: 'walk', walkUpToMinutes: 30 };
-}
+): Readonly<Record<string, unknown>> => ({
+  mode: how,
+  ...(maxFareYuan === undefined ? {} : { maxFare: maxFareYuan }),
+});
 
 export const dayLengthOf = (input: ToolContext): number =>
   input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);

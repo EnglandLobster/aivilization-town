@@ -22,7 +22,6 @@ import {
   type UtilityNetworkTerms,
 } from '@aivilization/premises';
 import type { CarrierQuote, CarriageAgreement, CarriageVehicle } from '@aivilization/commerce';
-import type { CrossDistrictLine, PublishedCrossDistrictLine } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
 import type { NewcomerRecord } from './townArrival';
 import { cowSet } from '../projectionDraft';
@@ -30,19 +29,6 @@ import type { FunctionalDistrictsTerms } from '../w3Terms';
 
 /** A vehicle as the city sidecar holds it. */
 export type CarriageVehicleState = CarriageVehicle;
-
-/** One booked cross-district seat. */
-export type CityRide = {
-  readonly rideId: string;
-  readonly lineId: string;
-  readonly riderId: string;
-  readonly fromDistrictId: string;
-  readonly toDistrictId: string;
-  readonly departureAt: number;
-  readonly fare: number;
-  readonly bookedAt: number;
-  readonly status: 'booked' | 'departed' | 'missed';
-};
 
 export type CityQuote = {
   readonly quote: CarrierQuote;
@@ -69,10 +55,6 @@ export type W3CityProjectionState = {
   };
   readonly rents?: Readonly<Record<string, DistrictRentFact>>;
   readonly networks?: Readonly<Record<string, { readonly capacityPerDay: number }>>;
-  readonly transit?: {
-    readonly lines: Readonly<Record<string, PublishedCrossDistrictLine>>;
-    readonly rides: Readonly<Record<string, CityRide>>;
-  };
   readonly diffusion?: FieldDiffusionState;
   readonly carriage?: {
     readonly vehicles: Readonly<Record<string, CarriageVehicleState>>;
@@ -113,14 +95,13 @@ export type W3CityFoundingInput = {
     /** Connection ids already active at founding (e.g. existing county-g2 homes and shops). */
     readonly openConnectionIdsAtFounding?: readonly string[];
   };
-  readonly transitLines?: readonly CrossDistrictLine[];
   readonly diffusion?: { readonly stepMs: number };
   readonly vehicles?: readonly CarriageVehicleState[];
 };
 
 /**
  * The founding slice: the adopted district plan with its opening rent facts and network capacities,
- * the published lines, the diffusion clock and the opening fleet. When the districts clause carries
+ * the diffusion clock and the opening fleet. When the districts clause carries
  * the network law, the W2a utility ledger opens with it, so `utility.connect` is no longer refused
  * for a missing law. Founding only; nothing here runs after a town exists.
  */
@@ -191,16 +172,6 @@ export function foundW3CityWorld(
       }
     }
   }
-  if (input.transitLines !== undefined)
-    city = {
-      ...city,
-      transit: {
-        lines: Object.fromEntries(
-          input.transitLines.map((line) => [line.lineId, { ...line, publishedAt: at }]),
-        ),
-        rides: {},
-      },
-    };
   if (input.diffusion !== undefined)
     city = {
       ...city,
@@ -268,9 +239,7 @@ function creditAccount(
       ),
     };
   }
-  if (sector === 'public-service')
-    // W4.F: a cross-district departure's operating cost leaves the line's public budget account.
-    return movePublicServiceBalance(projection, ownerId, amount);
+  if (sector === 'public-service') return movePublicServiceBalance(projection, ownerId, amount);
   throw new Error(`w3-city-unsupported-sector:${eventType}:${sector}`);
 }
 

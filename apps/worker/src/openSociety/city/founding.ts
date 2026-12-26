@@ -2,7 +2,7 @@
  * The W3 block Ⅲ world slice a county-v3 town opens with (founding composition, like
  * `w2aWorldFounding.ts`).
  *
- * It reads the definition's district, transit, diffusion and carriage clauses and the v3 opening,
+ * It reads the definition's district, diffusion and carriage clauses and the v3 opening,
  * and hands plain data to `world`'s founding slice: the adopted district plan with the opening rent
  * facts, the district networks (and the W2a utility ledger with its now-complete law, the base debt
  * `utility-network-law-not-defined`), the published lines, the diffusion clock and the logistics
@@ -94,8 +94,6 @@ export function w3CityFoundingInput(
       };
     }
   }
-  if (on.has('cross-district-transit-v1') && w3.transit !== undefined)
-    input.transitLines = w3.transit.lines;
   if (on.has('field-diffusion-v1') && w3.diffusion !== undefined)
     input.diffusion = { stepMs: diffusionStepMs(w3.diffusion, CITY_DAY_MS) };
   if (on.has('private-carriage-v1') && w3.carriage !== undefined)

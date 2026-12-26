@@ -15,6 +15,10 @@ export type AgentConsumePayload = {
 
 export type AgentMoveToPayload = {
   readonly targetLocationId: LocationId;
+  /** How they want to go; absent: the way that costs them least time and money. */
+  readonly by?: 'walk' | 'ebike' | 'bus';
+  /** The most they pay for it. */
+  readonly maxFareCents?: number;
   readonly reason?: string;
 };
 
@@ -237,22 +241,28 @@ export function assertAgentMoveToPayload(payload: unknown): AgentMoveToPayload {
     throw new Error('AgentMoveTo payload must be an object');
   }
   const targetLocationId = payload['targetLocationId'];
-  const reason = payload['reason'];
+  const { reason, by, maxFareCents } = payload;
   if (typeof targetLocationId !== 'string' || targetLocationId.trim().length === 0) {
     throw new Error('AgentMoveTo targetLocationId must not be empty');
   }
   if (reason !== undefined && (typeof reason !== 'string' || reason.trim().length === 0)) {
     throw new Error('AgentMoveTo reason must not be empty');
   }
-
-  return reason === undefined
-    ? {
-        targetLocationId: asLocationId(targetLocationId),
-      }
-    : {
-        targetLocationId: asLocationId(targetLocationId),
-        reason: reason.trim(),
-      };
+  if (by !== undefined && by !== 'walk' && by !== 'ebike' && by !== 'bus') {
+    throw new Error('AgentMoveTo by must be walk, ebike or bus');
+  }
+  if (
+    maxFareCents !== undefined &&
+    !(typeof maxFareCents === 'number' && Number.isFinite(maxFareCents) && maxFareCents >= 0)
+  ) {
+    throw new Error('AgentMoveTo maxFareCents must not be negative');
+  }
+  return {
+    targetLocationId: asLocationId(targetLocationId),
+    ...(by === undefined ? {} : { by }),
+    ...(maxFareCents === undefined ? {} : { maxFareCents }),
+    ...(reason === undefined ? {} : { reason: reason.trim() }),
+  };
 }
 
 export function assertAgentStudyPayload(payload: unknown): AgentStudyPayload {

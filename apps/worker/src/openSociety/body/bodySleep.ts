@@ -26,7 +26,6 @@ import {
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { bodyEatForResident } from './bodySurvival';
-import { bookedCityRide } from './cityLines';
 
 /** A child without a mind goes to bed below this energy at any hour. */
 export const WARD_SLEEP_BELOW = 50;
@@ -97,9 +96,6 @@ export function bodySleepForResident(input: {
     !isResidentPresent(state.world, residentId) ||
     (activity !== undefined && activity.availableAt > now) ||
     state.world.residentRest.activeByActor[residentId] !== undefined ||
-    // A booked cross-district bus is about to leave: forced sleep must not strand the rider at
-    // the stop while the ride boards (and would overlap sleep with travel).
-    bookedCityRide(state.world, residentId) !== undefined ||
     agent.locationId === null
   )
     return undefined;

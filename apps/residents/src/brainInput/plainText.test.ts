@@ -18,7 +18,6 @@ test('no code reaches the resident, known or not', () => {
     'body-stopped:refused:some-error',
     'interrupt:body-threshold:new-axis',
     'interrupt:self-condition:x',
-    'transit-cancelled:ride-1',
     'turn-active',
     'some-new-reason:id-1',
   ])

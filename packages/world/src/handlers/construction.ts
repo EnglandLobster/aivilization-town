@@ -8,6 +8,7 @@
  *   ledger (every unit of material to built stock or waste), commits the `built-stock-v1`
  *   completion fact and registers the building to whoever holds the parcel, in one commit.
  */
+import { secondsOnFoot, trafficOf } from '../traffic';
 import { bookConstructionLedger } from '@aivilization/materials';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import {
@@ -49,6 +50,7 @@ import {
   refusal,
   type CoreCommandType,
   type RefusalReason,
+  type LocationId,
 } from '@aivilization/sim-core';
 import { isSiteCrew, siteOnParcel, siteOwner } from '../construction';
 import type { WorldEvent } from '../events';
@@ -74,22 +76,24 @@ import {
   type W3PropertyHandlerResult,
 } from './property';
 
-const TO_THE_ROAD_SECONDS = 180;
-
 const totalArea = (floors: readonly BuiltFloor[]) =>
   floors.reduce((sum, floor) => sum + floor.areaM2, 0);
 
-/** Where a new building joins the town's streets: its district's gateway, else the first street. */
-function streetOf(projection: WorldProjection, districtId: string | undefined): string | undefined {
-  const gatewayId =
-    districtId === undefined
-      ? undefined
-      : readW3CityProjection(projection)?.districts?.gateways[districtId];
-  return gatewayId !== undefined && projection.locations[gatewayId]?.connections !== undefined
-    ? gatewayId
-    : Object.values(projection.locations)
-        .filter((loc) => loc.connections !== undefined)
-        .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0]?.locationId;
+/** The nearest place in the open to somewhere, where whoever is shown out finds themselves. */
+function nextDoor(w: WorldProjection, placeId: string): LocationId | undefined {
+  const seconds = secondsOnFoot(w, placeId);
+  return Object.values(w.locations)
+    .filter(
+      ({ locationId, kind, capacity }) =>
+        locationId !== placeId &&
+        (kind === 'market' || kind === 'social') &&
+        capacity !== 1 &&
+        seconds(locationId) !== undefined,
+    )
+    .sort(
+      (a, b) =>
+        seconds(a.locationId)! - seconds(b.locationId)! || (a.locationId < b.locationId ? -1 : 1),
+    )[0]?.locationId;
 }
 
 /** The refusal of a building that is wider or deeper than its lot. */
@@ -165,8 +169,8 @@ export function handleConstructionStart(input: {
     if (state.construction?.usedPermits?.[input.permitId!] !== undefined)
       return w3Refused(refusal('construction:permit-already-used'));
   }
-  const parentLocationId = streetOf(projection, parcel.districtId);
-  if (parentLocationId === undefined || projection.premises === undefined)
+  const door = trafficOf(projection)?.streets.lots[parcelId];
+  if (door === undefined || projection.premises === undefined)
     return w3Refused('construction:no-street');
   const site: ConstructionStartedPayload = {
     processId: input.processId,
@@ -192,8 +196,7 @@ export function handleConstructionStart(input: {
       kind: 'production',
       activityAffinities: ['work'],
       capacity: Math.max(1, Math.floor(areaSqm / projection.premises.areaPerOccupant)),
-      parentLocationId,
-      travelDurationSeconds: TO_THE_ROAD_SECONDS,
+      door,
     },
     at,
   };
@@ -522,16 +525,17 @@ export function constructionFinishEvents(
   done.facts.forEach(addFact);
   add(stopUnavailableResidentLabor({ projection, requestId, ...next() }));
   // It is a home or a shop now, and holds no more people than one: who built it goes out.
-  const { locationId, parentLocationId } = site.place;
+  const { locationId } = site.place;
+  const outside = nextDoor(input.projection, locationId);
   const ownerId = siteOwner(input.projection, site);
   for (const { agentId, locationId: here } of Object.values(projection.agents))
-    if (here === locationId && agentId !== ownerId)
+    if (here === locationId && agentId !== ownerId && outside !== undefined)
       addFact({
         type: 'AgentLocationChanged',
         payload: {
           agentId,
           previousLocationId: here,
-          nextLocationId: parentLocationId,
+          nextLocationId: outside,
           reason: 'building-finished',
         },
       });

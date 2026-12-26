@@ -4,7 +4,14 @@
  * and the ground on both sides of it is cut and built on by the same rules as everywhere.
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
-import { CoveredGround, extendRoads, Track, type LandMap, type MapPoint } from './land';
+import {
+  CoveredGround,
+  extendRoads,
+  Track,
+  type LandMap,
+  type MapPoint,
+  type RoadMap,
+} from './land';
 import type { House, SettlementState } from './model';
 import type { RoadNetworkGround, RoadNetworkNode, RoadNetworkSegment } from './roads';
 import './refusals';
@@ -30,12 +37,12 @@ const far = (a: MapPoint, b: MapPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
 type Segment = RoadNetworkSegment;
 type Ends = ReadonlyMap<string, RoadNetworkNode>;
-const endsOf = (map: LandMap): Ends => new Map(map.roadNodes.map((node) => [node.nodeId, node]));
+const endsOf = (map: RoadMap): Ends => new Map(map.roadNodes.map((node) => [node.nodeId, node]));
 const lineOf = (segment: Segment, at: Ends): Track =>
   new Track([at.get(segment.fromNodeId)!, at.get(segment.toNodeId)!]);
 
 /** The nearest point of the streets, and the piece of street it lies on. */
-function onStreet(map: LandMap, p: MapPoint) {
+function onStreet(map: RoadMap, p: MapPoint) {
   const at = endsOf(map);
   let best: { segment: Segment; point: MapPoint; distance: number } | undefined;
   for (const segment of map.roadSegments) {
@@ -173,7 +180,7 @@ export function decideRoad(input: {
 }
 
 /** The streets with one of them cut in two at a point, or as they are where it has an end there. */
-function cut(map: LandMap, segment: Segment, p: MapPoint, nodeId: string) {
+function cut(map: RoadMap, segment: Segment, p: MapPoint, nodeId: string) {
   const at = endsOf(map);
   for (const id of [segment.fromNodeId, segment.toNodeId])
     if (far(at.get(id)!, p) < 1) return { map, nodeId: id };
@@ -222,9 +229,9 @@ function heightAt(nodes: readonly RoadNetworkNode[], p: MapPoint): number | unde
 }
 
 /** The map with a laid road in it, joined to every street it meets. */
-export function layRoad<T extends LandMap>(before: T, road: LaidRoad): T {
+export function layRoad<T extends RoadMap>(before: T, road: LaidRoad): T {
   const { roadId, name, kind, widthM, zone, points } = road;
-  let map: LandMap = before;
+  let map: RoadMap = before;
   let made = 0;
   const nextId = () => `node-${roadId}-${(made += 1)}`;
   const [first, last] = [points[0]!, points.at(-1)!];
@@ -323,11 +330,11 @@ export function layRoad<T extends LandMap>(before: T, road: LaidRoad): T {
             roadSegments: growth.roadSegments.filter(({ stretchId }) => !lost.has(stretchId)),
           },
         }),
-  } as LandMap as T;
+  } as RoadMap as T;
 }
 
 /** The map with one more road, wherever it comes from. */
-export const openRoad = <T extends LandMap>(map: T, road: OpenedRoad): T =>
+export const openRoad = <T extends RoadMap>(map: T, road: OpenedRoad): T =>
   typeof road === 'string' ? extendRoads(map, road) : layRoad(map, road);
 
 /** The town with a road laid in it. */

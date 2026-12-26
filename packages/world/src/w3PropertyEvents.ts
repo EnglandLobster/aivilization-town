@@ -11,6 +11,7 @@
  *
  * Types and the event-type list only; no decision and no state lives here.
  */
+import type { Stand } from '@aivilization/traffic';
 import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { ConstructionLedger } from '@aivilization/materials';
@@ -69,8 +70,8 @@ export type BuildingPlace = {
   /** What people can do there: work on it, and then what the building's floors are for. */
   readonly activityAffinities: readonly string[];
   readonly capacity: number;
-  readonly parentLocationId: string;
-  readonly travelDurationSeconds: number;
+  /** Where one steps from the street to it. */
+  readonly door: Stand;
 };
 
 /**

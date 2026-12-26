@@ -23,7 +23,7 @@ import {
   resolvePlace,
 } from '../selfHeal';
 import { outsideAskCents } from '../sourcing';
-import { travelMinutesFrom } from '../travelFacts';
+import { walkMinutesTo } from '../travelFacts';
 import {
   type AiNativeCallFn,
   dayLengthOf,
@@ -570,7 +570,7 @@ function whereToEat(input: ToolContext): string {
   const [nearest] = foodOffersInTown(input)
     .map((offer) => ({
       offer,
-      minutes: travelMinutesFrom(input, offer.placeId!).walkMinutes ?? Infinity,
+      minutes: walkMinutesTo(input, offer.placeId!) ?? Infinity,
     }))
     .sort((a, b) => a.minutes - b.minutes || a.offer.id.localeCompare(b.offer.id, 'en'));
   return nearest === undefined

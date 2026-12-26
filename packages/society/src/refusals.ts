@@ -35,16 +35,6 @@ declare module '@aivilization/sim-core' {
     'education-short': { readonly required: number; readonly score: number };
     'job-applications-spent': { readonly allowed: number };
     'unknown-occupation': null;
-    'transit-ride-already-booked': null;
-    'transit-service-suspended': null;
-    'transit-no-route': null;
-    'transit-unknown-stop': null;
-    'transit-not-at-a-stop': null;
-    'transit-departures-full': null;
-    'transit-fare-unaffordable': null;
-    'transit:rider-not-at-line-end': null;
-    'transit:departure-full': null;
-    'transit:fare-unaffordable': null;
     'parcel-arrives-at': { readonly arrivesAt: number };
     'parcel-waits-at': { readonly placeId: string };
     'logistics-unknown-tier': null;

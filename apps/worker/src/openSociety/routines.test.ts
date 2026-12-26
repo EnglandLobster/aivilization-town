@@ -561,7 +561,7 @@ test('routine completeness lists every missing term and refuses disabled or over
   const missing = t.refusal(() => t.tool(t.a, 'routines.set', { kind: 'commute-work' }));
   expect(missing.reason).toBe('routine-spec-incomplete');
   expect(new Set(missing.data!.missing as string[])).toEqual(
-    new Set(['leaveAt', 'workUntil', 'occupationName', 'placeId', 'travelMode']),
+    new Set(['leaveAt', 'workUntil', 'occupationName', 'placeId']),
   );
   expect(missing.data!.example).toMatchObject({ kind: 'commute-work' });
 

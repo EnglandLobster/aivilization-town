@@ -263,7 +263,7 @@ import {
   nextOrderConfirmationBoundary,
   residentOrdersAutoConfirmedEvent,
 } from '@aivilization/world';
-import { nextOnlineSaleBoundary } from '@aivilization/world';
+import { nextOnlineSaleBoundary, nextTrafficBoundary, planTrafficHour } from '@aivilization/world';
 import { moodSocialByAgent } from './gen2/moodSocial';
 import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';
 
@@ -2473,13 +2473,13 @@ export class OpenSocietyRuntime {
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
-    this.settleTransit();
     this.settlePublicRent();
     this.settleSpoilage();
     this.settleOutside();
     this.settleDepreciation();
     this.servePassersBy();
     this.settleSettlement();
+    this.settleTraffic();
     this.settleOnlineSales();
     this.settleMortgages();
     this.settleAgreements();
@@ -2510,8 +2510,8 @@ export class OpenSocietyRuntime {
       this.nextDecisionBoundary(working) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
-      // town-transit-v1: departures are decided on the world at the instant they are due.
-      requested,
+      // The full hour, when who is on the streets is listed anew.
+      nextTrafficBoundary(working.world) ?? requested,
       // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
@@ -2799,7 +2799,6 @@ export class OpenSocietyRuntime {
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
-    this.settleTransit();
     this.settlePublicRent();
     this.settleSpoilage();
     this.settleOutside();
@@ -3764,16 +3763,6 @@ export class OpenSocietyRuntime {
     );
   }
   /**
-   * At a departure instant (town-transit-v1), the departures due run or are cancelled in one system
-   * commit attributed to the terms in force: fares to the treasury, operating costs paid (budget,
-   * then treasury), riders boarding as journeys. The riders of a cancelled departure get their
-   * fares back, are free at their stop and are told: it is addressed to them, so it wakes them.
-   */
-  private settleTransit(): void {
-    const world = this.state.world;
-    return;
-  }
-  /**
    * agreements-v1 (gen2): at an instant something falls due, one system commit: offers lapse, due
    * money and goods obligations settle as agreed when the debtor can, unmet ones past their grace
    * are recorded as defaulted (and addressed to both parties).
@@ -3919,6 +3908,33 @@ export class OpenSocietyRuntime {
     });
     if (effects === undefined) return;
     this.systemCommit('system', requestId, 'system.settlement', effects, { at: now });
+  }
+  /** The full hour on the streets: who is on them from now on, and how fast one gets along. */
+  private settleTraffic(): void {
+    const { now } = this.state.world.clock;
+    if (this.townDefinition === undefined) return;
+    const requestId = `traffic-${now}-${this.state.revision}`;
+    const payload = planTrafficHour({
+      projection: this.state.world,
+      definition: this.townDefinition,
+      requestId,
+    });
+    if (payload === undefined) return;
+    const event = createEventEnvelope({
+      id: `${requestId}:hour`,
+      simulationId: this.manifest.simulationId,
+      type: 'TrafficHourBegan',
+      sequence: this.state.worldSequence + 1,
+      occurredAt: now,
+      payload,
+    });
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.traffic',
+      { worldEvents: [event] },
+      { at: now, trips: payload.hour.trips.length },
+    );
   }
   /** online-trade-v1: settle the daily online sale instant due now, one system commit. */
   private settleOnlineSales(): void {

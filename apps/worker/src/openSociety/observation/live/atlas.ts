@@ -8,10 +8,18 @@ import {
   type AtlasMoment,
   type AtlasChange,
   type AtlasJourney,
+  type AtlasLeg,
+  type AtlasTraffic,
+  type AtlasTrip,
 } from '@aivilization/observability';
-import { CITY_RIDE_REASON } from '../../body/cityLines';
 import {
   builtPlaces,
+  graphOf,
+  nearnessInTown,
+  trafficOf,
+  type End,
+  type Leg,
+  type Trip,
   factorySessionsOf,
   resolveFactoryLine,
   settlementOf,
@@ -261,14 +269,58 @@ export class AtlasAddresses {
 export function journeyOf(state: OpenSocietyState, id: string): AtlasJourney | undefined {
   const trip = state.world.transitByAgent?.[id];
   if (!trip) return undefined;
+  const { fromLocationId: from, toLocationId: to, purpose, legs, departedAt, arrivesAt } = trip;
+  return { from, to, purpose, legs: legs.map(legOf), departedAt, arrivesAt };
+}
+const legOf = ({ mode, path, seconds, line }: Leg): AtlasLeg => ({
+  mode,
+  path,
+  seconds,
+  ...(line === undefined ? {} : { line }),
+});
+const endOf = ({ place, street }: End) => ({
+  ...(place === undefined ? {} : { place }),
+  ...(street === undefined ? {} : { street }),
+});
+
+/** The list of the hour and the state of the streets, as the town has them. */
+export function atlasTraffic({ world }: OpenSocietyState): AtlasTraffic | undefined {
+  const traffic = trafficOf(world);
+  if (traffic === undefined) return undefined;
+  const shown = ({ from, to, legs, ...trip }: Trip): AtlasTrip => ({
+    ...trip,
+    from: endOf(from),
+    to: endOf(to),
+    legs: legs.map(legOf),
+  });
   return {
-    from: trip.fromLocationId,
-    to: trip.toLocationId,
-    via: trip.routeLocationIds,
-    mode: trip.reason === 'public-transit' || trip.reason === CITY_RIDE_REASON ? 'ride' : 'walk',
-    departedAt: trip.departedAt,
-    arrivesAt: trip.arrivesAt,
+    at: traffic.at,
+    trips: traffic.trips.map(shown),
+    there: traffic.there.map(shown),
+    roads: traffic.roads,
+    near: nearStreets(world),
   };
+}
+/** From the middle of every street, how many minutes it is on foot to what people need. */
+function nearStreets(world: OpenSocietyState['world']): AtlasTraffic['near'] {
+  const traffic = trafficOf(world);
+  const nearness = nearnessInTown(world);
+  if (traffic === undefined || nearness === undefined) return {};
+  const pieces = new Map<string, { node: number; metres: number }[]>();
+  for (const { a, name, metres } of graphOf(traffic.streets).edges)
+    if (name !== '')
+      pieces.set(name, [...(pieces.get(name) ?? []), { node: a, metres: metres / 2 }]);
+  return Object.fromEntries(
+    [...pieces].map(([name, stands]) => [
+      name,
+      Object.fromEntries(
+        Object.entries(nearness).map(([kind, seconds]) => [
+          kind,
+          Math.round(seconds(stands[Math.floor(stands.length / 2)]!) / 60),
+        ]),
+      ),
+    ]),
+  );
 }
 
 // Keep lightweight playback boundaries alongside the sparse state snapshots. A complete

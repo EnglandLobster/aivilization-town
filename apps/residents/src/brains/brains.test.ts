@@ -126,14 +126,14 @@ test('random calls the contract allows are always answered in words', async () =
 test('the heuristic feeds, employs and rests a resident', async () => {
   const actorId = adults.find((id) => runtime.state.world.agents[id]!.job === '农民')!;
   const done = new Set<string>();
-  for (let hour = 0; hour < 48; hour += 2) {
+  for (let hour = 0; hour < 48; hour += 1) {
     if (runtime.state.world.transitByAgent?.[actorId] === undefined)
       for (const { name, answer } of callsSince(
         await wake(actorId, { kind: 'heuristic-v2', seed: 'h' }),
         0,
       ))
         if (succeeded(answer)) done.add(name);
-    runtime.advanceTime(2 * 3_600_000, `heuristic-${hour}`);
+    runtime.advanceTime(3_600_000, `heuristic-${hour}`);
   }
   expect([...done]).toEqual(expect.arrayContaining(['eat_or_use', 'work_shift']));
   expect(runtime.state.world.agents[actorId]!.physiology.satiety).toBeGreaterThan(0);

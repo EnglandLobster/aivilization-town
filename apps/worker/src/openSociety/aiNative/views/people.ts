@@ -7,7 +7,7 @@ import { seenAs } from '../../household/family';
 import { buildPublicDishonestRegistry, computeActorCreditFacts } from '../../justiceCredit';
 import { onTheWay, presentAtPlace } from '../../nearby/nearbyIndex';
 import { tradesText } from '../../workPractice';
-import { formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
+import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { travelMinutesFrom } from '../travelFacts';
 import { otherTownsView } from './otherTowns';
 import {
@@ -110,6 +110,10 @@ export function queryPlaces(input: AiQueryInput, args: AiQueryArgs) {
         walkMin: travel.walkMinutes ?? null,
         ebikeMin: travel.ebikeMinutes ?? null,
         transitMin: travel.transitMinutes ?? null,
+        ...(travel.transitFareCents === undefined
+          ? {}
+          : { transitFareYuan: centsToYuan(travel.transitFareCents) }),
+        ...(travel.usualWalkMinutes === undefined ? {} : { usualWalkMin: travel.usualWalkMinutes }),
         occupantCount,
       };
     });

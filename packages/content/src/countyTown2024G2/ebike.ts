@@ -33,7 +33,6 @@ export const COUNTY_G2_EBIKE_UTILITY_POINTS = 30;
 export const COUNTY_G2_EBIKE_TERMS: EbikeTerms = deepFreeze({
   version: 'ebike-mobility-v1',
   commodity: COUNTY_G2_EBIKE_GOOD_NAME,
-  speedMPerSecond: 4.5,
   chargeKwhPerDay: 0.5,
   openingHouseholdShare: 0.75,
   shopEnterpriseId: 'retail-appliance',

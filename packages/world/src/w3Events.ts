@@ -18,7 +18,6 @@ import type {
   PropertyTransfer,
 } from '@aivilization/premises';
 import type { CarrierQuote, CarriageAgreement } from '@aivilization/commerce';
-import type { CrossDistrictLine } from '@aivilization/society';
 import type {
   OutsiderAnsweredPayload,
   ResidentMovedInPayload,
@@ -60,43 +59,6 @@ export type PropertyLienPayload = {
 export type DistrictSeriesPublishedPayload = {
   readonly publication: DistrictSeriesPublication;
 };
-export type TransitDepartedPayload = {
-  readonly lineId: string;
-  readonly at: number;
-  readonly seatsTaken: number;
-  /** Block Ⅲ additive: the riders who boarded and the rides they held. */
-  readonly riders?: readonly {
-    readonly rideId: string;
-    readonly riderId: string;
-    readonly fromPlaceId: string;
-    readonly toPlaceId: string;
-    readonly arrivesAt: number;
-  }[];
-  /** Block Ⅲ additive: booked rides whose rider was not at the stop when the bus left. */
-  readonly missedRideIds?: readonly string[];
-  /**
-   * W4.F additive (`tiered-public-services-v1`, D11): the departure's operating cost paid from the
-   * line's public budget account to the outside operator. Absent on every town without the cost.
-   */
-  readonly operatingCost?: { readonly amount: number; readonly transaction: AccountingTransaction };
-  /**
-   * W4.F additive: the budget account could not cover the operating cost, so the bus did not leave;
-   * every booked ride is in `missedRideIds` and nobody boarded.
-   */
-  readonly stoppedForBudget?: { readonly shortfall: number };
-};
-/** Block Ⅲ additive: one booked seat on a line's next departure, the fare paid to the treasury. */
-export type TransitRideBookedPayload = {
-  readonly rideId: string;
-  readonly lineId: string;
-  readonly riderId: string;
-  readonly fromDistrictId: string;
-  readonly toDistrictId: string;
-  readonly departureAt: number;
-  readonly fare: number;
-  readonly transaction?: AccountingTransaction;
-  readonly at: number;
-};
 export type FieldDiffusedPayload = {
   readonly terms: FieldDiffusionTerms;
   readonly at: number;
@@ -117,12 +79,10 @@ export const W3_EVENT_TYPES = [
   'PropertyLienRegistered',
   'PropertyLienReleased',
   'DistrictSeriesPublished',
-  'TransitDeparted',
   'FieldDiffused',
   'OutsiderAnswered',
   'ResidentMovedIn',
   'VotingStandingsCounted',
-  'TransitRideBooked',
 ] as const;
 export type W3EventType = (typeof W3_EVENT_TYPES)[number];
 
@@ -135,10 +95,8 @@ export type W3EventPayloadByType = {
   readonly PropertyLienRegistered: PropertyLienPayload;
   readonly PropertyLienReleased: PropertyLienPayload;
   readonly DistrictSeriesPublished: DistrictSeriesPublishedPayload;
-  readonly TransitDeparted: TransitDepartedPayload;
   readonly FieldDiffused: FieldDiffusedPayload;
   readonly OutsiderAnswered: OutsiderAnsweredPayload;
   readonly ResidentMovedIn: ResidentMovedInPayload;
   readonly VotingStandingsCounted: VotingStandingsCountedPayload;
-  readonly TransitRideBooked: TransitRideBookedPayload;
 };

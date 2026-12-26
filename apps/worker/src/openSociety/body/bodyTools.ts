@@ -14,17 +14,11 @@ import {
 } from './bodyContract';
 import { validateBodyIntent, type BodyIntentInput } from './bodyIntent';
 import { residentActivityStage } from './activityStage';
-import {
-  bodyPlanningLocation,
-  chooseTransitPair,
-  ebikeMsBetween,
-  walkMsBetween,
-} from './bodyRoute';
+import { bodyPlanningLocation, walkMsBetween } from './bodyRoute';
 import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
 import { withTimeLabels } from '../readableTime';
 import { nextCheckpointAt } from '../interrupts/checkpoints';
-import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 /**
  * The body command adapter (`resident-body-v1`). Each command is only an ordinary resident call:
@@ -165,27 +159,15 @@ function bodyStop(
       publicSession !== undefined;
     return running ? other() : stopped('idle');
   }
-  if (started.kind === 'ride') {
-    if (started.bookingId === undefined) return other();
-    const cityRide = bookedCityRide(state.world, actorId);
-    if (cityRide !== undefined && cityRide.id === started.bookingId)
-      return afterArrival('waiting-transit');
-    return journey?.reason === CITY_RIDE_REASON &&
-      journey.fromLocationId === started.fromStopId &&
-      journey.toLocationId === started.toStopId
-      ? afterArrival('riding')
-      : stopped('idle');
-  }
   if (started.kind === 'move') {
     if (journey === undefined) return stopped('idle');
     if (
-      journey.reason === CITY_RIDE_REASON ||
       journey.departedAt !== started.startedAt ||
       journey.arrivesAt !== started.until ||
-      journey.toLocationId !== started.toStopId
+      journey.toLocationId !== started.to
     )
       return other();
-    return afterArrival('walking');
+    return afterArrival(residentActivityStage(state, actorId).stage);
   }
   if (started.kind === 'rest') {
     if (restSession === undefined) return stopped('idle');

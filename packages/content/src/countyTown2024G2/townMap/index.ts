@@ -1,16 +1,15 @@
 /**
  * The town's map as its definition carries it (`town-road-network-v1`): the ground plan of
  * `geography.ts` with the places the opening uses, what they are called, the land of its firms and
- * households, and the two bus lines. The walk between two places, what a resident passes on the way
+ * households. The way between two places, what a resident passes on the way
  * and what the viewer draws all come from this one map.
  */
 import type { RoadNetworkSpatial, TownDefinition } from '@aivilization/world';
 import {
-  compileRoadNetworkLinks,
   extendRoadsTo,
-  roadTravelSeconds,
+  metresBetween,
+  streetsOf,
   TOWN_ROAD_NETWORK_VERSION,
-  TOWN_WALKING_SPEED_M_PER_SECOND,
 } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import type { CountyOpening } from '../base';
@@ -39,15 +38,6 @@ export const STREET_TOWN: TownId = {
   endowment: COUNTY_ENDOWMENT_ID,
   idPrefix: SINGLE_TOWN_ID_PREFIX,
 };
-
-/**
- * Metres of the map in a second on foot. Streets, lots and houses are one to one, and the few
- * hundred people of the town stand for a town some six times as wide: crossing it takes as long as
- * there, a quarter of an hour from one part to another.
- */
-export const TOWN_PACE_M_PER_SECOND = 0.2;
-/** How much faster than on foot one gets about by bus. */
-const BUS_SPEED = 3.5 / TOWN_WALKING_SPEED_M_PER_SECOND;
 
 const SETTLEMENT = 'county-seat';
 
@@ -165,36 +155,10 @@ export function townMapOf({ town, opening, homeCapacity }: BuildTownMapInput): R
     if (plot.stretchId !== undefined) needed.add(plot.stretchId);
     return [parcelOf(parcelId, plot, areaSqm, use, locationId)];
   };
-  const [school, gate] = [sites.get('county-school')!, sites.get('county-gate')!];
-  const lines: RoadNetworkSpatial['transitLines'] = [
-    {
-      lineId: 'line-centre-west',
-      name: `1路 集市—${school.block}—学校`,
-      fromAreaId: 'area-old-town-center',
-      toAreaId: 'area-west-residential',
-      stops: ['county-market', 'county-school'],
-      headwayMs: 20 * 60_000,
-      seatCapacity: 18,
-      farePerSegment: 100,
-      waitForNextSeat: true,
-    },
-    {
-      lineId: 'line-centre-east',
-      name: `2路 集市—${gate.block}—镇口`,
-      fromAreaId: 'area-old-town-center',
-      toAreaId: 'area-east-industrial-logistics',
-      stops: ['county-market', 'county-gate'],
-      headwayMs: 30 * 60_000,
-      seatCapacity: 24,
-      farePerSegment: 200,
-      waitForNextSeat: true,
-    },
-  ];
   const spatial: RoadNetworkSpatial = {
     layout: 'explicit-areas',
     version: TOWN_ROAD_NETWORK_VERSION,
     mapId: `town-map:${town.endowment}:${town.idPrefix}`,
-    walkSpeedMPerSecond: TOWN_PACE_M_PER_SECOND,
     areas: [
       { areaId: 'county', name: land.name, kind: 'county', parentAreaId: null },
       {
@@ -239,13 +203,9 @@ export function townMapOf({ town, opening, homeCapacity }: BuildTownMapInput): R
         own(`parcel-h-${householdId}`, 'residence', residenceLocationId),
       ),
     ],
-    transitLines: lines,
-    links: [],
   };
-  return linked(withStretches(spatial, needed));
+  return deepFreeze(withStretches(spatial, needed));
 }
-const linked = (spatial: RoadNetworkSpatial): RoadNetworkSpatial =>
-  deepFreeze({ ...spatial, links: compileRoadNetworkLinks(spatial) });
 /** With the stretches of road open that lots were laid out on. */
 const withStretches = (spatial: RoadNetworkSpatial, needed: ReadonlySet<string>) =>
   [...needed].reduce(
@@ -316,7 +276,7 @@ export function withStations(
       })),
     ],
   };
-  return linked(next);
+  return deepFreeze(next);
 }
 
 /** More lots beside places, clear of every lot the map has already. */
@@ -331,7 +291,7 @@ export function withYards(
 ): RoadNetworkSpatial {
   const lotFor = geographyOf(town).surveyor(spatial.parcels);
   const plots = yards.map((yard) => ({ ...yard, plot: lotFor(yard.placeId, yard.areaSqm) }));
-  return linked(
+  return deepFreeze(
     withStretches(
       {
         ...spatial,
@@ -396,17 +356,6 @@ const DISTRICTS = {
   east: 'district-east-industrial-logistics',
 } as const;
 
-type Walked = Pick<
-  RoadNetworkSpatial,
-  'places' | 'roadNodes' | 'roadSegments' | 'placeAccess' | 'walkSpeedMPerSecond'
->;
-
-/** In-vehicle seconds of a bus line between its stops, from the road distance. */
-export function busRideSeconds(map: Walked, stops: readonly string[]): number {
-  const walk = roadTravelSeconds(map, stops[0]!, stops.at(-1)!) ?? 0;
-  return Math.max(60, Math.ceil(walk / BUS_SPEED));
-}
-
 /** The districts with the places the town has, as far from each other as their gateways by road. */
 export function withDistricts(
   w3: NonNullable<TownDefinition['w3']>,
@@ -422,13 +371,14 @@ export function withDistricts(
     ]),
   );
   const metres = new Map<string, number>();
+  const streets = streetsOf(spatial);
   const between = (from: string, to: string): number => {
     const [a, b] = [gateway.get(from) ?? from, gateway.get(to) ?? to];
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
     if (!metres.has(key))
       metres.set(
         key,
-        Math.max(1, Math.round(roadTravelSeconds(spatial, a, b)! * spatial.walkSpeedMPerSecond)),
+        Math.max(1, Math.round(metresBetween(streets, streets.doors[a]!, streets.doors[b]!)!)),
       );
     return metres.get(key)!;
   };
@@ -467,7 +417,7 @@ export function withDistricts(
   };
 }
 
-/** The whole map as one JSON-safe object for the viewer, with the bus lines' riding time. */
+/** The whole map as one JSON-safe object for the viewer. */
 export function exportTownMap(map: RoadNetworkSpatial) {
   const {
     mapId,
@@ -502,9 +452,5 @@ export function exportTownMap(map: RoadNetworkSpatial) {
     ...(middle === undefined ? {} : { middle }),
     ...(bank === undefined ? {} : { bank }),
     ...(rail === undefined ? {} : { rail }),
-    transitLines: map.transitLines.map((line) => ({
-      ...line,
-      rideSeconds: busRideSeconds(map, line.stops),
-    })),
   };
 }

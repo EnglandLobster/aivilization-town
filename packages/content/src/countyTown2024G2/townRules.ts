@@ -17,8 +17,8 @@ const MARKET_DAYS: readonly (readonly number[])[] = [
   [3, 6, 9],
 ];
 
-/** The rules a town opens with; `place` says which of the county's towns it is. */
-export const townRulesOf = (place: number): TownRulesTerms => ({
+/** The rules a town opens with; `place` says which of the county's towns it is, `busHeadway` how often its buses run. */
+export const townRulesOf = (place: number, busHeadway: number): TownRulesTerms => ({
   version: TOWN_RULES_VERSION,
   rules: [
     {
@@ -41,11 +41,21 @@ export const townRulesOf = (place: number): TownRulesTerms => ({
     },
     {
       key: 'growth.roads',
-      label: '新路先往哪边修（第一项是就近，后面依次是东、南、西、北）',
+      label: '新路先往哪边修（依次是就近、东、南、西、北、给最挤的街分流）',
       description: '老街快盖满时，路头先往哪边接。',
       kind: 'enum',
       defaultValue: 'any',
-      bounds: { options: ['any', 'east', 'south', 'west', 'north'] },
+      bounds: { options: ['any', 'east', 'south', 'west', 'north', 'crowded'] },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'bus.headway',
+      label: '班车几分钟一班',
+      description:
+        '两条班车线都按这个间隔从早六点到晚九点对开。每开一趟镇财政出 3 元，车票收进镇财政；镇上没钱就停开。',
+      kind: 'integer',
+      defaultValue: busHeadway,
+      bounds: { min: 5, max: 120 },
       changeBy: 'mayor',
     },
     {

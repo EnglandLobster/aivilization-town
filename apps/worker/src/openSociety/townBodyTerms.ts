@@ -30,7 +30,6 @@ export const TOWN_BODY_TERMS = {
     version: 'resident-body-v1',
     maxLegs: 12,
     maxIntentLifetimeMs: 2 * DAY,
-    maxWalkLegMs: 2 * HOUR,
   } satisfies OpenAgentBodyPolicy,
   /** Eight routines, six legs each; `open-shop` is reserved and refused in v1. */
   routines: {

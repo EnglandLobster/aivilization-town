@@ -13,38 +13,16 @@ import type { WorldAgentState, WorldAgentTransitState } from './projection';
 type AgentsRecord = Readonly<Record<string, WorldAgentState>>;
 type TransitRecord = Readonly<Record<string, WorldAgentTransitState>>;
 
-/**
- * In-flight travels, kept current by difference (W5.F, RFC W5 §7.1 E5): the per-destination
- * reservations and the per-directed-edge flows every move decision reads. The transit table is
- * replaced by each commit that starts or ends a journey, so a per-identity memo was rebuilt from
- * every route of every traveller on each move; `differenceIndex` moves only the changed journeys'
- * counts. Counts are integers keyed by destination and edge: exactly the full rebuild's values.
- */
-type TransitDerived = {
-  readonly reservations: Map<LocationId, number>;
-  readonly flows: Map<string, number>;
-};
-
-/** The key of one directed edge in `activeTransitFlows`. */
-export function directedEdgeKey(fromLocationId: LocationId, toLocationId: LocationId): string {
-  return `${fromLocationId}\u0000${toLocationId}`;
-}
-
 const bump = <K>(map: Map<K, number>, key: K, delta: number): void => {
   const next = (map.get(key) ?? 0) + delta;
   if (next === 0) map.delete(key);
   else map.set(key, next);
 };
-const countTransit = (index: TransitDerived, transit: WorldAgentTransitState, delta: 1 | -1) => {
-  bump(index.reservations, transit.toLocationId, delta);
-  const route = transit.routeLocationIds;
-  for (let step = 0; step < route.length - 1; step += 1)
-    bump(index.flows, directedEdgeKey(route[step]!, route[step + 1]!), delta);
-};
-const transitDerived = differenceIndex<WorldAgentTransitState, TransitDerived>({
-  create: () => ({ reservations: new Map(), flows: new Map() }),
-  add: (index, _id, transit) => countTransit(index, transit, 1),
-  remove: (index, _id, transit) => countTransit(index, transit, -1),
+/** How many are under way to each place, kept current by difference. */
+const comingTo = differenceIndex<WorldAgentTransitState, Map<LocationId, number>>({
+  create: () => new Map(),
+  add: (index, _id, { toLocationId }) => bump(index, toLocationId, 1),
+  remove: (index, _id, { toLocationId }) => bump(index, toLocationId, -1),
 });
 
 /**
@@ -72,15 +50,5 @@ export function countTransitReservations(
   locationId: LocationId,
 ): number {
   if (transitByAgent === undefined) return 0;
-  return transitDerived(transitByAgent, 'transit').reservations.get(locationId) ?? 0;
-}
-
-/**
- * Travellers on each directed edge (`directedEdgeKey`) of every in-flight route: the flows a
- * route's congestion reads. Read it at once; the map follows the next table read.
- */
-export function activeTransitFlows(
-  transitByAgent: TransitRecord | undefined,
-): ReadonlyMap<string, number> {
-  return transitByAgent === undefined ? new Map() : transitDerived(transitByAgent, 'transit').flows;
+  return comingTo(transitByAgent, 'transit').get(locationId) ?? 0;
 }

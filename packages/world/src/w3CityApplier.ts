@@ -1,9 +1,9 @@
 /**
- * W3 block Ⅲ's world-event family: districts, cross-district transit, diffusion, private carriage,
+ * W3 block Ⅲ's world-event family: districts, diffusion, private carriage,
  * who moves in and subscriptions (RFC W3 §4 D11–D14).
  *
  * The applier folds the committed facts into the optional `w3City` sidecar and moves exactly the
- * money and goods each fact carries: a fare, a freight share, a
+ * money and goods each fact carries: a freight share, a
  * subscription fee or the savings somebody moves in with. It never decides: the handlers ran the
  * domain decisions and the facts carry their results, so a replay applies the same bytes. Goods on
  * a vehicle leave the shipper's stock at agreement and reach the consignee at delivery; fuel burned
@@ -43,55 +43,6 @@ export function applyW3CityEvent(
           [publication.period]: publication.publicationId,
         },
       });
-    }
-    case 'TransitRideBooked': {
-      const payload = event.payload;
-      const transit = city.transit ?? { lines: {}, rides: {} };
-      if (transit.rides[payload.rideId] !== undefined)
-        throw new Error(`w3-city-duplicate-ride:${payload.rideId}`);
-      const paid =
-        payload.transaction === undefined
-          ? projection
-          : applyCityTransaction(projection, payload.transaction, type);
-      return writeW3CityProjection(paid, {
-        ...city,
-        transit: {
-          ...transit,
-          rides: {
-            ...transit.rides,
-            [payload.rideId]: {
-              rideId: payload.rideId,
-              lineId: payload.lineId,
-              riderId: payload.riderId,
-              fromDistrictId: payload.fromDistrictId,
-              toDistrictId: payload.toDistrictId,
-              departureAt: payload.departureAt,
-              fare: payload.fare,
-              bookedAt: payload.at,
-              status: 'booked',
-            },
-          },
-        },
-      });
-    }
-    case 'TransitDeparted': {
-      const transit = city.transit ?? { lines: {}, rides: {} };
-      const rides = { ...transit.rides };
-      for (const rider of event.payload.riders ?? []) {
-        const ride = rides[rider.rideId];
-        if (ride === undefined) throw new Error(`w3-city-unknown-ride:${rider.rideId}`);
-        rides[rider.rideId] = { ...ride, status: 'departed' };
-      }
-      for (const rideId of event.payload.missedRideIds ?? []) {
-        const ride = rides[rideId];
-        if (ride === undefined) throw new Error(`w3-city-unknown-ride:${rideId}`);
-        rides[rideId] = { ...ride, status: 'missed' };
-      }
-      const paid =
-        event.payload.operatingCost === undefined
-          ? projection
-          : applyCityTransaction(projection, event.payload.operatingCost.transaction, type);
-      return writeW3CityProjection(paid, { ...city, transit: { ...transit, rides } });
     }
     case 'FieldDiffused': {
       const payload = event.payload;

@@ -16,7 +16,7 @@ import { canReadSpace } from '@aivilization/information';
 import { commerceFreedomStateOf, type WorldCommandPolicies } from '@aivilization/world';
 import { remainingCardValue } from '@aivilization/commerce';
 import { reviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
-import { travelMinutesFrom } from '../aiNative/travelFacts';
+import { walkMinutesTo } from '../aiNative/travelFacts';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   centsToYuan,
@@ -616,9 +616,7 @@ export function buildCustomVenueRows(input: {
     const isMine =
       venue.ownerId === actorId || (payee?.kind === 'enterprise' && ent?.ownerAgentId === actorId);
     const walkMin =
-      state.world.locations[placeId] === undefined
-        ? undefined
-        : travelMinutesFrom(ctx, placeId).walkMinutes;
+      state.world.locations[placeId] === undefined ? undefined : walkMinutesTo(ctx, placeId);
     rows.push({
       channel: 'venue',
       venueId: venue.venueId,

@@ -254,11 +254,10 @@ function isPocketMoney(
   );
 }
 
-/** Children swap contacts with whoever they meet, and take the bus. */
+/** Children swap contacts with whoever they meet. */
 const isEverydayFeature = (name: string, args: Readonly<Record<string, unknown>>): boolean =>
   name === 'feature.invoke' &&
   (args.operation === 'contacts.exchange' ||
-    args.operation === 'transit-line.board' ||
     args.operation === 'industry.stop' ||
     // A child cooks at home; for a firm it would be work.
     (args.operation === 'industry.make' &&

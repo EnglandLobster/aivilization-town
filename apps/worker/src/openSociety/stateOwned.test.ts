@@ -559,7 +559,20 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       // Advance past Day 1 boundary: power-station needs ~1,500,000 cents. The day boundary also
       // posts the daily superior grant (definition-transfers-v2), so the treasury holds that
       // grant plus the 50,000 cents before paying what it can.
+      const drainedAt = t.runtime.journal.commits.length;
       t.advanceHours(24);
+      // The buses run by the timetable as long as the town can pay for them.
+      const buses = t.runtime.journal.commits
+        .slice(drainedAt)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .flatMap((event) =>
+          event.type === 'TrafficHourBegan' ? (event.payload.transactions ?? []) : [],
+        )
+        .flatMap(({ entries }) => entries)
+        .reduce(
+          (sum, { account, amount }) => sum + (account.sector === 'treasury' ? amount : 0),
+          0,
+        );
       const dailyGrants = t.runtime.journal.commits
         .flatMap((commit) => commit.worldEvents ?? [])
         .filter(
@@ -576,7 +589,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
 
       expect(t.runtime.state.world.treasury).toBe(0);
       const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
-      expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants);
+      expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants + buses);
       expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
       // State-owned shortfall is recorded accurately on the utility ledger.

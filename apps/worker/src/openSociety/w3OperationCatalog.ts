@@ -22,7 +22,6 @@ export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
 
 /** Every operation this block knows, with the feature key that enables it. */
 export const W3_CITY_FEATURE_OPERATION_KEYS = {
-  'transit-line.board': 'cross-district-transit-v1',
   'town.leave': 'outside-candidates-v1',
 } as const satisfies Readonly<Record<string, string>>;
 
@@ -51,7 +50,6 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
 const W3_CITY_OPERATION_PAYLOADS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
-  'transit-line.board': '{"lineId": text}',
   'town.leave': '{}',
 };
 
@@ -59,8 +57,6 @@ const W3_CITY_OPERATION_PAYLOADS: Readonly<
 const W3_CITY_OPERATION_DESCRIPTIONS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
-  'transit-line.board':
-    'Book a seat on the next departure of a cross-district line; the fare goes to the treasury.',
   'town.leave': 'Leave the town for good, with the money and goods that are left to you.',
 };
 

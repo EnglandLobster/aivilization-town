@@ -1,6 +1,6 @@
 /**
  * W3 block Ⅲ's `feature.invoke` operations (RFC W3 §4 D11–D14): districts and their networks,
- * cross-district transit, field diffusion, private carriage, leaving the town and
+ * field diffusion, private carriage, leaving the town and
  * subscriptions.
  *
  * Each operation reads committed state, calls the owning domain decision through a `world` handler
@@ -17,7 +17,6 @@ import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import {
   heirsOfTitles,
   leavingTownBlocker,
-  planCrossDistrictRide,
   townDepartureEvents,
   visitorsHomeOf,
 } from '@aivilization/world';
@@ -58,28 +57,6 @@ const worldCommit = (
   data: unknown,
   extra: OpenSocietyEffects = {},
 ) => commit(capability, { ...extra, worldEvents: envelopes(context, facts) }, data);
-
-function transitRide(context: FeatureOperationContext): FeatureOperationOutcome {
-  const lineId = context.payload['lineId'];
-  if (!isName(lineId)) return refuse('transit:lineId');
-  const plan = planCrossDistrictRide({
-    projection: context.state.world,
-    lineId,
-    riderId: context.actorId,
-    rideId: `${context.requestId}:ride`,
-  });
-  if (!plan.accepted) return refuse(plan.reason);
-  return worldCommit(
-    context,
-    'feature.transit-ride',
-    [{ type: 'TransitRideBooked', payload: plan.payload }],
-    {
-      rideId: plan.payload.rideId,
-      departureAt: plan.payload.departureAt,
-      fare: plan.payload.fare,
-    },
-  );
-}
 
 // --- leaving the town ------------------------------------------------------------------------------
 
@@ -179,7 +156,6 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
 const HANDLERS: Readonly<
   Record<W3CityFeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'transit-line.board': transitRide,
   'town.leave': leaveTown,
 };
 

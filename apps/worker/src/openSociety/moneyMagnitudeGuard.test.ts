@@ -334,8 +334,8 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         1_000,
       );
 
-      for (const line of def.w3?.transit?.lines ?? []) {
-        expectRealisticYuan(`${tag}.transit.${line.lineId}.fare`, line.farePerSegment, 0.5, 20);
+      for (const line of def.gen2?.traffic?.lines ?? []) {
+        expectRealisticYuan(`${tag}.bus.${line.lineId}.fare`, line.fareCents, 0.5, 20);
       }
       for (const tariff of def.w3?.districts?.utilityLaw?.tariffs ?? []) {
         expectRealisticYuan(

@@ -9,7 +9,6 @@ import type { W3Terms } from '@aivilization/world';
 import {
   COUNTY_CARRIAGE,
   COUNTY_OUTSIDE_CANDIDATES,
-  COUNTY_TRANSIT,
   COUNTY_VOTING_QUALIFICATION,
 } from './clauses/mobility';
 import { COUNTY_DIFFUSION, COUNTY_DISTRICTS } from './clauses/districts';
@@ -26,7 +25,6 @@ export const COUNTY_W3 = deepFreeze({
   property: COUNTY_PROPERTY,
   constructionLedger: COUNTY_CONSTRUCTION_LEDGER,
   districts: COUNTY_DISTRICTS,
-  transit: COUNTY_TRANSIT,
   diffusion: COUNTY_DIFFUSION,
   carriage: COUNTY_CARRIAGE,
   outsideCandidates: COUNTY_OUTSIDE_CANDIDATES,

@@ -319,6 +319,15 @@ importers:
         specifier: workspace:*
         version: link:../sim-core
 
+  packages/traffic:
+    dependencies:
+      '@aivilization/settlement':
+        specifier: workspace:*
+        version: link:../settlement
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
+
   packages/world:
     dependencies:
       '@aivilization/authority':
@@ -363,6 +372,9 @@ importers:
       '@aivilization/society':
         specifier: workspace:*
         version: link:../society
+      '@aivilization/traffic':
+        specifier: workspace:*
+        version: link:../traffic
 
 packages:
 

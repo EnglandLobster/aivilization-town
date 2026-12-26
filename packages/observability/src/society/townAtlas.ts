@@ -52,8 +52,7 @@ type DailyFootfall = { readonly passers: number; readonly visitors: number };
 
 /**
  * Browser view of the founding road map. Land and parcels are given by the corner towards the
- * north-west before they are turned about their middle. What may be absent is absent in the map of
- * a town founded before each town had its own (`city/record.ts` in the viewer).
+ * north-west before they are turned about their middle.
  */
 export type AtlasMap = {
   readonly version: 'town-road-network-v1';
@@ -112,6 +111,7 @@ export type AtlasMap = {
     readonly station: AtlasGround;
   };
   readonly transitLines: readonly {
+    readonly lineId?: string;
     readonly name: string;
     readonly stops: readonly string[];
     readonly headwayMs: number;
@@ -199,14 +199,75 @@ export type AtlasSite = {
   };
 };
 
+/** A part of a way: by the nodes of `AtlasMap.roadNodes` it passes, first and last included. */
+export type AtlasLeg = {
+  readonly mode: 'walk' | 'ebike' | 'car' | 'bus' | 'lorry' | 'wait';
+  readonly path: readonly number[];
+  readonly seconds: number;
+  /** The bus line. */
+  readonly line?: string;
+};
+export type AtlasPurpose =
+  | 'work'
+  | 'school'
+  | 'shopping'
+  | 'market'
+  | 'meal'
+  | 'visit'
+  | 'care'
+  | 'errand'
+  | 'home'
+  | 'away'
+  | 'delivery'
+  | 'empty'
+  | 'service';
 export type AtlasJourney = {
   readonly from: string;
   readonly to: string;
-  readonly via: readonly string[];
+  readonly purpose: AtlasPurpose;
+  readonly legs: readonly AtlasLeg[];
   readonly departedAt: number;
   /** Scheduled arrival only. Presence changes when the transfer is committed. */
   readonly arrivesAt: number;
-  readonly mode: 'walk' | 'ride';
+};
+/**
+ * People or vehicles on the list of the hour, who are nobody of the record: how many, where they
+ * come from and go to, and why. They set out one after another between the two instants.
+ */
+export type AtlasTrip = {
+  readonly id: string;
+  readonly who:
+    | 'household'
+    | 'villager'
+    | 'visitor'
+    | 'builder'
+    | 'shop'
+    | 'firm'
+    | 'courier'
+    | 'bus';
+  readonly purpose: AtlasPurpose;
+  readonly n: number;
+  /** A place by its id, or else the street. */
+  readonly from: { readonly place?: string; readonly street?: string };
+  readonly to: { readonly place?: string; readonly street?: string };
+  readonly legs: readonly AtlasLeg[];
+  readonly departs: readonly [number, number];
+  readonly staysMs?: number;
+  /** The firm or the courier, by id; the line of a bus. */
+  readonly of?: string;
+  readonly goods?: string;
+  readonly aboard?: number;
+};
+/** The streets in the hour of the frame. */
+export type AtlasTraffic = {
+  readonly at: number;
+  readonly trips: readonly AtlasTrip[];
+  /** Those of the hours before who came to the market and are still there. */
+  readonly there: readonly AtlasTrip[];
+  /** Between two nodes: people, vehicles, and the pace on foot and on wheels in thousandths. */
+  readonly roads: readonly (readonly [number, number, number, number, number, number])[];
+  /** Minutes on foot to the nearest of each kind, from the middle of every street. */
+  readonly near: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 
 export type AtlasChange = {
@@ -440,6 +501,7 @@ export type TownAtlas = {
   readonly schema: 'town-atlas-v1';
   readonly map?: AtlasMap;
   readonly settlement?: AtlasSettlement;
+  readonly traffic?: AtlasTraffic;
   readonly commit: number;
   readonly at: number;
   readonly overview: SocietyOverview;

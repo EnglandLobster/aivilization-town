@@ -16,7 +16,7 @@ import type {
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { residentActivityStage } from '../../body/activityStage';
 import { officeHolders } from './atlasFacts';
-import { journeyOf } from './atlas';
+import { atlasTraffic, journeyOf } from './atlas';
 import type { ObservationHistory } from './history';
 import { isBeingWritten, observerDayLengthMs } from './source';
 import { townStatsLayerOf } from '../../gen2/townStats';
@@ -394,6 +394,10 @@ export function observationAtlas(
     lately: history.lately(commit, state),
     ...(opening === undefined ? {} : { opening }),
     keyframes,
+    ...(() => {
+      const traffic = atlasTraffic(state);
+      return traffic === undefined ? {} : { traffic };
+    })(),
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
     sites: history.addresses.sites(state, keyframes, history.map),
     people,

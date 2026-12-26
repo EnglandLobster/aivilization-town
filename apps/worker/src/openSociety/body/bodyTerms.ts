@@ -9,14 +9,7 @@ import type {
   TravelRule,
 } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
-import {
-  chooseTransitPair,
-  ebikeMsBetween,
-  hasActiveEbike,
-  travelModeAt,
-  walkMsBetween,
-} from './bodyRoute';
-import { cityLineBetween, hasCityLines } from './cityLines';
+import { hasActiveEbike, walkMsBetween, wayBy } from './bodyRoute';
 import { parseTownClock } from '@aivilization/society';
 
 /**
@@ -226,27 +219,10 @@ export function bindLegTerms(
   const actor = world.agents[actorId];
   switch (leg.kind) {
     case 'go': {
-      const mode = travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId);
-      if (typeof mode === 'object') return mode;
+      const way = wayBy(state, actorId, leg.to, leg.travel, plannedLocationId);
       const origin = plannedLocationId ?? world.agents[actorId]?.locationId ?? null;
-      if (mode === 'walk')
-        return { ok: true, terms: { exact: { mode: 'walk', origin }, bounds: {} } };
-      if (mode === 'ebike')
-        return { ok: true, terms: { exact: { mode: 'ebike', origin }, bounds: {} } };
-      const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
-      if ('ok' in pair) return pair;
-      return {
-        ok: true,
-        terms: {
-          exact: {
-            mode: 'transit',
-            origin,
-            fromStopId: pair.fromStopId,
-            toStopId: pair.toStopId,
-          },
-          bounds: transitUsesFare(leg.travel) ? { maxFare: leg.travel.maxFare } : {},
-        },
-      };
+      if ('ok' in way && origin !== leg.to) return way;
+      return { ok: true, terms: { exact: { origin }, bounds: {} } };
     }
     case 'buy-counter': {
       const mode = tolerance(state, leg);
@@ -446,7 +422,6 @@ export function checkLegTerms(
   bound: BoundLegTerms | null,
   now: number,
   validUntil: number,
-  policy: { readonly maxWalkLegMs: number },
 ): LegCheck {
   const expired = withinUntil(now, validUntil);
   if (expired) return expired;
@@ -455,61 +430,8 @@ export function checkLegTerms(
   const exact = bound?.exact;
   switch (leg.kind) {
     case 'go': {
-      const mode = typeof exact?.mode === 'string' ? exact.mode : undefined;
-      if (bound === null || mode === 'walk') {
-        const to = leg.to;
-        const ms = walkMsBetween(world, actor?.locationId ?? undefined, to);
-        if (ms === undefined) return fail(refusal('route-unavailable'), { to });
-        if (ms > policy.maxWalkLegMs)
-          return fail(refusal('route-unavailable'), {
-            walkLegMs: ms,
-            maxWalkLegMs: policy.maxWalkLegMs,
-            to,
-          });
-        return { ok: true, fill: {} };
-      }
-      if (mode === 'ebike' || (bound === null && leg.travel.mode === 'ebike')) {
-        if (state.ebikes === undefined || !hasActiveEbike(state, actorId))
-          return fail(refusal('ebike-unavailable'), {
-            ...(state.ebikes === undefined
-              ? { ebikes: 'not-in-this-town' }
-              : { owned: false, commodity: state.ebikes.commodity }),
-          });
-        const ms = ebikeMsBetween(
-          world,
-          actor?.locationId ?? undefined,
-          leg.to,
-          state.ebikes.speedMPerSecond,
-        );
-        if (ms === undefined) return fail(refusal('route-unavailable'), { to: leg.to });
-        if (ms > policy.maxWalkLegMs)
-          return fail(refusal('route-unavailable'), {
-            ebikeLegMs: ms,
-            maxWalkLegMs: policy.maxWalkLegMs,
-            to: leg.to,
-          });
-        return { ok: true, fill: {} };
-      }
-      const fromStopId = typeof exact?.fromStopId === 'string' ? exact.fromStopId : undefined;
-      const toStopId = typeof exact?.toStopId === 'string' ? exact.toStopId : undefined;
-      if (hasCityLines(world)) {
-        // The town's bus lines: the bound stops still joined by a line, its fare within bound.
-        const line =
-          fromStopId === undefined || toStopId === undefined
-            ? undefined
-            : cityLineBetween(world, fromStopId, toStopId);
-        if (line === undefined) return fail('state-drifted', { fromStopId, toStopId });
-        const maxFare =
-          typeof bound?.bounds.maxFare === 'number'
-            ? bound.bounds.maxFare
-            : leg.travel.mode === 'transit' || leg.travel.mode === 'auto'
-              ? leg.travel.maxFare
-              : undefined;
-        if (maxFare !== undefined && line.farePerSegment > maxFare)
-          return fail('price-out-of-bounds', { fare: line.farePerSegment, maxFare });
-        return { ok: true, fill: {} };
-      }
-      return fail(refusal('route-unavailable'), { transit: 'not-in-this-town' });
+      const way = wayBy(state, actorId, leg.to, leg.travel);
+      return 'ok' in way ? way : { ok: true, fill: {} };
     }
     case 'buy-counter': {
       const mode = tolerance(state, leg);

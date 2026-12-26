@@ -83,7 +83,8 @@ describe('gen2 town statistics bulletin, unemployment fix, and mayor bank contro
           expect(borrowRes.ok, borrowRes.error).toBe(true);
           runtime.finishTurn(ordinaryId, { summary: 'deposit-and-borrow' });
 
-          const treasuryAtStart = Math.round(runtime.state.world.treasury ?? 0);
+          // The first period counts from the opening, when the first buses ran already.
+          const treasuryAtStart = Math.round(manifest.initialWorld.treasury ?? 0);
 
           // 2. Advance through Period 1 (2 simulated days = 48h).
           advanceTo(runtime, TOWN_STATS_PERIOD_DAYS * DAY_MS);

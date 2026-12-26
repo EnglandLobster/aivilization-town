@@ -17,6 +17,12 @@ import {
   buildersWages,
   commoditySatietyRecovery,
   decideRoad,
+  graphOf,
+  metresBetween,
+  nearnessInTown,
+  standAt,
+  trafficOf,
+  type DayInput,
   homesLet,
   HOUSEHOLDS_OUTSIDE,
   industryStateOf,
@@ -210,10 +216,11 @@ function dawn(due: At): WorldEvent | undefined {
     land: landOf,
     residentShops: residentShops(world, definition),
     let: homesLet(world),
+    ...growthWays(world),
     ...(zones === undefined
       ? {}
       : { zones: zones.includes('none') ? [] : (zones as readonly string[] as readonly Zone[]) }),
-    ...(towards === undefined || towards === 'any' ? {} : { towards: towards as Side }),
+    ...(towards === undefined || towards === 'any' ? {} : { towards: towards as Side | 'crowded' }),
   });
   const sites = newSites(due, day);
   // Whatever is no longer needed for the houses still going up goes back to who paid it in.
@@ -250,6 +257,40 @@ function dawn(due: At): WorldEvent | undefined {
         }
       : {}),
   })(1);
+}
+
+/** How far things are along the streets, for whoever looks for a lot or lays a road. */
+function growthWays(world: WorldProjection): Pick<DayInput, 'ways'> {
+  const traffic = trafficOf(world);
+  const nearness = nearnessInTown(world);
+  if (traffic === undefined || nearness === undefined) return {};
+  const { streets, terms, days } = traffic;
+  const node = new Map(streets.nodes.map(({ nodeId }, i) => [nodeId, i]));
+  const { edges, at } = graphOf(streets);
+  const busiest = (name: string) =>
+    Math.max(
+      0,
+      ...days.map((day) => {
+        const one = day.streets[name];
+        return one === undefined ? 0 : one.people + one.vehicles;
+      }),
+    );
+  return {
+    ways: {
+      near: (p, street) => {
+        const stand = standAt(streets, p, street);
+        const metres = (kind: string) => nearness[kind]!(stand) * terms.pace.walk;
+        return { market: metres('market'), shop: metres('shop'), work: metres('work') };
+      },
+      between: (a, b) =>
+        metresBetween(
+          streets,
+          { node: node.get(a)!, metres: 0 },
+          { node: node.get(b)!, metres: 0 },
+        ) ?? 0,
+      crowd: (id) => Math.max(0, ...at[node.get(id)!]!.map((i) => busiest(edges[i]!.name))),
+    },
+  };
 }
 
 /** The houses begun today, with what their builders pay in for hands and materials of the town. */

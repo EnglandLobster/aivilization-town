@@ -6,8 +6,6 @@ import type { W3EventType } from '../w3Events';
 
 export const W3_CITY_EVENT_TYPES = [
   'DistrictSeriesPublished',
-  'TransitRideBooked',
-  'TransitDeparted',
   'FieldDiffused',
   'OutsiderAnswered',
   'ResidentMovedIn',

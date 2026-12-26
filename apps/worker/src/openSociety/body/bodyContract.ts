@@ -15,8 +15,6 @@ import { compileGo, type BodyStepPlan } from './bodyRoute';
 import { residentActivityStage } from './activityStage';
 import { digest } from '../journal';
 import { applyOpenSocietyEffects } from '../state';
-import { townSettlementCount } from '../townSettlements';
-import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 
 /**
  * The one body contract other tracks call (`resident-body-v1`). Wave 1 implements the pure
@@ -27,8 +25,6 @@ import { bookedCityRide, CITY_RIDE_REASON } from './cityLines';
 export type BodyExecutionPolicy = {
   readonly body: OpenAgentBodyPolicy;
   readonly dayLengthMs?: number;
-  /** The manifest's founding layout: one settlement makes implicit walking unambiguous. */
-  readonly soleSettlement?: boolean;
 };
 
 export function bodyPolicyOf(manifest: OpenSocietyManifest): BodyExecutionPolicy | undefined {
@@ -37,7 +33,6 @@ export function bodyPolicyOf(manifest: OpenSocietyManifest): BodyExecutionPolicy
   const dayLengthMs = manifest.rhythm?.dayLengthMs;
   return {
     body,
-    soleSettlement: townSettlementCount(manifest) === 1,
     ...(dayLengthMs === undefined ? {} : { dayLengthMs }),
   };
 }
@@ -64,7 +59,6 @@ export function submitBodyIntent(
       hint: '先把手头的做完或停下来。',
     });
   return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId, {
-    soleSettlement: policy.soleSettlement === true,
     ...(town?.residents === undefined ? {} : { residents: town.residents }),
   });
 }
@@ -125,21 +119,6 @@ export function startedFrom(
   pending: NonNullable<BodyIntent['pending']>,
   now: number,
 ): BodyStartedActivity | undefined {
-  const cityRide = bookedCityRide(state.world, actorId);
-  if (
-    cityRide !== undefined &&
-    cityRide.departureAt > now &&
-    pending.request.name === 'feature.invoke'
-  )
-    return {
-      kind: 'ride',
-      command: pending.request.name,
-      startedAt: cityRide.departureAt,
-      until: cityRide.arrivesAt,
-      fromStopId: cityRide.fromStopId,
-      toStopId: cityRide.toStopId,
-      bookingId: cityRide.id,
-    };
   const journey = state.world.transitByAgent?.[actorId];
   if (journey !== undefined && journey.arrivesAt > now && pending.request.name === 'world.move')
     return {
@@ -147,7 +126,7 @@ export function startedFrom(
       command: pending.request.name,
       startedAt: journey.departedAt,
       until: journey.arrivesAt,
-      toStopId: journey.toLocationId,
+      to: journey.toLocationId,
     };
   const restId = state.world.residentRest?.activeByActor[actorId];
   const rest = restId === undefined ? undefined : state.world.residentRest?.sessions[restId];
@@ -225,27 +204,13 @@ function startedStillLive(
   actorId: string,
   started: BodyStartedActivity,
 ): boolean {
-  if (started.kind === 'ride') {
-    if (started.bookingId === undefined) return false;
-    if (bookedCityRide(state.world, actorId)?.id === started.bookingId) return true;
-    const journey = state.world.transitByAgent?.[actorId];
-    return (
-      journey !== undefined &&
-      journey.reason === CITY_RIDE_REASON &&
-      // A bus line's ride leaves when its departure settles, so its arrival may be later.
-      (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON) &&
-      journey.fromLocationId === started.fromStopId &&
-      journey.toLocationId === started.toStopId
-    );
-  }
   if (started.kind === 'move') {
     const journey = state.world.transitByAgent?.[actorId];
     return (
       journey !== undefined &&
-      journey.reason !== CITY_RIDE_REASON &&
       journey.departedAt === started.startedAt &&
       journey.arrivesAt === started.until &&
-      journey.toLocationId === started.toStopId
+      journey.toLocationId === started.to
     );
   }
   if (started.kind === 'rest') {
@@ -289,34 +254,6 @@ export function reconcileStartedEffects(
     const intent = resident.body?.intent;
     const started = intent?.started;
     if (intent === undefined || started === undefined) continue;
-    const journey = after.world.transitByAgent?.[resident.actorId];
-    if (
-      started.kind === 'ride' &&
-      started.boarded !== true &&
-      bookedCityRide(after.world, resident.actorId) === undefined &&
-      journey !== undefined &&
-      journey.reason === CITY_RIDE_REASON &&
-      journey.fromLocationId === started.fromStopId &&
-      journey.toLocationId === started.toStopId &&
-      (journey.arrivesAt === started.until || journey.reason === CITY_RIDE_REASON)
-    ) {
-      updates.push({
-        ...resident,
-        body: {
-          ...resident.body,
-          intent: {
-            ...intent,
-            started: {
-              ...started,
-              boarded: true,
-              startedAt: journey.departedAt,
-              until: journey.arrivesAt,
-            },
-          },
-        },
-      });
-      continue;
-    }
     if (startedStillLive(after, resident.actorId, started)) continue;
     const { started: _started, ...rest } = intent;
     void _started;
@@ -351,6 +288,9 @@ function nextBodyActionAt(
   const free = Math.max(now, residentBusyUntil(state, actorId), boardingAt(intent) ?? 0);
   return Math.min(free, intent.validUntil);
 }
+
+const originOf = (bound: BodyIntent['bound'][number]): string | undefined =>
+  typeof bound?.exact.origin === 'string' ? bound.exact.origin : undefined;
 
 type NextStep =
   | { readonly ok: true; readonly done: true }
@@ -395,12 +335,11 @@ export function nextBodyStep(
   const leg = intent.legs[legIndex];
   if (leg === undefined) return { ok: true, done: true };
   const bound = intent.bound[legIndex] ?? null;
-  const policyBits = { maxWalkLegMs: policy.body.maxWalkLegMs };
   if (leg.kind === 'go') {
-    const compiled = compileGo(state, actorId, legIndex, leg, bound, intent.step, policyBits);
+    const compiled = compileGo(state, actorId, legIndex, leg, originOf(bound), intent.step);
     if (!compiled.ok) return compiled;
     if ('plan' in compiled && compiled.plan) {
-      const guard = checkLegTerms(state, actorId, leg, bound, now, intent.validUntil, policyBits);
+      const guard = checkLegTerms(state, actorId, leg, bound, now, intent.validUntil);
       return guard.ok
         ? { ok: true, plan: { ...compiled.plan } }
         : { ok: false, reason: guard.reason, facts: guard.facts };
@@ -409,15 +348,7 @@ export function nextBodyStep(
   }
   if (intent.step > 0) return { ok: true, done: true };
   if (leg.kind === 'board' && now < leg.boardsAt) return { ok: true, waitUntil: leg.boardsAt };
-  const guard: LegCheck = checkLegTerms(
-    state,
-    actorId,
-    leg,
-    bound,
-    now,
-    intent.validUntil,
-    policyBits,
-  );
+  const guard: LegCheck = checkLegTerms(state, actorId, leg, bound, now, intent.validUntil);
   if (!guard.ok) return guard;
   const request = requestFor(state, actorId, intent, leg, guard.fill, now);
   if (!request.ok) return request;

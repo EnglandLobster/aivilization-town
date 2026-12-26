@@ -1,13 +1,13 @@
 /**
  * `street-footfall-v1`: daily counts of who walked past a street-front place and who entered it,
  * folded from committed journeys and arrivals only. No formula invents passers-by: a passer is a
- * resident whose committed travel route (`routeLocationIds`, the street-front places the compiled
- * road links visit) includes the place as a through-point; a visitor is a resident whose committed
+ * resident whose way (`AgentTravelStarted.legs`) runs along the street before the place's door; a visitor is a resident whose committed
  * arrival (`AgentLocationChanged`) entered it. Old towns without the map never seed this sidecar,
  * so their projection bytes and replay stay unchanged.
  */
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { placesPassed } from './traffic';
 
 export const STREET_FOOTFALL_POLICY_VERSION = 'street-footfall-v1';
 const DAY_MS = 86_400_000;
@@ -60,8 +60,7 @@ export function recordStreetFootfall(
   if (state === undefined) return projection;
   if (event.type === 'AgentTravelStarted') {
     const payload = event.payload;
-    const route = payload.routeLocationIds;
-    const through = route.slice(1, -1);
+    const through = placesPassed(projection, payload);
     if (through.length === 0) return projection;
     const day = dayOf(payload.departedAt ?? event.occurredAt);
     const next = withDay(state, day, (current) => {

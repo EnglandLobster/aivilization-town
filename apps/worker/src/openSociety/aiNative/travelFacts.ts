@@ -1,62 +1,57 @@
 /**
- * Fact-only travel time lines for menus and shortage rows: from where the resident stands now,
- * how long it takes to walk to a place and (when the town runs a bus line or transit network) how
- * long riding takes. It never reorders, recommends or hides a place.
+ * How long it takes a resident to get to a place now, each way they have, and what it costs: from
+ * where they stand, by the streets as they are this hour. It never reorders, recommends or hides a
+ * place.
  */
-import { asLocationId } from '@aivilization/sim-core';
-import { countAgentsAtLocation, countTransitReservations } from '@aivilization/world';
-import { nextDepartureAt } from '@aivilization/society';
-import { cityLineFor, hasCityLines } from '../body/cityLines';
-import { chooseTransitPair, ebikeMsBetween, walkMsBetween } from '../body/bodyRoute';
+import {
+  EMPTY_ROADS,
+  secondsOnFoot,
+  trafficOf,
+  walkFrom,
+  waysFor,
+  type Way,
+} from '@aivilization/world';
 import type { QueryContext } from './queryContext';
 
-/** People board when the town next moves them, on its grid, not the second they reach the stop. */
-function atStopAt(c: QueryContext, at: number): number {
-  const quantum = c.manifest.policy.wakeGrid?.quantumMs ?? 1;
-  return Math.ceil(at / quantum) * quantum;
-}
+const minutes = (seconds: number): number => Math.max(1, Math.round(seconds / 60));
 
-function transitMs(c: QueryContext, here: string, destination: string): number | undefined {
-  const w = c.state.world;
-  const now = w.clock.now;
-  if (hasCityLines(w)) {
-    const route = cityLineFor(w, here, destination, (from, to) => walkMsBetween(w, from, to));
-    // Who cannot pay the fare walks.
-    if ('facts' in route || (w.agents[c.actorId]?.balance ?? 0) < (route.line.farePerSegment ?? 0))
-      return undefined;
-    const walkTo = walkMsBetween(w, here, route.fromStopId);
-    const walkFrom = walkMsBetween(w, route.toStopId, destination);
-    if (walkTo === undefined || walkFrom === undefined) return undefined;
-    // The bus they catch is the first one after they have walked to the stop.
-    const departsAt = nextDepartureAt(route.line, atStopAt(c, now + walkTo));
-    return departsAt - now + (route.line.rideSeconds ?? 0) * 1000 + walkFrom;
-  }
-  return undefined;
-}
-
-export function travelMinutesFrom(
-  c: QueryContext,
-  destination: string,
-): {
+export type TravelMinutes = {
   readonly walkMinutes?: number;
   readonly ebikeMinutes?: number;
   readonly transitMinutes?: number;
-} {
+  readonly transitFareCents?: number;
+  /** On foot when the streets are empty, where they are slower now. */
+  readonly usualWalkMinutes?: number;
+};
+
+/** Minutes on foot from where they stand; none from or to a place that is not on a street. */
+export function walkMinutesTo(c: QueryContext, destination: string): number | undefined {
+  const w = c.state.world;
+  const here = w.agents[c.actorId]?.locationId;
+  if (here === destination) return undefined;
+  const seconds = secondsOnFoot(w, here)(destination);
+  return seconds === undefined ? undefined : minutes(seconds);
+}
+
+export function travelMinutesFrom(c: QueryContext, destination: string): TravelMinutes {
   const w = c.state.world;
   const agent = w.agents[c.actorId];
   const here = agent?.locationId ?? undefined;
-  if (here === undefined || here === destination || w.locations[destination] === undefined)
-    return {};
-  const walkMs = walkMsBetween(w, here, destination);
-  const ebikeTerms = c.state.ebikes;
-  const ebikeMs =
-    walkMs === undefined || ebikeTerms === undefined
-      ? undefined
-      : ebikeMsBetween(w, here, destination, ebikeTerms.speedMPerSecond);
-  const rideMs = transitMs(c, here, destination);
+  const traffic = trafficOf(w);
+  const doors = traffic?.streets.doors;
+  if (here === undefined || here === destination || traffic === undefined) return {};
+  const [from, to] = [doors?.[here], doors?.[destination]];
+  if (from === undefined || to === undefined) return {};
+  const ways = waysFor(w, { agentId: c.actorId, to: destination, ebike: c.state.ebikes });
+  const by = (one: Way['by']) => ways.find((way) => way.by === one);
+  const [walk, ebike, bus] = [by('walk'), by('ebike'), by('bus')];
+  const usual = minutes(walkFrom({ ...traffic, roads: EMPTY_ROADS }, from)(to));
+  // Who cannot pay the fare walks.
+  const rides = bus !== undefined && bus.cents <= (agent?.balance ?? 0);
   return {
-    ...(walkMs === undefined ? {} : { walkMinutes: Math.max(1, Math.round(walkMs / 60_000)) }),
-    ...(ebikeMs === undefined ? {} : { ebikeMinutes: Math.max(1, Math.round(ebikeMs / 60_000)) }),
-    ...(rideMs === undefined ? {} : { transitMinutes: Math.max(1, Math.round(rideMs / 60_000)) }),
+    ...(walk === undefined ? {} : { walkMinutes: minutes(walk.seconds) }),
+    ...(ebike === undefined ? {} : { ebikeMinutes: minutes(ebike.seconds) }),
+    ...(rides ? { transitMinutes: minutes(bus.seconds), transitFareCents: bus.cents } : {}),
+    ...(walk !== undefined && minutes(walk.seconds) > usual ? { usualWalkMinutes: usual } : {}),
   };
 }

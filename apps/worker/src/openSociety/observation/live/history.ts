@@ -4,7 +4,10 @@ import { observedResidentName, openAir, type AtlasEntry } from '@aivilization/ob
 import { foundingTemperament } from '../../identity/temperament';
 import {
   isResidentPresent,
+  EMPTY_ROADS,
+  legBetween,
   settledMap,
+  trafficOf,
   settlementOf,
   type OpenedRoad,
   type RoadNetworkSpatial,
@@ -39,6 +42,28 @@ type StageRecord = {
   readonly detail?: string;
   readonly locationId: string;
 };
+
+/** The town's bus lines, with what a ride takes on empty streets. */
+function busLines(world: OpenSocietyState['world']): AtlasMap['transitLines'] {
+  const traffic = trafficOf(world);
+  if (traffic === undefined) return [];
+  const { doors } = traffic.streets;
+  return traffic.terms.lines.map(({ lineId, name, stops, headwayMinutes }) => ({
+    lineId,
+    name,
+    stops,
+    headwayMs: headwayMinutes * 60_000,
+    rideSeconds: stops
+      .slice(1)
+      .reduce(
+        (sum, stop, i) =>
+          sum +
+          (legBetween({ ...traffic, roads: EMPTY_ROADS }, 'bus', doors[stops[i]!]!, doors[stop]!)
+            ?.seconds ?? 0),
+        0,
+      ),
+  }));
+}
 
 export type ObservationTransition = StageRecord & {
   readonly residentId: string;
@@ -149,7 +174,9 @@ export class ObservationHistory {
   readonly currency: string;
   readonly map?: AtlasMap;
   private readonly spatial?: RoadNetworkSpatial;
-  private roads: { readonly opened: readonly OpenedRoad[]; readonly map: AtlasMap } | undefined;
+  private roads:
+    | { readonly opened: readonly OpenedRoad[]; readonly lines: unknown; readonly map: AtlasMap }
+    | undefined;
   readonly days: DayIndex;
   readonly incidents = new IncidentIndex();
   temperament(id: string) {
@@ -200,7 +227,7 @@ export class ObservationHistory {
     const spatial = manifest.townDefinition?.spatial;
     if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1') {
       this.spatial = spatial;
-      this.map = exportTownMap(spatial);
+      this.map = { ...exportTownMap(spatial), transitLines: busLines(this.manifest.initialWorld) };
     }
     this.foundingNames = new Map(
       manifest.residents.flatMap((r) => {
@@ -232,11 +259,13 @@ export class ObservationHistory {
   /** The town's map with the roads that had been opened by then. */
   mapIn(world: OpenSocietyState['world']): AtlasMap {
     const opened = settlementOf(world)?.town.roads ?? [];
-    if (this.spatial === undefined || opened.length === 0) return this.map!;
-    if (this.roads?.opened !== opened)
+    const lines = trafficOf(world)?.terms.lines;
+    if (this.spatial === undefined) return this.map!;
+    if (this.roads?.opened !== opened || this.roads.lines !== lines)
       this.roads = {
         opened,
-        map: exportTownMap(settledMap(this.spatial, opened)),
+        lines,
+        map: { ...exportTownMap(settledMap(this.spatial, opened)), transitLines: busLines(world) },
       };
     return this.roads.map;
   }

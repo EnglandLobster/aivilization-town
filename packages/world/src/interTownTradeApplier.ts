@@ -34,6 +34,16 @@ import { applyCityTransaction } from './handlers/districts';
 import { withGoodsFromElsewhere } from './industryProjection';
 import { soldToOutsiders } from './projectionReducers/residentCommerce';
 import type { InterTownParty } from './interTownAccounting';
+import type { Load } from '@aivilization/traffic';
+import { resolveEnterpriseTradingPlaceId } from './townFacilities';
+import { soldAt, withLoad } from './traffic';
+
+/** Where a firm's goods are taken; what somebody bought for themselves they fetch. */
+const boughtFor = (w: WorldProjection, { kind, id }: InterTownParty): Partial<Load> => {
+  const firm = kind === 'enterprise' ? w.enterprises[id] : undefined;
+  const to = firm && resolveEnterpriseTradingPlaceId(w, firm);
+  return to === undefined ? {} : { to, of: id };
+};
 
 const TYPES: ReadonlySet<string> = new Set(INTER_TOWN_TRADE_EVENT_TYPES);
 
@@ -219,7 +229,14 @@ export function applyInterTownTradeEvent(
           settlementsCents: flows.settlementsCents + order.goodsCents,
         }),
       );
-      return writeInterTownTradeState(soldToOutsiders(projection, p.servings), next);
+      return writeInterTownTradeState(
+        withLoad(soldToOutsiders(projection, p.servings), {
+          ...soldAt(projection, order.offerId),
+          to: state.federation.freightStationId,
+          goods: order.commodity,
+        }),
+        next,
+      );
     }
     case 'InterTownOrderRefused': {
       const p = raw as Payload<'InterTownOrderRefused'>;
@@ -239,7 +256,11 @@ export function applyInterTownTradeEvent(
       return writeInterTownTradeState(
         p.receiver === undefined
           ? projection
-          : moveAccountGoods(projection, p.receiver, p.commodity, p.quantity),
+          : withLoad(moveAccountGoods(projection, p.receiver, p.commodity, p.quantity), {
+              from: p.stationId,
+              ...boughtFor(projection, p.receiver),
+              goods: p.commodity,
+            }),
         next,
       );
     }

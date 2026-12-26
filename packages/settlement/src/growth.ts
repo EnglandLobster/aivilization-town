@@ -13,7 +13,7 @@
  * rules played from one empty street until the houses there are to be stand.
  */
 import { createSeededRandom, type SeededRandom } from '@aivilization/sim-core';
-import { extendRoads, roadHeads, type LandMap, type TownLand } from './land';
+import { extendRoads, roadHeads, type LandMap, type MapPoint, type TownLand } from './land';
 import { Lots, type Spot } from './lots';
 import {
   SETTLEMENT_VERSION,
@@ -74,7 +74,19 @@ export type DayInput = {
   readonly let?: Readonly<Record<string, number>>;
   /** What the town lets be built on, and which way it wants its roads to go; absent: any. */
   readonly zones?: readonly Zone[];
-  readonly towards?: Side;
+  readonly towards?: Side | 'crowded';
+  /** How the town gets about, once it does; before that everything is as far as the bird flies. */
+  readonly ways?: {
+    /** Metres along the streets from ground on a street to the market, a shop, and work. */
+    readonly near: (
+      p: MapPoint,
+      street: string,
+    ) => { readonly market: number; readonly shop: number; readonly work: number };
+    /** Metres along the streets from one corner to another. */
+    readonly between: (nodeId: string, other: string) => number;
+    /** People and vehicles past a corner in its busiest hour of late. */
+    readonly crowd: (nodeId: string) => number;
+  };
 };
 
 /** A town's day in the making. */
@@ -281,7 +293,8 @@ class Day {
     const value = (model: HouseModel, spot: Spot): number => {
       const { ground, frontage, corner: atCorner, lost, behind } = spot;
       const { zone } = frontage;
-      const out = square === undefined ? 0 : far(square, ground);
+      const ways = this.input.ways?.near(ground, frontage.street);
+      const out = ways?.market ?? (square === undefined ? 0 : far(square, ground));
       // The dearer the ground, the more floor is put on every metre of the street.
       const { inside, outside, fadesM } = terms.floorPerM;
       const floor = outside + (inside - outside) * Math.exp(-((out / fadesM) ** 2));
@@ -298,7 +311,11 @@ class Day {
       if (use === 'home') {
         const near = (all: readonly House[], within: number) =>
           all.reduce((best, one) => Math.min(best, far(one.ground, ground)), within) / within;
-        worth -= 0.3 * near(shops, 120) + 0.15 * near(work, 300);
+        const share = (metres: number, within: number) => Math.min(metres, within) / within;
+        worth -=
+          ways === undefined
+            ? 0.3 * near(shops, 120) + 0.15 * near(work, 300)
+            : 0.3 * share(ways.shop, 160) + 0.15 * share(ways.work, 400);
         if (work.some((one) => far(one.ground, ground) < 30)) worth -= 0.4;
       }
       if (use !== 'work')
@@ -369,7 +386,7 @@ class Day {
   /** Opens the stretch of road nearest to the middle, or to the side the town wants to go. */
   openRoad(use: HouseModel['use']): boolean {
     const { square, growth } = this.map;
-    const { towards } = this.input;
+    const { towards, ways: about } = this.input;
     if (square === undefined || growth === undefined) return false;
     const at = new Map(
       [...growth.roadNodes, ...this.map.roadNodes].map((node) => [node.nodeId, node]),
@@ -386,9 +403,17 @@ class Day {
         cost:
           far(square, p) +
           (middle.zone === zone ? 0 : 150) -
-          // One that joins two streets comes before one that ends in the fields.
-          (nodeIds.length > 1 ? 120 : 0) -
-          (towards === undefined ? 0 : 1.5 * along(towards, square, p)),
+          // One that joins two streets saves the way round, and comes before one into the fields.
+          (nodeIds.length < 2
+            ? 0
+            : about === undefined
+              ? 120
+              : 60 + 0.4 * Math.min(400, about.between(nodeIds[0]!, nodeIds[1]!))) -
+          (towards === undefined
+            ? 0
+            : towards === 'crowded'
+              ? 0.5 * Math.min(600, Math.max(...nodeIds.map((id) => about?.crowd(id) ?? 0)))
+              : 1.5 * along(towards, square, p)),
       };
     });
     const next = ways.sort((a, b) => a.cost - b.cost || (a.stretchId < b.stretchId ? -1 : 1))[0];

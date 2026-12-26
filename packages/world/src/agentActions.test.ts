@@ -1,4 +1,6 @@
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
+import { foundTraffic } from '@aivilization/traffic';
+import { writeTraffic } from './traffic';
 import { V0_OCCUPATIONS } from '@aivilization/content';
 import type { EducationSystemPolicy, ResidentialPhysiologyCapPolicy } from '@aivilization/society';
 import { describe, expect, test } from 'vitest';
@@ -908,49 +910,70 @@ describe('agent residential tier upgrade command handling', () => {
 });
 
 describe('agent movement command handling', () => {
-  test('AgentMoveTo follows the shortest route and commits congestion-adjusted travel time', () => {
-    const projection = createWorldProjection({
-      clock: { now: 10_000, tickDurationMs: 1_000 },
-      agents: [
-        agentState('agent-1', { locationId: asLocationId('home') }),
-        agentState('agent-2', { locationId: asLocationId('work') }),
-      ],
-      locations: [
+  /** Three places on one street, a hundred metres from door to door, walked at a metre a second. */
+  const onStreet = (projection: WorldProjection, places: readonly string[]) =>
+    writeTraffic(
+      projection,
+      foundTraffic(
         {
-          locationId: asLocationId('home'),
-          name: 'Home',
-          kind: 'residence',
-          activityAffinities: ['sleep'],
-          capacity: 10,
-          connections: [
-            { targetLocationId: asLocationId('square'), travelDurationSeconds: 100 },
-            { targetLocationId: asLocationId('work'), travelDurationSeconds: 400 },
-          ],
+          version: 'traffic-v1',
+          pace: { walk: 1, ebike: 4, car: 5, bus: 3, lorry: 3 },
+          setOff: {},
+          secondsPerYuan: 200,
+          clear: { street: 1, bridge: 1, stalls: 1 },
+          room: { walk: 1, ebike: 2, car: 12, bus: 20, lorry: 20 },
+          lines: [],
+          runCents: 0,
+          outings: [],
+          bikes: 0,
+          cars: 0,
+          carCentsPerKm: 60,
+          fair: { comersPerHousehold: 0, byHour: {}, staysHours: 1, stallsWithinM: 0 },
+          restock: { everyDays: 1, hours: [] },
+          otherWork: {},
+          siteHands: 0,
+          gate: places[0]!,
+          market: places[0]!,
+          school: places[0]!,
+          clinic: places[0]!,
         },
         {
-          locationId: asLocationId('square'),
-          name: 'Square',
-          kind: 'social',
-          activityAffinities: ['socialize'],
-          capacity: 10,
-          connections: [
-            { targetLocationId: asLocationId('home'), travelDurationSeconds: 100 },
-            { targetLocationId: asLocationId('work'), travelDurationSeconds: 100 },
-          ],
+          nodes: places.map((id, i) => ({ nodeId: id, x: 100 * i, y: 0, kind: 'frontage' })),
+          pieces: places.slice(1).map((id, i) => ({
+            segmentId: `piece-${i}`,
+            fromNodeId: places[i]!,
+            toNodeId: id,
+            lengthM: 100,
+            name: '老街',
+            kind: 'street',
+            widthM: 8,
+          })),
+          doors: Object.fromEntries(places.map((id, node) => [id, { node, metres: 0 }])),
+          lots: {},
         },
-        {
-          locationId: asLocationId('work'),
-          name: 'Work',
-          kind: 'production',
-          activityAffinities: ['work'],
-          capacity: 2,
-          connections: [
-            { targetLocationId: asLocationId('home'), travelDurationSeconds: 400 },
-            { targetLocationId: asLocationId('square'), travelDurationSeconds: 100 },
-          ],
-        },
-      ],
+        projection.clock.now,
+      ),
+    );
+
+  test('AgentMoveTo finds the way along the street and is there when it is over', () => {
+    const place = (id: string, capacity: number) => ({
+      locationId: asLocationId(id),
+      name: id,
+      kind: 'social' as const,
+      activityAffinities: ['socialize'],
+      capacity,
     });
+    const projection = onStreet(
+      createWorldProjection({
+        clock: { now: 10_000, tickDurationMs: 1_000 },
+        agents: [
+          agentState('agent-1', { locationId: asLocationId('home') }),
+          agentState('agent-2', { locationId: asLocationId('work') }),
+        ],
+        locations: [place('home', 10), place('square', 10), place('work', 2)],
+      }),
+      ['home', 'square', 'work'],
+    );
 
     const events = handleAgentMoveToCommand({
       command: command('command-route', 'AgentMoveTo', 10_000, {
@@ -967,33 +990,17 @@ describe('agent movement command handling', () => {
       'ShortTermMemoryRecorded',
     ]);
     expect(events[0]?.payload).toMatchObject({
-      routeLocationIds: ['home', 'square', 'work'],
-      baseTravelDurationSeconds: 200,
-      congestionMultiplier: 1.25,
-      travelDurationSeconds: 250,
-      spatialPolicyVersion: 'town-spatial-graph-v2',
-      edgeCongestionMultiplier: 1,
-      destinationCongestionMultiplier: 1.25,
-      routeEdgeFlows: [
-        {
-          fromLocationId: 'home',
-          toLocationId: 'square',
-          activeTraversalCount: 0,
-          congestionMultiplier: 1,
-        },
-        {
-          fromLocationId: 'square',
-          toLocationId: 'work',
-          activeTraversalCount: 0,
-          congestionMultiplier: 1,
-        },
-      ],
+      by: 'walk',
+      purpose: 'errand',
+      legs: [{ mode: 'walk', path: [0, 1, 2], metres: 200, seconds: 200 }],
+      usualSeconds: 200,
+      travelDurationSeconds: 200,
     });
     expect(events[1]?.payload).toMatchObject({
       activity: 'travel',
       commandType: 'AgentMoveTo',
-      durationSeconds: 250,
-      availableAt: 260_000,
+      durationSeconds: 200,
+      availableAt: 210_000,
     });
 
     const updated = events.reduce(applyWorldEvent, projection);
@@ -1001,11 +1008,11 @@ describe('agent movement command handling', () => {
     expect(updated.transitByAgent?.['agent-1']).toMatchObject({
       fromLocationId: 'home',
       toLocationId: 'work',
-      arrivesAt: 260_000,
+      arrivesAt: 210_000,
     });
     expect(updated.activityTimeByAgent['agent-1']).toMatchObject({
       activity: 'travel',
-      availableAt: 260_000,
+      availableAt: 210_000,
       settlementTiming: 'effects-at-completion',
     });
 
@@ -1015,7 +1022,7 @@ describe('agent movement command handling', () => {
         simulationId: 'sim-1',
         source: 'system',
         type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 250_000 },
+        payload: { deltaMs: 200_000 },
         issuedAt: 10_000,
       }),
       projection: updated,
@@ -1032,34 +1039,31 @@ describe('agent movement command handling', () => {
 
   test('AgentMoveTo rejects full or unreachable destinations', () => {
     const createProjection = (connected: boolean) =>
-      createWorldProjection({
-        agents: [
-          agentState('agent-1', { locationId: asLocationId('home') }),
-          agentState('agent-2', { locationId: asLocationId('target') }),
-        ],
-        locations: [
-          {
-            locationId: asLocationId('home'),
-            name: 'Home',
-            kind: 'residence',
-            activityAffinities: ['sleep'],
-            capacity: 10,
-            connections: connected
-              ? [{ targetLocationId: asLocationId('target'), travelDurationSeconds: 60 }]
-              : [],
-          },
-          {
-            locationId: asLocationId('target'),
-            name: 'Target',
-            kind: 'social',
-            activityAffinities: ['socialize'],
-            capacity: connected ? 1 : 2,
-            connections: connected
-              ? [{ targetLocationId: asLocationId('home'), travelDurationSeconds: 60 }]
-              : [],
-          },
-        ],
-      });
+      onStreet(
+        createWorldProjection({
+          agents: [
+            agentState('agent-1', { locationId: asLocationId('home') }),
+            agentState('agent-2', { locationId: asLocationId('target') }),
+          ],
+          locations: [
+            {
+              locationId: asLocationId('home'),
+              name: 'Home',
+              kind: 'residence',
+              activityAffinities: ['sleep'],
+              capacity: 10,
+            },
+            {
+              locationId: asLocationId('target'),
+              name: 'Target',
+              kind: 'social',
+              activityAffinities: ['socialize'],
+              capacity: connected ? 1 : 2,
+            },
+          ],
+        }),
+        connected ? ['home', 'target'] : ['home'],
+      );
     const move = (projection: ReturnType<typeof createProjection>) =>
       handleAgentMoveToCommand({
         command: command('command-constrained-move', 'AgentMoveTo', 80, {
@@ -1074,7 +1078,7 @@ describe('agent movement command handling', () => {
       refusal: { code: 'place-full', facts: { placeId: 'target', room: 1 } },
     });
     expect(move(createProjection(false))[0]?.payload).toMatchObject({
-      reason: 'no route from home to target',
+      reason: 'route-unavailable',
     });
   });
 

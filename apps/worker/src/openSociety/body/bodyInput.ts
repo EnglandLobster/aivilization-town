@@ -3,15 +3,11 @@
  * founded (`policy.body.inputTolerance`); a town without it keeps the strict W4 shapes byte for byte.
  *
  * It rewrites only the *shape* of what a resident wrote, never a term: no fare, price bound, place,
- * stock or time is invented, and every physical and temporal rule (walking time, `maxWalkLegMs`,
- * checkpoints, `validUntil` bounds, `maxLegs`) is checked afterwards exactly as for a strict intent.
+ * stock or time is invented, and every physical and temporal rule (checkpoints, `validUntil` bounds, `maxLegs`) is checked afterwards exactly as for a strict intent.
  * Every rewrite is listed in the receipt (`normalized`), so the resident sees what was understood.
  *
  * - N1 `travel` written as a scalar becomes the object it names: `"walk"` is `{mode:'walk'}`;
- *   `"auto"`, `true` and `{}` are `auto` with `maxFare: 0` (no fare is ever paid on the resident's
- *   behalf), `ifUnavailable: 'walk'` and the town's walking bound; `"transit"` is
- *   `{mode:'transit', ifUnavailable:'stop'}` and still lacks `maxFare` (consent to spend money is
- *   never filled in).
+ *   `"auto"`, `true` and `{}` are `auto`; `"transit"` is `{mode:'transit'}`.
  * - N2 a missing `kind` is recovered only when the leg states it unambiguously: `type`/`action`
  *   naming a leg kind, a `"<kind>": true` flag (or `go: "<place>"`), or a field only one kind has
  *   (`travel` go, `maxCurrencyIn` buy-outside, `minCurrencyOut` sell-outside, `sourceId`/`forSeconds`
@@ -150,24 +146,19 @@ function recoverKind(
 }
 
 /** N1: a `go` leg's scalar `travel` as the object it names. */
-function normalizeTravel(leg: Leg, index: number, maxWalkLegMs: number, notes: string[]): Leg {
+function normalizeTravel(leg: Leg, index: number, notes: string[]): Leg {
   if (leg.kind !== 'go' || !('travel' in leg)) return leg;
   const travel = leg.travel;
   let next: Leg | undefined;
   if (travel === 'walk') next = { mode: 'walk' };
   else if (travel === 'ebike' || travel === 'ride' || travel === '骑') next = { mode: 'ebike' };
-  else if (travel === 'transit') next = { mode: 'transit', ifUnavailable: 'stop' };
+  else if (travel === 'transit') next = { mode: 'transit' };
   else if (
     travel === 'auto' ||
     travel === true ||
     (isRecord(travel) && !Object.keys(travel).length)
   )
-    next = {
-      mode: 'auto',
-      maxFare: 0,
-      ifUnavailable: 'walk',
-      walkUpToMinutes: Math.floor(maxWalkLegMs / 60_000),
-    };
+    next = { mode: 'auto' };
   if (next === undefined) return leg;
   notes.push(`legs[${index}].travel: ${show(travel)} → ${show(next)}`);
   return { ...leg, travel: next };
@@ -185,7 +176,7 @@ export function normalizeBodyLegs(
     const recovered = recoverKind(input, index, policy.acceptShorthandLegs === true, notes);
     if (recovered.candidates !== undefined)
       candidates[`legs[${index}].kind`] = recovered.candidates;
-    return normalizeTravel(recovered.leg, index, policy.maxWalkLegMs, notes);
+    return normalizeTravel(recovered.leg, index, notes);
   });
   const records = legs.filter(isRecord);
   return { legs: records.length === legs.length ? records : legs, normalized: notes, candidates };

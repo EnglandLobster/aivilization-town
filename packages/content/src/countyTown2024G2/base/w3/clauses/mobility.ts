@@ -1,41 +1,11 @@
 /**
- * Block Ⅲ mobility, moving-in and subscription clauses for `county-town-2024-v3` (RFC W3 §4
+ * Block Ⅲ carriage, moving-in and subscription clauses for `county-town-2024-v3` (RFC W3 §4
  * D12–D14).
  *
- * Two cross-district bus lines from the old centre's market stop, timetabled with real in-vehicle
- * times; their headway and fare are public parameters the town government's staff publish. The
- * opening fleet is the logistics firms' trucks. Whoever moves here arrives at the county gate.
+ * The opening fleet is the logistics firms' trucks. Whoever moves here arrives at the county gate.
  */
 import { deepFreeze } from '../../../../deepFreeze';
 import type { W3Terms } from '@aivilization/world';
-
-export const COUNTY_TRANSIT = deepFreeze({
-  version: 'cross-district-transit-v1',
-  operatingBudget: 2_000_000,
-  governingEmployerId: 'public-office',
-  lines: [
-    {
-      version: 'cross-district-transit-v1',
-      lineId: 'line-centre-east',
-      fromAreaId: 'area-old-town-center',
-      toAreaId: 'area-east-industrial-logistics',
-      headwayMs: 30 * 60_000,
-      seatCapacity: 24,
-      farePerSegment: 200,
-      rideSeconds: 9 * 60,
-    },
-    {
-      version: 'cross-district-transit-v1',
-      lineId: 'line-centre-west',
-      fromAreaId: 'area-old-town-center',
-      toAreaId: 'area-west-residential',
-      headwayMs: 20 * 60_000,
-      seatCapacity: 18,
-      farePerSegment: 100,
-      rideSeconds: 6 * 60,
-    },
-  ],
-} satisfies NonNullable<W3Terms['transit']>);
 
 export const COUNTY_CARRIAGE = deepFreeze({
   version: 'private-carriage-v1',

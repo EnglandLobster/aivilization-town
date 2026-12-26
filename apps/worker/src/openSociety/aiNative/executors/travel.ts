@@ -34,12 +34,12 @@ import {
   resolveResident,
   yuanToCents,
 } from '../selfHeal';
-import { journeyMinutes } from './habits';
+import { journeyOf, journeyText } from './habits';
 import {
   type AiNativeCallFn,
-  buildBodyTravelRule,
   dayLengthOf,
   featureCall,
+  travelRule,
   type ToolContext,
   type ToolInput,
   wrapResult,
@@ -129,6 +129,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
   }
   if (input.state.body !== undefined) {
     // Read before the plan commits: the town's state moves on in place.
+    const journey = journeyOf(input, targetPlaceId, how, maxFareYuan);
     const departsAt = input.state.world.clock.now;
     const busyUntil = input.state.world.activityTimeByAgent[input.actorId]?.availableAt;
     const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
@@ -136,7 +137,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     const leg: Record<string, unknown> = {
       kind: 'go',
       to: targetPlaceId,
-      travel: buildBodyTravelRule(input.state, input.actorId, how, maxFareYuan),
+      travel: travelRule(how, maxFareYuan),
     };
     const res = call('body.plan', {
       note: `前往 ${targetName}`,
@@ -151,11 +152,10 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
           res,
           `手头的事 ${endTimeText(busyUntil, dayMs)} 结束后就出发去 ${place}，到了会叫醒你。现在用 wait_until 收尾`,
         );
-      const minutes = journeyMinutes(input, targetPlaceId, how, maxFareYuan);
       return wrapResult(
         res,
         // The body sets off when this wake ends; until then they are still standing here.
-        `去 ${place}：你一收尾就动身${minutes === undefined ? '' : `，路上约 ${minutes} 分钟，现在走约 ${endTimeText(departsAt + minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾${busNote(input, targetPlaceId)}`,
+        `去 ${place}：你一收尾就动身${journey === undefined ? '' : `，${journeyText(journey)}，约 ${endTimeText(departsAt + journey.minutes * 60_000, dayMs)} 到`}。到了才能在那里办事，到了会叫醒你；现在用 wait_until 收尾${busNote(input, targetPlaceId)}`,
       );
     }
     return wrapResult(res, `出发前往 ${targetName}（${how}）`);
@@ -233,7 +233,7 @@ function goToTown(input: ToolInput<'go_to'>, call: AiNativeCallFn, toTown: strin
   const now = world.clock.now;
   const setsOffAt = Math.max(now, world.activityTimeByAgent[actorId]?.availableAt ?? 0);
   const here = bodyPlanningLocation(state, actorId);
-  const minutes = here === station ? 0 : (journeyMinutes(input, station, how) ?? 0);
+  const minutes = here === station ? 0 : (journeyOf(input, station, how)?.minutes ?? 0);
   const { startsAt, dayLengthMs } = federation!;
   const busFrom = (at: number) =>
     timetabledTrip({
@@ -264,7 +264,7 @@ function goToTown(input: ToolInput<'go_to'>, call: AiNativeCallFn, toTown: strin
             {
               kind: 'go',
               to: station,
-              travel: buildBodyTravelRule(state, actorId, how, undefined),
+              travel: travelRule(how, undefined),
             },
           ]),
       {

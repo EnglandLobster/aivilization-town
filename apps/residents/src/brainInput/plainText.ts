@@ -132,7 +132,6 @@ export function wakeReasonText(
   if (head === 'activity-completed') return ACTIVITY_DONE[second ?? ''] ?? SOMETHING_ENDED;
   if (head === 'body-stopped')
     return `你要做的事中途停下了${BODY_STOP[second ?? ''] ?? '，没有办成'}`;
-  if (head === 'transit-cancelled') return '你订的车次取消了';
   const plain: Readonly<Record<string, string>> = {
     'free-activity': lifeScheduler
       ? '此刻空闲，没有必须完成的事'

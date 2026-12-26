@@ -62,7 +62,6 @@ export function foundingWorld(input: {
       capacity: location.capacity,
       source: location.source,
       ...(location.mapPosition === undefined ? {} : { mapPosition: location.mapPosition }),
-      ...(location.connections === undefined ? {} : { connections: location.connections }),
       ...(location.regionId === undefined ? {} : { regionId: location.regionId }),
       ...(location.areaId === undefined ? {} : { areaId: location.areaId }),
     })),

@@ -2,7 +2,7 @@
  * `functional-districts-v1` statistics series (RFC W3 §4 D11, §6).
  *
  * The three-district opening publishes district series beside the town-wide ones: the district's
- * median committed rent, its committed turnover, commute trips and the non-resident labour force.
+ * median committed rent and its committed turnover.
  * Small cells are suppressed by the same k rule as every other publication; the statistics side
  * never imports the observation side, and the write side has no land-price score: the gradient
  * exists only in committed rents and sales.
@@ -14,11 +14,7 @@ import { roundCents } from '@aivilization/sim-core';
 export const DISTRICT_SERIES_VERSION = 'functional-districts-v1' as const;
 
 /** The district series a publication may carry. */
-export const DISTRICT_SERIES_IDS = [
-  'district-rent-median',
-  'district-turnover',
-  'commute-trips',
-] as const;
+export const DISTRICT_SERIES_IDS = ['district-rent-median', 'district-turnover'] as const;
 export type DistrictSeriesId = (typeof DISTRICT_SERIES_IDS)[number];
 
 /** One district cell of one period; suppression is a fact on the frame. */
@@ -124,8 +120,6 @@ export type DistrictSeriesSamples = {
   readonly rentPerM2: Readonly<Record<string, readonly number[]>>;
   /** The amounts of the period's committed receipts by actors located in the district. */
   readonly turnover: Readonly<Record<string, readonly number[]>>;
-  /** Cross-district trips that started in the district. */
-  readonly commuteTrips: Readonly<Record<string, number>>;
 };
 
 const median = (values: readonly number[]): number => {
@@ -138,8 +132,8 @@ const median = (values: readonly number[]): number => {
 };
 
 /**
- * Builds one period's publication from committed samples: rent median per square metre, total
- * turnover and commute trips, one frame per district and series. A
+ * Builds one period's publication from committed samples: rent median per square metre and
+ * total turnover, one frame per district and series. A
  * cell below k is suppressed and carries no value (0), exactly as the town-wide method does.
  */
 export function planDistrictSeriesPublication(input: {
@@ -177,8 +171,6 @@ export function planDistrictSeriesPublication(input: {
         receipts.length,
       ),
     );
-    const trips = input.samples.commuteTrips[districtId] ?? 0;
-    frames.push(frame('commute-trips', districtId, trips, trips));
   }
   const publication: DistrictSeriesPublication = {
     version: DISTRICT_SERIES_VERSION,

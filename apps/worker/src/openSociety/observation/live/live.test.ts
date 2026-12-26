@@ -238,23 +238,23 @@ test('atlas pins the actual trip boundaries and new addresses even between state
     agentId: agent.agentId,
     fromLocationId: from,
     toLocationId: to,
-    routeLocationIds: [from, to],
-    spatialPolicyVersion: 'test',
-    baseTravelDurationSeconds: 5,
-    congestionMultiplier: 1,
+    by: 'bus' as const,
+    purpose: 'shopping' as const,
+    legs: [{ mode: 'bus' as const, path: [0, 1], metres: 3, seconds: 5, line: 'line' }],
+    usualSeconds: 5,
     travelDurationSeconds: 5,
     departedAt: 100,
     arrivesAt: 5100,
-    reason: 'public-transit',
+    reason: 'move',
   };
   const moving = { ...state, world: { ...state.world, transitByAgent: { [id]: trip } } };
   expect(journeyOf(moving, id)).toEqual({
     from,
     to,
-    via: [from, to],
+    purpose: 'shopping',
+    legs: [{ mode: 'bus', path: [0, 1], seconds: 5, line: 'line' }],
     departedAt: 100,
     arrivesAt: 5100,
-    mode: 'ride',
   });
   expect(atlasMoment(state, moving, 10)?.departures).toEqual([id]);
   expect(
@@ -304,7 +304,7 @@ test('the observer exports this town’s road map and reads the day pair at the 
   expect(opening.map?.places).toEqual(spatial.places);
   expect(opening.map?.parcels).toEqual(spatial.parcels);
   expect(opening.map?.transitLines.map((l) => l.stops)).toEqual(
-    spatial.transitLines.map((l) => l.stops),
+    manifest.townDefinition!.gen2!.traffic!.lines.map((l) => l.stops),
   );
   const state = initialOpenSocietyState(manifest);
   const addresses = new AtlasAddresses();
@@ -356,7 +356,8 @@ test('the day index gives both parties the same speech reference without any con
 test('the street hears what was said aloud in its minutes, and no letters', () => {
   const { root, a, b, runtime, call } = foundedTown();
   call(b, 'world.move', { targetLocationId: 'county-woodlot' });
-  runtime.advanceTime(60 * 60_000, 'back');
+  for (let i = 0; runtime.state.world.transitByAgent?.[b] !== undefined; i += 1)
+    runtime.advanceTime(60 * 60_000, `back-${i}`);
   call(a, 'nearby.speak', { recipientIds: [b], content: '你回来了。' });
   const o = createTownObserver({ root });
   o.refresh();

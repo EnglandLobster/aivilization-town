@@ -1,3 +1,4 @@
+import type { TrafficTerms } from '@aivilization/traffic';
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertOnlineTradeTerms, type OnlineTradeTerms } from './onlineTrade';
@@ -542,9 +543,7 @@ export const EBIKE_TERMS_VERSION = 'ebike-mobility-v1';
  *
  * - Every household in `openingHouseholdShare` opens with one `commodity` in use (the opening
  *   default; a household without one may buy one at the shop counter, use it, and ride it).
- * - Riding uses the same road network as walking at `speedMPerSecond` (about 4.5 m/s versus the
- *   town map's walking 1.2 m/s); a resident with an active durable lot of `commodity` may
- *   `go(how="ebike")`, and `auto` rides it before walking or transit.
+ * - A resident with an active durable lot of `commodity` may ride (`TrafficTerms.pace.ebike`).
  * - The shop `shopEnterpriseId` at `shopPlaceId` opens with `openingShopStock` units and a
  *   counter shelf of `openingCounterShelf` at `retailPriceCents` cents each.
  * - Every active electric bike adds `chargeKwhPerDay` to its household's metered electricity
@@ -554,7 +553,6 @@ export const EBIKE_TERMS_VERSION = 'ebike-mobility-v1';
 export type EbikeTerms = {
   readonly version: typeof EBIKE_TERMS_VERSION;
   readonly commodity: string;
-  readonly speedMPerSecond: number;
   readonly chargeKwhPerDay: number;
   readonly openingHouseholdShare: number;
   readonly shopEnterpriseId: string;
@@ -656,6 +654,8 @@ export type Gen2Terms = {
   readonly passersBy?: PassersByTerms;
   /** Ordinary households: their houses, and what they buy of residents (`settlement.ts`). */
   readonly settlement?: TownSettlementTerms;
+  /** How one gets about: paces, buses, what people go out for (`traffic.ts`). */
+  readonly traffic?: TrafficTerms;
   /** market-calendar-v1: lunar dates, market days, temporary stalls and festival demand facts. */
   readonly marketCalendar?: MarketCalendarTerms;
   /** town-rules-v1: generic town rule entries (market days, stall fee, later limits). */
@@ -742,6 +742,7 @@ export const GEN2_TERM_CLAUSES = [
   'ebikes',
   'outwork',
   'settlement',
+  'traffic',
   'onlineTrade',
   'stakes',
   'mood',
@@ -1114,8 +1115,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     const e = terms.ebikes;
     if (!isRecord(e) || e.version !== EBIKE_TERMS_VERSION) throw new Error('ebikes:version');
     if (!name(e.commodity)) throw new Error('ebikes:commodity');
-    if (!(typeof e.speedMPerSecond === 'number' && e.speedMPerSecond > 0))
-      throw new Error('ebikes:speed');
     if (!(typeof e.chargeKwhPerDay === 'number' && e.chargeKwhPerDay >= 0))
       throw new Error('ebikes:charge');
     if (

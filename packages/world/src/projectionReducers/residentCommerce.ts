@@ -1,4 +1,5 @@
-import { BUILDERS_FUND, withSettlementTrade, withSiteSupplied } from '../settlement';
+import { houseDoor, soldAt, trafficOf, withLoad } from '../traffic';
+import { BUILDERS_FUND, settlementOf, withSettlementTrade, withSiteSupplied } from '../settlement';
 import { movePublicServiceBalance } from '../publicServices';
 import { withFirmDaysClosed } from '../firmBooks';
 import {
@@ -524,8 +525,22 @@ function applyPassersByServed(
           p.at,
           { builders: paid },
         );
+  const house = p.forHouse === undefined ? undefined : settlementOf(w)?.town.houses[p.forHouse];
+  const streets = trafficOf(w)?.streets;
+  const driven =
+    house === undefined || streets === undefined
+      ? sold
+      : p.servings.reduce(
+          (world, { offerId, commodity }) =>
+            withLoad(world, {
+              ...soldAt(w, offerId),
+              to: houseDoor(streets, house),
+              goods: commodity,
+            }),
+          sold,
+        );
   let projected: WorldProjection = {
-    ...sold,
+    ...driven,
     residentCommerce: {
       ...sold.residentCommerce!,
       passersByServedAt: p.at,

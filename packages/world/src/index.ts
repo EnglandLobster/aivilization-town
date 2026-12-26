@@ -19,9 +19,10 @@ export * from './projection';
 export * from './mood';
 export * from './policyReadViews';
 export * from './regionalMarkets';
-export * from './spatial';
 export { countAgentsAtLocation, countTransitReservations } from './locationOccupancy';
 export * from '@aivilization/settlement';
+export * from '@aivilization/traffic';
+export * from './traffic';
 export * from './townRoadNetwork';
 export * from './streetFootfall';
 export * from './townPulse';
@@ -133,10 +134,10 @@ export * from './handlers/permits';
 export * from './handlers/construction';
 export * from './construction';
 export { applyW3CityEvent } from './w3CityApplier';
-// W3 block Ⅲ (city): districts, transit, diffusion, carriage; who arrived and who left.
+// W3 block Ⅲ (city): districts, traffic, diffusion, carriage; who arrived and who left.
 export * from './handlers/districts';
 export * from './handlers/cityEvents';
-export * from './handlers/transit';
+export * from './handlers/traffic';
 export * from './handlers/diffusion';
 export * from './handlers/townArrival';
 export * from './handlers/townDeparture';

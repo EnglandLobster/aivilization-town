@@ -19,7 +19,6 @@ import {
   type RoadNetworkPlace,
 } from './townRoadNetwork';
 
-export const TOWN_EXPLICIT_AREAS_VERSION = 'town-explicit-areas-v1';
 export { TOWN_ROAD_NETWORK_VERSION };
 
 const LOCATION_KINDS: readonly WorldLocationKind[] = [
@@ -40,10 +39,6 @@ export type TownPlace = {
   readonly activityAffinities: readonly string[];
   readonly capacity: number | null;
   readonly mapPosition?: WorldLocationState['mapPosition'];
-  readonly connections?: readonly {
-    readonly targetLocationId: LocationId;
-    readonly travelDurationSeconds: number;
-  }[];
   readonly regionId?: string;
   readonly areaId?: AreaId;
   readonly source: string;
@@ -74,41 +69,23 @@ export type ExplicitSpatialPlace = {
   readonly regionId?: string;
 };
 
-export type ExplicitSpatialLink = {
-  readonly from: string;
-  readonly to: string;
-  readonly travelDurationSeconds: number;
-};
-
-export type ExplicitAreasSpatial = {
+/**
+ * `town-road-network-v1`: the town as places in a tree of named areas, on a map with coordinates,
+ * streets and parcels.
+ */
+export type RoadNetworkSpatial = RoadNetworkMap & {
   readonly layout: 'explicit-areas';
-  readonly version: typeof TOWN_EXPLICIT_AREAS_VERSION;
+  readonly version: typeof TOWN_ROAD_NETWORK_VERSION;
   /**
    * One tree with a single root. An area that holds places directly is a settlement and names its
-   * gateway (one of its own places: where newcomers arrive, and its transit stop); an area that
-   * holds no places names none.
+   * gateway (one of its own places: where newcomers arrive); an area that holds no places names none.
    */
   readonly areas: SpatialAreasDefinition;
   /** Place types (面馆, 小卖部, farmland…) and the mechanism role each plays. */
   readonly placeTypes: SpatialPlaceTypes;
-  readonly places: readonly ExplicitSpatialPlace[];
-  /** Walkable links, each applied in both directions. */
-  readonly links: readonly ExplicitSpatialLink[];
+  readonly places: readonly RoadNetworkPlace[];
 };
-
-/**
- * `town-road-network-v1`: the explicit-areas layout's settlement tree with map coordinates, a
- * connected road network, parcels and bus lines. `links` are the compiled walking connections
- * (`compileRoadNetworkLinks`), so the world integration stays the same place graph; the full map
- * data is kept here for export and for reads (rent bands, street frontage, parcels).
- */
-export type RoadNetworkSpatial = Omit<ExplicitAreasSpatial, 'version' | 'places'> &
-  RoadNetworkMap & {
-    readonly version: typeof TOWN_ROAD_NETWORK_VERSION;
-    readonly places: readonly RoadNetworkPlace[];
-  };
-
-export type SpatialTerms = ExplicitAreasSpatial | RoadNetworkSpatial;
+export type SpatialTerms = RoadNetworkSpatial;
 
 /** A founding unit: a district, or an area holding places. */
 export type TownSettlement = {
@@ -144,11 +121,7 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
   const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
   if (spatial.layout !== 'explicit-areas')
     fail(`layout:${String((spatial as SpatialTerms).layout)}`);
-  if (
-    spatial.version !== TOWN_EXPLICIT_AREAS_VERSION &&
-    spatial.version !== TOWN_ROAD_NETWORK_VERSION
-  )
-    fail('explicit-areas-version');
+  if (spatial.version !== TOWN_ROAD_NETWORK_VERSION) fail('explicit-areas-version');
   if (!Array.isArray(spatial.areas) || !Array.isArray(spatial.places)) fail('shape');
   const areas: Record<string, WorldAreaState> = {};
   for (const area of spatial.areas) {
@@ -180,12 +153,7 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
       fail(`gateway-outside-area:${area.areaId}`);
   }
   if (places.size === 0) fail('no-places');
-  for (const link of spatial.links) {
-    if (!places.has(link.from) || !places.has(link.to) || link.from === link.to)
-      fail(`link:${link.from}->${link.to}`);
-    if (!positive(link.travelDurationSeconds)) fail(`link-duration:${link.from}->${link.to}`);
-  }
-  if (spatial.version === TOWN_ROAD_NETWORK_VERSION) {
+  {
     const road = spatial;
     const finiteNonNegative = (value: unknown) =>
       typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -198,9 +166,7 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
       !(road.mapBounds.heightM > 0)
     )
       fail('map-bounds');
-    if (!(Number.isFinite(road.walkSpeedMPerSecond) && road.walkSpeedMPerSecond > 0))
-      fail('walk-speed');
-    if (!Array.isArray(road.blocks) || !Array.isArray(road.transitLines)) fail('road-shape');
+    if (!Array.isArray(road.blocks)) fail('road-shape');
     const blockIds = new Set<string>();
     for (const block of road.blocks) {
       if (typeof block.blockId !== 'string' || block.blockId.trim() === '') fail('block-id');
@@ -334,22 +300,6 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
       if (parcel.locationId !== undefined && !places.has(parcel.locationId))
         fail(`parcel-place:${parcel.parcelId}`);
     }
-    const lineIds = new Set<string>();
-    for (const line of road.transitLines) {
-      if (typeof line.lineId !== 'string' || line.lineId.trim() === '') fail('transit-line-id');
-      if (lineIds.has(line.lineId)) fail(`duplicate-transit-line:${line.lineId}`);
-      lineIds.add(line.lineId);
-      if (
-        !Array.isArray(line.stops) ||
-        line.stops.length < 2 ||
-        line.stops.some((stop: string) => !places.has(stop)) ||
-        new Set(line.stops).size !== line.stops.length
-      )
-        fail(`transit-line-stops:${line.lineId}`);
-      if (!positive(line.headwayMs) || !positive(line.seatCapacity))
-        fail(`transit-line-terms:${line.lineId}`);
-      if (!finiteNonNegative(line.farePerSegment)) fail(`transit-line-fare:${line.lineId}`);
-    }
     if (!Array.isArray(road.landUses)) fail('land-uses-shape');
     for (const use of road.landUses) {
       if (typeof use.useId !== 'string' || use.useId.trim() === '') fail('land-use-id');
@@ -367,20 +317,6 @@ export function assertSpatialTerms(spatial: SpatialTerms): void {
 
 /** The places, areas and settlements a town is founded with, exactly as declared. */
 export function foundTownLayout(spatial: SpatialTerms): FoundedTownLayout {
-  const connections = new Map<
-    string,
-    { targetLocationId: LocationId; travelDurationSeconds: number }[]
-  >(spatial.places.map((place) => [place.locationId, []]));
-  for (const link of spatial.links) {
-    connections.get(link.from)!.push({
-      targetLocationId: asLocationId(link.to),
-      travelDurationSeconds: link.travelDurationSeconds,
-    });
-    connections.get(link.to)!.push({
-      targetLocationId: asLocationId(link.from),
-      travelDurationSeconds: link.travelDurationSeconds,
-    });
-  }
   const locations = spatial.places.map((place): TownPlace => {
     const type = spatial.placeTypes[place.type]!;
     return {
@@ -390,7 +326,6 @@ export function foundTownLayout(spatial: SpatialTerms): FoundedTownLayout {
       activityAffinities: type.activityAffinities,
       capacity: place.capacity,
       ...(place.mapPosition === undefined ? {} : { mapPosition: place.mapPosition }),
-      connections: connections.get(place.locationId)!,
       ...(place.regionId === undefined ? {} : { regionId: place.regionId }),
       areaId: asAreaId(place.areaId),
       source: `${spatial.version} place type: ${place.type}`,
@@ -419,11 +354,11 @@ export function foundTownLayout(spatial: SpatialTerms): FoundedTownLayout {
   };
 }
 
-function explicitSettlementAreas(spatial: Pick<ExplicitAreasSpatial, 'areas'>) {
+function explicitSettlementAreas(spatial: Pick<RoadNetworkSpatial, 'areas'>) {
   return spatial.areas.filter((area) => area.gatewayLocationId !== undefined);
 }
 
-function areaState(area: ExplicitAreasSpatial['areas'][number]): WorldAreaState {
+function areaState(area: RoadNetworkSpatial['areas'][number]): WorldAreaState {
   return {
     areaId: asAreaId(area.areaId),
     name: area.name,

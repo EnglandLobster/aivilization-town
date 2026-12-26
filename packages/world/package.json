@@ -30,6 +30,7 @@
     "@aivilization/governance": "workspace:*",
     "@aivilization/authority": "workspace:*",
     "@aivilization/services": "workspace:*",
-    "@aivilization/settlement": "workspace:*"
+    "@aivilization/settlement": "workspace:*",
+    "@aivilization/traffic": "workspace:*"
   }
 }

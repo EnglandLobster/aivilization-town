@@ -122,15 +122,8 @@ export function routineSpecProblems(
   const positive = (value: number) => Number.isFinite(value) && value > 0;
   const nonNegative = (value: number) => Number.isFinite(value) && value >= 0;
   const travelProblems = (travel: TravelRule): string[] => {
-    if (travel.mode === 'walk') return [];
-    if (travel.mode !== 'transit' && travel.mode !== 'auto') return ['travelMode'];
-    const found: string[] = [];
-    if (!nonNegative(travel.maxFare)) found.push('maxFare');
-    if (travel.ifUnavailable !== 'stop' && travel.ifUnavailable !== 'walk')
-      found.push('ifUnavailable');
-    if (travel.mode === 'auto' && !nonNegative(travel.walkUpToMinutes))
-      found.push('walkUpToMinutes');
-    return found;
+    if (!TRAVEL_MODES.includes(travel.mode)) return ['travelMode'];
+    return travel.maxFare === undefined || nonNegative(travel.maxFare) ? [] : ['maxFare'];
   };
   switch (spec.kind) {
     case 'eat':
@@ -275,32 +268,18 @@ const parseFood = (text: string): { commodity: string } => ({
   commodity: text.replace(/^inventory:/u, ''),
 });
 
+const TRAVEL_MODES: readonly TravelRule['mode'][] = ['walk', 'ebike', 'transit', 'auto'];
+
 function buildTravel(args: Readonly<Record<string, unknown>>): {
   travel?: TravelRule;
   problems: string[];
 } {
   const mode = optionalString(args, 'travelMode');
   if (mode === undefined) return { problems: ['travelMode'] };
-  if (mode === 'walk') return { travel: { mode: 'walk' }, problems: [] };
-  if (mode !== 'transit' && mode !== 'auto') return { problems: ['travelMode'] };
+  const known = TRAVEL_MODES.find((one) => one === mode);
+  if (known === undefined) return { problems: ['travelMode'] };
   const maxFare = optionalNumber(args, 'maxFare');
-  const ifUnavailable = optionalString(args, 'ifUnavailable');
-  const walkUpToMinutes = optionalNumber(args, 'walkUpToMinutes');
-  const problems: string[] = [];
-  if (maxFare === undefined) problems.push('maxFare');
-  if (ifUnavailable !== 'stop' && ifUnavailable !== 'walk') problems.push('ifUnavailable');
-  if (mode === 'auto' && walkUpToMinutes === undefined) problems.push('walkUpToMinutes');
-  if (problems.length) return { problems };
-  const travel: TravelRule =
-    mode === 'transit'
-      ? { mode: 'transit', maxFare: maxFare!, ifUnavailable: ifUnavailable as 'stop' | 'walk' }
-      : {
-          mode: 'auto',
-          maxFare: maxFare!,
-          walkUpToMinutes: walkUpToMinutes!,
-          ifUnavailable: ifUnavailable as 'stop' | 'walk',
-        };
-  return { travel, problems: [] };
+  return { travel: { mode: known, ...(maxFare === undefined ? {} : { maxFare }) }, problems: [] };
 }
 
 type BuiltRoutineSpec = {
@@ -482,8 +461,6 @@ const ROUTINE_SPEC_ARGUMENTS = [
   'until',
   'travelMode',
   'maxFare',
-  'ifUnavailable',
-  'walkUpToMinutes',
   'leaveAt',
   'workUntil',
   'occupationName',

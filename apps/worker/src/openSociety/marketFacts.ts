@@ -21,6 +21,7 @@ import {
   w3PropertyStateOf,
   type TownDefinition,
   type WorldProjection,
+  trafficOf,
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { yuanText } from './units/humanUnits';
@@ -359,21 +360,14 @@ export function livingCostLine(
           return `水电：${span}住宅水电账单 ${bills.length} 笔，平均每笔 ${yuanText(Math.round(total / bills.length))}`;
         })();
 
-  const rides = Object.values(city.transit?.rides ?? {}).filter(
-    (ride) =>
-      ride.status === 'departed' &&
-      ride.departureAt >= start &&
-      ride.departureAt <= now + 1 &&
-      ride.fare > 0,
-  );
-  const riders = new Set(rides.map((ride) => ride.riderId));
+  // The streets keep their books for some days only.
+  const days = (trafficOf(world)?.days ?? []).filter(({ day }) => day * DAY_MS >= start - DAY_MS);
+  const rides = days.reduce((sum, { residents }) => sum + residents.rides, 0);
+  const fares = days.reduce((sum, { residents }) => sum + residents.fareCents, 0);
   const transport =
-    rides.length === 0 || riders.size === 0
-      ? `交通：${span}没有公交乘车记录`
-      : (() => {
-          const total = rides.reduce((sum, ride) => sum + ride.fare, 0);
-          return `交通：${span}公交乘车 ${rides.length} 次，${riders.size} 人乘坐，人均 ${yuanText(Math.round(total / riders.size))}`;
-        })();
+    rides === 0
+      ? `交通：近 ${days.length} 天居民没坐过班车`
+      : `交通：近 ${days.length} 天居民坐班车 ${rides} 次，平均每次 ${yuanText(Math.round(fares / rides))}`;
 
   return `生活开支（按${window}的记录）｜${food}；${housing}；${utilities}；${transport}。`;
 }

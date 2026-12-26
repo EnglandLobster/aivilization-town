@@ -6,7 +6,6 @@ import { digest } from '../journal';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
-import { townSettlementCount } from '../townSettlements';
 import { walkMsBetween } from '../body/bodyRoute';
 import { residentIdentity } from '../residentIdentity';
 import {
@@ -259,15 +258,8 @@ function buildSpecFromArgs(
   kind: string,
 ): RoutineSpec {
   let args = given;
-  // A one-settlement town has one way to get there: walking. A town
-  // that did not opt in, or has more than one settlement, still requires the resident's choice.
-  const defaultsWalk =
-    state.routines?.defaultWalkInSoleSettlement === true &&
-    (kind === 'sleep' || kind === 'commute-work' || kind === 'buy') &&
-    args.travelMode === undefined &&
-    townSettlementCount(manifest) === 1;
   if (kind === 'buy') args = habitBuyArguments(state, manifest, actorId, args);
-  const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
+  const built = buildRoutineSpec(kind, { travelMode: 'auto', ...args });
   if (built.spec === undefined)
     throw new ToolRefusal(refusal('routine-spec-incomplete'), {
       missing: built.problems,

@@ -11,26 +11,13 @@
 export type TownTimeInput = number | string;
 
 /**
- * How a `go` leg travels. `auto` rides an owned electric bike when the town has bikes, else walks
- * when the estimated walk is at most `walkUpToMinutes` and takes transit otherwise, falling back
- * according to `ifUnavailable`. The stop pair is fixed by policy (shortest estimated total travel,
- * ties by stop ID), never chosen by the body at will.
+ * How a `go` leg travels: `auto` takes whatever costs least time and money together (on foot, on
+ * their own electric bicycle, by bus), the others what they name. `maxFare`: the most they pay.
  */
-export type TravelRule =
-  | { readonly mode: 'walk' }
-  /** ebike-mobility-v1: ride an owned electric bike over the same walking road network. */
-  | { readonly mode: 'ebike' }
-  | {
-      readonly mode: 'transit';
-      readonly maxFare: number;
-      readonly ifUnavailable: 'stop' | 'walk';
-    }
-  | {
-      readonly mode: 'auto';
-      readonly walkUpToMinutes: number;
-      readonly maxFare: number;
-      readonly ifUnavailable: 'stop' | 'walk';
-    };
+export type TravelRule = {
+  readonly mode: 'walk' | 'ebike' | 'transit' | 'auto';
+  readonly maxFare?: number;
+};
 
 export type BodyLeg =
   | { readonly kind: 'go'; readonly to: string; readonly travel: TravelRule }
@@ -92,7 +79,6 @@ export type BodyIntentOrigin =
 export type BoundLegTerms = {
   readonly exact: Readonly<Record<string, string | number | boolean | null>>;
   readonly bounds: Readonly<{
-    maxFare?: number;
     minCurrencyOut?: number;
     maxCurrencyIn?: number;
     maxTotal?: number;
@@ -107,14 +93,13 @@ export type BodyStopReason =
   | 'expired'
   | 'terms-changed'
   | 'price-out-of-bounds'
-  | 'seats-full'
-  | 'service-suspended'
-  | 'departure-cancelled'
   | 'bus-missed'
   | 'out-of-stock'
   | 'insufficient-funds'
   | 'state-drifted'
   | 'route-unavailable'
+  | 'no-bus-there-now'
+  | 'bus-fare-above'
   | 'ebike-unavailable'
   | 'place-full'
   | 'interrupted'
@@ -148,19 +133,14 @@ export type ActivityStage =
   | 'producing';
 
 export type BodyStartedActivity = {
-  readonly kind: 'rest' | 'study' | 'work' | 'ride' | 'move';
+  readonly kind: 'rest' | 'study' | 'work' | 'move';
   /** The command that started it, for the hand-back facts. */
   readonly command: string;
   readonly startedAt: number;
   readonly until?: number;
-  /** Production ID, or the ride's boarding stop when it helps identify the reservation. */
   readonly id?: string;
-  readonly fromStopId?: string;
-  readonly toStopId?: string;
-  /** The transit booking ID, so a later independent booking of the same departure is distinct. */
-  readonly bookingId?: string;
-  /** The booked rider actually boarded; the journey now carries the same stop pair and arrival. */
-  readonly boarded?: true;
+  /** Where a journey goes. */
+  readonly to?: string;
 };
 
 export type BodyIntent = {
@@ -178,7 +158,7 @@ export type BodyIntent = {
   readonly bound: readonly (BoundLegTerms | null)[];
   /** Current leg index. */
   readonly leg: number;
-  /** Step index within the current leg (`go` may compile into several steps). */
+  /** Step index within the current leg. */
   readonly step: number;
   /**
    * The activity/reservation this chain actually started, so `body.stop` touches only what the

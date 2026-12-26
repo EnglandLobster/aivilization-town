@@ -15,7 +15,7 @@ import {
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { isHere } from '../aiNative/executors/talk';
-import { travelMinutesFrom } from '../aiNative/travelFacts';
+import { walkMinutesTo } from '../aiNative/travelFacts';
 import { hiringElsewhere } from '../aiNative/views/otherTowns';
 import { formatTownTime, placeNameOf, residentNameOf } from '../aiNative/selfHeal';
 import { tenanciesInForce } from '../housing/residencePermit';
@@ -83,7 +83,7 @@ export function withoutHomeOrWorkLines(input: {
       ? Number.MAX_SAFE_INTEGER
       : placeId === me.locationId
         ? 0
-        : (travelMinutesFrom(input, placeId).walkMinutes ?? Number.MAX_SAFE_INTEGER);
+        : (walkMinutesTo(input, placeId) ?? Number.MAX_SAFE_INTEGER);
   const nearest = <T extends { readonly placeId?: string }>(list: readonly T[]): T | undefined =>
     [...list].sort((a, b) => minutes(a.placeId) - minutes(b.placeId))[0];
   const who = (id: string) => `${residentNameOf(state, id, manifest)}（${id}）`;

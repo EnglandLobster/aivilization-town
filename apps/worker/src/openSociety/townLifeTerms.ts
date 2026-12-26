@@ -90,12 +90,10 @@ export const TOWN_LIFE_INTERRUPTS: OpenAgentInterruptsPolicy = {
 export const TOWN_LIFE_BODY: OpenAgentBodyPolicy = {
   ...TOWN_BODY_TERMS.body,
   acceptShorthandLegs: true,
-  defaultWalkInSoleSettlement: true,
 };
 
 export const TOWN_LIFE_ROUTINES: OpenAgentRoutinesPolicy = {
   ...TOWN_BODY_TERMS.routines,
-  defaultWalkInSoleSettlement: true,
 };
 
 /**

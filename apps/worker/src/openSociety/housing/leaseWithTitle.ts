@@ -138,7 +138,7 @@ export function leasesWithTitles(
             type: 'ServiceUseRightExpired',
             payload: { grantId: right.grantId, at },
           });
-        add(endedEarly(agreements, { agreementId: lease.id, at, by: 'party-gone', graceMs }));
+        add(endedEarly(agreements, { agreementId: lease.id, at, by: 'one-party', graceMs }));
       } else
         add(agreementPassed(agreements, { agreementId: lease.id, staysId: tenantId, toId, at }));
     }

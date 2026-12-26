@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { firmOwingWages } from '../../enterprise/wagesPaid';
 import { fromPortAbout } from '../onTheWay';
 import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
@@ -291,6 +292,8 @@ function payMoney(
       return aiOk({ alreadySettled: true, obligationId: settledNow.id, amountYuan }, [
         `债务 ${settledNow.id}（${amountYuan} 元）此刻刚自动结清，没有再付一次。`,
       ]);
+    const owing = firmOwingWages(input.state, input.actorId, payee.id);
+    if (owing !== undefined) return payWages(input, call, payee, owing, cents);
   }
   return tellTrade(
     call('payments.transfer', {
@@ -303,6 +306,36 @@ function payMoney(
         ? `，汇到${civTownText(input.state.world, livesInTown(input.state.world, payee.id)!)}，路上要些时间`
         : ''
     }`,
+  );
+}
+
+/** What the payer's firm owes the payee for work comes first; anything above it is theirs besides. */
+function payWages(
+  input: ToolInput<'transfer_pay'>,
+  call: AiNativeCallFn,
+  payee: Payee,
+  { enterpriseId, name, owedCents }: NonNullable<ReturnType<typeof firmOwingWages>>,
+  cents: number,
+): AiToolResult {
+  const wages = Math.min(cents, owedCents);
+  const paid = input.hooks.onPayWagesOwed({
+    actorId: input.actorId,
+    enterpriseId,
+    workerId: payee.id,
+    cents: wages,
+    requestId: `${input.requestId}:wages`,
+  });
+  if (!paid.ok) return paid;
+  const more = cents - wages;
+  const said = `你自己掏 ${centsToYuan(wages)} 元，付了「${name}」欠${payee.name}的工钱，记在店账上，${wages < owedCents ? `还欠 ${centsToYuan(owedCents - wages)} 元` : '不再欠了'}`;
+  if (more === 0) return aiOk({ enterpriseId, wagesYuan: centsToYuan(wages) }, [said]);
+  return tellTrade(
+    call('payments.transfer', {
+      targetId: payee.id,
+      amount: centsToYuan(more),
+      note: input.args.purpose ?? '转账',
+    }),
+    `${said}；多出的 ${centsToYuan(more)} 元另外给了${payee.name}`,
   );
 }
 

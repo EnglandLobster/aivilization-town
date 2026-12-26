@@ -309,7 +309,7 @@ describe('agreements-v1 domain', () => {
     // Paid in full on the first payday: due again at the end of the term (not past it).
     const next = wagesSettled(wages, 7 * DAY, RULES.graceMs);
     expect(next).toMatchObject({
-      change: 'extended',
+      change: 'settled',
       obligation: { dueAt: 10 * DAY, status: 'open' },
     });
     s = applyAgreementEvents(s, [next]);

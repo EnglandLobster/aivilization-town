@@ -232,6 +232,7 @@ export function checkpointLifeCourse(
                 agentId: asAgentId(residentId),
                 occupationName: job ?? firm.occupationName,
                 previousJob: job,
+                why: 'retired' as const,
               },
             }),
           );

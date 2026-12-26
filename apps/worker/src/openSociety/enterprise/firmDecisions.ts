@@ -89,7 +89,9 @@ export function firmDecide(context: FeatureOperationContext): FeatureOperationOu
   if (others.length > 0) {
     const child = others.find((id) => legalCapacityOf(state, id) !== 'full');
     if (child !== undefined)
-      return refuse(refusal('agreement:counterparty-cannot-sign', { personId: child }));
+      return refuse(
+        refusal('agreement:counterparty-cannot-sign', { personId: child, forWork: false }),
+      );
     const gate = consentGate(context, FIRM_DECISION, others, decision);
     // An agreement signed by people who are not the ones it takes now does nothing any more.
     if (!gate.ready)

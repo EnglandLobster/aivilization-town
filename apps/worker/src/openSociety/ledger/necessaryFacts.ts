@@ -22,10 +22,11 @@ import {
 import { NECESSARY_DECISION_CATEGORIES } from '@aivilization/memory';
 import type { AgreementEventHistoryEntry } from '../agreementEventHistory';
 import type { OpenSocietyState } from '../types';
+import { agreementStatusText } from '../agreements/agreementStatus';
+import { isQuietPayday } from '../enterprise/firmDues';
 import { agreementStandsAt, obligationText } from '../agreements/obligationWords';
 import { timeText, yuanText } from '../units/humanUnits';
 import {
-  AGREEMENT_LABELS,
   buildAuthorizedFactProjection,
   dayLengthOfManifest,
   displayNameOf,
@@ -275,8 +276,8 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
     const entry = historyEntryByRef.get(fact.originalRef);
     if (entry === undefined) continue;
     if (historyKind === 'agreement-change' && entry.type === 'AgreementChanged') {
-      // Accepted/proposed agreements are already carried by the latest agreement fact.
-      if (entry.change === 'accepted') continue;
+      // Accepted/proposed/ended agreements are already carried by the latest agreement fact.
+      if (entry.change === 'accepted' || entry.change === 'ended') continue;
       add({
         category: 'change-or-cancel',
         line: fact.summary,
@@ -287,6 +288,8 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
       // A default is carried by the latest obligation's breach-remedy item. What was done and paid
       // is told once as a result (`toldResults.ts`), and stands in the line of its agreement.
       if (entry.change === 'defaulted' || entry.change === 'fulfilled') continue;
+      // So are paydays; and that a job is over, with its last one.
+      if (entry.content.kind === 'wages') continue;
       // Routine system support settlements are not negotiated commitments.
       if (entry.source.kind === 'support') continue;
       add({
@@ -337,7 +340,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         if (done !== undefined && done < now - dayLength) continue;
         add({
           category: 'contract',
-          line: `有效约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}${agreementStandsAt(state, manifest, obligationsOf.get(agreement.id) ?? [], viewerId, dayLength)}`,
+          line: `有效约定 [${agreement.id}]（${agreementStatusText(agreement)}）：${agreement.text}${agreementStandsAt(state, manifest, obligationsOf.get(agreement.id) ?? [], viewerId, dayLength)}`,
           fact,
           originalRef: fact.originalRef,
           participantIds,
@@ -374,7 +377,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
           const overdue = agreement.expiresAt < now;
           add({
             category: overdue ? 'overdue' : 'due-soon',
-            line: `${overdue ? '已逾期' : '一日内到期'}约定 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）：${agreement.text}（到期 ${timeText(agreement.expiresAt, dayLength)}）`,
+            line: `${overdue ? '已逾期' : '一日内到期'}约定 [${agreement.id}]（${agreementStatusText(agreement)}）：${agreement.text}（到期 ${timeText(agreement.expiresAt, dayLength)}）`,
             fact,
             originalRef: fact.originalRef,
             participantIds,
@@ -392,7 +395,7 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
               : '';
         add({
           category: 'change-or-cancel',
-          line: `约定变更/取消 [${agreement.id}]（${AGREEMENT_LABELS[agreement.status]}）${change}：${agreement.text}`,
+          line: `约定变更/取消 [${agreement.id}]（${agreementStatusText(agreement)}）${change}：${agreement.text}`,
           fact,
           originalRef: fact.originalRef,
           participantIds,
@@ -561,7 +564,8 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
       const becomes = obligationText(state, manifest, obligation, viewerId, dayLength);
       const overdue = obligation.dueAt < now;
 
-      if (obligation.status === 'open') {
+      // A payday with nothing owed is no money owing: it stands in the line of its contract.
+      if (obligation.status === 'open' && !isQuietPayday(state, obligation)) {
         const isMoney = obligation.content.kind === 'money' || obligation.content.kind === 'wages';
         if (isMoney) {
           add({

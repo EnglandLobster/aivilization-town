@@ -326,11 +326,7 @@ export function capacityRefusal(
       (state.residents[actorId]?.routines ?? []).some(
         (routine) => routine.id === args.id && routine.spec.kind === 'commute-work',
       ));
-  if (capacity === 'everyday' && commute)
-    return {
-      reason: refusal('no-legal-capacity'),
-      data: { note: '没到工作年龄，不能受雇。' },
-    };
+  if (capacity === 'everyday' && commute) return { reason: refusal('too-young-to-work'), data: {} };
   if (capacity === 'everyday-and-work' && (WORK.has(name) || commute)) {
     const light = lightWorkRefusal(state, actorId, name, args);
     if (light !== undefined)
@@ -351,6 +347,8 @@ export function capacityRefusal(
         isPocketMoney(state, actorId, name, args, largeCents) ||
         (capacity === 'everyday-and-work' && (WORK.has(name) || isLightDeliveryGig(name, args)));
   if (allowed) return undefined;
+  if (capacity === 'everyday' && (job !== undefined || isPaidWork(actorId, name, args)))
+    return { reason: refusal('too-young-to-work'), data: {} };
   return {
     reason: refusal('no-legal-capacity'),
     data: {
@@ -360,6 +358,20 @@ export function capacityRefusal(
           : '未成年人可以自己出门、上学、说话、在柜台买东西、送礼、当面付一笔小钱（不到一天的工钱）；大额付款、签约、公职、开店、卖东西、对外贸易、借贷和打官司要成年人来办。',
     },
   };
+}
+
+/** Whether this would have them work for pay: for a firm, or for whoever asked for one thing. */
+function isPaidWork(
+  actorId: string,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): boolean {
+  if (name === 'agreements.propose') return args.template === 'paid_task' && args.side !== 'pay';
+  const legs = Array.isArray(args.legs) ? (args.legs as readonly AgreementLeg[]) : [];
+  return (
+    WORK.has(name) ||
+    legs.some((leg) => leg.kind === 'employ' || (leg.kind === 'deed' && leg.from === actorId))
+  );
 }
 
 /** Town tools that are an adult's altogether; what the others do is judged act by act. */
@@ -406,9 +418,8 @@ export function toolCapacityRefusal(
     (tool === 'transfer_pay' && args.commodity !== undefined);
   if (inTown && isAgentOnOutwork(state.world, actorId)) return outworkAway(state.world, actorId);
   const adults = ADULT_TOOLS.has(tool) || args.as_enterprise_id !== undefined;
-  return adults && legalCapacityOf(state, actorId) !== 'full'
-    ? refusal('no-legal-capacity')
-    : undefined;
+  if (!adults || legalCapacityOf(state, actorId) === 'full') return undefined;
+  return tool === 'vote' ? refusal('too-young-to-vote') : refusal('no-legal-capacity');
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   readCivilizationManifest,
   residentIdentity,
   timeText,
+  agreementStatusText,
 } from '@aivilization/worker';
 import { createTownObserver, observerDayLengthMs, sayings } from '@aivilization/worker/observation';
 import { crossingsIn, type Crossing } from './betweenTowns';
@@ -69,7 +70,7 @@ const AGREEMENT_CHANGES: Record<string, string> = {
   withdrawn: '收回',
   expired: '过期没成',
   passed: '房子换了主人，租约跟着过去',
-  ended: '有人离开，终止',
+  ended: '结束',
 };
 const OBLIGATION_CHANGES: Record<string, string> = {
   created: '欠下',
@@ -77,9 +78,11 @@ const OBLIGATION_CHANGES: Record<string, string> = {
   defaulted: '到期没办到',
   forgiven: '被免了',
   extended: '宽限',
+  settled: '工钱结清',
   assigned: '债转给别人',
   passed: '跟着房子转给新房东',
   reduced: '还了一部分',
+  'brought-forward': '提前到期',
   discharged: '了结',
 };
 const CASE_CHANGES: Record<string, string> = {
@@ -274,7 +277,7 @@ function writeTownStory(input: { readonly root: string; readonly out: string }) 
         fact(
           commit.at,
           parties,
-          `约定 ${one.id} ${AGREEMENT_CHANGES[change] ?? change}${by}｜${who(one.proposerId)} 提给 ${one.counterpartyIds.map(who).join('、')}：“${oneLine(one.text, 600)}”`,
+          `约定 ${one.id} ${change === 'ended' ? agreementStatusText(one) : (AGREEMENT_CHANGES[change] ?? change)}${by}｜${who(one.proposerId)} 提给 ${one.counterpartyIds.map(who).join('、')}：“${oneLine(one.text, 600)}”`,
           [one.id],
         );
       } else if (event.type === 'ObligationChanged') {
@@ -523,7 +526,7 @@ function writeTownStory(input: { readonly root: string; readonly out: string }) 
   for (let at = 0; at < proposals.length; at += 3) {
     const one = agreements.get(proposals[at]!)!;
     rows.push(
-      `| ${time(one.proposedAt)} | [${one.id}](事/${one.id}.md) | ${who(one.proposerId)} | ${one.counterpartyIds.map(who).join('、')} | ${proposals[at + 1]} | ${proposals[at + 2]} | ${AGREEMENT_CHANGES[one.status] ?? (one.status === 'open' ? '还没答复' : one.status)} | ${oneLine(one.text, 60).replaceAll('|', '／')} |`,
+      `| ${time(one.proposedAt)} | [${one.id}](事/${one.id}.md) | ${who(one.proposerId)} | ${one.counterpartyIds.map(who).join('、')} | ${proposals[at + 1]} | ${proposals[at + 2]} | ${one.ended === undefined ? (AGREEMENT_CHANGES[one.status] ?? (one.status === 'open' ? '还没答复' : one.status)) : agreementStatusText(one)} | ${oneLine(one.text, 60).replaceAll('|', '／')} |`,
     );
   }
   mkdirSync(out, { recursive: true, mode: 0o700 });

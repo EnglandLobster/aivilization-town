@@ -58,6 +58,8 @@ import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
 import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
+import { WAGES_PAID, wagesPaidByOwner } from './enterprise/wagesPaid';
+import { withJobsOver } from './agreements/jobsOver';
 import { termsOverNow } from './agreements/termsOver';
 import { effectsOfDeaths } from './deaths';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
@@ -567,6 +569,23 @@ export class OpenSocietyRuntime {
             `已将随身 ${commodity} ×${quantity} 补入自家「${ent.name}」店仓（个人余 ${available - quantity}，店仓现 ${(ent.inventory[commodity] ?? 0) + quantity}）`,
           ],
         );
+      },
+      onPayWagesOwed: ({ actorId, requestId, ...wages }) => {
+        try {
+          const effects = wagesPaidByOwner({
+            ...wages,
+            ownerId: actorId,
+            state: this.state,
+            manifest: this.manifest,
+            policies: this.policies(),
+            requestId,
+          });
+          this.systemCommit(actorId, requestId, WAGES_PAID, effects, wages);
+          return aiOk({ enterpriseId: wages.enterpriseId });
+        } catch (error) {
+          if (error instanceof ToolRefusal) return explained(error.refused, this.dayLengthMs());
+          throw error;
+        }
       },
       onOrdinaryHome: ({ refuse, ...asked }) => {
         const { requestId } = asked;
@@ -1466,10 +1485,11 @@ export class OpenSocietyRuntime {
         ? undefined
         : soloSpendingProblem(this.state, input.effects, this.spender, input.capability);
     if (over !== undefined) throw new ToolRefusal(over);
-    const committed = this.journal.commit(input);
+    const effects = withJobsOver(this.state, this.manifest, input.requestId, input.effects);
+    const committed = this.journal.commit({ ...input, effects });
     if (this.state.revision > revision) {
-      this.dueIndexes?.touch(input.effects);
-      this.residentDue?.touch(input.effects);
+      this.dueIndexes?.touch(effects);
+      this.residentDue?.touch(effects);
     }
     return committed;
   }

@@ -1260,14 +1260,14 @@ export const TOOL_ACTIONS: ActionTable = {
     by: 'action',
     actions: {
       apply: { optional: ['firm_id', 'public_post', ...JOB_TERMS] },
-      leave: { optional: ['firm_id'] },
+      leave: { optional: ['firm_id', 'text'] },
       claim_wage: { optional: ['firm_id'] },
       post_job: {
         required: ['open_slots'],
         optional: ['firm_id', 'daily_wage_yuan', 'occupation_name'],
       },
       hire: { required: ['employee_id'], optional: ['firm_id', ...JOB_TERMS] },
-      layoff: { required: ['employee_id'], optional: ['firm_id'] },
+      layoff: { required: ['employee_id'], optional: ['firm_id', 'text'] },
     },
   },
   manage_enterprise: {

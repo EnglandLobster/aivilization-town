@@ -261,6 +261,8 @@ export function decideJoinEnterprise(input: {
   readonly agentId: AgentId;
   /** One of the staff who signed again: they stay, at the wage of now. */
   readonly newTerms?: true;
+  /** Its owner signed for them; absent: they come in answer to the posting. */
+  readonly agreed?: true;
 }): EnterpriseDecision {
   const enterprise = normalizeAndValidate(input.enterprise);
   if (enterprise.status !== 'active') {
@@ -276,6 +278,9 @@ export function decideJoinEnterprise(input: {
   }
   if (!works && netOpenJobSlots(enterprise) <= 0) {
     return rejected(refusal('enterprise job posting has no open slots'));
+  }
+  if (input.agreed !== true && enterprise.letGoAgentIds?.includes(input.agentId) === true) {
+    return rejected(refusal('enterprise-let-them-go'));
   }
   return accepted({
     type: 'EnterpriseMemberJoined',
@@ -451,9 +456,12 @@ export function applyEnterpriseDomainEvent(
     case 'EnterpriseEarnedWagePaid':
     case 'EnterpriseEarnedWageWrittenOff':
       return normalizeEnterpriseState(applyEarnedPayrollEvent(current, event));
-    case 'EnterpriseMemberJoined':
+    case 'EnterpriseMemberJoined': {
+      const { letGoAgentIds, ...firm } = current;
+      const letGo = letGoAgentIds?.filter((agentId) => agentId !== event.agentId) ?? [];
       return normalizeEnterpriseState({
-        ...current,
+        ...firm,
+        ...(letGo.length === 0 ? {} : { letGoAgentIds: letGo }),
         employeeAgentIds: current.employeeAgentIds.includes(event.agentId)
           ? current.employeeAgentIds
           : [...current.employeeAgentIds, event.agentId],
@@ -466,6 +474,7 @@ export function applyEnterpriseDomainEvent(
               },
             }),
       });
+    }
     case 'EnterpriseFunded':
       return normalizeEnterpriseState({ ...current, balance: current.balance + event.amount });
     case 'EnterpriseSaleRecorded':
@@ -535,11 +544,23 @@ export function applyEnterpriseDomainEvent(
       );
     }
     case 'EnterpriseEmployeeLeft':
-    case 'EnterpriseEmployeeLaidOff':
+    case 'EnterpriseEmployeeLaidOff': {
+      const { jobPosting, letGoAgentIds = [] } = current;
       return normalizeEnterpriseState({
         ...current,
         employeeAgentIds: current.employeeAgentIds.filter((agentId) => agentId !== event.agentId),
+        // The posting counts the places taken too: theirs goes with them, and it looks for as many
+        // people as it did. Filling the place is for the owner to say.
+        ...(jobPosting === undefined
+          ? {}
+          : { jobPosting: { ...jobPosting, openSlots: Math.max(0, jobPosting.openSlots - 1) } }),
+        ...(event.type === 'EnterpriseEmployeeLaidOff'
+          ? {
+              letGoAgentIds: [...letGoAgentIds.filter((id) => id !== event.agentId), event.agentId],
+            }
+          : {}),
       });
+    }
     case 'EnterpriseDividendPaid':
       return applyDividendFact(current, event);
     case 'EnterpriseClosed':

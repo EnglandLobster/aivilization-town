@@ -58,7 +58,7 @@ import {
   personOfParty,
   townRepresentativeOf,
 } from './agreementPolicy';
-import { clip, dueText, namesOf, obligationWhat, type Names } from './obligationWords';
+import { clip, dueText, namesOf, obligationWhat, owedOn, type Names } from './obligationWords';
 import { landBeside, rentsBeside } from '../property/landWords';
 import { recurringOf } from './regularCharges';
 import { settleLegs } from './settlement';
@@ -554,13 +554,28 @@ export function pendingRequestLines(
     const owes = mine.has(o.debtorId);
     if (!owes && !mine.has(o.creditorId)) continue;
     const soon = o.dueAt - now <= SOON_DAYS * day;
-    const due = dueText(o, owes, name, day, now, canPayNow(state, actorId, o), recurringOf(s, o));
+    const owedCents = owedOn(state, o);
+    const due = dueText(
+      o,
+      owes,
+      name,
+      day,
+      now,
+      canPayNow(state, actorId, o),
+      recurringOf(s, o),
+      owedCents,
+    );
     if (o.content.kind === 'deed') {
       if (owes ? !soon || (o.dueAt <= now && o.priceCents === undefined) : o.dueAt > now) continue;
       const came = o.dueAt <= now ? attendanceText(state, o, name, day) : undefined;
       lines.push(
         `[${o.id}] ${name(o.debtorId)}答应为${name(o.creditorId)}做到${obligationWhat(o, name)}：${due}${came === undefined ? '' : `。${came}`}`,
       );
+    } else if (o.content.kind === 'wages') {
+      if (owedCents! > 0 && (o.status === 'defaulted' || (owes && soon)))
+        lines.push(
+          `[${o.id}] ${o.status === 'defaulted' ? `过了 ${timeText(o.dueAt, day)} 的发薪日没付清，已违约；` : ''}${due}`,
+        );
     } else if (o.status === 'defaulted')
       lines.push(
         owes

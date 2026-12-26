@@ -8,6 +8,7 @@ import { agreementParties, isBetweenSeveral, othersIn, unsignedIn } from './mode
 import { applyAgreementEvents } from './apply';
 import type {
   Agreement,
+  AgreementEnding,
   AgreementEvent,
   AgreementLeg,
   AgreementRules,
@@ -511,32 +512,33 @@ export const depositsHeld = (
  * An agreement over before its time: what was not yet due under it is owed no more. The deposit of a
  * lease is due back now (`party-gone`: the tenant moved away; `judge`: a ruling ended it), or is
  * settled by the two who signed that the lease is over (`agreed`: their own agreement pays back what
- * they agreed on). Of a job signed again (`agreed`), its paydays are those of the new contract.
+ * they agreed on). Of a job signed again (`renewed`), its paydays are those of the new contract.
  */
+type JobEnding = 'term' | 'laid-off' | 'resigned' | 'retired' | 'firm-closed';
+
 export function endedEarly(
   state: AgreementsState,
   input: {
     readonly agreementId: string;
     readonly at: number;
-    readonly by: 'party-gone' | 'agreed' | 'judge';
+    readonly by: Exclude<AgreementEnding['why'], JobEnding>;
     readonly graceMs: number;
   },
 ): AgreementEvent[] {
   const { agreementId, at, by, graceMs } = input;
   const agreement = state.agreements[agreementId]!;
   const deposits = new Set(depositsHeld(state, agreementId).map(({ id }) => id));
+  const signed = by === 'agreed' || by === 'renewed';
   return [
-    { type: 'AgreementChanged', change: 'ended', agreement: { ...agreement, status: 'ended' } },
+    agreementEnded(agreement, { at, why: by }),
     ...state.openObligations
       .map((id) => state.obligations[id]!)
       .filter(({ source }) => source.kind === 'agreement' && source.id === agreementId)
       .flatMap((one): AgreementEvent[] => {
         const isDeposit = deposits.has(one.id);
-        if (
-          isDeposit ? by !== 'agreed' && one.dueAt <= at : one.status !== 'open' || one.dueAt <= at
-        )
+        if (isDeposit ? !signed && one.dueAt <= at : one.status !== 'open' || one.dueAt <= at)
           return [];
-        return isDeposit && by !== 'agreed'
+        return isDeposit && !signed
           ? [
               {
                 type: 'ObligationChanged',
@@ -549,10 +551,51 @@ export function endedEarly(
                 type: 'ObligationChanged',
                 change: 'discharged',
                 obligation: { ...one, status: 'discharged', closedAt: at },
-                by,
+                by: signed ? 'agreed' : by === 'judge' || by === 'unpaid' ? 'judge' : 'party-gone',
               },
             ];
       }),
+  ];
+}
+
+export const agreementEnded = (agreement: Agreement, ended: AgreementEnding): AgreementEvent => ({
+  type: 'AgreementChanged',
+  change: 'ended',
+  agreement: { ...agreement, status: 'ended', ended },
+});
+
+/**
+ * A job is over, however it came to be. Its last payday is now: what is still owed for work done
+ * falls due at once and is settled or defaulted like any payday; where nothing is, that is that.
+ */
+export function jobEnded(
+  state: AgreementsState,
+  input: {
+    readonly agreementId: string;
+    readonly ended: AgreementEnding;
+    readonly owesWages: boolean;
+    readonly graceMs: number;
+  },
+): AgreementEvent[] {
+  const { agreementId, ended, owesWages, graceMs } = input;
+  const { at } = ended;
+  return [
+    agreementEnded(state.agreements[agreementId]!, ended),
+    ...state.openObligations.flatMap((id): AgreementEvent[] => {
+      const one = state.obligations[id]!;
+      const { source, content } = one;
+      if (source.kind !== 'agreement' || source.id !== agreementId || content.kind !== 'wages')
+        return [];
+      if (!owesWages) return [obligationFulfilled(one, at, 'auto')];
+      const due = one.dueAt <= at ? {} : { dueAt: at, graceUntil: at + graceMs };
+      return [
+        {
+          type: 'ObligationChanged',
+          change: 'brought-forward',
+          obligation: { ...one, ...due, content: { ...content, until: at } },
+        },
+      ];
+    }),
   ];
 }
 
@@ -858,12 +901,9 @@ const endedWithoutParty = (
     .filter((one) => ends(one) && agreementParties(one).includes(partyId))
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
     .map((one): AgreementEvent => {
-      const status = one.status === 'open' ? 'expired' : 'ended';
-      return {
-        type: 'AgreementChanged',
-        change: status,
-        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
-      };
+      if (one.status !== 'open') return agreementEnded(one, { at, why: 'party-gone' });
+      const lapsed: Agreement = { ...one, status: 'expired', decidedAt: at };
+      return { type: 'AgreementChanged', change: 'expired', agreement: lapsed };
     });
 
 /**
@@ -880,12 +920,9 @@ export function agreementsWithoutFirm(state: AgreementsState, input: Succession)
     .filter((one) => (one.status === 'open' || one.status === 'accepted') && one.legs.some(names))
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
     .map((one): AgreementEvent => {
-      const status = one.status === 'open' ? 'expired' : 'ended';
-      return {
-        type: 'AgreementChanged',
-        change: status,
-        agreement: { ...one, status, decidedAt: one.decidedAt ?? at },
-      };
+      if (one.status !== 'open') return agreementEnded(one, { at, why: 'party-gone' });
+      const lapsed: Agreement = { ...one, status: 'expired', decidedAt: at };
+      return { type: 'AgreementChanged', change: 'expired', agreement: lapsed };
     });
   return [...ended, ...sidePassed(state, input, () => true, true)];
 }
@@ -1003,12 +1040,14 @@ export function obligationsToSettle(
   const lapsed: Obligation[] = [];
   for (const id of state.openObligations) {
     const o = state.obligations[id]!;
-    if (o.status !== 'open' || o.content.kind === 'deed' || o.dueAt > at) continue;
+    if (o.content.kind === 'deed' || o.dueAt > at) continue;
+    // Wages a payday was missed for are looked at until they are paid, and then the paydays go on.
+    if (o.status !== 'open' && o.content.kind !== 'wages') continue;
     // Nobody hands a deposit back while a judge is still to say whose it is.
     if (o.content.kind === 'money' && o.content.deposit === true && isBeforeAJudge(state, o))
       continue;
     due.push(o);
-    if (o.graceUntil <= at) lapsed.push(o);
+    if (o.status === 'open' && o.graceUntil <= at) lapsed.push(o);
   }
   return { due, lapsed };
 }
@@ -1078,17 +1117,19 @@ export function obligationDefaulted(obligation: Obligation, at: number): Agreeme
 }
 
 /**
- * A wages obligation settled on its payday: the next payday within the term (`extended`, the same
+ * A wages obligation settled on its payday: the next payday within the term (`settled`, the same
  * claim due again), or met for good when the term is over.
  */
 export function wagesSettled(obligation: Obligation, at: number, graceMs: number): AgreementEvent {
   const c = obligation.content;
   if (c.kind !== 'wages') throw new Error('obligation:not-wages');
-  if (obligation.dueAt >= c.until) return obligationFulfilled(obligation, at, 'auto');
-  const dueAt = Math.min(obligation.dueAt + c.everyMs, c.until);
+  if (Math.max(obligation.dueAt, at) >= c.until) return obligationFulfilled(obligation, at, 'auto');
+  // Paid late, the paydays that went by meanwhile were settled with it.
+  const passed = Math.floor((at - obligation.dueAt) / c.everyMs) + 1;
+  const dueAt = Math.min(obligation.dueAt + passed * c.everyMs, c.until);
   return {
     type: 'ObligationChanged',
-    change: 'extended',
+    change: 'settled',
     obligation: { ...obligation, status: 'open', dueAt, graceUntil: dueAt + graceMs },
     by: 'auto',
   };

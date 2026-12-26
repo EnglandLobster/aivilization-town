@@ -18,7 +18,9 @@ import {
 import { RENT_A_PLACE } from '../housing/rentingCatalog';
 import { shopRentNow, townShopLeases } from '../housing/townLeases';
 import { householdPayerOf } from '../fiscal/cadences';
+import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { remittanceText } from '../ledger/ledger';
 import { timeText } from '../units/humanUnits';
 import { partyIdsFor } from './agreementPolicy';
 
@@ -98,6 +100,10 @@ export function recurringEvent(w: WorldProjection, event: WorldEvent): Recurring
       return past(at, utilityPeriodMs(w));
     case 'SectorTaxCharged':
       return past(event.payload.at, MONTH_MS);
+    case 'DefinitionTransferPosted':
+      return event.payload.kind === 'remittance'
+        ? { everyMs: MONTH_MS, nextAt: event.payload.at + MONTH_MS }
+        : undefined;
     case 'TransferSchedulePosted':
       return { everyMs: MONTH_MS, nextAt: event.payload.at + MONTH_MS };
     case 'LoanInstallmentCollected':
@@ -143,13 +149,29 @@ export function regularPayments(
 ): readonly RegularPayment[] {
   const { world, agreements } = state;
   const { now } = world.clock;
+  const displayOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
   const mine = partyIdsFor(state, actorId).filter((id) => id !== TOWN_PARTY);
   const out: RegularPayment[] = [];
   for (const id of agreements?.openObligations ?? []) {
     const one = agreements!.obligations[id]!;
-    if (one.status !== 'open' || one.content.kind !== 'money' || one.dueAt <= now) continue;
-    const term = recurringOf(agreements, one);
+    if (one.status !== 'open' || one.dueAt <= now) continue;
     const owes = mine.includes(one.debtorId);
+    if (one.content.kind === 'wages' && (owes || mine.includes(one.creditorId))) {
+      const { enterpriseId, everyMs, until } = one.content;
+      out.push({
+        what: owes ? `${displayOf(one.creditorId)}的工钱` : '工钱',
+        accountId: owes ? enterprisePartyId(enterpriseId) : actorId,
+        direction: owes ? 'out' : 'in',
+        basis: '干完活就付，发薪日补齐还没付的',
+        everyDays: Math.round((everyMs / DAY_MS) * 100) / 100,
+        nextAt: one.dueAt,
+        ref: one.source.id,
+        ends: `合同到 ${timeText(until, DAY_MS)}`,
+      });
+      continue;
+    }
+    if (one.content.kind !== 'money') continue;
+    const term = recurringOf(agreements, one);
     if (term === undefined || (!owes && !mine.includes(one.creditorId))) continue;
     const { templateId, id: ref } = agreements!.agreements[one.source.id]!;
     out.push({
@@ -241,6 +263,16 @@ export function regularPayments(
         nextAt: following(DAY_MS),
         ref: String(loan.loanId),
         ends: '还清为止',
+      });
+  for (const rule of definition?.w1?.transfers?.rules ?? [])
+    if (rule.kind === 'remittance' && rule.recipientResidentId === actorId)
+      out.push({
+        what: remittanceText(rule.sender),
+        accountId: actorId,
+        direction: 'in',
+        amountCents: rule.fixedAmount ?? 0,
+        everyDays: 30,
+        nextAt: following(MONTH_MS),
       });
   const retired = state.lifeCourse?.retirements[actorId];
   if (retired !== undefined && retired.pensionElsewhere !== true)

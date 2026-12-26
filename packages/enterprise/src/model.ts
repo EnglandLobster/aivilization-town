@@ -127,6 +127,8 @@ export type EnterpriseState = {
    * world wage regime when payroll settles (legacy members stay compatible).
    */
   readonly employeeWageOffers?: Readonly<Record<string, number>>;
+  /** Whom the firm let go: they are taken on again by its owner's word, not off the posting. */
+  readonly letGoAgentIds?: readonly AgentId[];
   /**
    * Optional accumulated unpaid wages owed to employees; absent means zero.
    * Arrears are an enterprise obligation memo — they become a household

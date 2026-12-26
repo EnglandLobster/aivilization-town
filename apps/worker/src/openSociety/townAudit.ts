@@ -33,6 +33,7 @@ export function domesticMoney({ world }: Pick<OpenSocietyState, 'world'>): numbe
 /**
  * What must hold of any town, whatever happened in it; returns what does not:
  * - the accounts add up to the money supply, to the cent;
+ * - whoever has a contract of employment in force is on that firm's staff;
  * - every change of the money supply since the founding is a named flow across the town's boundary;
  * - the journal replays from its first commit to this very state, and to every snapshot on the way.
  */
@@ -41,6 +42,15 @@ export function auditTown(runtime: OpenSocietyRuntime, root: string): readonly s
   const held = domesticMoney(runtime.state);
   const supply = runtime.state.world.moneySupply;
   if (held !== supply) faults.push(`accounts hold ${held} cents, the money supply is ${supply}`);
+  const { agreements, world } = runtime.state;
+  for (const { id, status, legs } of Object.values(agreements?.agreements ?? {}))
+    for (const leg of legs)
+      if (
+        status === 'accepted' &&
+        leg.kind === 'employ' &&
+        world.enterprises[leg.enterpriseId]?.employeeAgentIds.some((one) => one === leg.to) !== true
+      )
+        faults.push(`${id} employs ${leg.to} at ${leg.enterpriseId}, where they do not work`);
   const { reconciliation, unclassified } = balanceOfPaymentsOfTown(root);
   if (!reconciliation.reconciled || reconciliation.residual !== 0)
     faults.push(`balance of payments does not reconcile: ${JSON.stringify(reconciliation)}`);

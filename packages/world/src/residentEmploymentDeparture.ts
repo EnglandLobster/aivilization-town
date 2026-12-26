@@ -45,6 +45,7 @@ export function jobsLeftByGoing(input: {
           agentId: id,
           occupationName: w.agents[id]!.job ?? enterprise.occupationName,
           previousJob: w.agents[id]!.job,
+          why: 'party-gone' as const,
         },
       });
       w = applyWorldEvent(w, left);

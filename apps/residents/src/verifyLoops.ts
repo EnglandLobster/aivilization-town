@@ -911,6 +911,117 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'job-ends',
+    domain: 'employment-business',
+    description:
+      'Laid off, given notice, closed: the contract, its payday, the way to work and the place on the posting go at once, both sides hear why, and what an owner pays himself is paid',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const [owner, hand] = buildersIn(runtime.manifest) as [string, string];
+      const [vacant] = vacantShopfronts(
+        runtime.state.world,
+        runtime.townDefinition.w1!.land.shopfronts!,
+      );
+      const { placeId } = vacant!;
+      await ctx.fundFromRichest(owner, 3_000);
+      for (const id of [owner, hand]) await ctx.goToAndArrive(id, placeId);
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '来去铺',
+        amount_yuan: 1_000,
+        place_id: placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = Object.values(runtime.state.world.enterprises).find(
+        ({ name }) => name === '来去铺',
+      )!.enterpriseId;
+      const firm = () => runtime.state.world.enterprises[firmId]!;
+      const staff = () => firm().employeeAgentIds.map(String);
+      const contracts = () => Object.values(runtime.state.agreements!.agreements);
+      const heard = (id: string) => ctx.brief(id);
+      const job = (by: string, args: Record<string, unknown>) =>
+        ctx.mustOk(by, 'job_employment', { firm_id: firmId, ...args });
+      const hire = async () => {
+        await job(owner, { action: 'hire', employee_id: hand, daily_wage_yuan: 120 });
+        const { id } = contracts().at(-1)!;
+        await ctx.mustOk(hand, 'respond_agreement', { ref_id: id, answer: 'accept' });
+        need(staff().includes(hand), 'signed, and not on the staff');
+        return id;
+      };
+      const nothingLeft = (id: string, why: string) => {
+        const { agreements, openObligations, obligations } = runtime.state.agreements!;
+        need(agreements[id]!.ended?.why === why, `${id}: ${JSON.stringify(agreements[id]!.ended)}`);
+        need(!staff().includes(hand), `${why}, and still on the staff`);
+        need(
+          !openObligations.some((one) => obligations[one]!.source.id === id),
+          `${why}, and a payday is still to come`,
+        );
+        need(
+          !(runtime.state.residents[hand]!.routines ?? []).some(
+            ({ status, spec }) =>
+              status === 'active' && spec.kind === 'commute-work' && spec.placeId === placeId,
+          ),
+          `${why}, and the body still goes there`,
+        );
+      };
+
+      const first = await hire();
+      await job(owner, { action: 'post_job', open_slots: 1, daily_wage_yuan: 120 });
+      // The shop has no money for the work: the owner pays it out of their own pocket, once.
+      const { balance } = firm();
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'dividend',
+        firm_id: firmId,
+        amount_yuan: Math.floor(balance / 100),
+      });
+      await ctx.mustOk(hand, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
+      ctx.advance(2 * HOUR_MS);
+      const owed = firm().wageArrears ?? 0;
+      need(owed > 0, 'no wages are owed');
+      const before = [ctx.balanceOf(owner), ctx.balanceOf(hand)];
+      await ctx.mustOk(owner, 'transfer_pay', { to_account: hand, amount_yuan: owed / 100 });
+      need(
+        before[0]! - ctx.balanceOf(owner) === owed && ctx.balanceOf(hand) - before[1]! === owed,
+        'the owner paid something else than what was owed',
+      );
+      need((firm().wageArrears ?? 0) === 0, 'paid, and still owed');
+
+      await job(owner, { action: 'layoff', employee_id: hand, text: '生意淡，养不起人' });
+      nothingLeft(first, 'laid-off');
+      need(heard(hand).includes('生意淡，养不起人'), 'nobody told them why');
+      need(
+        firm().jobPosting!.openSlots - staff().length === 1,
+        'their place is on the posting again',
+      );
+      // Somebody let go does not walk back in: the owner is asked.
+      await job(hand, { action: 'apply' });
+      need(!staff().includes(hand), 'let go, and taken on again without a word of the owner');
+      const again = contracts().at(-1)!.id;
+      await ctx.mustOk(owner, 'respond_agreement', { ref_id: again, answer: 'accept' });
+      need(staff().includes(hand), 'the owner said yes, and they are not taken on');
+
+      // On the way home from the job they had lost.
+      const { activityTimeByAgent, clock } = runtime.state.world;
+      ctx.advance(Math.max(0, (activityTimeByAgent[hand]?.availableAt ?? 0) - clock.now) + 60_000);
+      await job(hand, { action: 'leave', text: '家里有事' });
+      nothingLeft(again, 'resigned');
+      need(heard(owner).includes('家里有事'), 'the owner was not told');
+      // Whoever left of their own accord comes back by the posting, and the owner hears of it.
+      await job(owner, { action: 'post_job', open_slots: 1, daily_wage_yuan: 120 });
+      await job(hand, { action: 'apply' });
+      need(staff().includes(hand), 'the posting did not take them');
+      need(heard(owner).includes('看了招工牌'), 'the owner was not told who came');
+      await job(hand, { action: 'leave' });
+      const last = await hire();
+      await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      nothingLeft(last, 'firm-closed');
+      need(heard(hand).includes('关门了'), 'nobody told them the shop closed');
+    },
+  },
+  {
     id: 'firm-of-several',
     domain: 'employment-business',
     description:

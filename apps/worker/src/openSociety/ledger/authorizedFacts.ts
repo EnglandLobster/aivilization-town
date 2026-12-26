@@ -17,6 +17,8 @@ import { enterpriseRoleLabel, hiredAs } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { canReadSpace } from '@aivilization/information';
 import { publicLaborQuotedWage } from '@aivilization/world';
+import { agreementStatusText } from '../agreements/agreementStatus';
+import { isQuietPayday } from '../enterprise/firmDues';
 import { residentIdentity } from '../residentIdentity';
 import { holdsOffice } from '../property/context';
 import { timeText, yuanText } from '../units/humanUnits';
@@ -254,16 +256,6 @@ function materialize(
   return fact;
 }
 
-export const AGREEMENT_LABELS: Readonly<Record<Agreement['status'], string>> = {
-  open: '待答复',
-  accepted: '已达成',
-  declined: '已拒绝',
-  countered: '已被新的一份代替',
-  withdrawn: '已撤回',
-  expired: '已过期',
-  ended: '已终止',
-};
-
 const OBLIGATION_LABELS: Readonly<Record<Obligation['status'], string>> = {
   open: '未结',
   fulfilled: '已履行',
@@ -431,6 +423,8 @@ const OBLIGATION_CHANGE_LABELS: Readonly<Record<string, string>> = {
   forgiven: '已免除',
   discharged: '已解除',
   extended: '已展期',
+  settled: '到这天的工钱都已付清',
+  'brought-forward': '提前到期',
   assigned: '已转让',
   passed: '跟着房子转给了新房东',
   reduced: '已还一部分，还剩这些',
@@ -461,7 +455,7 @@ function addHistoryFacts(
         ? '有人签了，还没签齐'
         : entry.change === 'passed'
           ? '房子换了主人，租约跟着过去，条件不变'
-          : AGREEMENT_LABELS[entry.change];
+          : agreementStatusText(entry);
     const who = (id: string) =>
       partyIsViewer(state, viewerId, id) ? '你' : displayNameOf(state, manifest, id);
     add({
@@ -520,7 +514,11 @@ function addHistoryFacts(
     const what = obligationContentWhatFull(state, entry.content);
     const label = OBLIGATION_CHANGE_LABELS[entry.change] ?? entry.change;
     const dueSuffix =
-      entry.change === 'extended' ? `（展期至 ${timeText(entry.dueAt, dayLength)}）` : '';
+      entry.change === 'extended'
+        ? `（展期至 ${timeText(entry.dueAt, dayLength)}）`
+        : entry.change === 'settled'
+          ? `，下个发薪日 ${timeText(entry.dueAt, dayLength)}`
+          : '';
     const line = credit
       ? viewerCreditor
         ? `你借给${otherName} ${what}`
@@ -619,7 +617,7 @@ function addEmploymentWageFacts(
     const employeeIds = (firm.employeeAgentIds ?? []).map(String);
     const initialFirm = initialEnterprises[enterpriseId];
     const offer = recordWageOffer(firmRecord, viewerId) ?? recordWageOffer(initialFirm, viewerId);
-    const isEmployee = employeeIds.includes(viewerId) || offer !== undefined;
+    const isEmployee = employeeIds.includes(viewerId);
     const occupation = firm.occupationName || recordString(initialFirm, 'occupationName') || '雇员';
     if (isEmployee) {
       inPrivateRoster = true;
@@ -677,40 +675,6 @@ function addEmploymentWageFacts(
         });
       }
     }
-  }
-
-  // Initial manifest employment that is no longer in the current roster still explains the
-  // founding wage terms; the current roster above wins when both describe the same firm.
-  for (const [enterpriseId, rawInitial] of Object.entries(initialEnterprises)) {
-    if (coveredManifestFirms.has(enterpriseId)) continue;
-    const employeeIds = recordStringArray(rawInitial, 'employeeAgentIds');
-    const offer = recordWageOffer(rawInitial, viewerId);
-    if (!employeeIds.includes(viewerId) && offer === undefined) continue;
-    if (coveredEmployeeFirms.has(enterpriseId)) continue;
-    const occupation = recordString(rawInitial, 'occupationName') ?? '雇员';
-    const postingWage = recordJobPostingWage(rawInitial);
-    const wageCents = offer ?? postingWage ?? occupationBaseWage(manifest, occupation);
-    if (wageCents === undefined) continue;
-    inPrivateRoster = true;
-    const firmName = recordString(rawInitial, 'name') ?? enterpriseId;
-    const ownerId = recordString(rawInitial, 'ownerAgentId');
-    const roleLabel = hiredAs({ occupationName: occupation });
-    const peerId =
-      ownerId === undefined ? undefined : residentPeerOf(state, manifest, viewerId, ownerId);
-    add({
-      role: 'employee',
-      ...(peerId === undefined ? {} : { peerId, peerName: displayNameOf(state, manifest, peerId) }),
-      participantIds: uniqueIds([viewerId, ownerId ?? '', enterpriseId]),
-      source: {
-        channel: 'wage-term',
-        recordKind: 'employment-wage',
-        recordId: `${enterpriseId}:${viewerId}`,
-        originalRef: `wage-term:manifest:${enterpriseId}:${viewerId}`,
-      },
-      occurredAt: initialNow,
-      defaultLearnedAt: initialNow,
-      summary: `工作与工资条款：${roleLabel}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
-    });
   }
 
   if (!inPrivateRoster) {
@@ -876,7 +840,7 @@ function addSupplementalFacts(
         },
         occurredAt,
         defaultLearnedAt: occurredAt,
-        summary: `工资条款 [${agreement.id}#${index}]：${viewerIsEmployer ? `你雇佣 ${displayNameOf(state, manifest, leg.to)}（${leg.to}）` : `${displayNameOf(state, manifest, leg.from)}（${leg.from}）雇佣你`}在「${firmName}」（${leg.enterpriseId}）任${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}，每 ${Math.round(leg.everyMs / dayLength)} 天结算，干到 ${timeText(leg.until, dayLength)}（约定${AGREEMENT_LABELS[agreement.status]}）`,
+        summary: `工资条款 [${agreement.id}#${index}]：${viewerIsEmployer ? `你雇佣 ${displayNameOf(state, manifest, leg.to)}（${leg.to}）` : `${displayNameOf(state, manifest, leg.from)}（${leg.from}）雇佣你`}在「${firmName}」（${leg.enterpriseId}）任${leg.occupation}，日薪 ${yuanText(leg.dailyCents)}，每 ${Math.round(leg.everyMs / dayLength)} 天结算，干到 ${timeText(leg.until, dayLength)}（约定${agreementStatusText(agreement)}）`,
       });
     });
   }
@@ -942,14 +906,15 @@ function addSupplementalFacts(
       defaultLearnedAt: agreement.proposedAt,
       ...(invalidatedAt === undefined ? {} : { invalidatedAt }),
       summary: viewerProposed
-        ? `你向${otherName}提出约定${between}：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
+        ? `你向${otherName}提出约定${between}：${agreement.text}（状态：${agreementStatusText(agreement)}）`
         : viewerCounterparty
-          ? `${otherName}向你提出约定${between}：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`
-          : `你与${otherName}的约定 [${agreement.id}]：${agreement.text}（状态：${AGREEMENT_LABELS[agreement.status]}）`,
+          ? `${otherName}向你提出约定${between}：${agreement.text}（状态：${agreementStatusText(agreement)}）`
+          : `你与${otherName}的约定 [${agreement.id}]：${agreement.text}（状态：${agreementStatusText(agreement)}）`,
       originalText: agreement.text,
     });
   }
   for (const obligation of Object.values(state.agreements?.obligations ?? {})) {
+    if (isQuietPayday(state, obligation)) continue;
     const viewerCreditor = partyIsViewer(state, viewerId, obligation.creditorId);
     const viewerDebtor = partyIsViewer(state, viewerId, obligation.debtorId);
     if (!viewerCreditor && !viewerDebtor) continue;

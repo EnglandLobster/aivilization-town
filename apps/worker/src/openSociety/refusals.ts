@@ -9,7 +9,8 @@ declare module '@aivilization/sim-core' {
     /** childhood-v1: more hours or a heavier trade than a minor of working age may do. */
     'light-work-only': { readonly maxHoursPerDay: number; readonly heavy: readonly string[] };
     'agreement:apply-at-a-firm-they-run': null;
-    'agreement:counterparty-cannot-sign': { readonly personId: string };
+    /** `forWork`: it would have them work for pay. */
+    'agreement:counterparty-cannot-sign': { readonly personId: string; readonly forWork: boolean };
     'agreement:employ-at-a-firm-you-run': null;
     'agreement:expires-unreadable': null;
     'agreement:unknown-arbitrator': null;
@@ -77,6 +78,8 @@ declare module '@aivilization/sim-core' {
     'resident-gone': null;
     'no-active-intent': null;
     'no-legal-capacity': null;
+    'too-young-to-work': null;
+    'too-young-to-vote': null;
     'no-contact-from-away': null;
     'no-one-nearby': null;
     'notice:no-contact-on-it': null;

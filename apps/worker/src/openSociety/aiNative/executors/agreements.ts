@@ -38,7 +38,7 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
-import { BUILDERS_PARTY, TOWN_PARTY } from '@aivilization/world';
+import { BUILDERS_PARTY, isAgentOnOutwork, TOWN_PARTY } from '@aivilization/world';
 import { askedFor, BUILDERS_NAME, houseNamed, isBuilders } from '../../housing/ordinaryHomes';
 import { townShopLeases } from '../../housing/townLeases';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
@@ -195,7 +195,9 @@ function offerToBuilders(
         ...done,
         effects: [
           ...(done.effects ?? []),
-          `到了时候就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
+          isAgentOnOutwork(input.state.world, input.actorId)
+            ? '你在外地，回镇以后就能搬进去'
+            : `到了时候就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
         ],
       }
     : done;

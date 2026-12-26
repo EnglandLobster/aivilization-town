@@ -257,7 +257,7 @@ export function homesTakenBack(
       agreementEvents: endedEarly(agreements, {
         agreementId: first,
         at: world.clock.now,
-        by: 'judge',
+        by: 'unpaid',
         graceMs: agreementRulesOf(definition, policies).graceMs,
       }),
     },

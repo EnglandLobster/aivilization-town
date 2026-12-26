@@ -49,7 +49,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
     actorAgeDays < childWork.lightWorkUntilAgeDays;
   const eligibilityForOccupation = (occ: string) => {
     if (actorCapacity === 'none' || actorCapacity === 'everyday') {
-      return { eligible: false as const, reason: 'no-legal-capacity' as const };
+      return { eligible: false as const, reason: 'too-young-to-work' as const };
     }
     if (
       actorCapacity === 'everyday-and-work' &&

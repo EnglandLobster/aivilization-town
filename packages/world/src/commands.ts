@@ -63,6 +63,8 @@ export type AgentJoinEnterprisePayload = {
   readonly enterpriseId: string;
   /** Signed again by one of its staff: they stay, at the wage of now (written by the settlement). */
   readonly newTerms?: true;
+  /** Its owner signed for them. */
+  readonly agreed?: true;
 };
 
 /** firm-production-v1: what the firm's work makes from now on (a recipe of its trade). */
@@ -90,11 +92,17 @@ export type AgentSetEnterpriseJobPostingPayload = {
 
 export type AgentLeaveEnterprisePayload = {
   readonly enterpriseId: string;
+  /** The time of their contract is over (written by the town); absent: they gave notice. */
+  readonly why?: 'term';
+  /** What they said with it. */
+  readonly words?: string;
 };
 
 export type AgentLayoffEnterpriseEmployeePayload = {
   readonly enterpriseId: string;
   readonly employeeAgentId: AgentId;
+  /** What the owner said with it. */
+  readonly words?: string;
 };
 
 export type AgentDepositPayload = {
@@ -380,6 +388,7 @@ export function assertAgentJoinEnterprisePayload(payload: unknown): AgentJoinEnt
   return {
     enterpriseId: enterpriseId.trim(),
     ...(payload['newTerms'] === true ? { newTerms: true } : {}),
+    ...(payload['agreed'] === true ? { agreed: true } : {}),
   };
 }
 
@@ -432,7 +441,17 @@ export function assertAgentLeaveEnterprisePayload(payload: unknown): AgentLeaveE
   }
   const enterpriseId = payload['enterpriseId'];
   assertEnterpriseId(enterpriseId, 'AgentLeaveEnterprise enterpriseId');
-  return { enterpriseId: enterpriseId.trim() };
+  return {
+    enterpriseId: enterpriseId.trim(),
+    ...(payload['why'] === 'term' ? { why: 'term' } : {}),
+    ...wordsIn(payload),
+  };
+}
+
+function wordsIn({ words }: Readonly<Record<string, unknown>>): { readonly words?: string } {
+  if (words === undefined) return {};
+  assertBoundedNonEmptyString(words, 'words', 400);
+  return { words: words.trim() };
 }
 
 export function assertAgentLayoffEnterpriseEmployeePayload(
@@ -452,6 +471,7 @@ export function assertAgentLayoffEnterpriseEmployeePayload(
   return {
     enterpriseId: enterpriseId.trim(),
     employeeAgentId: asAgentId(employeeAgentId.trim()),
+    ...wordsIn(payload),
   };
 }
 

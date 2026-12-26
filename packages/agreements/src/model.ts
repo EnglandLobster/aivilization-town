@@ -146,8 +146,30 @@ export type AgreementStatus =
   | 'countered'
   | 'withdrawn'
   | 'expired'
-  /** Accepted, and over: its time has run out, or a party is gone from the town. */
+  /** Accepted, and over (`Agreement.ended` says how). */
   | 'ended';
+
+/** How an agreement in force came to its end: each is a thing of its own to both sides. */
+export type AgreementEnding = {
+  readonly at: number;
+  readonly why: /** The time it was made for ran out. */
+    | 'term'
+    /** Both signed that it is over. */
+    | 'agreed'
+    /** Another one between the same two took its place. */
+    | 'renewed'
+    | 'judge'
+    /** A lease: the rent stayed unpaid past its grace; the place became the tenant's own. */
+    | 'unpaid'
+    | 'one-party'
+    /** A side of it is gone: dead, moved away, a firm no more. */
+    | 'party-gone'
+    /** A job: whoever ran the firm let them go, or they gave notice, or retired; the firm closed. */
+    | 'laid-off'
+    | 'resigned'
+    | 'retired'
+    | 'firm-closed';
+};
 
 export type Agreement = {
   readonly id: string;
@@ -172,6 +194,8 @@ export type Agreement = {
   readonly counteredBy?: string;
   /** Whose no ended it. */
   readonly declinedBy?: string;
+  /** With status `ended`. */
+  readonly ended?: AgreementEnding;
 };
 
 export type ObligationContent =
@@ -310,6 +334,8 @@ export type ObligationChange =
   | 'defaulted'
   | 'forgiven'
   | 'extended'
+  /** Wages on a payday: nothing of them is owed any more, and the same falls due again. */
+  | 'settled'
   /** What was to be done later is due already. */
   | 'brought-forward'
   | 'assigned'
@@ -329,8 +355,6 @@ export type AgreementEvent =
       readonly agreement: Agreement;
       /** `passed`: whose place it was. */
       readonly fromId?: string;
-      /** `ended`: the time it was made for has run out. */
-      readonly by?: 'term';
     }
   | {
       readonly type: 'ObligationChanged';

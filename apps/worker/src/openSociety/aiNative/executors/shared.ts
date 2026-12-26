@@ -205,6 +205,14 @@ export type AiNativeHooks = {
     readonly messageIds: readonly string[];
     readonly requestId: string;
   }) => void;
+  /** Pays what a firm owes somebody for work out of its owner's own pocket, by its books. */
+  readonly onPayWagesOwed: (input: {
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly workerId: string;
+    readonly cents: number;
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Contribute personal inventory from a 100% sole owner into their own active enterprise. */
   readonly onContributeEnterpriseInventory: (input: {
     readonly actorId: string;

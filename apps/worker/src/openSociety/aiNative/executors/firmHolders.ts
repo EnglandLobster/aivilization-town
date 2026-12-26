@@ -287,11 +287,13 @@ export function dividendTerms(input: ToolContext, firm: Firm, cents: number): st
 }
 
 export function closingTerms(input: ToolContext, firm: Firm): string {
-  if (!heldBySeveral(firm)) return `关闭企业「${firm.name}」`;
+  const staff = firm.employeeAgentIds.length;
+  const jobs = staff === 0 ? '' : `；${staff} 个人的活、合同和发薪日一起结束`;
+  if (!heldBySeveral(firm)) return `关闭企业「${firm.name}」${jobs}`;
   const who = whoIn(input);
   return `${nobodyActsAlone(firm) ? '分掉一起管的钱' : '散伙关门'}「${firm.name}」：先发清工钱、还清到手的欠款，剩下的钱和货按份额分，不够的按份额各补：${sharesOf(
     firm,
   )
     .map(({ id, share }) => `${who(id)} ${percentOf(share)}%`)
-    .join('，')}`;
+    .join('，')}${jobs}`;
 }

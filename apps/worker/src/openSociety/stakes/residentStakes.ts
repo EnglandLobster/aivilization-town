@@ -1,3 +1,4 @@
+import { isQuietPayday, wagesOwedCents } from '../enterprise/firmDues';
 import { firmWhy } from '../enterprise/firmWhy';
 import { shopRentLine } from '../housing/townLeases';
 import { paymentsAfterTheNext } from '@aivilization/agreements';
@@ -510,6 +511,7 @@ export function residentStakes(
   for (const id of agreements?.openObligations ?? []) {
     if (later?.has(id)) continue;
     const o = agreements!.obligations[id]!;
+    if (isQuietPayday(state, o)) continue;
     const utilityConn =
       o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;
     const householdUtilityArrears =
@@ -538,7 +540,7 @@ export function residentStakes(
           : `${amount(o.content.amountCents)} 元`
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
-          : `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}欠下的工钱`;
+          : `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}的工钱 ${amount(wagesOwedCents(state, o.content.enterpriseId, o.creditorId))} 元`;
     const utilityNote =
       o.source.kind === 'utility'
         ? householdUtilityArrears

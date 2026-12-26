@@ -4,7 +4,7 @@
  * live there. Signed again, before the day or after it, it goes on. Both sides read of the day
  * beforehand (`agreementViews.ts`) and of what came of it (`toldResults.ts`).
  */
-import type { Agreement, AgreementEvent } from '@aivilization/agreements';
+import { agreementEnded, type Agreement } from '@aivilization/agreements';
 import {
   homeTitlesOf,
   isResidentPresent,
@@ -99,21 +99,17 @@ export function termsOverNow(input: Input): OpenSocietyEffects | undefined {
           actorId: term.workerId,
           requestId: `${requestId}:${agreement.id}:left`,
           commandType: 'AgentLeaveEnterprise',
-          payload: { enterpriseId: term.enterpriseId },
+          payload: { enterpriseId: term.enterpriseId, why: 'term' },
         });
         // In the middle of a shift: it is over with the shift.
         if (left.some((event) => event.type === 'ActionRejected')) continue;
+        // The contract and all else that goes with the job end with it (`jobsOver.ts`).
         add({ worldEvents: left });
+        continue;
       }
     } else if (term.placeId !== undefined)
       add({ worldEvents: movedOut({ ...input, state: running }, term.tenantId, term.placeId) });
-    const over: AgreementEvent = {
-      type: 'AgreementChanged',
-      change: 'ended',
-      agreement: { ...agreement, status: 'ended' },
-      by: 'term',
-    };
-    add({ agreementEvents: [over] });
+    add({ agreementEvents: [agreementEnded(agreement, { at: now, why: 'term' })] });
   }
   return Object.keys(effects).length === 0 ? undefined : effects;
 }

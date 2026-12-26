@@ -387,7 +387,7 @@ export function monthOf(root: string): MonthBooks {
       } else if (event.type === 'AgreementChanged' && event.change === 'ended') {
         const { id, legs, proposerId, counterpartyIds } = event.agreement;
         endedAt.set(id, to);
-        if (event.by !== 'term') continue;
+        if (event.agreement.ended?.why !== 'term') continue;
         const what = legs.some(({ kind }) => kind === 'employ') ? '雇工合同到期' : '租约到期';
         of(what).due += 1;
         of(`${what}前后续签`).due += 1;
@@ -402,7 +402,7 @@ export function monthOf(root: string): MonthBooks {
         const { obligation, change } = event;
         if (obligation.content.kind === 'wages') {
           if (change === 'created') wagesFirst.set(obligation.id, obligation);
-          else if (change === 'extended' || change === 'fulfilled') {
+          else if (change === 'settled' || change === 'fulfilled') {
             paydays.set(obligation.id, (paydays.get(obligation.id) ?? 0) + 1);
             paid('合同工资到发薪日', [obligation.creditorId], to, 0);
           } else if (change === 'defaulted') but(of('合同工资到发薪日'), '过了宽限还欠着');

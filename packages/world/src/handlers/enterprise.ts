@@ -451,7 +451,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
   if (enterprise === undefined || enterprise.status !== 'active') {
     return rejectCommand(input, 'AgentJoinEnterprise', refusal('enterprise-closed'));
   }
-  const { newTerms } = payloadResult.payload;
+  const { newTerms, agreed } = payloadResult.payload;
   if (
     newTerms !== true &&
     agent.job !== null &&
@@ -468,6 +468,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
     enterprise,
     agentId: agent.agentId,
     ...(newTerms === true ? { newTerms } : {}),
+    ...(agreed === true ? { agreed } : {}),
   });
   if (decision.status === 'rejected') {
     return rejectCommand(input, 'AgentJoinEnterprise', decision.reason);
@@ -698,6 +699,8 @@ export function handleAgentLeaveEnterpriseCommand(input: {
       agentId: agent.agentId,
       occupationName: agent.job ?? enterprise.occupationName,
       previousJob: agent.job,
+      ...(payloadResult.payload.why === undefined ? {} : { why: payloadResult.payload.why }),
+      ...(payloadResult.payload.words === undefined ? {} : { words: payloadResult.payload.words }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `Left ${enterprise.name}.`,
@@ -757,6 +760,7 @@ export function handleAgentLayoffEnterpriseEmployeeCommand(input: {
       // posting): it ends with the employment.
       occupationName: employee.job ?? enterprise.occupationName,
       previousJob: employee.job,
+      ...(payload.words === undefined ? {} : { words: payload.words }),
     }),
     makeMemoryEvent(input, 1, {
       agentId: employee.agentId,

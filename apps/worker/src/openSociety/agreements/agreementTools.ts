@@ -386,7 +386,10 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             values: Object.fromEntries(template.parameters.map((p) => [p.name, p.label])),
             example: template.example,
           });
-        legs = employingFirm(state, filled.legs, actorId).map((leg) => workplaceOf(state, leg));
+        const named = optional(args, 'asEnterprise') ?? optional(args, 'theirEnterprise');
+        legs = employingFirm(state, filled.legs, actorId, named).map((leg) =>
+          workplaceOf(state, leg),
+        );
       }
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
@@ -427,9 +430,13 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       for (const to of others) {
         const cannotSign = acceptRefusal(state, to, legs);
         if (cannotSign !== undefined)
-          throw new ToolRefusal(refusal('agreement:counterparty-cannot-sign', { personId: to }), {
-            ...cannotSign.data,
-          });
+          throw new ToolRefusal(
+            refusal('agreement:counterparty-cannot-sign', {
+              personId: to,
+              forWork: cannotSign.reason === 'too-young-to-work',
+            }),
+            { ...cannotSign.data },
+          );
       }
       // The same offer to the same people still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
@@ -855,13 +862,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
 }
 
 /**
- * An employ leg names the place its firm does business at (or the firm): the firm there that the
- * proposer runs (refused when they run none there). The job is the one the two agree on.
+ * An employ leg names where the work is, and the offer which firm it is for (absent: the one that
+ * does business there); refused when the employer does not run it. The job is the one the two agree on.
  */
 function employingFirm(
   state: OpenSocietyState,
   legs: readonly AgreementLeg[],
   actorId: string,
+  named: string | undefined,
 ): readonly AgreementLeg[] {
   const employ = legs.find((leg) => leg.kind === 'employ');
   if (employ === undefined || employ.kind !== 'employ') return legs;
@@ -869,7 +877,9 @@ function employingFirm(
   const firm = Object.values(state.world.enterprises).find(
     (e) =>
       e.status !== 'closed' &&
-      (e.enterpriseId === employ.enterpriseId || e.placeId === employ.enterpriseId) &&
+      (named === undefined
+        ? e.enterpriseId === employ.enterpriseId || e.placeId === employ.enterpriseId
+        : e.enterpriseId === named) &&
       e.ownerAgentId === employ.from,
   );
   if (firm === undefined)

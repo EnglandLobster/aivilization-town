@@ -9,6 +9,7 @@
  */
 import type {
   AgreementChange,
+  AgreementEnding,
   AgreementEvent,
   AgreementStatus,
   Case,
@@ -28,6 +29,8 @@ export type AgreementChangedHistoryEntry = {
   readonly counterpartyIds: readonly string[];
   /** Whose doing it was, where it is one person's: they signed, or said no. */
   readonly byId?: string;
+  /** With `ended`: how. */
+  readonly ended?: AgreementEnding;
   readonly text: string;
 };
 
@@ -87,13 +90,16 @@ function historyEntryOfEvent(
         change: event.change,
         status: agreement.status,
         at: finiteAt(
-          agreement.decidedAt ?? (event.change === 'proposed' ? agreement.proposedAt : undefined),
+          agreement.ended?.at ??
+            agreement.decidedAt ??
+            (event.change === 'proposed' ? agreement.proposedAt : undefined),
           fallbackAt,
         ),
         proposerId: agreement.proposerId,
         counterpartyIds: agreement.counterpartyIds,
         ...(event.change === 'signed' ? { byId: agreement.signedIds!.at(-1)! } : {}),
         ...(agreement.declinedBy === undefined ? {} : { byId: agreement.declinedBy }),
+        ...(agreement.ended === undefined ? {} : { ended: agreement.ended }),
         text: agreement.text,
       };
     }

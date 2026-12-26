@@ -88,7 +88,6 @@ export function settleAgreementsNow(input: {
   for (const { id } of due) {
     // What an earlier one of these brought about may have settled this one.
     const o = running.agreements!.obligations[id]!;
-    if (o.status !== 'open') continue;
     if (o.content.kind === 'wages') {
       const step = wagesPayday({
         state: running,
@@ -103,6 +102,7 @@ export function settleAgreementsNow(input: {
       running = applyOpenSocietyEffects(running, step);
       continue;
     }
+    if (o.status !== 'open') continue;
     // The town's judgment debt: an installment from the treasury, never a default.
     if (
       input.manifest.townDefinition !== undefined &&

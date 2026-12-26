@@ -5,11 +5,12 @@
  * moved them, so a new kind of payment is told without a line of its own. Payer and payee read of
  * it (`toldResults.ts`); buying and selling is in the books of who bought and sold.
  */
-import { ledgerPartyOfAccount, purposeOfReason } from './ledger/ledger';
+import { ledgerPartyOfAccount, paymentWords, purposeOfReason } from './ledger/ledger';
 import { accountingTransactions } from './moneyTrace';
 import { PAYMENT_PURPOSE_LABELS, type PaymentPurpose } from '@aivilization/commerce';
 import { enterprisePartyId, type WorldEvent } from '@aivilization/world';
 import { recurringEvent, recurringOf, type Recurring } from './agreements/regularCharges';
+import { WAGES_PAID } from './enterprise/wagesPaid';
 import type { OpenSocietyCommit, OpenSocietyState } from './types';
 
 /** Who paid whom: a resident, `enterprise:<id>`, `public`, or `outside`. */
@@ -57,25 +58,6 @@ function partyOf(accountId: string, sector: string): string {
   return party.kind === 'other' ? 'outside' : 'public';
 }
 
-/** What a transaction says it was, where its purpose alone would not say it. */
-const NAMED: readonly (readonly [RegExp, string])[] = [
-  [/^pension-|retirement-pension/u, '养老金'],
-  [/^public-office-salary$/u, '公职薪水'],
-  [/^piecework-bonus:/u, '计件奖金'],
-  [/^outwork-wage$/u, '外出打工的工钱'],
-  [/^agreement-deposit$/u, '押金'],
-  [/^agreement-case$/u, '判决的赔付'],
-  [/upkeep/u, '住处的维护费'],
-  [/^sector-subsidy$/u, '行业补贴'],
-  [/tax/u, '税'],
-];
-
-function whatOf(reason: string, purpose: PaymentPurpose): string {
-  const [, bill] = /^utility-bill:(.+)$/u.exec(reason) ?? [];
-  if (bill !== undefined) return `${bill}费`;
-  return NAMED.find(([pattern]) => pattern.test(reason))?.[1] ?? PAYMENT_PURPOSE_LABELS[purpose];
-}
-
 function refOf(event: WorldEvent): string | undefined {
   switch (event.type) {
     case 'ResidentAgreementSettled':
@@ -94,8 +76,10 @@ export function paidWithoutTheirHand(
   const byClock = commit.actorId === 'system';
   return (commit.worldEvents ?? []).flatMap((event): readonly PaidTogether[] => {
     const settled = event.type === 'ResidentAgreementSettled' ? event.payload.reason : undefined;
-    // By a resident's own call, only what an agreement or a ruling had them pay or be paid.
-    if (byClock ? NOT_DUE.has(event.type) : !AGREED.has(settled)) return [];
+    // By a resident's own call, only what an agreement or a ruling had them pay or be paid, and
+    // the wages an owner paid for their firm.
+    const told = commit.capability === WAGES_PAID || AGREED.has(settled);
+    if (byClock ? NOT_DUE.has(event.type) : !told) return [];
     const ref = refOf(event);
     const debt = agreements?.obligations[ref ?? ''];
     const recurring =
@@ -116,7 +100,7 @@ export function paidWithoutTheirHand(
       const from = entries.find(({ amount }) => amount < 0);
       if (from === undefined) continue;
       const purpose = purposeOfReason(reason, event.type);
-      const what = whatOf(reason, purpose);
+      const what = paymentWords(reason, event) ?? PAYMENT_PURPOSE_LABELS[purpose];
       const together = byWhat.get(what) ?? { ...of, purpose, what, payments: [] };
       byWhat.set(what, together);
       for (const to of entries)

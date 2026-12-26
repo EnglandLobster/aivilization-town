@@ -371,7 +371,7 @@ describe('jobs', () => {
       firm_id: lightFirm.enterpriseId,
     });
     expect(childJoin.ok).toBe(false);
-    expect((childJoin as AiToolErr).error).toBe('no-legal-capacity');
+    expect((childJoin as AiToolErr).error).toBe('too-young-to-work');
     runtime.finishTurn(childId, { summary: 'child-study' });
 
     // Teen pure free-activity wake enforces calm interval >= 90 minutes.

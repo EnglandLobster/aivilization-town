@@ -127,10 +127,16 @@ const WORDS: Dictionary = {
     message: '找不到这个上班地点。',
     next: '地点 ID 见 query_table(topic="places")。',
   },
-  'agreement:counterparty-cannot-sign': ({ personId }) => ({
-    message: `${personId} 还没到能自己签约的年龄；没有提出。`,
-    next: '找对方家里的大人谈。',
-  }),
+  'agreement:counterparty-cannot-sign': ({ personId, forWork }) =>
+    forWork
+      ? {
+          message: `${personId} 还没到能受雇的年龄，家里大人答应也不行；没有提出。`,
+          next: '要人干活就找大人；对方顺手帮了忙，想谢就用 transfer_pay 给点零花钱或东西。',
+        }
+      : {
+          message: `${personId} 还没到能自己签约的年龄；没有提出。`,
+          next: '找对方家里的大人谈，由大人来签。',
+        },
   'obligation:wages-are-settled-on-payday': {
     message: '工资在发薪日由企业发，不用单独付。',
     next: '店里的钱够发就行，到了发薪日镇上从店里的钱里发；不够就先往店里放钱。',
@@ -316,6 +322,11 @@ const WORDS: Dictionary = {
     { message: '就在刚才情况变了，没有执行。', next: '看一眼最新情况再试一次。' },
   ),
   'utility:connection-not-yours': { message: '没有这条归你开通的水电线路。' },
+  'too-young-to-work': {
+    message: '你还没到能受雇的年龄，不能上班，也不能接活收工钱；家里大人答应也不行。',
+    next: '再去应聘也一样。可以上学、在家做饭、给人搭把手；别人当面给你零花钱或东西可以收。',
+  },
+  'too-young-to-vote': { message: '你还没到能投票的年龄，别人也不能替你投。' },
   'no-legal-capacity': {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
@@ -634,6 +645,10 @@ const WORDS: Dictionary = {
     message: '这家现在不招人。',
     next: '还在招人的见 query_table(topic="jobs", scope="open")。',
   }),
+  'enterprise-let-them-go': {
+    message: '这家辞退过你，光凭招工牌进不去，要老板点头。',
+    next: '用 job_employment(action="apply", firm_id="<店ID>", text="<想说的话>") 向老板提，老板答应就回去上班。',
+  },
   'enterprise has not published a job posting': {
     message: '这家没有在招人。',
     next: '还在招人的见 query_table(topic="jobs", scope="open")。',

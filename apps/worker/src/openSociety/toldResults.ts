@@ -1,5 +1,6 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import type { Obligation } from '@aivilization/agreements';
+import { netOpenJobSlots } from '@aivilization/enterprise';
 import { PAYMENT_PURPOSE_LABELS, type InterTownOrder } from '@aivilization/commerce';
 import { officeTitle } from './publicOfficesView';
 import type { PublicOfficeElection } from '@aivilization/governance';
@@ -20,7 +21,9 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
+import { jobsOverIn, type JobOver } from './agreements/jobsOver';
 import { recurringText } from './agreements/regularCharges';
+import { wagesOwedCents } from './enterprise/firmDues';
 import { termOf } from './agreements/termsOver';
 import { remediesText } from './lifeSpine';
 import { landlordAccountOf } from './housing/residencePermit';
@@ -158,18 +161,34 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly ruling: string;
       readonly words: string;
     }
-  /** A job or a lease of theirs has run out. */
+  /** A lease of theirs has run out. */
   | {
       readonly kind: 'term-over';
       readonly ref: string;
-      readonly job?: { readonly enterpriseId: string; readonly workerId: string };
-      readonly lease?: {
-        readonly tenantId: string;
-        readonly placeId?: string;
-        /** Nobody signed again: the tenant is no longer registered there. */
-        readonly movedOut: boolean;
-      };
+      readonly tenantId: string;
+      readonly placeId?: string;
+      /** Nobody signed again: the tenant is no longer registered there. */
+      readonly movedOut: boolean;
     }
+  /** Somebody answered the posting of a firm of theirs and works there now. */
+  | {
+      readonly kind: 'job-taken';
+      readonly enterpriseId: string;
+      readonly workerId: string;
+      readonly job: string;
+      readonly dailyCents: number;
+      /** How many more the posting still looks for. */
+      readonly stillOpen: number;
+    }
+  /** A job is over, for whoever had it and whoever they had it from. */
+  | (JobOver & {
+      readonly kind: 'job-over';
+      readonly firmName: string;
+      /** Their contract, if they had one. */
+      readonly ref?: string;
+      /** What the firm still owed them for work done. */
+      readonly owedCents: number;
+    })
   /** A lease of theirs goes on with somebody else as its landlord: the house changed hands. */
   | {
       readonly kind: 'landlord-changed';
@@ -416,6 +435,26 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             amount,
           ),
         }));
+      case 'EnterpriseMemberJoined': {
+        // By a contract, its owner signed for them and reads of the signature.
+        if (commit.agreementEvents !== undefined) return [];
+        const { enterpriseId, agentId, occupationName, wageOffer = 0 } = event.payload;
+        const firm = state.world.enterprises[enterpriseId];
+        return [
+          {
+            residentId: firm?.ownerAgentId,
+            result: {
+              ...of,
+              kind: 'job-taken',
+              enterpriseId,
+              workerId: agentId,
+              job: occupationName,
+              dailyCents: wageOffer,
+              stillOpen: firm === undefined ? 0 : netOpenJobSlots(firm),
+            },
+          },
+        ];
+      }
       case 'EnterpriseClosed':
         return (event.payload.capitalDistributions ?? []).map(
           ({ agentId, balance, inventory }) => ({
@@ -621,30 +660,51 @@ const debtsPassed = (state: OpenSocietyState, commit: OpenSocietyCommit): readon
   });
 };
 
-/** Each job and lease that ran out, for both its sides. */
+/** Each job that ended, for whoever had it and whoever they had it from. */
+const jobsOver = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
+  jobsOverIn(state, commit.worldEvents ?? []).flatMap((over): readonly Told[] => {
+    const { enterpriseId, workerId } = over;
+    const firm = state.world.enterprises[enterpriseId];
+    if (firm === undefined || firm.employeeAgentIds.some((id) => String(id) === workerId))
+      return [];
+    const ref = (commit.agreementEvents ?? []).flatMap((event) =>
+      event.type === 'AgreementChanged' &&
+      event.change === 'ended' &&
+      event.agreement.legs.some(
+        (leg) => leg.kind === 'employ' && leg.enterpriseId === enterpriseId && leg.to === workerId,
+      )
+        ? [event.agreement.id]
+        : [],
+    )[0];
+    const result: ToldResult = {
+      ...over,
+      kind: 'job-over',
+      id: `${commit.requestId}:job-over:${enterpriseId}:${workerId}`,
+      at: state.world.clock.now,
+      firmName: firm.name,
+      ...(ref === undefined ? {} : { ref }),
+      owedCents: wagesOwedCents(state, enterpriseId, workerId),
+    };
+    return [workerId, String(firm.ownerAgentId)].map((residentId) => ({ residentId, result }));
+  });
+
+/** Each lease that ran out, for both its sides. */
 const termsOver = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
   (commit.agreementEvents ?? []).flatMap((event): readonly Told[] => {
-    if (event.type !== 'AgreementChanged' || event.by !== 'term') return [];
+    if (event.type !== 'AgreementChanged' || event.agreement.ended?.why !== 'term') return [];
     const { agreement } = event;
     const term = termOf(state, agreement);
-    if (term === undefined) return [];
+    if (term?.kind !== 'lease') return [];
     const result: ToldResult = {
       kind: 'term-over',
       id: `${commit.requestId}:term-over:${agreement.id}`,
       at: state.world.clock.now,
       ref: agreement.id,
-      ...(term.kind === 'job'
-        ? { job: { enterpriseId: term.enterpriseId, workerId: term.workerId } }
-        : {
-            lease: {
-              tenantId: term.tenantId,
-              ...(term.placeId === undefined ? {} : { placeId: term.placeId }),
-              movedOut: (commit.worldEvents ?? []).some(
-                (one) =>
-                  one.type === 'ResidentHousingVacated' && one.payload.actorId === term.tenantId,
-              ),
-            },
-          }),
+      tenantId: term.tenantId,
+      ...(term.placeId === undefined ? {} : { placeId: term.placeId }),
+      movedOut: (commit.worldEvents ?? []).some(
+        (one) => one.type === 'ResidentHousingVacated' && one.payload.actorId === term.tenantId,
+      ),
     };
     return [agreement.proposerId, ...agreement.counterpartyIds].map((partyId) => ({
       residentId: personOfParty(state.world, partyId),
@@ -780,6 +840,7 @@ export function recordResultsToTell(
     ...landlordsChanged(state, commit),
     ...rulingsOf(state, commit),
     ...termsOver(state, commit),
+    ...jobsOver(state, commit),
     ...debtsPassed(state, commit),
     ...resultsOf(state, commit),
   ]) {
@@ -945,14 +1006,7 @@ export function resultText(
       return `${when} ${side}的案子 ${caseId} 判了：${ruling}。法官说「${clip(words, 80)}」`;
     }
     case 'term-over': {
-      const { ref, job, lease } = result;
-      if (job !== undefined) {
-        const firm = state.world.enterprises[job.enterpriseId]?.name ?? job.enterpriseId;
-        return job.workerId === actorId
-          ? `${when} 你在「${firm}」的合同 ${ref} 到期，结束了：工钱结到这天，你不再是店里的人；要接着干，和老板再签一份`
-          : `${when} ${who(job.workerId)}在「${firm}」的合同 ${ref} 到期，结束了，不再是店里的人；要接着用：job_employment(action="hire", firm_id="${job.enterpriseId}", employee_id="${job.workerId}")`;
-      }
-      const { tenantId, placeId, movedOut } = lease!;
+      const { ref, tenantId, placeId, movedOut } = result;
       const place =
         placeId === undefined
           ? '那个地方'
@@ -965,6 +1019,10 @@ export function resultText(
           : ''
       }`;
     }
+    case 'job-taken':
+      return `${when} ${who(result.workerId)}看了招工牌，来「${state.world.enterprises[result.enterpriseId]?.name ?? result.enterpriseId}」上班了：做${result.job}，一天 ${yuanForDisplay(result.dailyCents)} 元；牌子上还招 ${result.stillOpen} 人`;
+    case 'job-over':
+      return `${when} ${jobOverText(result, actorId, who)}`;
     case 'landlord-changed': {
       const to = who(result.toId);
       return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
@@ -988,8 +1046,37 @@ export function resultText(
   }
 }
 
+/** How a job ended and what that leaves, as either side reads it. */
+export function jobOverText(
+  over: Omit<Extract<ToldResult, { kind: 'job-over' }>, 'id' | 'at' | 'kind'>,
+  actorId: string,
+  who: (partyId: string) => string,
+): string {
+  const { workerId, enterpriseId, firmName, why, words, ref, owedCents } = over;
+  const mine = workerId === actorId;
+  const worker = who(workerId);
+  const said = words === undefined ? '' : `，说「${clip(words, 120)}」`;
+  const how: Readonly<Record<string, string>> = {
+    term: `${worker}在「${firmName}」的合同到期，结束了`,
+    'laid-off': mine ? `「${firmName}」把你辞退了${said}` : `${worker}被「${firmName}」辞退了`,
+    resigned: `${worker}从「${firmName}」辞工了${said}`,
+    retired: `${worker}退休了，不再在「${firmName}」上班`,
+    'firm-closed': `「${firmName}」关门了，${worker}在那里的活也结束了`,
+    'party-gone': `${worker}不在镇上了，「${firmName}」少了这个人`,
+  };
+  const owed =
+    owedCents > 0
+      ? `还欠工钱 ${yuanForDisplay(owedCents)} 元，店里有钱会自动补上${mine ? '，也可以领 job_employment(action="claim_wage")' : ''}`
+      : '工钱已经付清';
+  const next =
+    mine || why === 'firm-closed' || why === 'party-gone' || why === 'retired'
+      ? ''
+      : `；要再用：job_employment(action="hire", firm_id="${enterpriseId}", employee_id="${workerId}")`;
+  return `${how[why] ?? `${worker}不再在「${firmName}」上班`}。${mine ? '' : '已不在店里的名册上，'}${ref === undefined ? '' : `合同 ${ref} 和`}去那里上班的习惯一起停了；${owed}${next}`;
+}
+
 /** The agreement a firm hired somebody under, while it stands. */
-const hireOf = (state: OpenSocietyState, firmId: string | undefined, workerId: string) =>
+export const contractOf = (state: OpenSocietyState, firmId: string | undefined, workerId: string) =>
   Object.values(state.agreements?.agreements ?? {}).find(
     ({ status, legs }) =>
       status === 'accepted' &&
@@ -1058,7 +1145,7 @@ function paidText(
       : `${what}${ref === undefined ? '' : `（${ref}）`}`;
   const paid = result.payments.map(({ from, to, cents }) => {
     const firmId = parseEnterprisePartyId(from);
-    const hire = purpose === 'wages' ? hireOf(state, firmId, to) : undefined;
+    const hire = purpose === 'wages' ? contractOf(state, firmId, to) : undefined;
     const shift =
       what === PAYMENT_PURPOSE_LABELS.wages
         ? shiftPay(state, from, to, result.since, result.at)

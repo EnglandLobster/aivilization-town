@@ -301,7 +301,7 @@ export function settleLegs(input: {
             agreementEvents: endedEarly(running.agreements!, {
               agreementId: id,
               at: running.world.clock.now,
-              by: 'agreed',
+              by: 'renewed',
               graceMs: 0,
             }),
           });
@@ -522,7 +522,7 @@ function employEvents(
   run(
     leg.to,
     'AgentJoinEnterprise',
-    { enterpriseId: firm.enterpriseId, ...(works ? { newTerms: true } : {}) },
+    { enterpriseId: firm.enterpriseId, agreed: true, ...(works ? { newTerms: true } : {}) },
     'join',
   );
   if (prior !== undefined)

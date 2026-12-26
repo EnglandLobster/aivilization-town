@@ -7,6 +7,7 @@ import {
   netOpenJobSlots,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
+import { refusal } from '@aivilization/sim-core';
 import {
   enterpriseWorkRoom,
   hasActiveFormalEmployment,
@@ -16,16 +17,21 @@ import {
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { wagesOwedCents } from '../../enterprise/firmDues';
+import { contractOf, jobOverText } from '../../toldResults';
 import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
 import {
   aiErr,
   type AiToolErr,
   type AiToolResult,
   centsToYuan,
+  explained,
   placeNameOf,
+  residentNameOf,
   resolveEnterprise,
   resolveResident,
 } from '../selfHeal';
+import { dayMsOf } from '../views/shared';
 import { offerAndTell, proposeTemplate } from './agreements';
 import { actingFirm, type Firm, heldBy, notYours, ownerOnly, runBy } from './enterprise';
 import {
@@ -116,15 +122,43 @@ export function execJobEmployment(
       });
       if (!person.ok) return person.err;
       if (action === 'hire') return hire(input, call, firm, person);
+      const said = jobOver(input, firm, person.id, 'laid-off');
+      const open = netOpenJobSlots(firm);
       return wrapResult(
         call('world.layoff_employee', {
           enterpriseId: firm.enterpriseId,
           employeeAgentId: person.id,
+          ...wordsOf(input),
         }),
-        `辞退 ${person.name}`,
+        `${said}${open > 0 ? `。招工牌还在招 ${open} 人，不想招了：job_employment(action="post_job", firm_id="${firm.enterpriseId}", open_slots=0)` : ''}`,
       );
     }
   }
+}
+
+const wordsOf = ({ args }: ToolInput<'job_employment'>): { readonly words?: string } =>
+  args.text === undefined ? {} : { words: args.text };
+
+/** What the end of a job leaves, as whoever ends it now reads it. */
+function jobOver(
+  { state, actorId, manifest }: ToolInput<'job_employment'>,
+  { enterpriseId, name }: Firm,
+  workerId: string,
+  why: 'laid-off' | 'resigned',
+): string {
+  const ref = contractOf(state, enterpriseId, workerId);
+  return jobOverText(
+    {
+      enterpriseId,
+      workerId,
+      why,
+      firmName: name,
+      owedCents: wagesOwedCents(state, enterpriseId, workerId),
+      ...(ref === undefined ? {} : { ref }),
+    },
+    actorId,
+    (id) => (id === actorId ? '你' : `${residentNameOf(state, id, manifest)}（${id}）`),
+  );
 }
 
 /** A contract of employment offered by either side; what nobody said is the town's own terms. */
@@ -155,6 +189,7 @@ function offerJob(
     proposeTemplate(input, call, other, {
       template: 'employ',
       side,
+      [side === 'pay' ? 'asEnterprise' : 'theirEnterprise']: firm.enterpriseId,
       text,
       values: { ...hoursAgreed(input, firm), occupation, wage, ...rest(args) },
       ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
@@ -308,9 +343,10 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
         ? `直接上工：${shiftAt(input, firm)}。`
         : '它不生产东西，你不用上工；货架、定价和到店服务用 set_shop_policy 管。',
     );
-  // Terms of one's own, or a firm that advertises nothing: its owner is asked.
+  // Terms of one's own, a firm that advertises nothing or that let them go: its owner is asked.
   const owner = resolveResident(input.state, firm.ownerAgentId, { manifest: input.manifest });
-  if (owner.ok && (netOpenJobSlots(firm) <= 0 || ownTerms(input)))
+  const letGo = firm.letGoAgentIds?.some((id) => id === input.actorId) === true;
+  if (owner.ok && (letGo || netOpenJobSlots(firm) <= 0 || ownTerms(input)))
     return offerJob(input, call, firm, owner, 'provide');
   const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
   return wrapResult(result, `加入「${firm.name}」`);
@@ -326,11 +362,7 @@ const ownTerms = ({ args }: ToolInput<'job_employment'>): boolean =>
 function minorRefusal(input: ToolContext, firm: Firm): AiToolErr | undefined {
   const capacity = legalCapacityOf(input.state, input.actorId);
   if (capacity === 'none' || capacity === 'everyday')
-    return aiErr(
-      'no-legal-capacity',
-      '你还没到法定务工年龄，不能正式上班。',
-      '可以去上学；学校见 query_table(topic="places")。',
-    );
+    return explained(refusal('too-young-to-work'), dayMsOf(input.policies));
   const terms = input.state.childhood?.work;
   const age = ageDaysOf(input.state, input.actorId);
   if (
@@ -357,17 +389,18 @@ function leaveJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiT
   if (input.args.firm_id !== undefined) {
     const match = resolveEnterprise(input.state, input.args.firm_id);
     if (!match.ok) return match.err;
+    const firm = world.enterprises[match.id]!;
     return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: match.id }),
-      `离开「${match.name}」`,
+      call('world.leave_enterprise', { enterpriseId: match.id, ...wordsOf(input) }),
+      jobOver(input, firm, input.actorId, 'resigned'),
     );
   }
   const firms = Object.values(world.enterprises).filter((firm) => firm.status === 'active');
   const employer = firms.find((firm) => firm.employeeAgentIds.some((id) => id === input.actorId));
   if (employer !== undefined)
     return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: employer.enterpriseId }),
-      `从「${employer.name}」离职`,
+      call('world.leave_enterprise', { enterpriseId: employer.enterpriseId, ...wordsOf(input) }),
+      jobOver(input, employer, input.actorId, 'resigned'),
     );
   // A founder may still carry the title of a firm that never employed them: hand that back.
   const job = world.agents[input.actorId]?.job;

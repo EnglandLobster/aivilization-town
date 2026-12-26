@@ -18,6 +18,7 @@ declare module '@aivilization/sim-core' {
     'enterprise is closed': null;
     'enterprise is not active': null;
     'enterprise job posting has no open slots': null;
+    'enterprise-let-them-go': null;
     'enterprise-earned-obligations-require-settlement': null;
     'no-payable-earned-wage': null;
     /** The workplace holds this many people at work. */

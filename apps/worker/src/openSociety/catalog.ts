@@ -233,7 +233,8 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'leave_enterprise',
     'AgentLeaveEnterprise',
     'Leave an enterprise you currently work for.',
-    enterprise,
+    { ...enterprise, words: text('What you say with it', 400) },
+    ['enterpriseId'],
   ),
   world(
     'leave_public_job',
@@ -303,7 +304,12 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
     'layoff_employee',
     'AgentLayoffEnterpriseEmployee',
     'Current employer ends one employment. Actual work and personal earned wages remain; future associated labor stops.',
-    { ...enterprise, employeeAgentId: text('Exact current employee ID', 96) },
+    {
+      ...enterprise,
+      employeeAgentId: text('Exact current employee ID', 96),
+      words: text('What you say with it', 400),
+    },
+    ['enterpriseId', 'employeeAgentId'],
   ),
   world(
     'post_job',

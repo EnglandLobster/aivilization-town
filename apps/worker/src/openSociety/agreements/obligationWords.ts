@@ -4,6 +4,7 @@
  */
 import type { Obligation } from '@aivilization/agreements';
 import { parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
+import { wagesOwedCents } from '../enterprise/firmDues';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
@@ -69,6 +70,8 @@ export function dueText(
   canPay = false,
   /** Whether it is one of several, and which. */
   recurring?: Recurring,
+  /** Of wages: what of them is owed now, where that is known. */
+  owedCents?: number,
 ): string {
   const due = timeText(o.dueAt, day);
   const debtor = name(o.debtorId);
@@ -84,10 +87,21 @@ export function dueText(
     return `${over ? `${due} 已到期，等你确认` : `${due} 到期；做完了你随时可以确认`}：做到了就 respond_agreement(ref_id="${o.id}", answer="confirm")${price === undefined ? '' : `，${price}当场付给${debtor}`}；没做到就跟${debtor}说清楚${price === undefined ? '' : '，镇上不会自动付这笔钱，对方不服可以请法官定'}`;
   }
   const what = obligationWhat(o, name);
-  if (o.content.kind === 'wages')
-    return owes
-      ? `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠${creditor}的工钱结清；店里钱不够就在宽限期里再试，过了宽限期记欠薪违约（对方可以讨薪、起诉）`
-      : `${due} 是发薪日：镇上从${name(o.content.enterpriseId)}的现金里把欠你的工钱结清；结不清过了宽限期记欠薪违约，你可以领欠薪 job_employment(action="claim_wage")，或起诉 court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
+  if (o.content.kind === 'wages') {
+    const { enterpriseId, everyMs, until } = o.content;
+    const often = o.dueAt >= until ? '最后一次' : `每 ${everyMs / day} 天一次`;
+    const now =
+      owedCents === undefined
+        ? ''
+        : owedCents === 0
+          ? '；到现在的都付清了，不欠'
+          : `；眼下还欠${owes ? creditor : '你'} ${yuanText(owedCents)}`;
+    const press =
+      owes || !(owedCents! > 0)
+        ? ''
+        : `，可以领欠薪 job_employment(action="claim_wage")，或起诉 court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
+    return `工钱是干完活就从${name(enterpriseId)}的现金里付；发薪日 ${due}（${often}）只补还没付的，过了宽限期补不上记欠薪违约${now}${press}`;
+  }
   const accounts = parseEnterprisePartyId(o.debtorId) ?? parseEnterprisePartyId(o.creditorId);
   if (o.content.kind === 'goods') {
     const where = accounts === undefined ? '你们在同一处时' : '';
@@ -116,7 +130,15 @@ export const obligationText = (
     state.world.clock.now,
     false,
     recurringOf(state.agreements, o),
+    owedOn(state, o),
   );
+
+/** What a payday has to settle, as things stand; undefined: it is no payday. */
+export const owedOn = (
+  state: OpenSocietyState,
+  { content, creditorId }: Obligation,
+): number | undefined =>
+  content.kind === 'wages' ? wagesOwedCents(state, content.enterpriseId, creditorId) : undefined;
 
 /**
  * What an agreement in force stands at: what was done under it last and what the town moved for it,
@@ -130,13 +152,15 @@ export function agreementStandsAt(
   day: number,
 ): string {
   const name = namesOf(state, manifest, viewer);
-  const own = obligations.filter(({ content }) => content.kind !== 'wages');
-  const last = own
-    .filter(({ status, closedAt }) => status === 'fulfilled' && closedAt !== undefined)
+  const last = obligations
+    .filter(
+      ({ status, closedAt, content }) =>
+        status === 'fulfilled' && closedAt !== undefined && content.kind !== 'wages',
+    )
     .reduce<
       Obligation | undefined
     >((a, b) => (a === undefined || b.closedAt! >= a.closedAt! ? b : a), undefined);
-  const next = own
+  const next = obligations
     .filter(({ status }) => status === 'open')
     .reduce<
       Obligation | undefined
@@ -159,6 +183,8 @@ export function agreementStandsAt(
     );
   }
   if (next !== undefined)
-    parts.push(`下一次 [${next.id}]：${obligationText(state, manifest, next, viewer, day)}`);
+    parts.push(
+      `${next.content.kind === 'wages' ? '' : '下一次 '}[${next.id}]：${obligationText(state, manifest, next, viewer, day)}`,
+    );
   return parts.length === 0 ? '' : `（${parts.join('；')}）`;
 }

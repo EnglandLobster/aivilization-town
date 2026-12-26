@@ -2,6 +2,7 @@
  * The `agreements` table.
  */
 import { agreementParties, isBetweenSeveral } from '@aivilization/agreements';
+import { agreementStatusText } from '../../agreements/agreementStatus';
 import { partyIdsFor } from '../../agreements/agreementPolicy';
 import { attended, termsText, waitingForText } from '../../agreements/agreementViews';
 import { computeActorCreditFacts } from '../../justiceCredit';
@@ -44,7 +45,7 @@ export function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
           : computeActorCreditFacts(state, counterpartyId);
       return {
         id: a.id,
-        status: a.status === 'ended' ? '已经结束' : a.status,
+        status: a.status === 'ended' ? agreementStatusText(a) : a.status,
         from: a.proposerId,
         fromName: residentNameOf(state, a.proposerId, input.manifest),
         to: a.counterpartyIds.join('、'),

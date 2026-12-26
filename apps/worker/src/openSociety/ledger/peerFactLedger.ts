@@ -21,6 +21,8 @@ import {
 } from '@aivilization/agreements';
 import type { Order } from '@aivilization/commerce';
 import type { ContactEntry } from '@aivilization/information';
+import { agreementStatusText } from '../agreements/agreementStatus';
+import { isQuietPayday } from '../enterprise/firmDues';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
@@ -424,16 +426,6 @@ export function isCreditObligation(
   return false;
 }
 
-const AGREEMENT_STATUS_LABELS: Readonly<Record<Agreement['status'], string>> = {
-  open: '待答复',
-  accepted: '已达成',
-  declined: '已拒绝',
-  countered: '已被新的一份代替',
-  withdrawn: '已撤回',
-  ended: '已终止',
-  expired: '已过期',
-};
-
 const OBLIGATION_STATUS_LABELS: Readonly<Record<Obligation['status'], string>> = {
   open: '未结',
   fulfilled: '已履行',
@@ -503,7 +495,7 @@ function addAgreementChannel(
       agreement.status === 'countered'
         ? agreement.decidedAt
         : undefined;
-    const statusLabel = AGREEMENT_STATUS_LABELS[agreement.status];
+    const statusLabel = agreementStatusText(agreement);
     for (const party of parties) {
       const peerId = residentPeerOf(state, manifest, viewerId, party);
       if (peerId === undefined) continue;
@@ -534,6 +526,7 @@ function addAgreementChannel(
   }
 
   for (const obligation of Object.values(s.obligations)) {
+    if (isQuietPayday(state, obligation)) continue;
     const viewerCreditor = partyIsViewer(state, viewerId, obligation.creditorId);
     const viewerDebtor = partyIsViewer(state, viewerId, obligation.debtorId);
     if (!viewerCreditor && !viewerDebtor) continue;

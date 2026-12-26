@@ -779,7 +779,8 @@ describe('authorized facts: complete history before presentation truncation', ()
     );
     expect(wageFacts.some((fact) => fact.summary.includes('168 元'))).toBe(true);
     expect(wageFacts.some((fact) => fact.summary.includes('120 元'))).toBe(true);
-    expect(wageFacts.some((fact) => fact.summary.includes('180 元'))).toBe(true);
+    // What they earned at the opening, somewhere they do not work any more, is no wage of theirs.
+    expect(wageFacts.some((fact) => fact.summary.includes('180 元'))).toBe(false);
     const necessary = queryNecessaryFacts({
       state,
       manifest,
@@ -792,7 +793,7 @@ describe('authorized facts: complete history before presentation truncation', ()
       .map((item) => item.line);
     expect(wageLines.some((line) => line.includes('168 元'))).toBe(true);
     expect(wageLines.some((line) => line.includes('120 元'))).toBe(true);
-    expect(wageLines.some((line) => line.includes('180 元'))).toBe(true);
+    expect(wageLines.some((line) => line.includes('180 元'))).toBe(false);
     for (const item of necessary.items.filter((entry) => entry.category === 'wage-term')) {
       expect(item.details.lookup).toBe('authorized-fact-detail');
       expect(

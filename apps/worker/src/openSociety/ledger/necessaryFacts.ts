@@ -192,8 +192,16 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
   const categories = new Set(DECISION_CATEGORIES[decisionType]);
   const facts = projection.facts;
   const factByRef = new Map(facts.map((fact) => [fact.originalRef, fact]));
+  /** The first fact of each record of a channel. */
+  const byRecord = new Map<string, Map<string, AuthorizedFact>>();
+  for (const fact of facts) {
+    const { channel, recordId } = fact.source;
+    const records = byRecord.get(channel) ?? new Map<string, AuthorizedFact>();
+    if (!records.has(recordId)) records.set(recordId, fact);
+    byRecord.set(channel, records);
+  }
   const factByRecord = (channel: string, recordId: string): AuthorizedFact | undefined =>
-    facts.find((fact) => fact.source.channel === channel && fact.source.recordId === recordId);
+    byRecord.get(channel)?.get(recordId);
   const factOf = (channel: string, recordId: string, ref = `${channel}:${recordId}`) =>
     factByRef.get(ref) ?? factByRecord(channel, recordId);
 

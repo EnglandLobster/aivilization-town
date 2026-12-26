@@ -587,7 +587,10 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         );
       expect(dailyGrants).toBeGreaterThan(0);
 
-      expect(t.runtime.state.world.treasury).toBe(0);
+      // All it had is gone; what is there now the level above has lent for the days to come.
+      const { owedCents } = superiorAdvanceOf(t.runtime.state.world);
+      expect(owedCents).toBeGreaterThan(0);
+      expect(t.runtime.state.world.treasury).toBe(owedCents);
       const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
       expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants + buses);
       expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);

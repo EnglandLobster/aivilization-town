@@ -9,6 +9,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asLocationId } from '@aivilization/sim-core';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   auditTown,
@@ -30,6 +31,7 @@ import {
   propertyRegistryOf,
   sharesOf,
   siteOnParcel,
+  travelSecondsFrom,
   serviceStateOf,
   vacantShopfronts,
 } from '@aivilization/world';
@@ -2336,11 +2338,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       await ctx.goToAndArrive(boss, 'county-gate');
       // Somebody who has set out is not here any more: they are met where they are going.
-      const inn = 'county-restaurant';
+      const inn = [...travelSecondsFrom(world().locations, asLocationId('county-gate'))]
+        .filter(
+          ([place, seconds]) => seconds > 180 && world().locations[place]!.kind !== 'residence',
+        )
+        .sort(([, x], [, y]) => x - y)[0]![0];
       await ctx.mustOk(id, 'go_to', { destination: inn });
-      // By the next bus, where that is quicker than walking.
-      for (let i = 0; i < 40 && world().transitByAgent?.[id] === undefined; i += 1)
-        ctx.advance(60_000);
+      ctx.advance(60_000);
       need(world().transitByAgent?.[id] !== undefined, 'they did not set out');
       const row = (await ctx.mustOk(boss, 'query_table', { topic: 'people', filter: displayName }))
         .content;

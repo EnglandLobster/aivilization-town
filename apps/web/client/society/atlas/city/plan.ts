@@ -1,15 +1,22 @@
-import type { AtlasGround, AtlasMap } from '@aivilization/observability';
-import { building, buildingOfPlace, styled, type Building, type Style } from './buildings';
+import type { AtlasGround, AtlasHouse, AtlasMap } from '@aivilization/observability';
+import {
+  building,
+  buildingOfPlace,
+  houseBuilding,
+  styled,
+  type Building,
+  type Style,
+} from './buildings';
 import { hasGround, shrunk, SMALLER, type RecordedMap } from './record';
 import { Ground, Line, mix, seed, stream, within, type Box, type P } from './shape';
 
 /**
  * The town as it is drawn: one plan that streets, lots, traffic and people all read.
  *
- * Streets, water, lots and the square are the record's own, metre for metre: what a resident walks
- * is what is seen. The plan says what they look like, and puts background buildings (`decor`) on the
- * free frontage of the old town, which are scenery and stand for nobody. Beyond it the land lies
- * open until somebody builds there.
+ * Streets, water, lots, the square and the houses of ordinary people are the record's own, metre for
+ * metre: what a resident walks is what is seen, and what stands there on a day stood there. The plan
+ * says what they look like. Houses come and go while the plan stays (`settle`); it is drawn anew
+ * when a road is opened.
  */
 export type StreetKind =
   | 'canal'
@@ -85,7 +92,7 @@ export type Junction = P & {
   readonly arms: { readonly street: Street; readonly end: 0 | 1; readonly angle: number }[];
 };
 export type Lot = Box & {
-  /** `place:ID`, `parcel:ID`, or `decor:N`. */
+  /** `place:ID`, `parcel:ID`, `house:ID` for ordinary people's, `decor:NAME` for the few put there for the picture. */
   readonly id: string;
   readonly building: Building;
   readonly variant: number;
@@ -99,11 +106,11 @@ export type Land = { readonly kind: string; readonly name: string; readonly box:
 export type TownPlan = {
   readonly streets: readonly Street[];
   readonly junctions: ReadonlyMap<string, Junction>;
-  readonly lots: readonly Lot[];
+  /** What stands there now: everybody's lots, then the houses of ordinary people. */
+  lots: readonly Lot[];
   readonly places: ReadonlyMap<string, Lot>;
   readonly parcels: ReadonlyMap<string, Lot>;
   readonly square: Box;
-  readonly park: Box | undefined;
   readonly lands: readonly Land[];
   readonly river: { readonly line: Line; readonly width: number } | undefined;
   /** The railway behind the station, and how far along it trains stop. Scenery. */
@@ -116,8 +123,10 @@ export type TownPlan = {
   readonly at: (x: number, y: number) => P;
   readonly character: Character;
   readonly level: Level;
-  /** What was built up when the town opened, a circle about its middle. */
-  readonly oldTown: P & { readonly r: number };
+  /** Whether anybody lives about a point of the streets. */
+  readonly lived: (p: P) => boolean;
+  /** Takes in the houses of ordinary people as they stand now; true when any came or went. */
+  readonly settle: (houses: readonly AtlasHouse[]) => boolean;
   /** Metres from the outermost streets of the town, 0 between them. */
   readonly outside: (p: P) => number;
 };
@@ -155,42 +164,20 @@ export class Level {
     );
   }
 }
-/** What a town is built like: what stands along its streets, and the country around. Where its
- * streets and its water run is the record's to say. */
+/** What a town is built like, and the country around. Where its streets and its water run and what
+ * stands along them is the record's to say. */
 export type Character = {
   readonly style: Style;
   /** Metres from one small bridge over a canal to the next, 0 for none. */
   readonly bridges: number;
-  /** Rows of houses behind those along the street. */
-  readonly deep: number;
-  /** Houses huddle in groups, each turned a little its own way, with trees and snow between. */
-  readonly clustered?: boolean;
-  /** What lines the water through the town, wall to wall, if not the same as elsewhere. */
-  readonly stream?: readonly string[];
   /** Whether its ground rises from street to street, by the record. */
   readonly climb: boolean;
-  /** Built banks on both sides of the river, lined with these. */
-  readonly quays: readonly string[] | undefined;
-  /** How far from the square the town is built high, in metres, and how high. */
+  /** Built banks on both sides of the river. */
+  readonly quays: boolean;
+  /** How far from the square it is lively, in metres. */
   readonly radius: number;
-  readonly tall: number;
-  /** Metres kept free around a house standing by itself, at least and at most. */
-  readonly apart: readonly [number, number];
-  /** The share of detached houses on the outer streets. */
-  readonly detached: number;
-  /** Named as often as they are to be met. */
-  readonly rows: readonly string[];
-  readonly corners: readonly string[];
-  readonly blocks: readonly string[];
-  readonly houses: readonly string[];
-  readonly farms: readonly string[];
-  /** In the yards behind the fronts, the large ones first. */
-  readonly yards: { readonly large: readonly string[]; readonly small: readonly string[] };
-  /** What looks onto the square beside its town hall, bank and market. */
-  readonly onSquare: readonly (readonly [id: string, side: 'west' | 'east', shift: number])[];
-  readonly park: boolean;
-  readonly station: string | undefined;
-  readonly landmarks: readonly string[];
+  /** The station by its railway. */
+  readonly station: string;
   /** What stands by the pits and the woods. */
   readonly works?: readonly (readonly [id: string, land: string])[];
   readonly hills: number;
@@ -200,65 +187,9 @@ const characters: Record<string, Omit<Character, 'climb'>> = {
   chengguan: {
     style: 'eu',
     bridges: 0,
-    deep: 0,
-    quays: undefined,
+    quays: false,
     radius: 270,
-    tall: 1.15,
-    apart: [2, 6],
-    detached: 0.12,
-    rows: [
-      'tenement-b',
-      'tenement-b',
-      'row-h',
-      'row-h',
-      'row-g',
-      'row-e',
-      'row-c',
-      'row-f',
-      'row-b',
-      'cafe',
-    ],
-    corners: ['corner-a', 'corner-b', 'apartment-c', 'office-c'],
-    blocks: [
-      'grand-block',
-      'grand-block',
-      'block-a',
-      'apartment-a',
-      'office-a',
-      'office-b',
-      'apartment-d',
-      'apartment-b',
-    ],
-    houses: ['villa', 'home-4', 'home-3'],
-    farms: ['farmhouse', 'cottage', 'cottage', 'barn', 'greenhouse', 'villa'],
-    yards: {
-      large: ['playground', 'yard-garden', 'yard-garden', 'yard-workshop', 'garage-row'],
-      small: ['yard-house', 'yard-house', 'yard-garden'],
-    },
-    onSquare: [['church', 'west', -8]],
-    park: true,
     station: 'railway-station',
-    landmarks: [
-      'opera-arcade',
-      'hotel-grand',
-      'department-store',
-      'clock-gate',
-      'theatre',
-      'cinema',
-      'monument',
-      'flower-kiosk',
-      'flower-kiosk',
-      'library',
-      'arcade',
-      'police',
-      'fire-station',
-      'parking',
-      'chapel',
-      'hospital-big',
-      'school-hall',
-      'depot',
-      'kiosk-cafe',
-    ],
     hills: 0.35,
     forest: 0.4,
   },
@@ -266,39 +197,9 @@ const characters: Record<string, Omit<Character, 'climb'>> = {
   hewan: {
     style: 'cn',
     bridges: 34,
-    deep: 2,
-    quays: ['cn-row-b', 'cn-row-b', 'cn-row-b', 'cn-shop-row', 'cn-row-b', 'cn-row-b', 'cn-row-c'],
+    quays: true,
     radius: 150,
-    tall: 0.6,
-    apart: [0.3, 1.2],
-    detached: 0.12,
-    rows: [
-      'cn-row-a',
-      'cn-row-a',
-      'cn-row-d',
-      'cn-row-d',
-      'cn-row-c',
-      'cn-row-e',
-      'cn-shop-row',
-      'cn-row-b',
-    ],
-    corners: ['cn-corner'],
-    blocks: ['cn-shop-row', 'cn-home-a'],
-    houses: ['cn-home-a', 'cn-home-a', 'cn-home-c', 'cn-home-b'],
-    farms: ['cn-home-b', 'cn-home-a', 'cn-yard-house'],
-    yards: { large: ['cn-home-a', 'cn-yard-house'], small: ['cn-yard-house'] },
-    onSquare: [['cn-opera-stage', 'west', -8]],
-    park: false,
-    station: undefined,
-    landmarks: [
-      'cn-pagoda',
-      'cn-temple',
-      'cn-garden',
-      'cn-ancestral',
-      'cn-ancestral',
-      'cn-apartment',
-      'cn-apartment',
-    ],
+    station: 'cn-bus-station',
     works: [['timber-yard', 'woodland']],
     hills: 0.4,
     forest: 0.55,
@@ -307,43 +208,9 @@ const characters: Record<string, Omit<Character, 'climb'>> = {
   lingkou: {
     style: 'jp',
     bridges: 38,
-    deep: 0,
-    clustered: true,
-    stream: [
-      'jp-row-b',
-      'jp-row-c',
-      'jp-inn',
-      'jp-teahouse',
-      'jp-row-b',
-      'jp-tavern',
-      'jp-row-a',
-      'jp-bathhouse',
-    ],
-    quays: undefined,
+    quays: false,
     radius: 80,
-    tall: 0.45,
-    apart: [0.4, 1.4],
-    detached: 0.75,
-    rows: ['jp-row-a', 'jp-row-a', 'jp-row-b', 'jp-row-b'],
-    corners: ['jp-row-b'],
-    blocks: ['jp-apartment', 'jp-gassho'],
-    houses: ['jp-home-a', 'jp-home-c', 'jp-gassho', 'jp-home-b'],
-    farms: ['jp-gassho', 'jp-gassho', 'jp-home-a'],
-    yards: { large: ['jp-home-b', 'jp-yard-house'], small: ['jp-yard-house'] },
-    onSquare: [['jp-bathhouse', 'west', -8]],
-    park: false,
     station: 'jp-railway-station',
-    landmarks: [
-      'jp-ryokan',
-      'jp-shrine',
-      'jp-pagoda',
-      'jp-onsen-pool',
-      'jp-onsen-pool',
-      'jp-bathhouse',
-      'jp-fire-tower',
-      'jp-ropeway-station',
-      'jp-gassho',
-    ],
     works: [
       ['mine-headframe', 'kiln'],
       ['ore-plant', 'kiln'],
@@ -565,16 +432,14 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     map.roadSegments.filter((s) => s.kind !== 'rural').flatMap((s) => [s.fromNodeId, s.toNodeId]),
   );
   const spread = map.roadNodes.filter((n) => inner.has(n.nodeId));
-  const [x0, x1, y0, y1] = [
-    Math.min(...spread.map((n) => n.x)),
-    Math.max(...spread.map((n) => n.x)),
-    Math.min(...spread.map((n) => n.y)),
-    Math.max(...spread.map((n) => n.y)),
-  ];
-  // The middle of the streets lies at the origin; of a town drawn smaller, points come unshrunk.
-  const at = (x: number, y: number): P => ({ x: x - (x0 + x1) / 2, z: y - (y0 + y1) / 2 });
+  // The middle of the first streets lies at the origin, wherever later ones lead; of a town drawn
+  // smaller, points come unshrunk.
+  const { middle: origin } = map;
+  const at = (x: number, y: number): P => ({ x: x - origin.x, z: y - origin.y });
   const size = old ? SMALLER : 1;
-  const core = { w: x1 - x0, d: y1 - y0 };
+  const reaches = (of: (n: (typeof spread)[number]) => number) =>
+    2 * Math.max(...spread.map((n) => Math.abs(of(n))));
+  const core = { w: reaches((n) => n.x - origin.x), d: reaches((n) => n.y - origin.y) };
   const outside = (p: P) =>
     Math.hypot(Math.max(0, Math.abs(p.x) - core.w / 2), Math.max(0, Math.abs(p.z) - core.d / 2));
   const level = levelOf(map, at, { x: core.w / 2 + 130, z: core.d / 2 + 160 });
@@ -699,21 +564,15 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
   }
 
   const square: Box = boxOf(map.square, at);
-  const middle = at(map.oldTown.x, map.oldTown.y);
-  const reach = map.oldTown.radiusM;
   const central = (p: P) =>
-    Math.exp(-(((p.x - middle.x) ** 2 + (p.z - middle.z) ** 2) / character.radius ** 2));
-  /** Within what was built up when the town opened; its edge is no circle. */
-  const built = (p: P) =>
-    Math.hypot(p.x - middle.x, p.z - middle.z) <
-    reach * (0.94 + 0.1 * Math.sin(Math.atan2(p.z - middle.z, p.x - middle.x) * 5 + seed(town)));
-  const lots: Lot[] = [];
-  const settle = (id: string, one: Building, box: Box): Lot => {
+    Math.exp(-(((p.x - square.x) ** 2 + (p.z - square.z) ** 2) / character.radius ** 2));
+  const own: Lot[] = [];
+  const lotOf = (id: string, one: Building, box: Box): Lot => {
     const door = within(box, 0, box.d / 2 + 1);
     const edges = [-1, 1].flatMap((i) =>
       [-1, 1].map((k) => within(box, (i * box.w) / 2, (k * box.d) / 2)),
     );
-    const lot: Lot = {
+    return {
       ...box,
       id,
       building: one,
@@ -725,32 +584,13 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
       ),
       centre: central(box),
     };
+  };
+  const settle = (id: string, one: Building, box: Box): Lot => {
+    const lot = lotOf(id, one, box);
     ground.take(box);
-    lots.push(lot);
+    own.push(lot);
     return lot;
   };
-  /** The footprint behind the pavement `s` metres along one side of a street, if it is free. */
-  const beside = (street: Street, s: number, side: number, w: number, d: number, back = 0) => {
-    const { road, walk } = profile[street.kind];
-    const p = street.line.sample(s);
-    const nx = -p.tz * side,
-      nz = p.tx * side;
-    const feet = wet(street, side);
-    for (const step of [0.08, 0.4, 0.9]) {
-      const off = road / 2 + (feet ? 0 : walk || 2.4) + back + step + d / 2;
-      const box: Box = {
-        x: p.x + nx * off,
-        z: p.z + nz * off,
-        w,
-        d,
-        // With the back in the water the front looks at the lane behind.
-        angle: feet ? Math.atan2(nx, nz) : Math.atan2(-nx, -nz),
-      };
-      if (ground.free(box)) return box;
-    }
-    return undefined;
-  };
-
   ground.take(square);
   // Everybody's own ground first: nothing else is put there.
   const places = new Map<string, Lot>(),
@@ -785,341 +625,22 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
       parcels.set(parcel.parcelId, settle('parcel:' + parcel.parcelId, plot, box));
     }
   }
-  const facing = (one: Building, side: 'west' | 'east', shift: number): Box => {
-    const { w, d } = one,
-      out = square.w / 2 + d / 2 + 0.2;
-    return {
-      ...within(square, side === 'west' ? -out : out, shift),
-      w,
-      d,
-      angle: square.angle + (side === 'west' ? Math.PI / 2 : -Math.PI / 2),
-    };
-  };
-  /** Along one side of the square, as near to `shift` as there is room. */
-  const onto = (id: string, one: Building, side: 'west' | 'east', shift: number) => {
-    for (const step of [0, -2, 2, -4, 4, -6, 6, -9, 9]) {
-      const box = facing(one, side, shift + step);
-      if (ground.free(box)) return settle(id, one, box);
-    }
-    return undefined;
-  };
-  for (const [id, side, shift] of character.onSquare)
-    onto('decor:' + id, building(id), side, shift);
   const bank = styled(style, 'bank'),
     bankId = 'place:institution:bank';
+  if (map.bank) places.set('institution:bank', settle(bankId, bank, boxOf(map.bank, at)));
 
-  /** The free frontage nearest to a point: along its own street first, then around the corner. */
-  const nearest = (p: P, one: Building, slack: number): Box | undefined => {
-    const near = streets
-      .filter((street) => street.kind !== 'rural')
-      .map((street) => ({ street, ...street.line.nearest(p) }))
-      .sort((a, b) => a.distance - b.distance);
-    const far = near[0]!.distance + slack;
-    let best: { box: Box; cost: number } | undefined;
-    for (const { street, s, distance } of near) {
-      if (distance > far) break;
-      for (const side of [1, -1]) {
-        if (wet(street, side)) continue;
-        for (let off = 0; off < 90; off += 1.5) {
-          const cost = off + distance - near[0]!.distance;
-          if (best && cost >= best.cost) break;
-          const hit = [1, -1]
-            .map((sign) => s + sign * off)
-            .filter((t) => t >= 0 && t <= street.line.length)
-            .map((t) => beside(street, t, side, one.w, one.d))
-            .find((box) => box);
-          if (hit) {
-            best = { box: hit, cost };
-            break;
-          }
-        }
-      }
-    }
-    return best?.box;
-  };
-  const vault =
-    onto(bankId, bank, 'west', 9) ??
-    [30, 60, 120, 400].reduce<Lot | undefined>((found, more) => {
-      const box = found ? undefined : nearest(middle, bank, more);
-      return found ?? (box && settle(bankId, bank, box));
-    }, undefined);
-  if (vault) places.set('institution:bank', vault);
-
-  // The railway passes outside the gate, across the road that leaves, with the station beside it.
+  // The railway passes outside the gate, with the station beside it. Scenery, but for the ground.
   let rail: TownPlan['rail'];
-  const gate = places.get('county-gate');
-  if (character.station && gate) {
-    const station = building(character.station);
-    const road = streets
-      .filter((street) => street.kind !== 'canal')
-      .map((street) => ({ street, ...street.line.nearest(gate.door) }))
-      .sort((a, b) => a.distance - b.distance)[0]!;
-    const way = road.street.line.sample(road.s),
-      ahead = Math.sign(way.tx * (way.x - middle.x) + way.tz * (way.z - middle.z)) || 1,
-      out = { x: way.tx * ahead, z: way.tz * ahead };
-    for (let far = 24; far < 240 && !rail; far += 6) {
-      const line = fine(
-        [-1250, -500, 0, 500, 1250].map((t) => {
-          const away = far + (Math.abs(t) > 600 ? 60 : 0);
-          return { x: way.x + out.x * away - out.z * t, z: way.z + out.z * away + out.x * t };
-        }),
-        10,
-      );
-      const clear =
-        lots.every((l) => line.nearest(l).distance > 5 + Math.hypot(l.w, l.d) / 2) &&
-        map.landUses.every((l) => {
-          const p = at(l.x + l.widthM / 2, l.y + l.heightM / 2);
-          return line.nearest(p).distance > 6 + Math.hypot(l.widthM, l.heightM) / 2;
-        });
-      if (!clear) continue;
-      const middleOf = line.nearest(way).s;
-      for (const t of [36, -36, 50, -50, 70, -70]) {
-        const p = line.sample(middleOf + t);
-        const box: Box = {
-          x: p.x - out.x * (station.d / 2 + 7),
-          z: p.z - out.z * (station.d / 2 + 7),
-          w: station.w,
-          d: station.d,
-          angle: Math.atan2(-out.x, -out.z),
-        };
-        if (!ground.free(box)) continue;
-        settle('decor:station', station, box);
-        rail = { line, stop: middleOf + t };
-        lay(line, 13);
-        break;
-      }
-    }
-  }
-
-  // A park takes the free ground nearest the square.
-  let park: Box | undefined;
-  for (let far = 50; character.park && !park && far < reach; far += 8)
-    for (let k = 0; k < 24 && !park; k++) {
-      const p = {
-        x: middle.x + Math.cos((k / 24) * Math.PI * 2) * far,
-        z: middle.z + Math.sin((k / 24) * Math.PI * 2) * far,
-      };
-      const box: Box = { ...p, w: 46, d: 38, angle: square.angle };
-      if (ground.free(box)) park = box;
-    }
-  if (park) ground.take(park);
-
-  const rand = stream(town + '/fill');
-  let count = 0;
-  const decor = (one: Building, box: Box) => settle('decor:' + count++, one, box);
-  if (river && character.quays) {
-    // Both banks: warehouses with their gables to the water, houses on stilts, the mill, the fish.
-    const { line, width } = river;
-    const quay = [...character.quays];
-    for (const side of [-1, 1]) {
-      let n = side < 0 ? 0 : 3;
-      for (let s = 0; s < line.length; ) {
-        const one = building(quay[n % quay.length]!);
-        const q = line.sample(
-          Math.min(line.length, s + one.w / 2),
-          side * (width / 2 + 0.9 + one.d / 2),
-        );
-        if (!built(q)) {
-          s += 8;
-          continue;
-        }
-        const box: Box = {
-          x: q.x,
-          z: q.z,
-          w: one.w,
-          d: one.d,
-          angle: Math.atan2(-q.tz * side, q.tx * side),
-        };
-        if (!ground.free(box)) {
-          s += 3;
-          continue;
-        }
-        decor(one, box);
-        s += one.w + (n % 6 === 5 ? 5 : 0.15);
-        n++;
-      }
-    }
-  }
-  // Landmarks look for their own spot, the first of them nearest the square.
-  character.landmarks.forEach((id, n) => {
-    const one = building(id),
-      far = 45 + (reach - 60) * (n / character.landmarks.length);
-    const box = nearest(
-      { x: middle.x + Math.cos(n * 2.4) * far, z: middle.z + Math.sin(n * 2.4) * far },
-      one,
-      40,
+  if (map.rail) {
+    const line = fine(
+      map.rail.points.map((p) => at(p.x, p.y)),
+      10,
     );
-    if (box && built(box)) decor(one, box);
-  });
-
-  const of = (ids: readonly string[]) => ids.map(building);
-  const rows = of(character.rows),
-    corners = of(character.corners),
-    blocks = of(character.blocks),
-    houses = of(character.houses),
-    works = of(character.farms);
-  const least = Math.min(...rows.map((one) => one.w)),
-    slim = rows.filter((one) => one.w === least);
-  const somewhere = (): P => ({
-    x: middle.x + (rand() * 2 - 1) * reach * 1.05,
-    z: middle.z + (rand() * 2 - 1) * reach * 1.05,
-  });
-  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
-  const order = [...streets].sort(
-    (a, b) => central(b.line.sample(b.line.length / 2)) - central(a.line.sample(a.line.length / 2)),
-  );
-  /** Turns a house a little its own way and draws it back, where there is room for that. */
-  const askew = (box: Box): Box => {
-    for (const k of [1, 0.5]) {
-      const back = rand() * 3 * k,
-        turned = {
-          ...box,
-          x: box.x - Math.sin(box.angle) * back,
-          z: box.z - Math.cos(box.angle) * back,
-          angle: box.angle + (rand() - 0.5) * 0.62 * k,
-        };
-      if (ground.free(turned)) return turned;
-    }
-    return box;
-  };
-  if (character.stream) {
-    const along = of(character.stream);
-    for (const street of order.filter((x) => x.kind === 'canal'))
-      for (const side of [1, -1])
-        for (let s = street.clear[0], n = side > 0 ? 0 : 3; s < street.line.length; ) {
-          const box = [along[n % along.length]!, along[0]!, pick(slim)]
-            .map((one) => ({ one, box: beside(street, s + one.w / 2, side, one.w, one.d) }))
-            .find((x) => x.box && built(x.box) && s + x.one.w < street.line.length);
-          if (box) {
-            decor(box.one, box.box!);
-            s += box.one.w + 0.2;
-            n++;
-          } else s += 1;
-        }
-  }
-  for (const street of order) {
-    const length = street.line.length;
-    for (const side of [1, -1]) {
-      let group = character.clustered ? 2 + Math.floor(rand() * 4) : 0;
-      let s = street.clear[0];
-      let last = '';
-      while (s < length) {
-        const p = street.line.sample(Math.min(length, s + 5));
-        if (!built(p)) {
-          s += 6;
-          continue;
-        }
-        const c = central(p) * character.tall;
-        const rural = street.kind === 'rural';
-        const suburb = rural || c < 0.12;
-        const choices: Building[] = [];
-        if (rural) choices.push(pick(rand() < 0.35 ? works : houses));
-        else if (!isMain(street.kind) && rand() < character.detached * (suburb ? 1 : 1 - c))
-          choices.push(pick(houses));
-        else {
-          const start = s < street.clear[0] + 1.5 || s > length - street.clear[1] - 26;
-          if (start && rand() < 0.75) choices.push(pick(corners));
-          if (rand() < 0.1 + c * 0.4 && !suburb)
-            choices.push(pick(c > 0.45 ? blocks : blocks.filter((one) => one.floors <= 5)));
-          let row = pick(rows);
-          if (row.id === last && row.role !== 'row') row = pick(rows);
-          choices.push(row);
-        }
-        if (!rural) choices.push(pick(slim));
-        let placed = false;
-        for (const one of choices) {
-          const house = one.role === 'house' || one.role === 'works';
-          const gap = house ? mix(...character.apart, rand()) : 0;
-          const box = beside(
-            street,
-            s + one.w / 2 + gap,
-            side,
-            one.w,
-            one.d,
-            house && style === 'eu' ? 1.5 + rand() * 2 : 0,
-          );
-          if (!box || s + one.w > length + 6) continue;
-          decor(one, character.clustered && !rural ? askew(box) : box);
-          if (character.clustered && --group <= 0) {
-            group = 2 + Math.floor(rand() * 4);
-            s += 6 + rand() * 9;
-          }
-          last = one.id;
-          s +=
-            one.w +
-            gap +
-            (one.role === 'row' || one.role === 'corner' ? 0.12 : house ? character.apart[0] : 1.2);
-          placed = true;
-          break;
-        }
-        if (!placed) s += 1;
-      }
-    }
-  }
-
-  if (character.clustered)
-    for (let i = 0; i < 420; i++) {
-      const p = somewhere();
-      if (!built(p)) continue;
-      const facing = (rand() - 0.5) * 2.4;
-      let left = 2 + Math.floor(rand() * 4);
-      for (let k = 0; k < 9 && left; k++) {
-        const one = pick(rand() < 0.6 ? houses : rows),
-          a = rand() * 6.28,
-          r = k ? 9 + rand() * 6 : 0;
-        const box: Box = {
-          x: p.x + Math.sin(a) * r,
-          z: p.z + Math.cos(a) * r,
-          w: one.w,
-          d: one.d,
-          angle: facing + (rand() - 0.5) * 0.7,
-        };
-        if (!ground.free({ ...box, w: one.w + 0.8, d: one.d + 0.8 })) continue;
-        decor(one, box);
-        left--;
-      }
-    }
-  // One house stands behind the other, with a lane to walk through between them.
-  for (let deep = 1; deep <= character.deep; deep++)
-    for (const street of order) {
-      if (street.kind === 'rural') continue;
-      for (const side of [1, -1])
-        for (let s = street.clear[0]; s < street.line.length; ) {
-          const one = pick(rand() < 0.3 ? houses : rows);
-          const box = [2.3, 3.4, 4.6]
-            .map((lane) => beside(street, s + one.w / 2, side, one.w, one.d, deep * (12 + lane)))
-            .find((b) => b);
-          if (box && built(box) && s + one.w < street.line.length) {
-            decor(one, box);
-            s += one.w + 0.12;
-          } else s += 1.5;
-        }
-    }
-
-  // Behind the street fronts a block is as full as its streets.
-  const large = of(character.yards.large),
-    small = of(character.yards.small),
-    [shed] = of([style === 'eu' ? 'yard-shed' : `${style}-yard-house`]);
-  const inTown = streets.filter((s) => s.kind !== 'rural');
-  const met = new Map<Building, number>();
-  for (let i = 0; i < 5200; i++) {
-    const p = somewhere();
-    if (!built(p)) continue;
-    // The large ones go first, the small ones find what room is left.
-    const late = i / 5200;
-    const one = late < 0.3 ? pick(large) : late < 0.75 ? pick(small) : shed!;
-    if (one.id === 'playground' && (met.get(one) ?? 0) > 3) continue;
-    // Room to walk round it, checked before the streets are searched for the way it should face.
-    const gap = one === shed ? 1.2 : Math.min(2.6, 0.8 + character.apart[0]);
-    if (!ground.free({ ...p, w: one.w * 0.8, d: one.d * 0.8, angle: 0 })) continue;
-    const near = inTown
-      .map((street) => ({ street, ...street.line.nearest(p) }))
-      .sort((a, b) => a.distance - b.distance)[0]!;
-    const q = near.street.line.sample(near.s);
-    const angle = Math.atan2(q.x - p.x, q.z - p.z) + (Math.floor(rand() * 4) * Math.PI) / 2;
-    if (!ground.free({ ...p, w: one.w + gap, d: one.d + gap, angle })) continue;
-    met.set(one, (met.get(one) ?? 0) + 1);
-    decor(one, { ...p, w: one.w, d: one.d, angle });
+    const box = boxOf(map.rail.station, at);
+    const station = building(character.station);
+    settle('decor:station', station, { ...box, w: station.w, d: station.d });
+    rail = { line, stop: line.nearest(box).s };
+    lay(line, 13);
   }
 
   const lands = map.landUses.map((l): Land => {
@@ -1136,16 +657,16 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
       d: one.d,
       angle: 0,
     };
-    if (ground.free(box)) decor(one, box);
+    if (ground.free(box)) settle('decor:' + id, one, box);
   }
-  return {
+  let stood = '';
+  const plan: TownPlan = {
     streets,
     junctions,
-    lots,
+    lots: own,
     places,
     parcels,
     square,
-    park,
     lands,
     river,
     bridges,
@@ -1154,10 +675,26 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     ground,
     at: (x, y) => at(x * size, y * size),
     outside,
-    oldTown: { ...middle, r: reach },
+    lived: (p) => plan.lots.some((lot) => Math.hypot(lot.x - p.x, lot.z - p.z) < 24 + lot.w / 2),
+    settle(houses) {
+      const stands = houses
+        .map((house) => house.id + house.model + house.state)
+        .sort()
+        .join();
+      if (stands === stood) return false;
+      stood = stands;
+      plan.lots = [
+        ...own,
+        ...houses.map((house) =>
+          lotOf('house:' + house.id, houseBuilding(house), boxOf(house, at)),
+        ),
+      ];
+      return true;
+    },
     character,
     level,
   };
+  return plan;
 }
 
 /** Where streets cross the river. */

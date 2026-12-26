@@ -1050,3 +1050,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.at-ordinary {
+  margin: 0 16px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0.78;
+}

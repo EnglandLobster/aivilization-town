@@ -211,7 +211,7 @@ const TRADE: SettlementTradeTerms = {
   },
   builders: {
     atMinute: 8 * 60 + 30,
-    floorSqm: 30,
+    floorSqm: 20,
     post: BUILDER_POST,
     handsAHouse: 0.8,
     lodgersAHouse: 2,

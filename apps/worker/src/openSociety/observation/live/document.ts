@@ -1,6 +1,8 @@
 import { observedResidentName } from '@aivilization/observability';
-import { isResidentPresent } from '@aivilization/world';
+import { isResidentPresent, settlementOf } from '@aivilization/world';
+import { dayText } from '../../settlement';
 import type {
+  AtlasSettlement,
   AtlasStreet,
   TownAtlas,
   SocietyLedgerLine,
@@ -305,6 +307,41 @@ function publicCard(card: SocietyResidentCard): SocietyResidentCard {
   };
 }
 
+/** Ordinary people as the page draws them: by the house. */
+function settlementAtlas(
+  world: OpenSocietyState['world'],
+): { readonly settlement: AtlasSettlement } | Record<string, never> {
+  const settled = settlementOf(world);
+  if (settled === undefined) return {};
+  const houses = Object.values(settled.town.houses);
+  return {
+    settlement: {
+      houses: houses.map(({ houseId, modelId, ground, ...house }) => ({
+        id: houseId,
+        model: modelId,
+        ...ground,
+        use: house.use,
+        floors: house.floors,
+        homes: house.homes,
+        households: house.households,
+        jobs: house.jobs,
+        state: house.state,
+        street: house.street,
+        since: house.since,
+        ...(house.openedOn === undefined ? {} : { openedOn: house.openedOn }),
+      })),
+      households: houses.reduce((sum, house) => sum + house.households, 0),
+      paid: settled.trade,
+      days: settled.town.days.map((one) => ({
+        day: one.day,
+        text: dayText(one),
+        started: one.started,
+        finished: one.finished,
+      })),
+    },
+  };
+}
+
 export function observationAtlas(
   history: ObservationHistory,
   commit: number,
@@ -335,7 +372,8 @@ export function observationAtlas(
   return {
     schema: 'town-atlas-v1',
     incidents: history.incidents.recent(commit, 32),
-    ...(history.map ? { map: history.map } : {}),
+    ...(history.map ? { map: history.mapIn(state.world) } : {}),
+    ...settlementAtlas(state.world),
     commit,
     at,
     overview: {

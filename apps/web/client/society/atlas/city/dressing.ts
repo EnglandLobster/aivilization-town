@@ -151,7 +151,7 @@ export function furnish(
   stops: readonly string[],
 ): Dressing {
   const theme = themes[plan.character.style];
-  const rand = stream('dressing/' + plan.lots.length);
+  const rand = stream('dressing');
   const things = new Map<string, Stand[]>();
   const put = (id: string, stand: Stand) => things.set(id, [...(things.get(id) ?? []), stand]);
   const bare: Stand[] = [],
@@ -256,8 +256,7 @@ export function furnish(
           side * (road / 2 - parking / 2),
         );
         // Few leave a car where hardly a house stands.
-        if (Math.hypot(p.x - plan.oldTown.x, p.z - plan.oldTown.z) > plan.oldTown.r && rand() < 0.8)
-          continue;
+        if (rand() < 0.8 && !plan.lived(p)) continue;
         const kind = rand();
         parked[kind < 0.62 ? 0 : kind < 0.9 ? 1 : 2]!.push({
           x: p.x,
@@ -269,7 +268,7 @@ export function furnish(
         });
       }
   }
-  const { square, park } = plan;
+  const { square } = plan;
   for (const show of theme.square) {
     const p = within(square, show.x, show.z);
     put(show.piece, {
@@ -400,24 +399,6 @@ export function furnish(
       });
     }
   }
-  if (park) {
-    put('street-props/ice_rink', { x: park.x, z: park.z, angle: park.angle });
-    put('street-props/statue', { ...within(park, park.w * 0.36, park.d * 0.3), angle: 0 });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const p = within(park, Math.sin(a) * park.w * 0.31, Math.cos(a) * park.d * 0.31);
-      put(i % 2 ? 'street-props/lamp_classic' : 'street-props/bench', { ...p, angle: a + Math.PI });
-      if (i % 2) spill.push({ ...p, r: 11, color: glow });
-    }
-    for (let i = 0; i < 70; i++) {
-      const x = (rand() - 0.5) * park.w,
-        z = (rand() - 0.5) * park.d;
-      if ((x / park.w) ** 2 + (z / park.d) ** 2 < 0.135) continue;
-      if (rand() < 0.35)
-        bare.push({ ...within(park, x, z), angle: rand() * 6, size: 1.4 + rand() * 0.6 });
-      else trees[i % 3]!.push({ ...within(park, x, z), angle: rand() * 6, size: 5 + rand() * 5 });
-    }
-  }
   // Yards inside the blocks, then the woods around the town.
   const inTown = (p: P) =>
     Math.abs(p.x) < plan.core.w / 2 + 40 && Math.abs(p.z) < plan.core.d / 2 + 30;
@@ -505,8 +486,30 @@ export function furnish(
       grow(theme.country.open[i % theme.country.open.length]!, p, 1 + rand() * 0.5);
     else grow(theme.country.wooded[i % theme.country.wooded.length]!, p, 1 + rand() * 1.6);
   }
+  const steam = [...things]
+    .filter(([piece]) => piece.includes('/onsen_'))
+    .flatMap(([, list]) => list.map((p) => ({ x: p.x, y: lies(p.x, p.z) + 1, z: p.z, size: 1.8 })));
+  if (plan.character.style === 'jp')
+    for (const { street, from, to } of openWater(plan))
+      for (let s = from + 3; s < to; s += 6) {
+        const p = street.line.sample(s + rand() * 4, (rand() - 0.5) * 5);
+        steam.push({ x: p.x, y: lies(p.x, p.z) - 1.2, z: p.z, size: 2.4 + rand() * 1.6 });
+      }
+  return { things, lines, garlands, trees, waterside, bare, wild, wilds, parked, spill, steam };
+}
+
+/** What lies and shines about the houses that stand now. */
+export function doorsteps(plan: TownPlan) {
+  const theme = themes[plan.character.style];
+  const { glow } = theme;
+  const things = new Map<string, Stand[]>();
+  const put = (id: string, stand: Stand) => things.set(id, [...(things.get(id) ?? []), stand]);
+  const spill: Lamp[] = [];
+  const steam: { x: number; y: number; z: number; size: number }[] = [];
   // Light falls out of the shops onto the pavement.
   for (const lot of plan.lots) {
+    // What is by a door is the same whoever else moves in.
+    const rand = stream('door/' + lot.id);
     const shop = !['house', 'works'].includes(lot.building.role ?? '') && lot.building.floors < 9;
     spill.push({
       x: lot.door.x,
@@ -516,24 +519,23 @@ export function furnish(
         ? [glow[0] * 0.63, glow[1] * 0.64, glow[2] * 0.66]
         : [glow[0] * 0.3, glow[1] * 0.3, glow[2] * 0.33],
     });
-    // Beside the door of a shop that is scenery, never of one in the record: it would look like its goods.
-    if (!shop || !lot.id.startsWith('decor:') || lot.w < 7 || rand() > 0.45) continue;
+    // Beside the door of an ordinary shop, never of a resident's: it would look like their goods.
+    if (!shop || !lot.id.startsWith('house:') || lot.w < 7 || rand() > 0.45) continue;
     const beside = within(lot, (rand() < 0.5 ? -1 : 1) * (lot.w / 2 - 1.4), lot.d / 2 + 0.8);
     put(theme.doors[Math.floor(rand() * theme.doors.length)]!, { ...beside, angle: lot.angle });
   }
   // On the slope a stone lantern stands by the steps of a house, so that they lead up in lines.
   if (plan.character.climb)
     for (const lot of plan.lots) {
+      const rand = stream('lantern/' + lot.id);
       if (lot.base - lies(lot.door.x, lot.door.z) < 0.35 || rand() < 0.3) continue;
       const p = within(lot, 1.7, lot.d / 2 + 1.1);
       put(theme.lamps.lane, { ...p, angle: lot.angle, size: 0.8 });
       spill.push({ ...p, r: 5.5, color: glow });
     }
-  const steam = [...things]
-    .filter(([piece]) => piece.includes('/onsen_'))
-    .flatMap(([, list]) => list.map((p) => ({ x: p.x, y: lies(p.x, p.z) + 1, z: p.z, size: 1.8 })));
   if (plan.character.style === 'jp') {
     for (const lot of plan.lots) {
+      const rand = stream('vent/' + lot.id);
       const hot = /onsen|bathhouse|ryokan|jp-inn/u.test(lot.building.id);
       if (!hot && rand() > 0.07) continue;
       // From the baths, and here and there from a vent behind a house.
@@ -551,13 +553,8 @@ export function furnish(
           size: hot ? 3 : 1.7,
         });
     }
-    for (const { street, from, to } of openWater(plan))
-      for (let s = from + 3; s < to; s += 6) {
-        const p = street.line.sample(s + rand() * 4, (rand() - 0.5) * 5);
-        steam.push({ x: p.x, y: lies(p.x, p.z) - 1.2, z: p.z, size: 2.4 + rand() * 1.6 });
-      }
   }
-  return { things, lines, garlands, trees, waterside, bare, wild, wilds, parked, spill, steam };
+  return { things, spill, steam };
 }
 
 /** Fields, quarries and pits: how the land around the town is used. */
@@ -629,21 +626,6 @@ export function landwork(plan: TownPlan): BufferGeometry {
       s.box('#8f8f92', 0, 0, 0, median, 0.22, 2.04);
       s.box(white ? '#e9eff8' : '#6d6b45', 0, 0.22, 0, median - 0.6, 0.12, 2.04);
     }
-  }
-  if (plan.park) {
-    const { park } = plan;
-    s.at(park.x, 0, park.z, park.angle);
-    // A frozen pond to skate on, with a ring of cleared path.
-    const ring = (rx: number, rz: number, y: number, color: string) =>
-      s.face(
-        Array.from({ length: 28 }, (_, i): [number, number, number] => {
-          const a = (i / 28) * Math.PI * 2;
-          return [Math.sin(a) * rx, y, Math.cos(a) * rz];
-        }),
-        color,
-      );
-    ring(park.w * 0.36, park.d * 0.36, 0.04, '#8b8a8c');
-    ring(park.w * 0.29, park.d * 0.29, 0.07, '#cfe0e8');
   }
   return s.build();
 }

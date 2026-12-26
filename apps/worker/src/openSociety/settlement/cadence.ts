@@ -10,7 +10,6 @@ import {
   BUILDERS_OUTSIDE,
   buildersMoney,
   buildersWages,
-  commerceFreedomStateOf,
   commoditySatietyRecovery,
   HOUSEHOLDS_OUTSIDE,
   industryStateOf,
@@ -38,6 +37,7 @@ import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { homesWithRoom } from '../newcomers/townOpenings';
 import { outsidePortOf, shopRound, type Errand } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { nightCentsAt } from './inn';
 import { residentShops, shopsSelling } from './shops';
 
 const DAY_MS = 86_400_000;
@@ -266,7 +266,7 @@ function materials(due: At): Make[] {
         const serving = servingOf(offer, n, `${requestId}:site:${houseId}`, {
           accountId: `public-service:${BUILDERS_FUND}`,
           sector: 'public-service',
-          reason: 'house-builders-materials',
+          reason: 'house-builders-goods',
         });
         purse -= serving.amount;
         servings.push(serving);
@@ -374,19 +374,12 @@ function lodging(due: At): Make[] {
   const settled = settlementOf(world)!;
   const { lodgersAHouse, nightCents, usualNightCents } = terms.trade.builders;
   let looking = Math.round(Object.keys(settled.sites).length * lodgersAHouse * settled.town.tap);
-  const venues = Object.values(commerceFreedomStateOf(world)?.venues.venues ?? {});
   const out: Make[] = [];
   for (const inn of homesWithRoom(state, definition).filter((home) => home.inn === true)) {
     const firm = Object.values(world.enterprises).find(
       ({ placeId, status }) => placeId === inn.placeId && status === 'active',
     );
-    const asked = venues
-      .filter(
-        ({ active, premisesId, serviceLabel }) =>
-          active && premisesId === inn.placeId && /住|宿|床/u.test(serviceLabel),
-      )
-      .sort((a, b) => b.openedAt - a.openedAt)[0]?.unitPrice;
-    const bedCents = Math.round(asked ?? usualNightCents);
+    const bedCents = nightCentsAt(world, inn.placeId, usualNightCents);
     const beds = Math.min(looking, Math.ceil(inn.beds / 2));
     if (firm === undefined || beds < 1 || bedCents < 1 || bedCents > nightCents) continue;
     looking -= beds;
@@ -399,7 +392,7 @@ function lodging(due: At): Make[] {
         bedCents,
         transaction: createMoneyTransfer({
           transactionId: `${due.requestId}:lodged:${inn.placeId}`,
-          reason: 'house-builders-lodging',
+          reason: 'house-builders-lodging-rent',
           from: { accountId: BUILDERS_OUTSIDE, sector: 'external' },
           to: economicAccount('enterprise', firm.enterpriseId),
           amount: beds * bedCents,

@@ -31,6 +31,8 @@ export type OpenPosition = {
   readonly forHours?: number;
   /** What a public post asks of whoever applies, by the town's rules of today. */
   readonly asks?: string;
+  /** Work on the building sites, which comes and goes: nobody moves here for it. */
+  readonly byTheDay?: true;
   /** Who decides about a shop's hands. */
   readonly ownerId?: string;
   readonly placeId?: string;
@@ -63,9 +65,7 @@ function postAsks(world: WorldProjection, post: string): { readonly asks?: strin
 export function openPositions(world: WorldProjection): readonly OpenPosition[] {
   const labor = world.publicLabor?.configuration;
   const posts = Object.entries(labor?.occupationWages ?? {}).flatMap(([post, wage]) => {
-    // Day work on the building sites comes and goes: nobody moves here for it.
-    const open =
-      labor?.occupationFunds?.[post] === undefined ? (publicPostVacancies(world, post) ?? 0) : 0;
+    const open = publicPostVacancies(world, post) ?? 0;
     const placeId = publicPostPlaces(labor!, post)[0];
     return open <= 0
       ? []
@@ -76,6 +76,7 @@ export function openPositions(world: WorldProjection): readonly OpenPosition[] {
             wageCents: wage,
             forHours: labor!.pay.referenceSeconds / 3600,
             ...postAsks(world, post),
+            ...(labor!.occupationFunds?.[post] === undefined ? {} : { byTheDay: true as const }),
             ...(placeId === undefined ? {} : { placeId }),
           },
         ];

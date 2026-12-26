@@ -32,7 +32,7 @@ import { Details, DirectoryList, type Directory } from './Details';
 import { Bulletin } from './Bulletin';
 import { Gazette, type Edition } from './Gazette';
 import { chronicle, growth } from './chronicle';
-import { winterScene, type Scenery } from './scene';
+import { houseStory, winterScene, type Scenery } from './scene';
 import { winterLight } from './city/light';
 import { styleOf } from './city/plan';
 import { StreetNotes } from './StreetNotes';
@@ -445,7 +445,13 @@ export default function AtlasApp({ member }: { member: Member }) {
         aria-label="三维小镇，拖动平移，滚轮缩放。可从名录选择任意居民或地点。"
       />
       <canvas ref={overlay} className="at-overlay" aria-hidden="true" />
-      {scenery && typeof scenery.what !== 'string' && (
+      {scenery && typeof scenery.what !== 'string' && 'house' in scenery.what && (
+        <p className="at-scenery at-glass" style={{ left: scenery.x, top: scenery.y }}>
+          <b>普通住户</b>
+          {houseStory(scenery.what.house)}
+        </p>
+      )}
+      {scenery && typeof scenery.what !== 'string' && !('house' in scenery.what) && (
         <Heard
           said={scenery.what}
           x={scenery.x}

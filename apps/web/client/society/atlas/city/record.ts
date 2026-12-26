@@ -11,10 +11,10 @@ import type { AtlasGround, AtlasMap } from '@aivilization/observability';
 export type RecordedMap = AtlasMap & {
   readonly square: AtlasGround;
   readonly waters: NonNullable<AtlasMap['waters']>;
-  readonly oldTown: NonNullable<AtlasMap['oldTown']>;
+  readonly middle: NonNullable<AtlasMap['middle']>;
 };
 export const hasGround = (map: AtlasMap): map is RecordedMap =>
-  map.square !== undefined && map.waters !== undefined && map.oldTown !== undefined;
+  map.square !== undefined && map.waters !== undefined && map.middle !== undefined;
 
 export const SMALLER = 0.27;
 /** The old grid at the size its houses need. Its lots are found by the plan (`townPlan`). */
@@ -73,6 +73,6 @@ export function shrunk(map: AtlasMap): RecordedMap {
         };
       }),
     square: { x: middle.x, y: middle.y - 27, widthM: 58, depthM: 35, facing: 0 },
-    oldTown: { ...middle, radiusM: 200 },
+    middle,
   };
 }

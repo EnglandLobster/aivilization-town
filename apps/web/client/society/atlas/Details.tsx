@@ -178,6 +178,13 @@ export function DirectoryList({
           placeholder="查找姓名、店名或地点"
         />
       </label>
+      {data.settlement && (
+        <p className="at-ordinary">
+          另有<b>普通住户 {data.settlement.households} 户</b>，住在 {data.settlement.houses.length}{' '}
+          栋房里。他们没有名字，不是居民，只按楼记数。
+          {data.settlement.days.at(-1) ? `最近一天：${data.settlement.days.at(-1)!.text}。` : ''}
+        </p>
+      )}
       <div className="at-list">
         {(mode === '居民' ? people : sites).length === 0 ? <p>没有匹配的记录</p> : null}
         {mode === '居民' ? (

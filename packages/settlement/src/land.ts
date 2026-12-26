@@ -24,6 +24,8 @@ export type LandMap = {
   readonly growth?: RoadNetworkGrowth;
   readonly waters?: readonly RoadNetworkWater[];
   readonly square?: RoadNetworkGround;
+  readonly bank?: RoadNetworkGround;
+  readonly rail?: { readonly points: readonly MapPoint[]; readonly station: RoadNetworkGround };
   readonly places: readonly { readonly ground?: RoadNetworkGround }[];
   readonly parcels: readonly {
     readonly x: number;
@@ -221,7 +223,10 @@ export function roadStretches(
 
 /** The ground no lot can be laid on: every road there is or is to come, the water and the square. */
 export function roadsAndWater(
-  map: Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth' | 'waters' | 'square'>,
+  map: Pick<
+    LandMap,
+    'roadNodes' | 'roadSegments' | 'growth' | 'waters' | 'square' | 'bank' | 'rail'
+  >,
 ): CoveredGround {
   const covered = new CoveredGround();
   const at = new Map(
@@ -233,7 +238,9 @@ export function roadsAndWater(
       segment.widthM ?? 5,
     );
   for (const water of map.waters ?? []) covered.coverLine(water.points, water.widthM + 2);
-  if (map.square !== undefined) covered.cover(map.square);
+  for (const ground of [map.square, map.bank, map.rail?.station])
+    if (ground !== undefined) covered.cover(ground);
+  if (map.rail !== undefined) covered.coverLine(map.rail.points, 13);
   return covered;
 }
 

@@ -17,6 +17,7 @@ import {
   holdsPayOffice,
   publicMoneyToday,
 } from '../../publicInfra';
+import { ordinaryPeople } from '../../settlement';
 import { publicPolicies } from '../publicPolicies';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf } from './shared';
@@ -185,10 +186,13 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     changedBy,
   }));
 
+  // Whoever governs decides where they may build and which way the roads go.
+  const ordinary = ordinaryPeople(w);
   return {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
     treasuryBalanceYuan: centsToYuan(treasuryCents),
+    ...(ordinary === undefined ? {} : { ordinaryPeople: ordinary }),
     ...(publicSpend === undefined ? {} : { publicSpend }),
     ...(relief === undefined ? {} : { relief }),
     ...(votingFacts === undefined || votingTerms === undefined

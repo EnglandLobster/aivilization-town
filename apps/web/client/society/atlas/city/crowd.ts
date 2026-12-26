@@ -40,7 +40,7 @@ type Loiterer = {
   to: P;
   wait: number;
   readonly pace: number;
-  readonly place: 'square' | 'rink' | 'shop';
+  readonly place: 'square' | 'shop';
   /** Comes out once its place is this busy, 0 to 1. */
   readonly from: number;
   out: boolean;
@@ -82,22 +82,9 @@ export class Crowd {
         weight: street.line.length * (0.18 + near) * (isMain(street.kind) ? 1.9 : 1),
       });
     }
-    for (const lot of plan.lots) {
-      let best: { street: Street; s: number; distance: number } | undefined;
-      for (const { street } of this.streets) {
-        const hit = street.line.nearest(lot.door);
-        if (hit.distance < 11 && (!best || hit.distance < best.distance)) best = { street, ...hit };
-      }
-      if (!best) continue;
-      const p = best.street.line.sample(best.s);
-      const side = (lot.door.x - p.x) * -p.tz + (lot.door.z - p.z) * p.tx > 0 ? 1 : -1;
-      this.doors.set(best.street, [
-        ...(this.doors.get(best.street) ?? []),
-        { s: best.s, side, lot },
-      ]);
-    }
+    this.learn();
     for (let i = 0; i < 1000; i++) this.walkers.push(this.born());
-    const { square, park } = plan;
+    const { square } = plan;
     const linger = (n: number, place: Loiterer['place'], pace: number, spot: () => [P, P]) => {
       for (let i = 0; i < n; i++) {
         const [home, to] = spot();
@@ -138,10 +125,6 @@ export class Crowd {
         if (free) return [within(square, x, z), within(square, u, v)];
       }
     });
-    if (park) {
-      const onIce = () => within(park, (this.rand() - 0.5) * 14.5, (this.rand() - 0.5) * 10);
-      linger(38, 'rink', 2.6, () => [onIce(), onIce()]);
-    }
     // Before the shops people look at the windows, wait for one another and talk.
     const shops = plan.lots.filter(
       (lot) => lot.centre > 0.2 && !['house', 'yard', 'works'].includes(lot.building.role ?? ''),
@@ -153,6 +136,25 @@ export class Crowd {
           within(lot, (this.rand() - 0.5) * lot.w, lot.d / 2 + 0.5 + this.rand() * 1.5);
         return [before(), before()];
       });
+  }
+  /** Which doors people go in and out by, as the houses stand now. */
+  learn() {
+    const { plan } = this;
+    this.doors.clear();
+    for (const lot of plan.lots) {
+      let best: { street: Street; s: number; distance: number } | undefined;
+      for (const { street } of this.streets) {
+        const hit = street.line.nearest(lot.door);
+        if (hit.distance < 11 && (!best || hit.distance < best.distance)) best = { street, ...hit };
+      }
+      if (!best) continue;
+      const p = best.street.line.sample(best.s);
+      const side = (lot.door.x - p.x) * -p.tz + (lot.door.z - p.z) * p.tx > 0 ? 1 : -1;
+      this.doors.set(best.street, [
+        ...(this.doors.get(best.street) ?? []),
+        { s: best.s, side, lot },
+      ]);
+    }
   }
   private pickStreet() {
     let roll = this.rand() * this.streets.reduce((sum, s) => sum + s.weight, 0);
@@ -302,7 +304,6 @@ export class Crowd {
     }
     const level = {
       square: Math.min(1, (0.05 + busy * 0.55) * (fair ? 1.9 : 1)),
-      rink: 0.1 + busy * 0.9,
       shop: 0.04 + busy * 0.96,
     };
     for (const l of this.loiterers) {
@@ -393,7 +394,7 @@ export class Crowd {
           ),
           4,
         );
-    const homes = plan.lots.filter((lot) => lot.id.startsWith('decor:'));
+    const homes = plan.lots.filter((lot) => lot.id.startsWith('house:'));
     for (let i = 0; streets.length && i < 70; i++) {
       const lot = homes[Math.floor(this.rand() * homes.length)]!;
       add(

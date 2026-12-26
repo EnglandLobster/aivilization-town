@@ -19,6 +19,7 @@ import {
   sellerReputationFor,
 } from '../../marketReputation/view';
 import { outsidePortOf } from '../../outside';
+import { boughtYesterday, sitesLookFor } from '../../settlement';
 import { liveOfferAvailable } from '../executors/shared';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { outsidePoolForCommodity, portQuote } from '../sourcing';
@@ -327,6 +328,13 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           ...(args.filter === undefined ? {} : { target: args.filter }),
         });
 
+  // Ordinary households buy like anybody who comes by; what their building sites look for is asked
+  // for in no shop, so it is told here.
+  const wanted = mineOnly
+    ? []
+    : sitesLookFor(state, manifest).filter(
+        ({ commodity }) => args.filter === undefined || matchesText(commodity, args.filter),
+      );
   const otherName =
     args.filter === undefined || rows.length > 0 ? undefined : goodByAnotherName(c, args.filter);
   return {
@@ -343,6 +351,17 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     ...(openOrders.length === 0 && !mineOnly ? {} : { orders: openOrders }),
     ...(freightSupply === undefined ? {} : { freightSupply }),
     ...(othersAsk.length === 0 ? {} : { othersAsk }),
+    ...(wanted.length === 0
+      ? {}
+      : {
+          buildingSites: {
+            lookFor: wanted.slice(0, 6),
+            note: '普通住户盖楼的工地每天早上 08:30 到柜台和摊位买，价不高于 up_to 才买，买不到就从外面拉。',
+          },
+        }),
+    ...(mineOnly || args.filter !== undefined
+      ? {}
+      : { ordinaryHouseholdsSpentYesterdayYuan: centsToYuan(boughtYesterday(w)) }),
     ...(roads === undefined
       ? {}
       : {

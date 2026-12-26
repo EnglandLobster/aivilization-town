@@ -1,4 +1,9 @@
-import { parseEnterprisePartyId } from '@aivilization/world';
+import {
+  BUILDERS_FUND,
+  BUILDERS_OUTSIDE,
+  HOUSEHOLDS_OUTSIDE,
+  parseEnterprisePartyId,
+} from '@aivilization/world';
 import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -20,6 +25,12 @@ export function partyNameOf(
   return display === undefined || display === id ? id : `${display}（${id}）`;
 }
 
+const OUTSIDE: Readonly<Record<string, string>> = {
+  [HOUSEHOLDS_OUTSIDE]: '镇上的普通住户',
+  [BUILDERS_OUTSIDE]: '盖楼的开发商',
+  [`public-service:${BUILDERS_FUND}`]: '盖楼的开发商',
+};
+
 /** The other side of a payment in the books. */
 export function ledgerPartyName(
   state: OpenSocietyState,
@@ -34,8 +45,8 @@ export function ledgerPartyName(
     case 'public':
       return '镇公共账户';
     case 'service':
-      return '镇上的公共服务';
+      return OUTSIDE[party.id] ?? '镇上的公共服务';
     case 'other':
-      return '镇外';
+      return OUTSIDE[party.id] ?? '镇外';
   }
 }

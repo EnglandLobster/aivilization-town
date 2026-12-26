@@ -43,7 +43,8 @@ export function outsiderBrief(town: Town, candidate: OutsideCandidate): string {
   const name = (id: string) => residentNameOf(state, id, manifest);
   const at = (placeId: string | undefined) =>
     placeId === undefined ? '' : `，在${placeNameOf(state, placeId)}`;
-  const jobs = openPositions(world).map((job) =>
+  const lasting = openPositions(world).filter((job) => job.byTheDay === undefined);
+  const jobs = lasting.map((job) =>
     job.ownerId === undefined
       ? `公家岗位「${job.name}」空 ${job.open} 个，${job.forHours} 小时 ${yuanText(job.wageCents)}${at(job.placeId)}${job.asks === undefined ? '' : `，${job.asks}`}`
       : `「${job.name}」招 ${job.open} 人，一天 ${yuanText(job.wageCents)}${at(job.placeId)}，找老板${name(job.ownerId)}`,

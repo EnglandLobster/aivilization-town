@@ -60,6 +60,7 @@ export class Scatter {
     matrix: InstancedBufferAttribute;
     dye: InstancedBufferAttribute;
   }[] = [];
+  private readonly cleared = new Set<number>();
   private last: View = { x: 1e9, z: 0, r: 0, scale: 0 };
   constructor(
     readonly stands: readonly Stand[],
@@ -133,6 +134,16 @@ export class Scatter {
     ];
     const parts = this.levels.at(-1)!.level.parts.map(as);
     return new Scatter([{ ...this.stands[i]!, dye: [r, g, b] }], [{ parts }], this.cast, on);
+  }
+  /** Takes those out of the picture that stand where something else is now, and puts back the others. */
+  clear(gone: (stand: Stand) => boolean) {
+    this.stands.forEach((stand, i) => {
+      const hidden = gone(stand);
+      if (hidden === this.cleared.has(i)) return;
+      this.hide(i, hidden);
+      if (hidden) this.cleared.add(i);
+      else this.cleared.delete(i);
+    });
   }
   /** Takes one of them out of the picture or puts it back. */
   hide(i: number, hidden: boolean) {

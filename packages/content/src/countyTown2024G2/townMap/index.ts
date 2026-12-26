@@ -487,7 +487,9 @@ export function exportTownMap(map: RoadNetworkSpatial) {
     landUses,
     waters,
     square,
-    oldTown,
+    middle,
+    bank,
+    rail,
   } = map;
   return {
     mapId,
@@ -502,7 +504,9 @@ export function exportTownMap(map: RoadNetworkSpatial) {
     landUses,
     ...(waters === undefined ? {} : { waters }),
     ...(square === undefined ? {} : { square }),
-    ...(oldTown === undefined ? {} : { oldTown }),
+    ...(middle === undefined ? {} : { middle }),
+    ...(bank === undefined ? {} : { bank }),
+    ...(rail === undefined ? {} : { rail }),
     transitLines: map.transitLines.map((line) => ({
       ...line,
       rideSeconds: busRideSeconds(map, line.stops),

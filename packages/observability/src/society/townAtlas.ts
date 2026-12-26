@@ -104,13 +104,57 @@ export type AtlasMap = {
     readonly points: readonly { readonly x: number; readonly y: number }[];
   }[];
   readonly square?: AtlasGround;
-  /** What was built up when the town opened. */
-  readonly oldTown?: { readonly x: number; readonly y: number; readonly radiusM: number };
+  /** The middle of the streets the town opened with. */
+  readonly middle?: { readonly x: number; readonly y: number };
+  readonly bank?: AtlasGround;
+  readonly rail?: {
+    readonly points: readonly { readonly x: number; readonly y: number }[];
+    readonly station: AtlasGround;
+  };
   readonly transitLines: readonly {
     readonly name: string;
     readonly stops: readonly string[];
     readonly headwayMs: number;
     readonly rideSeconds: number;
+  }[];
+};
+
+/**
+ * A house of ordinary people, who have no name and are nobody of the record: how many households
+ * live in it, and since which town day it stands or is being built.
+ */
+export type AtlasHouse = AtlasGround & {
+  readonly id: string;
+  /** The name of its model. */
+  readonly model: string;
+  readonly use: 'home' | 'shop' | 'work' | 'civic';
+  readonly floors: number;
+  readonly homes: number;
+  readonly households: number;
+  readonly jobs: number;
+  readonly state: 'site' | 'open' | 'empty';
+  readonly street: string;
+  /** The town day its state began; the day it opened first, 0 for what the town opened with. */
+  readonly since: number;
+  readonly openedOn?: number;
+};
+/** The town's ordinary people, by the house, and their last days. */
+export type AtlasSettlement = {
+  readonly houses: readonly AtlasHouse[];
+  readonly households: number;
+  /** What they paid residents, by town day, in cents. */
+  readonly paid: readonly {
+    readonly day: number;
+    readonly households: number;
+    readonly builders: number;
+    readonly wages: number;
+    readonly nights: number;
+  }[];
+  readonly days: readonly {
+    readonly day: number;
+    readonly text: string;
+    readonly started: readonly string[];
+    readonly finished: readonly string[];
   }[];
 };
 
@@ -385,6 +429,7 @@ export type AtlasOnlineTrade = {
 export type TownAtlas = {
   readonly schema: 'town-atlas-v1';
   readonly map?: AtlasMap;
+  readonly settlement?: AtlasSettlement;
   readonly commit: number;
   readonly at: number;
   readonly overview: SocietyOverview;

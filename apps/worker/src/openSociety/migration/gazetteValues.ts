@@ -67,10 +67,12 @@ export function publishedGazetteValues(input: {
 
 /** Who takes people here now, as anybody in town can read it. */
 export const publishedOpenings = (world: WorldProjection): readonly GazetteOpening[] =>
-  openPositions(world).map(({ name, open, wageCents, forHours, asks }) => ({
-    name,
-    open,
-    wageCents,
-    ...(forHours === undefined ? {} : { forHours }),
-    ...(asks === undefined ? {} : { asks }),
-  }));
+  openPositions(world)
+    .filter(({ byTheDay }) => byTheDay === undefined)
+    .map(({ name, open, wageCents, forHours, asks }) => ({
+      name,
+      open,
+      wageCents,
+      ...(forHours === undefined ? {} : { forHours }),
+      ...(asks === undefined ? {} : { asks }),
+    }));

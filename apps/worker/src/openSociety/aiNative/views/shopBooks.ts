@@ -14,6 +14,7 @@ import {
 } from '@aivilization/world';
 import { ledgerMoneyViewsFor } from '../../ledger/ledger';
 import type { OpenSocietyState } from '../../types';
+import { nightCentsAt } from '../../settlement';
 import { centsToYuan } from '../selfHeal';
 import { outsideAskCents } from '../sourcing';
 import type { AiQueryInput } from './shared';
@@ -120,7 +121,18 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
     })
     .filter(({ cents }) => cents > 0)
     .sort((a, b) => b.cents - a.cents || a.commodity.localeCompare(b.commodity, 'zh'));
+  const nights = input.manifest.townDefinition?.gen2?.settlement?.trade.builders;
+  const isInn =
+    nights !== undefined &&
+    firm.placeId !== undefined &&
+    w.locations[firm.placeId]?.kind === 'residence';
   return {
+    ...(isInn
+      ? {
+          bedANightYuan: centsToYuan(nightCentsAt(w, firm.placeId!, nights.usualNightCents)),
+          bedNote: `工地上的外来工人按这个价来住空着的床，一晚超过 ${centsToYuan(nights.nightCents)} 元他们就不住。改价：set_shop_policy(service_name="住宿", service_price_yuan=<一晚多少>)`,
+        }
+      : {}),
     ...(goods.length === 0 ? {} : { goodsWeMake: goods }),
     money: moneyByDay(state, firm, day),
     stockWorthYuan: centsToYuan(Math.round(worth.reduce((sum, one) => sum + one.cents, 0))),

@@ -100,8 +100,14 @@ export type RoadNetworkMap = {
   readonly landUses: readonly RoadNetworkLandUse[];
   readonly waters?: readonly RoadNetworkWater[];
   readonly square?: RoadNetworkGround;
-  /** What was built up when the town opened: a circle about its middle. Beyond lies open land. */
-  readonly oldTown?: { readonly x: number; readonly y: number; readonly radiusM: number };
+  /** The middle of the streets the town opened with. */
+  readonly middle?: { readonly x: number; readonly y: number };
+  /** Ground kept for the bank on the square, and for a railway with its station. */
+  readonly bank?: RoadNetworkGround;
+  readonly rail?: {
+    readonly points: readonly { readonly x: number; readonly y: number }[];
+    readonly station: RoadNetworkGround;
+  };
   readonly growth?: RoadNetworkGrowth;
 };
 

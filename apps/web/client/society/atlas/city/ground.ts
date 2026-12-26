@@ -292,7 +292,10 @@ const snowfield = (plan: TownPlan, { cover, fields, earth, grass, paved }: Groun
       earth: { value: new Vector3(...earth) },
       grass: { value: new Vector3(...grass) },
       town: { value: new Vector2(plan.core.w / 2 + 36, plan.core.d / 2 + 30) },
-      old: { value: new Vector3(plan.oldTown.x, plan.oldTown.z, plan.oldTown.r) },
+      // Between the houses round the square the ground is trodden, not grass.
+      old: {
+        value: new Vector3(plan.square.x, plan.square.z, Math.min(plan.core.w, plan.core.d) * 0.42),
+      },
       course: { value: courseOf(plan) },
       bank: { value: plan.river ? plan.river.width / 2 + 0.6 : 0 },
     },
@@ -553,11 +556,11 @@ export function riverworks(plan: TownPlan): BufferGeometry | undefined {
   return s.build();
 }
 
+const stones = ['#7d8083', '#8b8d8e', '#717579', '#94948f'];
 /** Walls and parapets of the town's own water, and the stone that levels each lot on a slope. */
 export function stonework(plan: TownPlan): BufferGeometry | undefined {
   const s = new Sculpt();
   const half = profile.canal.road / 2;
-  const stones = ['#7d8083', '#8b8d8e', '#717579', '#94948f'];
   for (const { street, from, to } of openWater(plan)) {
     const n = Math.max(1, Math.round((to - from) / 3)),
       d = (to - from) / n;
@@ -592,43 +595,47 @@ export function stonework(plan: TownPlan): BufferGeometry | undefined {
       for (const x of [-half - 0.4, 0, half + 0.4]) s.box('#8d9091', x, 0, 0, 0.42, 1.05, 0.46);
     }
   }
-  if (plan.character.climb)
-    for (const lot of plan.lots) {
-      const low = Math.min(
-        ...[-1, 1].flatMap((i) =>
-          [-1, 1].map((k) => {
-            const p = within(lot, (i * lot.w) / 2, (k * lot.d) / 2);
-            return lies(p.x, p.z);
-          }),
-        ),
+  return s.top || plan.streets.some((x) => x.kind === 'canal') ? s.build() : undefined;
+}
+
+/** On a slope every lot is levelled on a stone wall, with steps up to its door. */
+export function terraces(plan: TownPlan): BufferGeometry | undefined {
+  if (!plan.character.climb) return undefined;
+  const s = new Sculpt();
+  for (const lot of plan.lots) {
+    const low = Math.min(
+      ...[-1, 1].flatMap((i) =>
+        [-1, 1].map((k) => {
+          const p = within(lot, (i * lot.w) / 2, (k * lot.d) / 2);
+          return lies(p.x, p.z);
+        }),
+      ),
+    );
+    const high = lot.base - low;
+    if (high < 0.2) continue;
+    s.at(lot.x, low - 0.4, lot.z, lot.angle);
+    const courses = Math.max(1, Math.round((high + 0.4) / 0.62));
+    for (let k = 0; k < courses; k++)
+      s.box(
+        stones[(k + Math.round(lot.x)) & 3]!,
+        0,
+        (k * (high + 0.4)) / courses,
+        0,
+        lot.w - 0.06 * k,
+        (high + 0.4) / courses,
+        lot.d - 0.06 * k,
       );
-      const high = lot.base - low;
-      if (high < 0.2) continue;
-      s.at(lot.x, low - 0.4, lot.z, lot.angle);
-      const courses = Math.max(1, Math.round((high + 0.4) / 0.62));
-      for (let k = 0; k < courses; k++)
-        s.box(
-          stones[(k + Math.round(lot.x)) & 3]!,
-          0,
-          (k * (high + 0.4)) / courses,
-          0,
-          lot.w - 0.06 * k,
-          (high + 0.4) / courses,
-          lot.d - 0.06 * k,
-        );
-      // Snow lies thick on the terrace and rounds its edge.
-      s.at(lot.x, lot.base, lot.z, lot.angle);
-      s.box('#e9f0fa', 0, 0, 0, lot.w - 0.1, 0.12, lot.d - 0.1);
-      s.box('#dfe8f5', 0, -0.22, 0, lot.w + 0.16, 0.26, lot.d + 0.16);
-      const door = within(lot, 0, lot.d / 2),
-        climb = lot.base - lies(door.x, door.z);
-      if (climb < 0.35) continue;
-      const steps = Math.ceil(climb / 0.28);
-      s.at(door.x, lot.base, door.z, lot.angle);
-      for (let k = 0; k < steps; k++)
-        s.box('#a5a6a3', 0, -0.28 * (k + 1) - 1, 0.13 + k * 0.24, 1.9, 1.02, 0.26);
-    }
-  return s.top || plan.character.climb || plan.streets.some((x) => x.kind === 'canal')
-    ? s.build()
-    : undefined;
+    // Snow lies thick on the terrace and rounds its edge.
+    s.at(lot.x, lot.base, lot.z, lot.angle);
+    s.box('#e9f0fa', 0, 0, 0, lot.w - 0.1, 0.12, lot.d - 0.1);
+    s.box('#dfe8f5', 0, -0.22, 0, lot.w + 0.16, 0.26, lot.d + 0.16);
+    const door = within(lot, 0, lot.d / 2),
+      climb = lot.base - lies(door.x, door.z);
+    if (climb < 0.35) continue;
+    const steps = Math.ceil(climb / 0.28);
+    s.at(door.x, lot.base, door.z, lot.angle);
+    for (let k = 0; k < steps; k++)
+      s.box('#a5a6a3', 0, -0.28 * (k + 1) - 1, 0.13 + k * 0.24, 1.9, 1.02, 0.26);
+  }
+  return s.build();
 }

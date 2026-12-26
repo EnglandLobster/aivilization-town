@@ -18,6 +18,7 @@ import {
   listedParcels,
   permitsOf,
   propertyRegistryOf,
+  publicPostVacancies,
   readCivMigration,
   readTownRule,
   unplacedStartupFallbackPlace,
@@ -50,6 +51,8 @@ const THUMB = {
   buildCentsPerSqm: 95_000,
   releaseLots: 2,
 };
+/** Day work on the building sites of ordinary people. */
+const SITE_POST = '建筑工';
 /** They go to court over what is worth the fee. */
 const SUES_FROM_CENTS = 10_000;
 const EDIBLE = ['熟食', '一碗面', '豆腐', '大米', '挂面', '鸡蛋', '蔬菜'];
@@ -192,6 +195,12 @@ export class Livelihood {
     if (state.lifeCourse?.retirements[actorId] !== undefined) return undefined;
     const asks = this.affairs.seeksWork({ actorId, day: mine.day, hour, once, at });
     if (asks !== undefined) return asks;
+    const site = once('building site', () =>
+      (publicPostVacancies(world, SITE_POST) ?? 0) > 0
+        ? { name: 'job_employment', args: { action: 'apply', public_post: SITE_POST } }
+        : undefined,
+    );
+    if (site !== undefined) return site;
     return once('out of work', () => {
       mine.idleDays += 1;
       const [away] = (['prefecture-factory'] as const).filter(() => mine.idleDays % 6 === 0);

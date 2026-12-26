@@ -2,7 +2,12 @@ import { sayings } from '@aivilization/information';
 import { IncidentIndex } from './incidents';
 import { observedResidentName, openAir, type AtlasEntry } from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
-import { isResidentPresent } from '@aivilization/world';
+import {
+  isResidentPresent,
+  settledMap,
+  settlementOf,
+  type RoadNetworkSpatial,
+} from '@aivilization/world';
 import { exportTownMap } from '@aivilization/content/countyTown2024G2';
 import type {
   AtlasLately,
@@ -142,6 +147,8 @@ export class ObservationHistory {
   readonly keyframeEveryCommits: number;
   readonly currency: string;
   readonly map?: AtlasMap;
+  private readonly spatial?: RoadNetworkSpatial;
+  private roads: { readonly opened: number; readonly map: AtlasMap } | undefined;
   readonly days: DayIndex;
   readonly incidents = new IncidentIndex();
   temperament(id: string) {
@@ -190,8 +197,10 @@ export class ObservationHistory {
     this.manifest = manifest;
     this.days = new DayIndex(manifest);
     const spatial = manifest.townDefinition?.spatial;
-    if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1')
+    if (spatial?.layout === 'explicit-areas' && spatial.version === 'town-road-network-v1') {
+      this.spatial = spatial;
       this.map = exportTownMap(spatial);
+    }
     this.foundingNames = new Map(
       manifest.residents.flatMap((r) => {
         const name = observedResidentName(r.displayName, r.id);
@@ -219,6 +228,18 @@ export class ObservationHistory {
   }
 
   /** Reads every committed record not yet applied; returns how many were added. */
+  /** The town's map with the roads that had been opened by then. */
+  mapIn(world: OpenSocietyState['world']): AtlasMap {
+    const opened = settlementOf(world)?.town.roads ?? [];
+    if (this.spatial === undefined || opened.length === 0) return this.map!;
+    if (this.roads?.opened !== opened.length)
+      this.roads = {
+        opened: opened.length,
+        map: exportTownMap(settledMap(this.spatial, opened)),
+      };
+    return this.roads.map;
+  }
+
   refresh(): number {
     let appended = 0;
     forEachCommittedRecord(

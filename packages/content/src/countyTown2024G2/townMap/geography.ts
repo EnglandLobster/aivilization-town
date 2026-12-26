@@ -11,6 +11,7 @@ import {
   type MapPoint,
   type RoadNetworkGround,
   type RoadNetworkMap,
+  Track,
   type RoadNetworkSegment,
 } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
@@ -50,10 +51,12 @@ export type Geography = {
       | 'landUses'
       | 'waters'
       | 'square'
-      | 'oldTown'
+      | 'middle'
+      | 'bank'
       | 'growth'
     >
-  >;
+  > &
+    Pick<RoadNetworkMap, 'rail'>;
   /** Lots for the land that comes with an opening, each as near to its place as there is room. */
   readonly surveyor: (
     lots?: RoadNetworkMap['parcels'],
@@ -61,8 +64,13 @@ export type Geography = {
 };
 
 export const SQUARE = { widthM: 58, depthM: 35 } as const;
-/** What had been built up round the square by the time the town opens. */
-const OLD_TOWN_RADIUS_M = 125;
+/** The bank on the square, along it and back from it. */
+const BANK = [15, 13] as const;
+/** The railway station outside the gate. */
+const RAILWAY_STATION = { widthM: 50, depthM: 24 } as const;
+const RAILWAY_M = 13;
+/** Homesteads are given out beyond the middle of the town. */
+const MIDDLE_M = 125;
 const MARGIN_M = 40;
 /** Fronts and corners closer together than this along a street are one point. */
 const NODE_GAP_M = 2;
@@ -169,9 +177,19 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     const facing = [square.facing + Math.PI / 2, square.facing - Math.PI / 2].sort(
       (a, b) => Math.cos(b - across) - Math.cos(a - across),
     )[0]!;
+    const vault = [0.1, 2, 4, 6, 8, 10, 14, 18]
+      .map((more) =>
+        onSquare(side, -(SQUARE.widthM + BANK[1]) / 2 - 0.2, back + more, BANK[1], BANK[0]),
+      )
+      .find((one) => covered.free(one));
     return {
       side,
       square,
+      // It looks across the square at the market.
+      bank:
+        vault === undefined
+          ? undefined
+          : { ...vault, widthM: BANK[0], depthM: BANK[1], facing: facing + Math.PI },
       office,
       market: { ...lane, widthM: market[0], depthM: market[1], facing },
       north: Math.cos(square.facing),
@@ -180,12 +198,14 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
   // On a bend it keeps back until its corners are clear of the street.
   const place = [0.1, 1, 2, 3, 4, 5]
     .flatMap((back) => ([1, -1] as const).map((side) => ({ back, ...squareOn(side, back) })))
-    .filter(({ square, office, market }) =>
-      [square, office, market].every((one) => covered.free(one)),
+    .filter(
+      ({ square, office, market, bank }) =>
+        bank !== undefined && [square, office, market].every((one) => covered.free(one)),
     )
     .sort((a, b) => Math.sign(b.north) - Math.sign(a.north) || a.back - b.back)[0];
   if (place === undefined) throw new Error(`town-map-no-square:${endowment}:${idPrefix}`);
   cover(place.square);
+  cover(place.bank!);
 
   // Every lot any street has, as somebody looking for ground finds them.
   const fronts = new Map<string, number[]>();
@@ -340,7 +360,7 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
         return (
           (way.quarter === wanted ? 0 : 150) +
           0.5 * Math.abs(farFrom(way, s) - near) +
-          (use !== 'residential' ? 0 : distance(ground, centre) < OLD_TOWN_RADIUS_M ? 80 : 0) +
+          (use !== 'residential' ? 0 : distance(ground, centre) < MIDDLE_M ? 80 : 0) +
           (first === undefined ? 0 : distance(first, ground))
         );
       }),
@@ -351,6 +371,51 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     together[use] ??= site.ground;
     cover(site.ground);
     granted.set(parcelId, site);
+  }
+
+  /**
+   * The railway passes across the road that leaves, beyond all the town may come to build on, with a
+   * station on the town's side. A town in the bend of a river has none: ships came first.
+   */
+  const railway = ((): { points: MapPoint[]; station: RoadNetworkGround } | undefined => {
+    const away = ways.find((way) => way.key === 'away')?.track;
+    if (land.form === 'bend' || away === undefined) return undefined;
+    const streets = ways.filter((way) => way.quarter !== 'out').flatMap((way) => way.track.points);
+    for (let far = 20; far < away.length - 20; far += 8) {
+      const p = away.sample(far);
+      const from = away.sample(0);
+      const out = { x: p.x - from.x, y: p.y - from.y };
+      const length = Math.hypot(out.x, out.y);
+      const [ox, oy] = [out.x / length, out.y / length];
+      const line = new Track(
+        [-1250, -500, 0, 500, 1250].map((t) => {
+          const more = Math.abs(t) > 600 ? 60 : 0;
+          return { x: p.x + ox * more - oy * t, y: p.y + oy * more + ox * t };
+        }),
+      );
+      const isClear =
+        streets.every((one) => line.nearest(one).distance > 45) &&
+        taken.every((one) => line.nearest(one).distance > 12 + one.widthM / 2) &&
+        Object.values(layout.outlying).every((one) => line.nearest(one).distance > LAND_USE_M);
+      if (!isClear) continue;
+      const middleAt = line.nearest(p).s;
+      for (const t of [40, -40, 56, -56, 76, -76]) {
+        const q = line.sample(middleAt + t);
+        const back = RAILWAY_STATION.depthM / 2 + RAILWAY_M / 2 + 0.5;
+        const station = {
+          x: q.x - ox * back,
+          y: q.y - oy * back,
+          ...RAILWAY_STATION,
+          facing: Math.atan2(-ox, -oy),
+        };
+        if (covered.free(station)) return { points: [...line.points], station };
+      }
+    }
+    return undefined;
+  })();
+  if (railway !== undefined) {
+    cover(railway.station);
+    covered.coverLine(railway.points, RAILWAY_M);
   }
 
   // Names: a street is called after the school, the office or the gate on it, else as people of
@@ -539,7 +604,10 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     return { useId: `land-${site}`, name, kind, ...p, widthM: w, heightM: h, areaSqm: w * h };
   };
   const own = land.name;
-  const oldTown = shifted({ x: centre.x, y: centre.y });
+  const first = open.filter((way) => way.quarter !== 'out').flatMap((way) => way.track.points);
+  const between_ = (of: (p: MapPoint) => number) =>
+    (Math.min(...first.map(of)) + Math.max(...first.map(of))) / 2;
+  const middleOf = shifted({ x: between_((p) => p.x), y: between_((p) => p.y) });
   return deepFreeze({
     sites: new Map(
       [...sites].map(([id, site]) => [
@@ -555,7 +623,13 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
       roadSegments,
       growth: { roadNodes: [...later.values()], roadSegments: toCome },
       square: laid(place.square),
-      oldTown: { ...oldTown, radiusM: OLD_TOWN_RADIUS_M },
+      middle: middleOf,
+      bank: laid(place.bank!),
+      ...(railway === undefined
+        ? {}
+        : {
+            rail: { points: railway.points.map(shifted), station: laid(railway.station) },
+          }),
       waters: waters.map((water) => ({
         waterId: `water-${water.key}`,
         name: water.kind === 'canal' ? (water.key === 'neck' ? '市河' : '水巷') : land.water,

@@ -1,5 +1,5 @@
-import type { AtlasSaying, TownAtlas } from '@aivilization/observability';
-import { buildingOfPlace, buildingOfSite, building, type Style } from './city/buildings';
+import type { AtlasHouse, AtlasSaying, TownAtlas } from '@aivilization/observability';
+import { buildingOfPlace, buildingOfSite, styled, type Style } from './city/buildings';
 import { winterLight } from './city/light';
 import { Labels, mapInk, parcelInk, pathInk, type Layer } from './city/overlay';
 import { townPlan, type Lot, type TownPlan } from './city/plan';
@@ -23,15 +23,46 @@ import { streetInk } from './streetInk';
 import { stageLabel } from '../logic/stage';
 
 export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels' | 'core';
-/** What was clicked and has no page of its own: something put there for the picture, or somebody's words. */
+/** What was clicked and has no page of its own: something put there for the picture, a house of
+ * ordinary people, or somebody's words. */
 export type Scenery = {
-  readonly what: string | AtlasSaying;
+  readonly what: string | AtlasSaying | { readonly house: AtlasHouse };
   readonly x: number;
   readonly y: number;
 };
 const nearest = 42,
   furthest = 1500;
 
+const USES = { home: '住家', shop: '店铺', work: '作坊', civic: '公共建筑' } as const;
+/** An ordinary house in a few words; nobody in it is a resident of the record. */
+export const houseText = ({ use, state, homes, households }: AtlasHouse): string =>
+  (use === 'home' ? '普通住户' : `普通${USES[use]}`) +
+  (state === 'site' || homes === 0 ? '' : state === 'empty' ? '，空了' : `，住 ${households} 户`);
+/** What there is to know of an ordinary house. */
+export function houseStory({
+  use,
+  state,
+  street,
+  floors,
+  homes,
+  households,
+  since,
+  openedOn,
+}: AtlasHouse): string {
+  const what = `${street}上一栋 ${floors} 层的${USES[use]}`;
+  const people = homes === 0 ? '' : `，能住 ${homes} 户，现在住着 ${households} 户`;
+  const story =
+    state === 'site'
+      ? openedOn === undefined
+        ? `，第 ${since + 1} 天开工，还在盖`
+        : `，第 ${since + 1} 天起翻新`
+      : state === 'empty'
+        ? `，第 ${since + 1} 天起空着，快拆了`
+        : openedOn === 0 || openedOn === undefined
+          ? '，开镇时就有'
+          : `，第 ${openedOn + 1} 天盖好`;
+  return `${what}${people}${story}。这里的人没有名字，不是居民。`;
+}
 const granted = (lot: Lot) => lot.id.includes('-grant-');
 
 export function winterScene(
@@ -68,6 +99,11 @@ export function winterScene(
     | { since: number; list: NonNullable<TownAtlas['keyframes'][number]['changes']> }
     | undefined;
 
+  /** The houses of ordinary people by the ID of their lot, and those that are news. */
+  let houses = new Map<string, AtlasHouse>();
+  let raised: { readonly since: number; readonly ids: readonly string[] } | undefined;
+  let roads = 0;
+
   const plotAt = (id: string) => plots.find((p) => p.site.id === id);
   function lotOf(id: string): Lot | undefined {
     if (id.startsWith('parcel:')) return plan?.parcels.get(id.slice(7));
@@ -90,17 +126,16 @@ export function winterScene(
         };
 
   const occupied = new Map<string, { here: number; awake: number }>();
-  const small: Record<Style, readonly string[]> = {
-    eu: ['home-1', 'flower-book', 'cafe', 'row-c'],
-    cn: ['cn-home-a', 'cn-home-b', 'cn-row-c'],
-    jp: ['jp-home-a', 'jp-home-b', 'jp-row-b'],
-  };
   const style = (): Style => plan?.character.style ?? 'eu';
   function standing(lot: Lot): Standing {
     const [kind, id] = [
       lot.id.slice(0, lot.id.indexOf(':')),
       lot.id.slice(lot.id.indexOf(':') + 1),
     ];
+    if (kind === 'house')
+      return {
+        building: houses.get(lot.id)?.state === 'site' ? styled(style(), 'worksite') : lot.building,
+      };
     if (kind === 'decor') return { building: lot.building };
     const site = plots.find((p) => p.lot === lot)?.site;
     if (site)
@@ -137,13 +172,18 @@ export function winterScene(
         if (site.kind === 'residence') return inside?.awake ? 0.72 : inside?.here ? 0.06 : 0;
         return inside?.awake ? 1 : 0;
       }
+      const house = houses.get(lot.id);
+      // Nobody is in a house that is being built or has been given up.
+      if (house && house.state !== 'open') return 0;
+      const lived = house && house.homes > 0 ? 0.35 + (0.65 * house.households) / house.homes : 1;
       const n = (seed(lot.id) % 100) / 100;
       const { role } = lot.building;
       if (role === 'landmark') return 0.25 + 0.7 * Math.max(evening, work * 0.6);
       const { awake } = themes[style()];
       return Math.min(
         0.92,
-        0.06 + 0.14 * (1 - work) * awake + (0.24 + 0.42 * n) * evening * awake + 0.1 * work,
+        lived *
+          (0.06 + 0.14 * (1 - work) * awake + (0.24 + 0.42 * n) * evening * awake + 0.1 * work),
       );
     });
   }
@@ -232,6 +272,20 @@ export function winterScene(
     if (notices && performance.now() - notices.since < 6000)
       for (const change of notices.list)
         pin({ kind: change.kind === 'resident' ? 'person' : 'site', id: change.id }, 'fresh');
+    if (raised && performance.now() - raised.since < 6000)
+      for (const id of raised.ids) {
+        const house = houses.get(id),
+          lot = plan.lots.find((one) => one.id === id);
+        if (!house || !lot) continue;
+        const v = project(lot, stage.heights.get(id) ?? 5);
+        labels.put(
+          (house.state === 'site' ? '开工 · ' : '盖好 · ') + houseText(house),
+          v.x,
+          v.y - 17,
+          'rgba(60,70,60,.86)',
+          { tail: true, size: 12 },
+        );
+      }
     if (isStreet(layer)) {
       streetInk(ctx, project, data, plots, layer, (id) => stage!.heights.get(id) ?? 5, labels);
       return;
@@ -373,7 +427,8 @@ export function winterScene(
       if (plot) return { s: { kind: 'site', id: plot.site.id } };
       if (lot.id.startsWith('parcel:') && (granted(lot) || !standing(lot).building))
         return { s: { kind: 'site', id: lot.id } };
-      return { scenery: '楼' };
+      const house = houses.get(lot.id);
+      return { scenery: house ? { house } : '楼' };
     }
     const floor = stage.floor(x, y);
     if (stage.traffic.cars.some((c) => Math.hypot(c.x - floor.x, c.z - floor.z) < c.length * 0.45))
@@ -487,16 +542,25 @@ export function winterScene(
       follow = following;
       if (next !== before && next.map) {
         const initial = !stage;
-        if (!plan || !stage || !journeys) {
+        const ordinary = next.settlement?.houses ?? [];
+        const known = houses;
+        houses = new Map(ordinary.map((house) => ['house:' + house.id, house]));
+        let moved = false;
+        // A new stretch of road is a new plan of the town; houses come and go on the one there is.
+        if (!plan || !stage || !journeys || roads !== next.map.roadSegments.length) {
+          roads = next.map.roadSegments.length;
           plan = townPlan(next.map, town);
+          plan.settle(ordinary);
+          moved = true;
           journeys = journeysOf(plan, next.map);
           stage = new Stage(
             canvas,
             plan,
             next.map.transitLines.flatMap((line) => line.stops),
+            stage,
           );
           resize();
-        }
+        } else moved = plan.settle(ordinary);
         simulated = next.at;
         // From frame to frame every sum shows once; after a jump, those of the last minutes.
         const onward = before && next.commit > before.commit && next.at - before.at < 20 * 60_000;
@@ -519,13 +583,23 @@ export function winterScene(
           ]),
         );
         const changes = next.keyframes.at(-1)?.changes ?? [];
-        const arriving = !!before && next.commit > before.commit && changes.length > 0;
-        if (key !== signature) {
+        const later = !!before && next.commit > before.commit;
+        const arriving = later && changes.length > 0;
+        // What was begun or finished since the frame before, the first few of them named.
+        const begun = later
+          ? [...houses].flatMap(([id, { state }]) =>
+              state !== 'empty' && known.get(id)?.state !== state ? [id] : [],
+            )
+          : [];
+        if (later && known.size) raised = { since: performance.now(), ids: begun.slice(0, 12) };
+        if (moved || key !== signature) {
           signature = key;
           stage.build(
             standing,
             new Set(
-              arriving && !reduce.matches ? changes.flatMap((c) => lotOf(c.id)?.id ?? []) : [],
+              reduce.matches || begun.length > 40
+                ? []
+                : [...begun, ...(arriving ? changes.flatMap((c) => lotOf(c.id)?.id ?? []) : [])],
             ),
           );
           lights(true);

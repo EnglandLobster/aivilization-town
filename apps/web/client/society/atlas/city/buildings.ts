@@ -1,4 +1,4 @@
-import type { AtlasSite } from '@aivilization/observability';
+import type { AtlasHouse, AtlasSite } from '@aivilization/observability';
 
 /**
  * What stands in the town: footprint in metres, storeys and what each building is for. The models
@@ -14,7 +14,7 @@ export type Building = {
   /** Which recorded addresses it can stand for: place ids, recipes, industries. */
   readonly kinds?: readonly string[];
   readonly variants: number;
-  /** How a background building is chosen: `row` abuts its neighbours, `corner` turns a street, `yard` fills a block. */
+  /** `row` abuts its neighbours, `corner` turns a street, `yard` lies behind the others. */
   readonly role?: 'row' | 'corner' | 'block' | 'house' | 'landmark' | 'works' | 'yard';
 };
 
@@ -261,6 +261,12 @@ const homes: Record<Style, readonly string[]> = {
   cn: ['cn-home-a', 'cn-home-b'],
   jp: ['jp-home-a', 'jp-gassho', 'jp-home-b'],
 };
+
+/** An ordinary house, by the name of its model; what is known of its kind is in the list above. */
+export function houseBuilding(house: Pick<AtlasHouse, 'model' | 'widthM' | 'depthM' | 'floors'>) {
+  const { role } = byId.get(house.model.replace(/-v\d+$/u, '')) ?? {};
+  return b(house.model, house.widthM, house.depthM, house.floors, 1, role ?? 'house');
+}
 
 /** A place's own trade, from its id: what the town was founded with there. */
 export function buildingOfPlace(style: Style, locationId: string): Building | undefined {

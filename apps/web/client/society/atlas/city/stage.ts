@@ -22,6 +22,7 @@ import type { Building } from './buildings';
 import { Crowd, figure } from './crowd';
 import {
   bareTree,
+  doorsteps,
   furnish,
   garland,
   lanternLine,
@@ -34,16 +35,16 @@ import { Afloat } from './afloat';
 import { Garage, Herd, Marks, Troupe } from './figures';
 import { Ghosts } from './ghosts';
 import { modelOf, season, thing, type House } from './assets';
-import { groundwork, riverworks, stonework, waterBoxes } from './ground';
+import { groundwork, riverworks, stonework, terraces, waterBoxes } from './ground';
 import { snowy, themes } from './theme';
-import { dress, GroundLight, lay, lies, shared, winterLight } from './light';
+import { dress, GroundLight, lay, lies, shared, winterLight, type Lamp } from './light';
 import { crossings, profile, waterline, type Lot, type TownPlan } from './plan';
 import { Mirror } from './mirror';
 import { Lens } from './post';
 import { railworks, Train } from './rail';
 import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
-import { local, mix, seed, smooth, type P } from './shape';
+import { Ground, local, mix, seed, smooth, type P } from './shape';
 import { plain, pose, Scatter, type Part, type View } from './stock';
 import { Traffic } from './traffic';
 import { emptyLot } from './vacant';
@@ -96,6 +97,13 @@ export class Stage {
   private readonly ghosts = new Ghosts(this.scene);
   private readonly names = new Map<string, string>();
   private readonly still: Scatter[] = [];
+  /** Trees and shrubs, which make way for a house. */
+  private readonly green: Scatter[] = [];
+  /** What belongs to the houses that stand now: walls under them, things by their doors. */
+  private about: Scatter[] = [];
+  private readonly lamps: readonly Lamp[];
+  private readonly vapour: Parameters<typeof smoke>[0];
+  private steaming: ReturnType<typeof smoke> | undefined;
   private readonly train: Train | undefined;
   private readonly troupe: Troupe;
   private readonly garage: Garage;
@@ -105,8 +113,6 @@ export class Stage {
   private alive = true;
   private readonly mirror: Mirror | undefined;
   private readonly snow: ReturnType<typeof snowfall> | undefined;
-  /** The colour of the steam over hot water. */
-  private readonly steam: Vector3 | undefined;
   private haze: ReturnType<typeof smoke> | undefined;
   private readonly marks: Marks;
   private readonly frame: Mesh;
@@ -127,12 +133,23 @@ export class Stage {
     readonly plan: TownPlan,
     /** Places where the town's bus lines stop. */
     stops: readonly string[],
+    /** The stage before it on the same canvas, whose view and graphics memory it takes over. */
+    before?: Stage,
   ) {
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: false,
-      powerPreference: 'high-performance',
-    });
+    before?.dispose(true);
+    this.renderer =
+      before?.renderer ??
+      new WebGLRenderer({
+        canvas,
+        antialias: false,
+        powerPreference: 'high-performance',
+      });
+    if (before) {
+      this.centre = before.centre;
+      this.distance = before.distance;
+      this.yaw = before.yaw;
+      this.aim = before.aim;
+    }
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -166,7 +183,7 @@ export class Stage {
       [landwork(plan), false],
       [railworks(plan, height), false],
     ] as const)
-      if (geometry) this.stand(new Scatter(whole, [plain(geometry)], cast), true);
+      if (geometry) this.stand(new Scatter(whole, [plain(geometry)], cast), 'always');
     if (plan.river) {
       const { width } = plan.river,
         { piece, long, wide } = theme.crossing;
@@ -185,8 +202,8 @@ export class Stage {
       this.deliver(piece, spans, 4);
     }
     const dressing = furnish(plan, height, stops);
-    this.stand(new Scatter(dressing.bare, [plain(bareTree(white))]));
-    this.stand(new Scatter(dressing.wild, [plain(bareTree(white))], true, 0));
+    this.stand(new Scatter(dressing.bare, [plain(bareTree(white))]), 'green');
+    this.stand(new Scatter(dressing.wild, [plain(bareTree(white))], true, 0), 'green');
     if (theme.lines)
       this.stand(new Scatter(dressing.lines, [plain(lanternLine(theme.lines))], false));
     for (const [w, list] of dressing.garlands)
@@ -199,6 +216,7 @@ export class Stage {
         const mine = list.filter((_, n) => n % kinds.length === k);
         const layer = this.stand(
           new Scatter(mine, [{ ...plain(simple(false)), from: 1.9 }, plain(simple(true))]),
+          'green',
         );
         void thing(piece, false).then((pair) => {
           if (!pair || !this.alive) return;
@@ -214,7 +232,7 @@ export class Stage {
         });
       });
     });
-    for (const [piece, list] of dressing.wilds) this.deliver(piece, list, 11, 5, false);
+    for (const [piece, list] of dressing.wilds) this.deliver(piece, list, 11, 5, false, 1, 'green');
     if (theme.waterside) this.deliver(theme.waterside, dressing.waterside, 8);
     for (const [piece, list] of dressing.things)
       this.deliver(
@@ -239,15 +257,9 @@ export class Stage {
       );
     });
     this.ground = new GroundLight({ x: plan.core.w / 2 + 130, z: plan.core.d / 2 + 160 });
-    this.ground.light(this.renderer, dressing.spill);
-    this.ground.shadow(this.renderer, plan.lots);
-    this.ground.carve(this.renderer, waterBoxes(plan));
+    this.lamps = dressing.spill;
 
-    if (dressing.steam.length) {
-      const steam = smoke(dressing.steam, 0.55);
-      this.steam = steam.uniforms.tone.value;
-      scene.add(steam.mesh);
-    }
+    this.vapour = dressing.steam;
     this.train = plan.rail && new Train(plan.rail, height);
     if (this.train) scene.add(this.train.pools.group);
     this.troupe = new Troupe(theme.people, () => this.alive);
@@ -312,9 +324,12 @@ export class Stage {
     far = 0,
     cast = true,
     on = 1,
+    as?: 'green' | Scatter[],
   ) {
     void thing(piece, dyes.test(piece)).then((pair) => {
       if (!pair || !this.alive) return;
+      // What lay by the doors of houses that are gone meanwhile is not wanted any more.
+      if (Array.isArray(as) && as !== this.about) return;
       this.stand(
         new Scatter(
           list,
@@ -325,18 +340,57 @@ export class Stage {
           cast,
           on,
         ),
+        as,
       );
       this.shadowAt.x = 1e9;
     });
   }
-  private stand(layer: Scatter, always = false): Scatter {
-    if (always) layer.show({ x: 0, z: 0, r: 1e6, scale: 1 });
+  private stand(layer: Scatter, as?: 'always' | 'green' | Scatter[]): Scatter {
+    if (as === 'always') layer.show({ x: 0, z: 0, r: 1e6, scale: 1 });
+    else if (Array.isArray(as)) as.push(layer);
     else this.still.push(layer);
+    if (as === 'green') {
+      this.green.push(layer);
+      layer.clear(this.built);
+    }
     this.scene.add(layer.group);
     return layer;
   }
+  /** The houses that stand now, whose ground nothing grows on. */
+  private built: (p: Stand) => boolean = () => false;
+  /** Makes room for the houses that stand now: trees go, walls, doorsteps and shadows come. */
+  private settle() {
+    const { plan } = this;
+    const houses = new Ground();
+    for (const lot of plan.lots) if (lot.id.startsWith('house:')) houses.take(lot);
+    this.built = (p) => !houses.free({ x: p.x, z: p.z, w: 2.2, d: 2.2, angle: 0 });
+    for (const layer of this.green) layer.clear(this.built);
+    for (const layer of this.about) layer.dispose();
+    this.about = [];
+    const walls = terraces(plan);
+    if (walls)
+      this.stand(
+        new Scatter([{ x: 0, y: -lies(0, 0), z: 0, angle: 0 }], [plain(walls)]),
+        this.about,
+      ).show({ x: 0, z: 0, r: 1e6, scale: 1 });
+    const { things, spill, steam } = doorsteps(plan);
+    for (const [piece, list] of things) this.deliver(piece, list, 13, 2.4, false, 1, this.about);
+    this.ground.light(this.renderer, [...this.lamps, ...spill]);
+    this.ground.shadow(this.renderer, plan.lots);
+    this.ground.carve(this.renderer, waterBoxes(plan));
+    if (this.steaming) {
+      this.scene.remove(this.steaming.mesh);
+      this.steaming.mesh.geometry.dispose();
+      this.steaming.mesh.material.dispose();
+    }
+    const vapour = [...this.vapour, ...steam];
+    this.steaming = vapour.length ? smoke(vapour, 0.55) : undefined;
+    if (this.steaming) this.scene.add(this.steaming.mesh);
+    this.crowd.learn();
+  }
   /** Puts up what stands on every lot; `fresh` ones grow out of the ground. */
   build(standing: (lot: Lot) => Standing, fresh: ReadonlySet<string>) {
+    this.settle();
     this.ghosts.dispose();
     for (const row of this.houses) {
       row.scatter.dispose();
@@ -640,7 +694,7 @@ export class Stage {
     look.blur.value = 0.4 * smooth(420, 110, this.distance);
     if (this.snow) this.snow.uniforms.dim.value = 0.5 + day * 0.5;
     this.haze?.uniforms.tone.value.set(0.2 + day * 0.55, 0.23 + day * 0.55, 0.36 + day * 0.5);
-    this.steam?.set(0.5 + day * 0.45, 0.52 + day * 0.43, 0.62 + day * 0.35);
+    this.steaming?.uniforms.tone.value.set(0.5 + day * 0.45, 0.52 + day * 0.43, 0.62 + day * 0.35);
     // Low in the south-west by day, high in the north-west by night.
     const at = this.spot
       .set(-0.75 + dusk * -0.2, 0.98 - dusk * 0.3, 0.55 - 0.9 * (1 - day))
@@ -712,6 +766,7 @@ export class Stage {
     const followed = chosen === undefined ? undefined : people.get(chosen);
     this.ghosts.step(followed && !this.rising ? this.inTheWay(followed) : new Map(), dt, view);
     for (const layer of this.still) layer.show(view);
+    for (const layer of this.about) layer.show(view);
     for (const row of this.houses) {
       this.refine(row);
       row.scatter.show(view);
@@ -820,7 +875,7 @@ export class Stage {
       people: this.crowd.count,
     };
   }
-  dispose() {
+  dispose(goesOn = false) {
     this.scene.traverse((o) => {
       if (o instanceof Mesh) (o.geometry as { dispose(): void }).dispose();
     });
@@ -835,7 +890,7 @@ export class Stage {
     this.ground.dispose();
     this.lens.dispose();
     this.sun.shadow.dispose();
-    this.renderer.dispose();
+    if (!goesOn) this.renderer.dispose();
   }
 }
 const widest = 430;

@@ -47,7 +47,7 @@ export function railworks(
   return s.build();
 }
 
-/** One train to and fro, scenery like the cars: it calls at the station and is gone again. */
+/** One train to and fro, scenery: it calls at the station and is gone again. */
 export class Train {
   readonly pools = new Rolling(() => this.alive);
   private alive = true;
@@ -89,7 +89,7 @@ export class Train {
     const s = this.s - back * this.dir;
     return s < 2 || s > this.line.length - 2 ? undefined : this.line.sample(s);
   }
-  /** Where nobody should drive just now. */
+  /** Where it is just now. */
   body(): P[] {
     const out: P[] = [];
     for (let back = -8; back < 62; back += 2.5) {

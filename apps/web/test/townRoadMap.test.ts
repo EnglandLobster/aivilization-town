@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { AtlasMap, AtlasSite, TownAtlas } from '@aivilization/observability';
 import { townPlan } from '../client/society/atlas/city/plan';
-import { journeysOf, plotsOf, whereabouts } from '../client/society/atlas/city/residents';
+import { plotsOf, waysOf, whereabouts } from '../client/society/atlas/city/residents';
 
 const nodes = [
   { nodeId: 'a', x: 0, y: 0 },
@@ -26,7 +26,19 @@ const map: AtlasMap = {
   roadNodes: nodes,
   places: nodes
     .filter((n) => n.nodeId !== 'turn')
-    .map((n) => ({ ...n, locationId: n.nodeId, widthM: 40, heightM: 32 })),
+    .map((n) => ({
+      ...n,
+      locationId: n.nodeId,
+      widthM: 40,
+      heightM: 32,
+      ground: {
+        x: n.x,
+        y: n.y + (n.y ? 20 : -20),
+        widthM: 14,
+        depthM: 12,
+        facing: n.y ? Math.PI : 0,
+      },
+    })),
   placeAccess: sites.map((s) => ({ locationId: s.name, roadNodeId: s.name, accessM: 0 })),
   roadSegments: nodes.map((n, i) => ({
     fromNodeId: n.nodeId,
@@ -45,34 +57,50 @@ const map: AtlasMap = {
       use: 'residential',
     },
   ],
+  square: { x: 160, y: 40, widthM: 30, depthM: 20, facing: 0 },
+  middle: { x: 40, y: 40 },
+  waters: [],
   transitLines: [{ name: 'bus', stops: ['a', 'b'], headwayMs: 60000, rideSeconds: 20 }],
 };
 const plan = townPlan(map, 'other');
 
 test('a trip follows the recorded itinerary and is never declared finished by the clock', () => {
-  const journeys = journeysOf(plan, map);
-  const journey = { from: 'a', to: 'b', via: ['a', 'shop', 'b'], departedAt: 100, arrivesAt: 400 };
+  const ways = waysOf(plan, map);
+  const walk = { mode: 'walk' as const, path: [0, 1, 2, 3], seconds: 3 };
+  const journey = {
+    from: 'a',
+    to: 'b',
+    purpose: 'shopping' as const,
+    legs: [walk],
+    departedAt: 1000,
+    arrivesAt: 4000,
+  };
   const person: TownAtlas['people'][number] = {
     residentId: 'walker',
     locationId: 'a',
     category: 'resident',
     activity: { stage: 'walking', since: 100 },
-    journey: { ...journey, mode: 'walk' },
+    journey,
   };
+  const bus = [
+    { mode: 'wait' as const, path: [0], seconds: 1, line: 'one' },
+    { mode: 'bus' as const, path: [0, 3], seconds: 2, line: 'one' },
+  ];
   const riders = ['one', 'two'].map((residentId) => ({
     ...person,
     residentId,
-    journey: { ...journey, via: ['a', 'b'], mode: 'ride' as const },
+    journey: { ...journey, legs: bus },
   }));
-  const where = whereabouts(plan, journeys, [person, ...riders]);
-  const { path } = where.trips.get('walker')!;
+  const where = whereabouts(plan, ways, [person, ...riders]);
   const shop = plan.at(80, 80);
-  expect(path.nearest(shop).distance).toBeLessThan(10);
-  expect(where.trips.get('one')!.path.nearest(shop).distance).toBeGreaterThan(15);
-  expect(where.at(250).get('one')).toEqual(where.at(250).get('two'));
-  expect(where.at(999)).toEqual(where.at(400));
+  expect(where.trips.get('walker')!.way[0]!.line!.nearest(shop).distance).toBeLessThan(10);
+  expect(where.trips.get('one')!.way[1]!.line!.nearest(shop).distance).toBeGreaterThan(15);
+  // They wait at the stop, and then sit in the same bus.
+  expect(where.at(1500).get('one')).toMatchObject({ mode: 'wait', walked: 0 });
+  expect(where.at(2500).get('one')).toEqual(where.at(2500).get('two'));
+  expect(where.at(2500).get('one')!.bus).toBeDefined();
+  expect(where.at(9990)).toEqual(where.at(4000));
   expect(where.indoors.size).toBe(0);
-  expect(journeys.route(['a', 'unknown', 'b'], false)).toBeUndefined();
 });
 
 test('a tenant shares its address, a building stands on its own parcel, and no lot is invented', () => {

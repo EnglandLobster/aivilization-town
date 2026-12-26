@@ -19,7 +19,8 @@ import {
 } from 'three';
 import { smoke, snowfall } from './air';
 import type { Building } from './buildings';
-import { Crowd, figure } from './crowd';
+import { Beasts, figure } from './beasts';
+import { Movers } from './movers';
 import {
   bareTree,
   doorsteps,
@@ -46,7 +47,6 @@ import type { Traveller } from './residents';
 import { Sculpt } from './sculpt';
 import { Ground, local, mix, seed, smooth, type P } from './shape';
 import { plain, pose, Scatter, type Part, type View } from './stock';
-import { Traffic } from './traffic';
 import { emptyLot } from './vacant';
 
 const pitch = 0.69;
@@ -77,8 +77,10 @@ export type Standing = {
 export class Stage {
   readonly camera = new PerspectiveCamera(lens, 1, 4, 5000);
   readonly heights = new Map<string, number>();
-  readonly traffic: Traffic;
-  readonly crowd: Crowd;
+  /** Whoever is on the list of the hour. */
+  readonly movers: Movers;
+  private readonly beasts: Beasts;
+  private readonly parked: readonly P[];
   /** Pixels a metre takes at the middle of the view. */
   scale = 1;
   centre: P = { x: 0, z: 0 };
@@ -122,9 +124,6 @@ export class Stage {
   private watched = 0;
   private frames = 0;
   private quick = 0;
-  /** Whether today is a market day by the record. */
-  fair = false;
-  private hour = 12;
   private shadowAt = { x: 1e9, z: 0, r: 0, sun: new Vector3() };
   private rising: { ids: ReadonlySet<string>; since: number } | undefined;
 
@@ -266,9 +265,10 @@ export class Stage {
     this.garage = new Garage(theme.garage, () => this.alive);
     this.herd = new Herd(() => this.alive);
     this.afloat = new Afloat(plan, theme.afloat, theme.boats, () => this.alive);
-    this.traffic = new Traffic(plan, this.garage);
-    this.crowd = new Crowd(plan);
-    this.crowd.settle(theme.animals);
+    this.movers = new Movers(plan);
+    this.parked = dressing.parked.flat();
+    this.beasts = new Beasts(plan);
+    this.beasts.settle(theme.animals);
     scene.add(this.herd.group, this.afloat.pools.group);
     scene.add(this.troupe.group, this.garage.group);
     if (this.snow) scene.add(this.snow.points);
@@ -386,7 +386,6 @@ export class Stage {
     const vapour = [...this.vapour, ...steam];
     this.steaming = vapour.length ? smoke(vapour, 0.55) : undefined;
     if (this.steaming) this.scene.add(this.steaming.mesh);
-    this.crowd.learn();
   }
   /** Puts up what stands on every lot; `fresh` ones grow out of the ground. */
   build(standing: (lot: Lot) => Standing, fresh: ReadonlySet<string>) {
@@ -665,8 +664,7 @@ export class Stage {
   }
   /** The hour of the picture: sun or moon, the colour of the air, and how bright the lamps are. */
   private illuminate(time: number) {
-    const { hour, day, dusk, lamps } = winterLight(time);
-    this.hour = hour;
+    const { day, dusk, lamps } = winterLight(time);
     shared.lamps.value = lamps;
     const { hours, hush } = themes[this.plan.character.style],
       hushed = 1 - lamps * hush.deep * smooth(hush.from, hush.to, this.scale),
@@ -755,12 +753,7 @@ export class Stage {
     this.grow();
     const step = Math.min(dt, 0.1);
     this.train?.step(step);
-    this.traffic.step(step, this.hour, [
-      ...(this.train?.body() ?? []),
-      ...this.crowd.crossing(),
-      ...[...people.values()].filter((p) => !p.bus && p.walked > 0),
-    ]);
-    this.crowd.step(step, this.hour, this.fair);
+    this.movers.step(step);
     const { view, troupe, garage, marks } = this;
     this.receive();
     const followed = chosen === undefined ? undefined : people.get(chosen);
@@ -799,15 +792,23 @@ export class Stage {
         continue;
       }
       const n = seed(id);
-      troupe.add(n, this.scale > 13, {
-        x: p.x,
-        z: p.z,
-        angle: p.angle,
-        size: 1.22 * figure(this.scale),
-        dye: coats[n % coats.length]!,
-        walked: p.walked,
-        walks: p.walked > 0,
-      });
+      if (p.mode === 'ebike')
+        garage.add(garage.pick('bike', (n % 1000) / 1000), this.scale > 10, {
+          x: p.x,
+          z: p.z,
+          angle: p.angle,
+          dye: coats[n % coats.length]!,
+        });
+      else
+        troupe.add(n, this.scale > 13, {
+          x: p.x,
+          z: p.z,
+          angle: p.angle,
+          size: 1.22 * figure(this.scale),
+          dye: coats[n % coats.length]!,
+          walked: p.walked,
+          walks: p.walked > 0,
+        });
       marks.add(0, true, {
         x: p.x,
         y: 0,
@@ -818,9 +819,8 @@ export class Stage {
       });
     }
     this.train?.draw(view, shared.lamps.value);
-    this.traffic.draw(view, shared.lamps.value);
-    if (this.scale > 1.1) this.crowd.draw(troupe, view);
-    if (this.scale > 5) this.crowd.drawBeasts(this.herd, view, step);
+    this.movers.draw(view, shared.lamps.value, troupe, garage, people);
+    if (this.scale > 5) this.beasts.draw(this.herd, view, step);
     this.afloat.draw(view, step, shared.time.value);
     for (const pools of [troupe, garage, marks, this.herd]) pools.end();
     if (this.snow) {
@@ -834,6 +834,15 @@ export class Stage {
     if (this.mirror && shared.mirrored.value > 0 && this.drawn++ % 3 === 0 && this.waterInView())
       this.mirror.render(this.renderer, this.scene, this.camera);
     this.lens.render(this.scene, this.camera);
+  }
+  /** What is at a point of the ground that was only put there for the picture. */
+  scenery(p: P): string | undefined {
+    const near = (all: readonly P[], r: number) =>
+      all.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < r);
+    if (near(this.train?.body() ?? [], 3)) return '火车';
+    if (near(this.afloat.boats(), 3)) return '船';
+    if (near(this.parked, 2.4)) return '停着的车';
+    return this.beasts.near(p) ? '牲口' : undefined;
   }
   private drawn = 0;
   private readonly water: P[];
@@ -871,8 +880,14 @@ export class Stage {
       calls: render.calls,
       triangles: render.triangles,
       quality: this.quality,
-      cars: this.traffic.cars.length,
-      people: this.crowd.count,
+      movers: this.movers.seen.length,
+      /** Where some of them are on the screen. */
+      at: this.movers.seen
+        .filter((_, i, all) => i % Math.ceil(all.length / 40) === 0)
+        .map((p) => {
+          const { x, y } = this.project(p, 0.1);
+          return [Math.round(x), Math.round(y)];
+        }),
     };
   }
   dispose(goesOn = false) {

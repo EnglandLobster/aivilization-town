@@ -1,10 +1,11 @@
 import type { AtlasMap, TownAtlas } from '@aivilization/observability';
 import type { TownPlan } from './plan';
-import type { Journeys, Plot, Traveller } from './residents';
+import type { Plot, Traveller } from './residents';
+import type { BusLine, SlowStreet } from '../roads';
 import type { P } from './shape';
 
 export type Project = (p: P, y: number) => { x: number; y: number };
-export type Layer = 'streets' | 'heat' | 'bus' | 'homes' | 'shops' | 'money';
+export type Layer = 'streets' | 'heat' | 'roads' | 'bus' | 'homes' | 'shops' | 'money';
 
 /** Lettering that never covers other lettering. */
 export class Labels {
@@ -94,14 +95,15 @@ export function mapInk(
   labels: Labels,
   plan: TownPlan,
   map: AtlasMap,
-  journeys: Journeys,
+  buses: readonly BusLine[],
+  slow: readonly SlowStreet[],
   plots: readonly Plot[],
   layer: Layer,
   scale: number,
   named: boolean,
 ) {
   if (layer === 'bus')
-    journeys.lines.forEach((line, i) => {
+    buses.forEach((line, i) => {
       if (!line.path) return;
       const color = i % 2 ? '#ff7d92' : '#62c6ff';
       pathInk(ctx, project, line.path.points, color);
@@ -118,6 +120,20 @@ export function mapInk(
       const end = project(line.path.points.at(-1)!, 0);
       labels.put(line.name, end.x, end.y - 24, i % 2 ? '#a83a52' : '#1c6ea8', { size: 13 });
     });
+  if (layer === 'roads') {
+    for (const { points, wheels, people, vehicles } of slow) {
+      const color =
+        wheels > 950 ? '#5fd38a' : wheels > 800 ? '#e8d24a' : wheels > 600 ? '#f0923a' : '#e5484d';
+      ctx.save();
+      ctx.lineCap = 'round';
+      trace(ctx, project, points);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = Math.min(11, 2 + Math.sqrt(people + 3 * vehicles) / 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
   if (layer === 'heat') {
     // Daily unique passers, never passers and visitors together: they overlap.
     const max = Math.max(1, ...plots.map((p) => p.site.footfall?.today.passers ?? 0));

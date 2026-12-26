@@ -7,7 +7,6 @@ import {
   type Building,
   type Style,
 } from './buildings';
-import { hasGround, shrunk, SMALLER, type RecordedMap } from './record';
 import { Ground, Line, mix, seed, stream, within, type Box, type P } from './shape';
 
 /**
@@ -52,9 +51,6 @@ export function driving(kind: StreetKind) {
   const { road, parking, median = 0 } = profile[kind];
   return (road / 2 - parking + median / 2) / 2;
 }
-/** How much goes on in a town for the length of its streets, 1 in one of eight kilometres. */
-export const liveliness = (streets: readonly Street[]) =>
-  Math.min(1.15, (streets.reduce((sum, s) => sum + s.line.length, 0) / 8000) ** 1.4);
 /** Height of all water in a town: the river, and the canals that lead to it. */
 export const waterline = -1.9;
 /** A canal has a quay on its right; on its left the houses stand with their feet in the water. */
@@ -235,7 +231,7 @@ const kindOf = (kind: string, widthM: number): StreetKind =>
       });
 
 /** The streets of the record from one junction to the next, in the plan's own metres. */
-function runsOf(map: RecordedMap, at: (x: number, y: number) => P): Run[] {
+function runsOf(map: AtlasMap, at: (x: number, y: number) => P): Run[] {
   const nodes = new Map(map.roadNodes.map((n) => [n.nodeId, at(n.x, n.y)]));
   const arms = new Map<string, { to: string; kind: StreetKind; i: number }[]>();
   map.roadSegments.forEach((s, i) => {
@@ -344,7 +340,7 @@ function fine(points: readonly P[], step = 5): Line {
 
 /** The height of the ground from that of the streets on it: level along each, sloping between. */
 function levelOf(
-  map: RecordedMap,
+  map: AtlasMap,
   at: (x: number, y: number) => P,
   half: { readonly x: number; readonly z: number },
 ): Level {
@@ -382,61 +378,18 @@ const boxOf = (g: AtlasGround, at: (x: number, y: number) => P): Box => ({
   angle: g.facing,
 });
 
-/** For a map without lots (`record.ts`): the nearest free ground beside the street of each. */
-function lotsBeside(
-  map: RecordedMap,
-  at: (x: number, y: number) => P,
-  streets: readonly Street[],
-  ground: Ground,
-  buildingAt: (id: string) => Building,
-  plot: Building,
-) {
-  const wanted = [
-    ...map.places.flatMap((p) =>
-      p.x === undefined || p.y === undefined
-        ? []
-        : [{ id: 'place:' + p.locationId, p: at(p.x, p.y), one: buildingAt(p.locationId) }],
-    ),
-    ...map.parcels
-      .filter((p) => p.use !== 'commons')
-      .map((p) => ({ id: 'parcel:' + p.parcelId, p: at(p.x, p.y), one: plot })),
-  ];
-  return wanted.flatMap(({ id, p, one }) => {
-    const near = streets
-      .map((street) => ({ street, ...street.line.nearest(p) }))
-      .sort((a, b) => a.distance - b.distance);
-    for (const { street, s } of near)
-      for (let off = 0; off < 60; off += 2)
-        for (const t of [s + off, s - off]) {
-          if (t < 0 || t > street.line.length) continue;
-          const { road, walk } = profile[street.kind];
-          for (const side of [1, -1]) {
-            const q = street.line.sample(t, side * (road / 2 + (walk || 2.4) + 0.3 + one.d / 2));
-            const angle = Math.atan2(q.tz * side, -q.tx * side);
-            const box: Box = { x: q.x, z: q.z, w: one.w, d: one.d, angle };
-            if (!ground.free(box)) continue;
-            ground.take(box);
-            return [{ id, one, box }];
-          }
-        }
-    return [];
-  });
-}
-
-export function townPlan(record: AtlasMap, town: string): TownPlan {
+export function townPlan(map: AtlasMap, town: string): TownPlan {
+  if (map.square === undefined || map.middle === undefined)
+    throw new Error('a map without a square');
   const looks = characters[town] ?? characters['chengguan']!,
     { style } = looks;
-  const old = !hasGround(record);
-  const map = hasGround(record) ? record : shrunk(record);
   const inner = new Set(
     map.roadSegments.filter((s) => s.kind !== 'rural').flatMap((s) => [s.fromNodeId, s.toNodeId]),
   );
   const spread = map.roadNodes.filter((n) => inner.has(n.nodeId));
-  // The middle of the first streets lies at the origin, wherever later ones lead; of a town drawn
-  // smaller, points come unshrunk.
+  // The middle of the first streets lies at the origin, wherever later ones lead.
   const { middle: origin } = map;
   const at = (x: number, y: number): P => ({ x: x - origin.x, z: y - origin.y });
-  const size = old ? SMALLER : 1;
   const reaches = (of: (n: (typeof spread)[number]) => number) =>
     2 * Math.max(...spread.map((n) => Math.abs(of(n))));
   const core = { w: reaches((n) => n.x - origin.x), d: reaches((n) => n.y - origin.y) };
@@ -446,7 +399,7 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
   const character: Character = { ...looks, climb: level.data.some((h) => h !== 0) };
 
   // A canal comes out of the river: it begins at the bank.
-  const flows = map.waters.map((w) => ({
+  const flows = (map.waters ?? []).map((w) => ({
     ...w,
     line: new Line(w.points.map((p) => at(p.x, p.y))),
   }));
@@ -597,33 +550,25 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     parcels = new Map<string, Lot>();
   const plot = styled(style, 'new-building');
   const buildingAt = (id: string) => buildingOfPlace(style, id) ?? plot;
-  if (old) {
-    const beds = lotsBeside(map, at, streets, ground, buildingAt, plot);
-    for (const { id, one, box } of beds) {
-      const lot = settle(id, one, box);
-      (id.startsWith('place:') ? places : parcels).set(id.slice(id.indexOf(':') + 1), lot);
-    }
-  } else {
-    for (const place of map.places) {
-      if (!place.ground) continue;
-      const one = buildingAt(place.locationId),
-        whole = boxOf(place.ground, at);
-      // The house stands at the front of its ground, with its yard behind.
-      const box = {
-        ...within(whole, 0, (whole.d - Math.min(one.d, whole.d)) / 2),
-        w: Math.min(one.w, whole.w),
-        d: Math.min(one.d, whole.d),
-        angle: whole.angle,
-      };
-      places.set(place.locationId, settle('place:' + place.locationId, one, box));
-      ground.take(whole);
-    }
-    for (const parcel of map.parcels) {
-      if (parcel.use === 'commons') continue;
-      const { x, y, widthM, heightM: depthM, facing = 0 } = parcel;
-      const box = boxOf({ x: x + widthM / 2, y: y + depthM / 2, widthM, depthM, facing }, at);
-      parcels.set(parcel.parcelId, settle('parcel:' + parcel.parcelId, plot, box));
-    }
+  for (const place of map.places) {
+    if (!place.ground) continue;
+    const one = buildingAt(place.locationId),
+      whole = boxOf(place.ground, at);
+    // The house stands at the front of its ground, with its yard behind.
+    const box = {
+      ...within(whole, 0, (whole.d - Math.min(one.d, whole.d)) / 2),
+      w: Math.min(one.w, whole.w),
+      d: Math.min(one.d, whole.d),
+      angle: whole.angle,
+    };
+    places.set(place.locationId, settle('place:' + place.locationId, one, box));
+    ground.take(whole);
+  }
+  for (const parcel of map.parcels) {
+    if (parcel.use === 'commons') continue;
+    const { x, y, widthM, heightM: depthM, facing = 0 } = parcel;
+    const box = boxOf({ x: x + widthM / 2, y: y + depthM / 2, widthM, depthM, facing }, at);
+    parcels.set(parcel.parcelId, settle('parcel:' + parcel.parcelId, plot, box));
   }
   const bank = styled(style, 'bank'),
     bankId = 'place:institution:bank';
@@ -674,7 +619,7 @@ export function townPlan(record: AtlasMap, town: string): TownPlan {
     rail,
     core,
     ground,
-    at: (x, y) => at(x * size, y * size),
+    at,
     outside,
     lived: (p) => plan.lots.some((lot) => Math.hypot(lot.x - p.x, lot.z - p.z) < 24 + lot.w / 2),
     settle(houses) {

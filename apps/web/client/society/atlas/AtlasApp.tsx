@@ -4,6 +4,7 @@ import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import type { TownAtlas } from '@aivilization/observability';
 import {
   Snowflake,
+  TrafficCone,
   Bus,
   Flame,
   Building2,
@@ -44,6 +45,7 @@ import { isStreet, layerTitle } from './street';
 import type { Lots } from './Details';
 import { DayStrip } from './DayStrip';
 import { dates } from './day';
+import { tripStory } from './roads';
 import type { Selection } from './selection';
 import './atlas.css';
 import { Perspectives, TownWire, type Mode } from './Perspectives';
@@ -451,7 +453,13 @@ export default function AtlasApp({ member }: { member: Member }) {
           {houseStory(scenery.what.house)}
         </p>
       )}
-      {scenery && typeof scenery.what !== 'string' && !('house' in scenery.what) && (
+      {scenery && typeof scenery.what !== 'string' && 'trip' in scenery.what && (
+        <p className="at-scenery at-glass" style={{ left: scenery.x, top: scenery.y }}>
+          <b>{tripStory(data, scenery.what.trip, news.name).title}</b>
+          {tripStory(data, scenery.what.trip, news.name).text}
+        </p>
+      )}
+      {scenery && typeof scenery.what !== 'string' && 'text' in scenery.what && (
         <Heard
           said={scenery.what}
           x={scenery.x}
@@ -463,8 +471,8 @@ export default function AtlasApp({ member }: { member: Member }) {
       )}
       {scenery && typeof scenery.what === 'string' && (
         <p className="at-scenery at-glass" style={{ left: scenery.x, top: scenery.y }}>
-          <b>布景</b>这{scenery.what === '楼' ? '栋楼' : scenery.what === '车' ? '辆车' : '位行人'}
-          是为了热闹加的背景，不在镇上的记录里。
+          <b>布景</b>
+          {scenery.what}是为了好看加的背景，不在镇上的记录里。
         </p>
       )}
       <header className="at-top">
@@ -715,6 +723,14 @@ export default function AtlasApp({ member }: { member: Member }) {
             >
               <Coins />
             </button>
+            <button
+              aria-label="这一小时的路况"
+              title="这一小时的路况"
+              aria-pressed={layer === 'roads'}
+              onClick={() => setLayer(layer === 'roads' ? 'streets' : 'roads')}
+            >
+              <TrafficCone />
+            </button>
             {data.sites.some((s) => s.footfall) && (
               <button
                 aria-label="今日客流"
@@ -741,6 +757,8 @@ export default function AtlasApp({ member }: { member: Member }) {
             </div>
           ) : layer === 'heat' ? (
             '今日经过人数 · 按地点去重'
+          ) : layer === 'roads' ? (
+            '这一小时的路况 · 绿不堵 黄稍慢 橙慢 红很慢 · 越粗人车越多'
           ) : (
             data.map.transitLines.map((l) => (
               <div key={l.name}>
@@ -819,8 +837,10 @@ export default function AtlasApp({ member }: { member: Member }) {
         </button>
       </section>
       <footer>
-        {data.map ? '居民、店铺和行程来自镇上记录 · 其余楼、车、行人和摆设是布景' : '路线为示意'} ·
-        只读
+        {data.map
+          ? '居民、店铺、街上的人和车都来自镇上记录，点开看从哪来去哪 · 船、火车、停着的车、牲口和摆设是布景'
+          : '路线为示意'}{' '}
+        · 只读
       </footer>
     </main>
   );

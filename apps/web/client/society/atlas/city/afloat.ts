@@ -1,6 +1,6 @@
 import { Fleet } from './figures';
 import { openWater, profile, waterline, type TownPlan } from './plan';
-import { stream, type Line } from './shape';
+import { stream, type Line, type P } from './shape';
 import type { View } from './stock';
 
 type Boat = { s: number; way: 1 | -1; angle: number; readonly v: number; readonly kind: number };
@@ -11,7 +11,7 @@ type Reach = {
   readonly off: number;
   readonly boats: Boat[];
 };
-/** Boats on the river, scenery like the cars. Each keeps to its water between two bridges. */
+/** Boats on the river, scenery. Each keeps to its water between two bridges. */
 export class Afloat {
   readonly pools: Fleet;
   private readonly reaches: Reach[] = [];
@@ -74,6 +74,11 @@ export class Afloat {
               kind: Math.floor(rand() * pieces.length),
             })),
           });
+  }
+  boats(): P[] {
+    return this.reaches.flatMap(({ line, off, boats }) =>
+      boats.map(({ s, way }) => line.sample(s, way * off)),
+    );
   }
   draw(view: View, dt: number, time: number) {
     this.pools.begin();

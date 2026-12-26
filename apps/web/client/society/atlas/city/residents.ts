@@ -1,6 +1,7 @@
 import {
   openAir,
   type AtlasJourney,
+  type AtlasLeg,
   type AtlasMap,
   type AtlasSite,
   type TownAtlas,
@@ -19,7 +20,11 @@ export type Traveller = P & {
   readonly angle: number;
   /** Metres walked so far, which is also how far the legs have swung. */
   readonly walked: number;
+  readonly mode?: AtlasLeg['mode'];
+  /** The run of a bus they are on: who has the same sits in the same one. */
   readonly bus?: string;
+  readonly line?: string | undefined;
+  readonly boardedAt?: number;
 };
 
 /** Which site stands on which lot. A tenant shares its host's address and never gets a second one. */
@@ -41,80 +46,26 @@ export function plotsOf(plan: TownPlan, sites: readonly AtlasSite[]): Plot[] {
   });
 }
 
-type Edge = { to: string; length: number; kind: StreetKind };
-/** Recorded itineraries, walked along the drawn streets. */
-export function journeysOf(plan: TownPlan, map: AtlasMap) {
-  const nodes = new Map(map.roadNodes.map((n) => [n.nodeId, n]));
-  const access = new Map(map.placeAccess.map((p) => [p.locationId, p.roadNodeId]));
-  const fronts = new Set(map.placeAccess.filter((p) => p.accessM === 0).map((p) => p.roadNodeId));
-  const graph = new Map<string, Edge[]>();
-  const connect = (from: string, edge: Edge) => graph.set(from, [...(graph.get(from) ?? []), edge]);
+/** The ways of the record, drawn along the streets: the nodes somebody passes, one after another. */
+export function waysOf(plan: TownPlan, map: AtlasMap) {
+  const nodes = map.roadNodes.map((n) => ({ ...n, p: plan.at(n.x, n.y) }));
+  const index = new Map(nodes.map((n, i) => [n.nodeId, i]));
+  const key = (a: number, b: number) => (a < b ? `${a}/${b}` : `${b}/${a}`);
+  /** What each piece of street has become in this town. */
+  const kinds = new Map<string, StreetKind>();
   for (const s of map.roadSegments) {
-    const kind = (s.kind in profile ? s.kind : 'lane') as StreetKind;
-    connect(s.fromNodeId, { to: s.toNodeId, length: s.lengthM, kind });
-    connect(s.toNodeId, { to: s.fromNodeId, length: s.lengthM, kind });
+    const [a, b] = [index.get(s.fromNodeId)!, index.get(s.toNodeId)!];
+    const recorded = (s.kind in profile ? s.kind : 'lane') as StreetKind;
+    const [p, q] = [nodes[a]!.p, nodes[b]!.p];
+    const middle = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+    const drawn = plan.streets.find((one) => one.line.nearest(middle).distance < 0.8);
+    kinds.set(key(a, b), recorded === 'rural' ? recorded : (drawn?.kind ?? recorded));
   }
-  type Leg = { id: string; kind: StreetKind }[];
-  const cache = new Map<string, Leg | undefined>();
-  // The engine folds junctions into a walking link and stops at the next frontage, so each recorded
-  // leg is expanded by itself. A bus records only its ends, and passes the frontages between them.
-  function between(from: string, to: string, ride: boolean): Leg | undefined {
-    if (from > to) {
-      const back = between(to, from, ride);
-      return back?.map((_, i) => ({
-        id: back[back.length - 1 - i]!.id,
-        kind: back[Math.min(back.length - 1, back.length - i)]!.kind,
-      }));
-    }
-    const key = [from, to, ride].join('|');
-    if (cache.has(key)) return cache.get(key);
-    const frontier = new Map([[from, 0]]),
-      done = new Set<string>(),
-      previous = new Map<string, { id: string; kind: StreetKind }>();
-    let found: Leg | undefined;
-    while (frontier.size) {
-      let best = Infinity,
-        id = '';
-      for (const [candidate, d] of frontier)
-        if (d < best || (d === best && candidate < id)) {
-          best = d;
-          id = candidate;
-        }
-      if (id === to) {
-        found = [];
-        for (let at = to; ; ) {
-          const came = previous.get(at);
-          found.unshift({ id: at, kind: came?.kind ?? 'lane' });
-          if (!came) break;
-          at = came.id;
-        }
-        break;
-      }
-      frontier.delete(id);
-      done.add(id);
-      if (!ride && id !== from && fronts.has(id)) continue;
-      for (const e of graph.get(id) ?? []) {
-        const d = best + e.length;
-        if (done.has(e.to) || d >= (frontier.get(e.to) ?? Infinity)) continue;
-        frontier.set(e.to, d);
-        previous.set(e.to, { id, kind: e.kind });
-      }
-    }
-    cache.set(key, found);
-    return found;
-  }
-  const aside = (kind: StreetKind, ride: boolean) => {
+  const aside = (kind: StreetKind, wheels: boolean) => {
     const { road, walk } = profile[kind];
-    return ride ? driving(kind) : road / 2 + (walk ? walk / 2 : 0.9);
+    return wheels ? driving(kind) : road / 2 + (walk ? walk / 2 : 0.9);
   };
-  /** What a road of the record has become in this town. */
-  const drawn = (kind: StreetKind, a: { x: number; y: number }, b: { x: number; y: number }) => {
-    if (kind === 'rural') return kind;
-    const middle = plan.at((a.x + b.x) / 2, (a.y + b.y) / 2);
-    return plan.streets.find((s) => s.line.nearest(middle).distance < 0.8)?.kind ?? kind;
-  };
-  const lotOf = (location: string) => plan.places.get(location);
-  /** From a door along its street to the node the record knows the address by. */
+  /** From a door along its street to a node of it. */
   const lead = (door: P, node: P): P[] => {
     const near = plan.streets
       .map((street) => ({ street, ...street.line.nearest(door) }))
@@ -127,51 +78,46 @@ export function journeysOf(plan: TownPlan, map: AtlasMap) {
       near.street.line.sample(near.s + ((end.s - near.s) * i) / n, off),
     );
   };
-  function route(ids: readonly string[], ride: boolean): Line | undefined {
+  /** One leg, on the pavement or in the lane, from a door and to one where it begins or ends there. */
+  function leg(path: readonly number[], wheels: boolean, from?: P, to?: P): Line | undefined {
     const centre: (P & { kind: StreetKind })[] = [];
-    for (let i = 1; i < ids.length; i++) {
-      const from = access.get(ids[i - 1]!),
-        to = access.get(ids[i]!);
-      const leg = from && to ? between(from, to, ride) : undefined;
-      if (!leg) return undefined;
-      for (let k = 1; k < leg.length; k++) {
-        const a = nodes.get(leg[k - 1]!.id)!,
-          b = nodes.get(leg[k]!.id)!;
-        const kind = drawn(leg[k]!.kind, a, b);
-        const p = plan.at(a.x, a.y),
-          q = plan.at(b.x, b.y);
-        const n = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / 4));
-        for (let t = centre.length ? 1 : 0; t <= n; t++)
-          centre.push({
-            ...plan.at(a.x + ((b.x - a.x) * t) / n, a.y + ((b.y - a.y) * t) / n),
-            kind,
-          });
-      }
+    for (let k = 1; k < path.length; k++) {
+      const [a, b] = [nodes[path[k - 1]!], nodes[path[k]!]];
+      const kind = kinds.get(key(path[k - 1]!, path[k]!));
+      if (!a || !b || !kind) return undefined;
+      const n = Math.max(1, Math.round(Math.hypot(b.p.x - a.p.x, b.p.z - a.p.z) / 4));
+      for (let t = centre.length ? 1 : 0; t <= n; t++)
+        centre.push({
+          x: a.p.x + ((b.p.x - a.p.x) * t) / n,
+          z: a.p.z + ((b.p.z - a.p.z) * t) / n,
+          kind,
+        });
     }
-    if (centre.length < 2) return undefined;
+    const only = nodes[path[0] ?? -1];
+    if (!centre.length && only) centre.push({ ...only.p, kind: 'lane' });
+    if (!centre.length) return undefined;
     // The two sides of a bend meet on the corner of the pavement, not somewhere on the crossing.
-    const points: P[] = centre.map((p, i) => {
-      const a = centre[Math.max(0, i - 1)]!,
-        b = centre[Math.min(centre.length - 1, i + 1)]!;
-      const way = (from: P, to: P) => {
-        const l = Math.hypot(to.x - from.x, to.z - from.z) || 1;
-        return { x: (to.x - from.x) / l, z: (to.z - from.z) / l };
-      };
-      const before = a === p ? way(p, b) : way(a, p),
-        after = b === p ? before : way(p, b);
-      const across = 1 + before.x * after.x + before.z * after.z,
-        off = aside(p.kind, ride) / Math.max(0.5, across);
-      return {
-        x: p.x - (before.z + after.z) * off,
-        z: p.z + (before.x + after.x) * off,
-      };
-    });
-    if (!ride) {
-      const start = lotOf(ids[0]!),
-        end = lotOf(ids.at(-1)!);
-      if (start) points.unshift(start.door, ...lead(start.door, centre[0]!));
-      if (end) points.push(...lead(end.door, centre.at(-1)!).reverse(), end.door);
-    }
+    const points: P[] =
+      centre.length < 2
+        ? []
+        : centre.map((p, i) => {
+            const a = centre[Math.max(0, i - 1)]!,
+              b = centre[Math.min(centre.length - 1, i + 1)]!;
+            const way = (from: P, to: P) => {
+              const l = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+              return { x: (to.x - from.x) / l, z: (to.z - from.z) / l };
+            };
+            const before = a === p ? way(p, b) : way(a, p),
+              after = b === p ? before : way(p, b);
+            const across = 1 + before.x * after.x + before.z * after.z,
+              off = aside(p.kind, wheels) / Math.max(0.5, across);
+            return {
+              x: p.x - (before.z + after.z) * off,
+              z: p.z + (before.x + after.x) * off,
+            };
+          });
+    if (from && !wheels) points.unshift(from, ...lead(from, centre[0]!));
+    if (to && !wheels) points.push(...lead(to, centre.at(-1)!).reverse(), to);
     const line = new Line(
       points.filter(
         (p, i) => !i || Math.hypot(p.x - points[i - 1]!.x, p.z - points[i - 1]!.z) > 0.05,
@@ -179,31 +125,93 @@ export function journeysOf(plan: TownPlan, map: AtlasMap) {
     );
     return line.points.length > 1 ? line : undefined;
   }
+  /** A whole way, leg by leg; a wait has no line, and is stood through where the leg before ended. */
+  function way(legs: readonly AtlasLeg[], from?: P, to?: P): Walked[] {
+    return legs.map(({ mode, path, seconds, line }, i) => ({
+      mode,
+      seconds,
+      ...(line === undefined ? {} : { bus: line }),
+      line:
+        mode === 'wait'
+          ? undefined
+          : leg(
+              path,
+              mode !== 'walk',
+              i === 0 ? from : undefined,
+              i === legs.length - 1 ? to : undefined,
+            ),
+      at: nodes[path[0] ?? 0]!.p,
+    }));
+  }
+  const nodeAt = (i: number): P | undefined => nodes[i]?.p;
+  const stopOf = (id: string) => {
+    const access = map.placeAccess.find((p) => p.locationId === id);
+    return access === undefined ? undefined : index.get(access.roadNodeId);
+  };
   return {
-    route,
-    lines: map.transitLines.map((line) => ({ ...line, path: route(line.stops, true) })),
+    way,
+    nodeAt,
+    /** Of the bus lines, their stops; the way between them is what the buses of the hour take. */
+    lines: map.transitLines.map((line) => ({
+      ...line,
+      at: line.stops.flatMap((stop) => {
+        const i = stopOf(stop);
+        return i === undefined ? [] : [nodes[i]!.p];
+      }),
+    })),
   };
 }
-export type Journeys = ReturnType<typeof journeysOf>;
+export type Ways = ReturnType<typeof waysOf>;
+/** A leg as it is drawn. */
+export type Walked = {
+  readonly mode: AtlasLeg['mode'];
+  readonly seconds: number;
+  readonly line: Line | undefined;
+  readonly bus?: string;
+  readonly at: P;
+};
+/** Where somebody is so many seconds after they set out: on which leg, and how far along it. */
+export function alongWay(way: readonly Walked[], seconds: number) {
+  const gone = Math.max(0, seconds);
+  let since = 0;
+  let at = way[0]?.at;
+  let walked = 0;
+  for (const [i, leg] of way.entries()) {
+    if (gone <= since + leg.seconds || i === way.length - 1) {
+      const s = (leg.line?.length ?? 0) * Math.min(1, (gone - since) / (leg.seconds || 1));
+      return { leg, s, at: at ?? leg.at, walked: walked + s, since };
+    }
+    since += leg.seconds;
+    walked += leg.line?.length ?? 0;
+    at = leg.line?.points.at(-1) ?? at;
+  }
+  return undefined;
+}
 
 export function journeyFraction(j: AtlasJourney, at: number) {
   return Math.max(0, Math.min(1, (at - j.departedAt) / Math.max(1, j.arrivesAt - j.departedAt)));
 }
 
+/** How they go at a moment of it. */
+export function legAt(
+  { legs, departedAt }: AtlasJourney,
+  at: number,
+): AtlasLeg['mode'] | undefined {
+  let left = Math.max(0, at - departedAt) / 1000;
+  return (legs.find(({ seconds }) => (left -= seconds) < 0) ?? legs.at(-1))?.mode;
+}
+
 /** Where the record puts everybody: on the way, in front of an open-air place, or indoors. */
-export function whereabouts(plan: TownPlan, journeys: Journeys, people: TownAtlas['people']) {
+export function whereabouts(plan: TownPlan, ways: Ways, people: TownAtlas['people']) {
   const indoors = new Map<string, Lot>(),
     outside = new Map<string, Traveller>(),
-    trips = new Map<string, { journey: AtlasJourney; path: Line }>();
+    trips = new Map<string, { journey: AtlasJourney; way: readonly Walked[] }>();
   const seats = new Map<string, number>();
   for (const p of people) {
     const { residentId: id, journey } = p;
     if (journey) {
-      const ids = [journey.from, ...journey.via, journey.to].filter(
-        (key, i, a) => key !== a[i - 1],
-      );
-      const path = journeys.route(ids, journey.mode === 'ride');
-      if (path) trips.set(id, { journey, path });
+      const [from, to] = [journey.from, journey.to].map((place) => plan.places.get(place)?.door);
+      trips.set(id, { journey, way: ways.way(journey.legs, from, to) });
       continue;
     }
     const lot = plan.places.get(p.locationId);
@@ -237,16 +245,23 @@ export function whereabouts(plan: TownPlan, journeys: Journeys, people: TownAtla
     trips,
     at(time: number): Map<string, Traveller> {
       const all = new Map(outside);
-      for (const [id, { journey, path }] of trips) {
-        const walked = path.length * journeyFraction(journey, time);
-        const p = path.sample(walked);
+      for (const [id, { journey, way }] of trips) {
+        const now = alongWay(way, (time - journey.departedAt) / 1000);
+        if (!now) continue;
+        const { leg, s, at, walked, since } = now;
+        const p = leg.line?.sample(s);
         all.set(id, {
-          x: p.x,
-          z: p.z,
-          angle: Math.atan2(p.tx, p.tz),
-          walked,
-          ...(journey.mode === 'ride'
-            ? { bus: JSON.stringify([journey.departedAt, journey.via, journey.from, journey.to]) }
+          x: p?.x ?? at.x,
+          z: p?.z ?? at.z,
+          angle: p ? Math.atan2(p.tx, p.tz) : 0,
+          walked: p ? walked : 0,
+          mode: leg.mode,
+          ...(leg.mode === 'bus'
+            ? {
+                bus: `${leg.bus}/${leg.line?.points[0]?.x.toFixed()}/${Math.round((journey.departedAt + since * 1000) / 60_000)}`,
+                line: leg.bus,
+                boardedAt: journey.departedAt + since * 1000,
+              }
             : {}),
         });
       }

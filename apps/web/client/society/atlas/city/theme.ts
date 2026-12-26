@@ -50,9 +50,6 @@ export type Theme = {
   /** See `shared.cream`. */
   readonly cream: number;
   readonly mist: number;
-  /** How much drives, beside a European town, and what: shares that add up to one. */
-  readonly traffic: number;
-  readonly mix: Record<Vehicle, number>;
   /** Metres of river to a boat. */
   readonly boats: number;
   readonly square: readonly Show[];
@@ -169,8 +166,6 @@ export const themes: Record<Style, Theme> = {
     wash: 0,
     cream: 0.8,
     mist: 0.06,
-    traffic: 1,
-    mix: { car: 0.5, wagon: 0.16, van: 0.1, truck: 0.06, bus: 0.05, bike: 0.13 },
     boats: 90,
     square: [
       ...stalls([
@@ -332,8 +327,6 @@ export const themes: Record<Style, Theme> = {
     wash: 1,
     cream: 0,
     mist: 0.12,
-    traffic: 0.45,
-    mix: { car: 0.16, wagon: 0.04, van: 0.24, truck: 0.04, bus: 0.02, bike: 0.5 },
     boats: 34,
     square: [
       ...stalls([
@@ -476,8 +469,6 @@ export const themes: Record<Style, Theme> = {
     wash: 0,
     cream: 0,
     mist: 0.4,
-    traffic: 0.5,
-    mix: { car: 0.42, wagon: 0.12, van: 0.28, truck: 0.1, bus: 0.04, bike: 0.04 },
     boats: 90,
     square: [
       ...stalls(['props-jp/oden_stall', 'props-jp/daruma_stall', 'props-jp/yakiimo_cart']),

@@ -1,15 +1,15 @@
-import type { AtlasHouse, AtlasSaying, TownAtlas } from '@aivilization/observability';
+import type { AtlasHouse, AtlasSaying, AtlasTrip, TownAtlas } from '@aivilization/observability';
 import { buildingOfPlace, buildingOfSite, styled, type Style } from './city/buildings';
 import { winterLight } from './city/light';
 import { Labels, mapInk, parcelInk, pathInk, type Layer } from './city/overlay';
 import { townPlan, type Lot, type TownPlan } from './city/plan';
 import {
-  journeysOf,
   plotsOf,
+  waysOf,
   whereabouts,
-  type Journeys,
   type Plot,
   type Traveller,
+  type Ways,
 } from './city/residents';
 import { seed, smooth, type P } from './city/shape';
 import { themes } from './city/theme';
@@ -17,6 +17,7 @@ import { Stage, type Standing } from './city/stage';
 import { Purse, speak, type Bubble } from './city/voices';
 import { buildingUse, type Chronicle } from './chronicle';
 import { parcelName, signOf } from './labels';
+import { busLines, slowStreets } from './roads';
 import type { Selection } from './selection';
 import { isStreet } from './street';
 import { streetInk } from './streetInk';
@@ -24,9 +25,13 @@ import { stageLabel } from '../logic/stage';
 
 export type CameraAction = 'in' | 'out' | 'rotate' | 'reset' | 'labels' | 'core';
 /** What was clicked and has no page of its own: something put there for the picture, a house of
- * ordinary people, or somebody's words. */
+ * ordinary people, somebody on the list of the hour, or somebody's words. */
 export type Scenery = {
-  readonly what: string | AtlasSaying | { readonly house: AtlasHouse };
+  readonly what:
+    | string
+    | AtlasSaying
+    | { readonly house: AtlasHouse }
+    | { readonly trip: AtlasTrip };
   readonly x: number;
   readonly y: number;
 };
@@ -86,7 +91,7 @@ export function winterScene(
   detach: () => void,
 ) {
   const ctx = overlay.getContext('2d')!;
-  let plan: TownPlan | undefined, stage: Stage | undefined, journeys: Journeys | undefined;
+  let plan: TownPlan | undefined, stage: Stage | undefined, ways: Ways | undefined;
   let data: TownAtlas | undefined,
     news: Chronicle,
     layer: Layer = 'streets';
@@ -209,7 +214,7 @@ export function winterScene(
     ctx.clearRect(0, 0, width, height);
     pins = [];
     bubbles = [];
-    if (!data || !stage || !plan || !journeys || !data.map) return;
+    if (!data || !stage || !plan || !ways || !data.map) return;
     const { scale } = stage;
     const project = stage.project.bind(stage);
     // Nothing is written under the paper that lies open on the right.
@@ -217,8 +222,8 @@ export function winterScene(
     const labels = new Labels(ctx, { width: right, height });
     const chosen = onMap(selected);
     if (chosen?.kind === 'person') {
-      const path = where?.trips.get(chosen.id)?.path;
-      if (path) pathInk(ctx, project, path.points, '#8dffe0', true);
+      for (const { line } of where?.trips.get(chosen.id)?.way ?? [])
+        if (line) pathInk(ctx, project, line.points, '#8dffe0', true);
     }
     function pin(
       s: { kind: 'person' | 'site'; id: string },
@@ -313,7 +318,8 @@ export function winterScene(
       labels,
       plan,
       data.map,
-      journeys,
+      busLines(data, ways),
+      layer === 'roads' ? slowStreets(data, ways) : [],
       plots,
       layer,
       scale,
@@ -438,6 +444,8 @@ export function winterScene(
       }
     }
     if (person) return { s: { kind: 'person', id: person } };
+    const trip = stage.movers.hit(stage.floor(x, y));
+    if (trip) return { scenery: { trip } };
     const lot = stage.hit(x, y);
     if (lot) {
       const house = houses.get(lot.id);
@@ -449,10 +457,8 @@ export function winterScene(
       return { scenery: '楼' };
     }
     const floor = stage.floor(x, y);
-    if (stage.traffic.cars.some((c) => Math.hypot(c.x - floor.x, c.z - floor.z) < c.length * 0.45))
-      return { scenery: '车' };
-    if (stage.crowd.near(floor)) return { scenery: '行人' };
-    return undefined;
+    const scenery = stage.scenery(floor);
+    return scenery === undefined ? undefined : { scenery };
   }
 
   const events = new AbortController(),
@@ -565,12 +571,12 @@ export function winterScene(
         houses = new Map(ordinary.map((house) => ['house:' + house.id, house]));
         let moved = false;
         // A new stretch of road is a new plan of the town; houses come and go on the one there is.
-        if (!plan || !stage || !journeys || roads !== next.map.roadSegments.length) {
+        if (!plan || !stage || !ways || roads !== next.map.roadSegments.length) {
           roads = next.map.roadSegments.length;
           plan = townPlan(next.map, town);
           plan.settle(ordinary);
           moved = true;
-          journeys = journeysOf(plan, next.map);
+          ways = waysOf(plan, next.map);
           stage = new Stage(
             canvas,
             plan,
@@ -623,8 +629,8 @@ export function winterScene(
           lights(true);
         }
         notices = arriving ? { since: performance.now(), list: changes } : undefined;
-        stage.fair = next.marketDay?.isMarketDay ?? false;
-        where = whereabouts(plan, journeys, next.people);
+        stage.movers.take(next.traffic, next.at, ways, houses);
+        where = whereabouts(plan, ways, next.people);
         people = where.at(simulated);
         if (initial) {
           downtown();

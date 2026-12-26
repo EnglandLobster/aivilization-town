@@ -2,9 +2,19 @@ import { buildingUse } from './chronicle';
 import type { TownAtlas } from '@aivilization/observability';
 import { Bus, Footprints, HousePlus, Store, UserPlus, History } from 'lucide-react';
 import type { Selection } from './selection';
-import { journeyFraction } from './city/residents';
+import { journeyFraction, legAt } from './city/residents';
+import { purposeText } from './roads';
 import { simClock } from '../logic/format';
 import { placeName } from './labels';
+
+const HOW = {
+  walk: '步行',
+  ebike: '骑电动车',
+  car: '开车',
+  bus: '乘班车',
+  lorry: '坐货车',
+  wait: '等班车',
+} as const;
 
 export function StreetNotes({
   data,
@@ -26,6 +36,8 @@ export function StreetNotes({
   const id = target?.kind === 'person' ? target.id : undefined;
   const person = id ? data.people.find((p) => p.residentId === id) : moving[0];
   const trip = person?.journey;
+  const rides = trip?.legs.some(({ mode }) => mode === 'bus') ?? false;
+  const stage = trip && legAt(trip, time);
   const names = (id: string) => placeName(data, id);
   const previous = id
     ? data.keyframes.map((f) => f.departures?.includes(id) ?? false).lastIndexOf(true)
@@ -63,7 +75,7 @@ export function StreetNotes({
           className="at-glass"
           onClick={() => select({ kind: 'person', id: person.residentId })}
         >
-          {trip.mode === 'ride' ? <Bus /> : <Footprints />}
+          {rides ? <Bus /> : <Footprints />}
           <span>
             {moving.length} 人在路上 · 跟随
             <b>
@@ -75,8 +87,8 @@ export function StreetNotes({
       {id && trip ? (
         <div className="at-route at-glass">
           <small>
-            {trip.mode === 'ride' ? <Bus /> : <Footprints />}
-            {trip.mode === 'ride' ? '乘车' : '步行'} · {name(id)}
+            {rides ? <Bus /> : <Footprints />}
+            {HOW[stage ?? 'walk']} · {name(id)} · {purposeText(trip.purpose)}
           </small>
           <b>
             {names(trip.from)} → {names(trip.to)}
@@ -88,9 +100,6 @@ export function StreetNotes({
               ? '待确认到达'
               : '预计 ' + simClock(trip.arrivesAt).short + ' 到达'}
           </small>
-          {trip.via.length > 2 ? (
-            <small>途经 {trip.via.slice(1, -1).map(names).join('、')}</small>
-          ) : null}
         </div>
       ) : null}
       {id && !trip && previous >= 0 ? (

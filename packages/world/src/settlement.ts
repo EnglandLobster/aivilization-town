@@ -215,17 +215,19 @@ export function buildersNeeds(w: WorldProjection): Readonly<Record<string, numbe
   return needs;
 }
 
-/** The homes in each ordinary house that residents rent now or have rented for later. */
-export function homesLet(w: WorldProjection): Readonly<Record<string, number>> {
+/** The homes in ordinary houses that residents rent now or have rented for later, by their house. */
+export function flatsLet(w: WorldProjection): Readonly<Record<string, readonly string[]>> {
   const flats = settlementOf(w)?.flats ?? {};
-  const let_: Record<string, number> = {};
-  for (const right of Object.values(serviceStateOf(w).useRights)) {
-    const houseId = flats[right.locationId ?? ''];
-    if (houseId !== undefined && right.status === 'active' && right.to > w.clock.now)
-      let_[houseId] = (let_[houseId] ?? 0) + 1;
+  const let_: Record<string, string[]> = {};
+  for (const { locationId = '', status, to } of Object.values(serviceStateOf(w).useRights)) {
+    const houseId = flats[locationId];
+    if (houseId !== undefined && status === 'active' && to > w.clock.now)
+      (let_[houseId] ??= []).push(locationId);
   }
   return let_;
 }
+export const homesLet = (w: WorldProjection): Readonly<Record<string, number>> =>
+  Object.fromEntries(Object.entries(flatsLet(w)).map(([id, places]) => [id, places.length]));
 
 const FUND = economicAccount('public-service', BUILDERS_FUND);
 export const buildersMoney = (input: {

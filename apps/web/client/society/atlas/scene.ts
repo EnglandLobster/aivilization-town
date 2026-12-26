@@ -54,9 +54,11 @@ export function houseStory({
   flats = [],
 }: AtlasHouse): string {
   const what = `${street}上一栋 ${floors} 层的${trade ?? USES[use]}`;
-  const rented = flats.length === 0 ? '' : `。有居民在这栋楼里租房`;
+  const rented = flats.length === 0 ? '' : `，居民租了 ${flats.length} 套`;
   const people =
-    homes === 0 ? '' : `，${homes} 套房，住了 ${households} 户，空 ${homes - households} 套`;
+    homes === 0
+      ? ''
+      : `，${homes} 套房，住了 ${households} 户普通住户${rented}，空 ${homes - households - flats.length} 套`;
   const moves = [
     movedIn === undefined ? '' : `，第 ${movedIn.day + 1} 天搬来 ${movedIn.households} 户`,
     movedOut === undefined ? '' : `，第 ${movedOut.day + 1} 天搬走 ${movedOut.households} 户`,
@@ -71,7 +73,7 @@ export function houseStory({
         : openedOn === 0 || openedOn === undefined
           ? '，开镇时就有'
           : `，第 ${openedOn + 1} 天盖好`;
-  return `${what}${story}${people}${moves}${rented}。普通住户没有名字，不是居民。`;
+  return `${what}${story}${people}${moves}。普通住户没有名字，不是居民。`;
 }
 const granted = (lot: Lot) => lot.id.includes('-grant-');
 
@@ -185,7 +187,10 @@ export function winterScene(
       const house = houses.get(lot.id);
       // As many windows are lit as households live there; nobody is in one that is being built.
       if (house?.state === 'site' && house.households === 0) return 0;
-      const lived = house && house.homes > 0 ? house.households / house.homes : 1;
+      const lived =
+        house && house.homes > 0
+          ? (house.households + (house.flats?.length ?? 0)) / house.homes
+          : 1;
       const worn = house?.worn === true;
       const n = (seed(lot.id) % 100) / 100;
       const { role } = lot.building;

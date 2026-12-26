@@ -1,5 +1,5 @@
 import { observedResidentName } from '@aivilization/observability';
-import { isResidentPresent, settlementOf } from '@aivilization/world';
+import { flatsLet, isResidentPresent, settlementOf } from '@aivilization/world';
 import { dayText } from '../../settlement';
 import type {
   AtlasSettlement,
@@ -314,9 +314,7 @@ function settlementAtlas(
   const settled = settlementOf(world);
   if (settled === undefined) return {};
   const houses = Object.values(settled.town.houses);
-  const flats: Record<string, string[]> = {};
-  for (const [placeId, houseId] of Object.entries(settled.flats))
-    (flats[houseId] ??= []).push(placeId);
+  const flats = flatsLet(world);
   return {
     settlement: {
       houses: houses.map(({ houseId, modelId, ground, ...house }) => ({

@@ -299,7 +299,8 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
             t.turn(buyer, () => {
               t.ok(buyer, 'world.move', { targetLocationId: 'county-power' });
             });
-            t.advanceHours(1);
+            // From the fields across town.
+            t.advanceHours(2);
           }
           const liveOffer = Object.values(
             t.runtime.state.world.residentCommerce?.offers ?? {},

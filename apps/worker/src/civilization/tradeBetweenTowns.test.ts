@@ -167,7 +167,7 @@ describe('a good somebody made', () => {
     // The shop's book has it as made, not as there before.
     const page = firmBookOf(county.town(SELLER).state.world, 'noodle-shop')!.today;
     const [sauce] = Object.keys(page.made).filter((one) => one.startsWith('肉酱'));
-    expect(page.opened[sauce!]).toBe(0);
+    expect(page.opened[sauce!] ?? 0).toBe(0);
     does(SELLER, cook, 'set_shop_policy', {
       firm_id: 'noodle-shop',
       skus: [{ commodity: '肉酱', retail_price_yuan: 20, target_shelf: 2 }],

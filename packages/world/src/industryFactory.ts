@@ -348,6 +348,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   if (!stationId) return barred('factory:site-place-missing');
   const effectiveWorkMs = recipeBatchMs(source.workMs, input.proficiencyOutput);
   const maxByTime = Math.floor(input.shiftMs / effectiveWorkMs);
+  const wanted = batchesToKept(input.projection, enterprise, source.outputs);
   if (maxByTime < 1) {
     const baseMinutes = Math.ceil(source.workMs / 60_000);
     const needMinutes = Math.ceil(effectiveWorkMs / 60_000);
@@ -355,7 +356,8 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     const profPct = Math.round(Math.max(0.01, input.proficiencyOutput) * 100);
     return {
       status: 'empty',
-      stop: 'shift',
+      // Too short for a piece, where a piece is asked for.
+      stop: wanted < 1 ? 'enough' : 'shift',
       reason: refusal('shift-too-short', {
         shiftMinutes,
         needMinutes,
@@ -364,7 +366,6 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
       }),
     };
   }
-  const wanted = batchesToKept(input.projection, enterprise, source.outputs);
   if (wanted < 1) return ENOUGH;
   const requirements = definitionRecipeRequirements(recipe);
   const allocate = (batches: number) =>

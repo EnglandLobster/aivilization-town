@@ -296,12 +296,12 @@ export function firmResults(
       }),
     );
     for (const [kind, batches] of work.lost) {
-      if (batches <= 0) continue;
       const stop = HELD_UP.find((one) => one === kind);
       const ms = stop === undefined ? 0 : stood(stop);
+      if (batches <= 0 && ms === 0) continue;
       add(
         kind,
-        (forgone * batches) / lostWork + wageOf(ms),
+        (lostWork === 0 ? 0 : (forgone * batches) / lostWork) + wageOf(ms),
         stop === 'materials'
           ? [...new Set([...work.lacking, ...days.flatMap((day) => day.work.lacked)])]
           : makes,
@@ -309,6 +309,16 @@ export function firmResults(
       );
     }
   }
+  // A line by a recipe of somebody's own is made to order: what stood still there is wages.
+  if (recipe === undefined)
+    for (const stop of HELD_UP)
+      if (stood(stop) > 0)
+        add(
+          stop,
+          wageOf(stood(stop)),
+          stop === 'materials' ? [...new Set(days.flatMap((day) => day.work.lacked))] : [],
+          { hours: stood(stop) / HOUR_MS },
+        );
   const bare = new Map([...empty].filter(([good]) => lostWork === 0 || !makes.includes(good)));
   add('stock', sum([...bare.values()]), byWeight(bare));
   if (idle > 0) add('idle', wageOf(idle), makes, { hours: idle / HOUR_MS });

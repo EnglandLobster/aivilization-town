@@ -103,6 +103,9 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
   cut the land into lots and go on is `packages/settlement/src/land.ts`. What ground goes for in each
   spot and why: `packages/premises/src/landPrice.ts`, its numbers in `countyTown2024G2/landPrices.ts`.
   What people may have built is `houseTypes.ts` there: a new house type is one line in it and one model of the same id.
+- How a firm did and why: what stopped its work and who went elsewhere is written down in `packages/world`
+  (`firmBooks.ts`, `customBook.ts`, `custom.ts`) as it happens, `firmResults.ts` adds it up, and
+  `apps/worker/src/openSociety/enterprise/firmWhy.ts` has the words, for the owner and the web page alike.
 - `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
 - `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.

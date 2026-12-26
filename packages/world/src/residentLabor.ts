@@ -19,7 +19,7 @@ import {
 } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
-import { recipeBatchMs, type UseSpaceConfig } from '@aivilization/industry';
+import { recipeBatchMs } from '@aivilization/industry';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
@@ -46,7 +46,7 @@ import {
   siteWorkMade,
 } from './construction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
-import { factoryStateOf, type IndustryFactoryPolicy, type WorkStand } from './industryFactoryModel';
+import { factoryStateOf, type WorkStand } from './industryFactoryModel';
 import {
   factoryEventsForStoppedLabor,
   factoryGoesOnAt,
@@ -72,8 +72,6 @@ type Context = {
   readonly requestId: string;
   readonly nextSequence: number;
   readonly actorId: string;
-  readonly useSpace?: UseSpaceConfig;
-  readonly industryFactory?: IndustryFactoryPolicy;
 };
 export function assertResidentLaborConfiguration(
   w: WorldProjection,
@@ -369,10 +367,6 @@ export function handleResidentLabor(input: {
     simulationId: input.command.simulationId,
     requestId: input.command.id,
     nextSequence: input.nextSequence,
-    ...(input.policies.useSpace === undefined ? {} : { useSpace: input.policies.useSpace }),
-    ...(input.policies.industryFactory === undefined
-      ? {}
-      : { industryFactory: input.policies.industryFactory }),
   };
   const decision = parsePayload(() => {
     if (input.command.type === 'AgentWork') {

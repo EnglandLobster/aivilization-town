@@ -2948,11 +2948,23 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(world().moneySupply < moneyIn, 'nothing was bought at the port');
       const crew = site(SHOP_LOT)!.enterpriseId;
       const before = site(SHOP_LOT)!.workedMs;
-      ctx.advance(2 * HOUR_MS);
-      need(site(SHOP_LOT)!.workedMs === before, 'it was built with nobody there');
       for (const id of hands)
         await ctx.mustOk(id, 'job_employment', { action: 'apply', firm_id: crew });
       const cash = hands.map((id) => ctx.balanceOf(id));
+      // Who is there before the lorry waits for it, and builds when it has been, asked once.
+      const [early] = hands as [string];
+      await ctx.goToAndArrive(early, site(SHOP_LOT)!.place.locationId);
+      const waits = await ctx.mustOk(early, 'work_shift', {
+        action: 'start',
+        firm_id: crew,
+        hours: 5,
+      });
+      need(waits.content.includes('自动接着干'), `not told it waits: ${waits.content}`);
+      need(site(SHOP_LOT)!.workedMs === before, 'it was built of nothing');
+      ctx.untilHere({ kind: 'enterprise', id: crew });
+      need(site(SHOP_LOT)!.workedMs === before, 'it was built before the lorry was there');
+      ctx.advance(2 * HOUR_MS);
+      need(site(SHOP_LOT)!.workedMs > before, 'the material is there and nobody went on');
       await workDay(SHOP_LOT, hands);
       need(site(SHOP_LOT)!.workedMs > before, 'their work built nothing');
       need(

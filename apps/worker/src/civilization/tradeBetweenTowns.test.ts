@@ -2,7 +2,7 @@
  * What passes between two real towns: an order's money, goods and road time, posts, a made good. Every
  * town's own books must close at the end, each cent under its name.
  */
-import { firmBookOf } from '@aivilization/world';
+import { comingTo, firmBookOf } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
 import { resultsToTell } from '../openSociety/toldResults';
 import {
@@ -50,7 +50,12 @@ describe('an order at a counter in another town', () => {
     ).toBeGreaterThanOrEqual(PRICE_CENTS);
     await county.until(Math.floor((14 * HOUR + drive) / HOUR));
     expect(bricks()).toBe(0);
+    // At the freight station; a lorry of the hour takes them on through town.
     await county.until(Math.ceil((14 * HOUR + drive) / HOUR));
+    expect(bricks()).toBe(0);
+    const buyer = county.town(BUYER);
+    expect(comingTo(buyer.state.world, 'grocery')).toMatchObject({ 砖: BRICKS });
+    await county.until(Math.ceil((14 * HOUR + drive) / HOUR) + 2);
     expect(bricks()).toBe(BRICKS);
     // Both hear of it, once each.
     const told = (town: string, firm: string) =>
@@ -100,9 +105,9 @@ describe('an order at a counter in another town', () => {
       });
     const orders = () => ordersOf(county, BUYER).filter((one) => one.commodity === '砖');
     const stock = () => county.town(BUYER).state.world.enterprises['grocery']!.inventory['砖'] ?? 0;
-    // An empty shelf is filled where goods are at hand.
+    // An empty shelf is filled where goods are nearest: ordered at 18, here within some hours.
     expect(keep(HAS)).toMatchObject({ ok: true });
-    await county.until(19);
+    await county.until(22);
     expect([stock(), orders()]).toEqual([HAS, []]);
     // What it is short of later can wait for the lorry; once ordered it is not ordered again.
     expect(keep(HAS + BRICKS)).toMatchObject({ ok: true });

@@ -119,6 +119,7 @@ test('continuing conversation preserves exact system prefix and messages across 
       ],
     },
     { role: 'assistant', content: '看完了集市。' },
+    { role: 'assistant', content: '没有要说的。' },
     { role: 'assistant', content: '继续观察。' },
   ]);
   const driver = createResidentAgentDriver({
@@ -155,15 +156,17 @@ test('continuing conversation preserves exact system prefix and messages across 
     invoke: () => Promise.reject(new Error('unused')),
   });
 
-  expect(provider.requests).toHaveLength(3);
+  // Words written beside no call reach nobody: each wake is told so once, and may still say them.
+  expect(provider.requests).toHaveLength(5);
+  expect(provider.requests[2]!.messages.at(-1)!.content).toContain('没有人听见');
   expect(provider.requests[0]!.messages[0]).toEqual({
     role: 'system',
     content: RESIDENT_AGENT_SYSTEM_PROMPT,
   });
   expect(provider.requests[0]!.tools).toHaveLength(RESIDENT_TOOLS.length);
   // Wake 2 appends onto the exact byte prefix of wake 1's last request.
-  const wake1Prefix = provider.requests[1]!.messages;
-  expect(provider.requests[2]!.messages.slice(0, wake1Prefix.length)).toEqual(wake1Prefix);
+  const wake1Prefix = provider.requests[2]!.messages;
+  expect(provider.requests[3]!.messages.slice(0, wake1Prefix.length)).toEqual(wake1Prefix);
   const saved = loadResidentConversation(dir);
   expect(saved?.wakes).toBe(2);
 });
@@ -429,6 +432,7 @@ test('interrupted ai.pay retry does not double-execute transfer_pay', async () =
     { role: 'assistant', content: null, toolCalls: [payment] },
     new Error('socket hang up'),
     { role: 'assistant', content: '已完成转账。' },
+    { role: 'assistant', content: '没有要说的。' },
   ]);
   const driver = createResidentAgentDriver({
     connection: CONNECTION,

@@ -20,9 +20,9 @@ import { RESIDENT_TOOLS, RESIDENT_TOOLS_WITH_FEEDBACK } from './residentAgentToo
 import { RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG_ADDENDUM } from './residentFeedback';
 
 /** The version of the one static prompt. */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v30';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v31';
 /** The same with the debug-only `submit_feedback` tool. */
-export const RESIDENT_AGENT_PROMPT_VERSION_DEBUG = 'resident-agent-prompt-v30+debug-feedback';
+export const RESIDENT_AGENT_PROMPT_VERSION_DEBUG = 'resident-agent-prompt-v31+debug-feedback';
 
 /** The free-activity task text. */
 export const FREE_ACTIVITY_TASK =
@@ -51,7 +51,7 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `我生活在这个镇上，靠自�
 
 # 行动纪律
 - 先查清事实和成本，再决定花钱、签约、押物或担责；具体参数与适用边界直接看各工具定义。
-- 告一段落或要等别人回应、等时间推进时，调用 wait_until 交接收尾；最终文字回复也保持简短中文事实交接，不写空泛客套。`;
+- 告一段落或要等别人回应、等时间推进时，调用 wait_until 收尾，交接只写简短中文事实；不用工具直接写的字没有人听见。`;
 
 const staticPromptSha256 = (system: string, tools: readonly unknown[]) =>
   createHash('sha256').update(JSON.stringify({ system, tools })).digest('hex');

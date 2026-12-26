@@ -368,6 +368,9 @@ const isRead = (name: string): boolean => name === 'query_table' || name === 're
 
 const UNCHANGED_READ_NOTE = '跟你这次醒来前面看到的一样，没有变化。';
 
+const UNHEARD_NOTE =
+  '刚才这段字只有你自己看得到，没有人听见。要说给谁听，现在用 talk；没有要说的，就用 wait_until 收尾。';
+
 function guardrailNotice(
   step: number,
   commands: number,
@@ -429,6 +432,7 @@ export async function runResidentAgentWake(
   /** Read-only calls already answered in this wake: signature → normalized full result. */
   const seenReads = new Map<string, string>();
   let guardrailNoticed = false;
+  let unheardSaid = false;
   const guardrailNoticeAt = Math.max(1, Math.min(5, Math.floor(input.maxSteps * 0.2)));
   let closingText: string | undefined;
   let closingAt: number | undefined;
@@ -566,6 +570,14 @@ export async function runResidentAgentWake(
     for (let step = 1; ; step++) {
       const { message, text, cut } = await complete();
       const calls = message.toolCalls ?? [];
+      // Words written beside no call reach nobody. Said once, while there is still time to say them.
+      if (!closing && calls.length === 0 && text !== '' && !unheardSaid && step < input.maxSteps) {
+        unheardSaid = true;
+        append({ role: 'user', content: reminder(UNHEARD_NOTE) });
+        completeAt = messages.length;
+        sizeAtComplete = sizeTokens;
+        continue;
+      }
       if (closing || calls.length === 0) {
         answerUnrun(calls);
         if (closing === 'conversation-full') closingText = text;

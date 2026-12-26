@@ -230,7 +230,8 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     });
     const direct = await wake([[propose('c1', B)]], { messages: [brief] });
     expect(direct.executed).toHaveLength(1);
-    expect(direct.sent).toHaveLength(2);
+    // The call, the words written beside none, and the word that nobody hears them.
+    expect(direct.sent).toHaveLength(3);
     expect(direct.outcome.necessaryChecks).toMatchObject({ supplements: 0 });
 
     // 普通醒来 rendered in full covers every guarded decision about that person.

@@ -26,6 +26,7 @@ import {
   type CounterNextDoor,
   resolveEnterpriseTradingPlaceId,
   serviceStateOf,
+  readTownRule,
 } from '@aivilization/world';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { resolveOpenParcelId } from '../../logistics/view';
@@ -823,14 +824,23 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
     );
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
-  const stall = tellTrade(
+  const opened = tellTrade(
     featureCall(call, 'market.stall', {
       ...(place === undefined ? {} : { placeId: place.id }),
       ...asFirm(firm.id),
     }),
     '赶集摆摊',
   );
-  if (!stall.ok || args.commodity === undefined) return stall;
+  if (!opened.ok) return opened;
+  const feeYuan = centsToYuan(Number(readTownRule(input.state.world, 'market.stallFee') ?? 0));
+  const stall = {
+    ...opened,
+    effects: [
+      ...(opened.effects ?? []),
+      `摊位费 ${feeYuan} 元付了，只管今天；下个集日再摆再交，不摆不交`,
+    ],
+  };
+  if (args.commodity === undefined) return stall;
   const here = place?.id ?? input.state.world.agents[input.actorId]?.locationId;
   const listed = listGoods(
     { ...input, args: { ...args, ...(here == null ? {} : { place_id: here }) } },

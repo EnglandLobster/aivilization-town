@@ -17,6 +17,8 @@ import {
   OpenSocietyRuntime,
   withStandingBuildings,
   type OpenSocietyManifest,
+  ordinaryHomes,
+  townShopLeases,
 } from '@aivilization/worker';
 import {
   builtPlaces,
@@ -37,6 +39,8 @@ import {
   serviceStateOf,
   settlementOf,
   vacantShopfronts,
+  landPricesOf,
+  shopRentCents,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
 import { townManifest } from './operator/init';
@@ -1308,17 +1312,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       };
       const [tenant, hand] = buildersIn(runtime.manifest) as [string, string];
       const table = await ctx.mustOk(tenant, 'query_table', { topic: 'property' });
-      const month = Number(
-        /ordinary_homes_to_rent: free=\d+ sleeps=\d+ monthly_rent_yuan=([\d.]+)/u.exec(
-          table.content,
-        )?.[1],
+      const offered = ordinaryHomes(world(), runtime.townDefinition, tenant)!.homes;
+      const [cheapest] = offered;
+      need(cheapest !== undefined, 'no home among ordinary people to rent');
+      need(
+        offered.every(
+          ({ houseId, why }) => table.content.includes(`普通楼 ${houseId}`) && why !== '',
+        ),
+        `homes to rent, and not which or why: ${table.content}`,
       );
-      need(month > 0, 'no home among ordinary people to rent');
+      const month = cheapest.monthlyCents / 100;
       const rent = (yuan: number) => ({
         template: 'rent',
         my_side: 'pay',
         to_person: '开发商',
-        place_id: '普通楼',
+        place_id: `普通楼 ${cheapest.houseId}`,
         text: '租一套空房',
         amount_yuan: yuan,
         every_days: 30,
@@ -1416,6 +1424,136 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(
         since.every((day) => day.day <= shutOn || day.households === 0),
         'the tap is shut and they buy all the same',
+      );
+    },
+  },
+  {
+    id: 'shop-of-the-town',
+    domain: 'employment-business',
+    description:
+      'Read from the first day what a shop rented of the town costs and until when; open in an empty one at the going price, pay the month and read what time it was for; the mayor asks more, signed leases stay, one that ends goes on at the new price; give a shop back',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const until = (at: number) => ctx.advance(at - world().clock.now);
+      const shops = runtime.townDefinition.w1!.land.shopfronts!;
+      const leases = () => townShopLeases(runtime.state);
+      const ownerOf = (firmId: string) => String(world().enterprises[firmId]!.ownerAgentId);
+      const rentOf = (agreementId: string) =>
+        runtime.state.agreements!.agreements[agreementId]!.legs.flatMap((leg) =>
+          leg.kind === 'pay' ? [leg.amountCents] : [],
+        )[0]!;
+
+      // Every firm in a shop of the town's knows from the first day.
+      const opening = leases();
+      need(opening.length > 5, 'the town opens with its shops let to nobody');
+      const next = [...opening]
+        .filter(({ enterpriseId }) => ctx.wakeableIds.includes(ownerOf(enterpriseId)))
+        .sort((a, b) => a.right.to - b.right.to)[0]!;
+      const owner = ownerOf(next.enterpriseId);
+      const rentYuan = rentOf(next.agreement.id) / 100;
+      const first = ctx.brief(owner);
+      need(
+        first.includes(next.agreement.id) && first.includes(`每月 ${rentYuan} 元`),
+        `opens with a lease and is not told: ${first}`,
+      );
+      const books = await ctx.mustOk(owner, 'query_table', { topic: 'ledger' });
+      need(
+        /regular_payments/u.test(books.content) && /租金/u.test(books.content),
+        `no list of what is paid regularly: ${books.content}`,
+      );
+
+      // An empty shop at the going price, with the reason.
+      const shop = vacantShopfronts(world(), shops)[0]!;
+      const founder = ctx.adult(2);
+      const asked = shopRentCents(world(), shop);
+      const table = await ctx.mustOk(founder, 'query_table', { topic: 'property' });
+      need(table.content.includes('比镇上一般的'), `prices without a reason: ${table.content}`);
+      await ctx.fundFromRichest(founder, 3_000);
+      await ctx.goToAndArrive(founder, shop.placeId);
+      const treasury = world().treasury!;
+      const opened = await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '临街小店',
+        amount_yuan: 2_000,
+        place_id: shop.placeId,
+        industry_tag: 'retail',
+      });
+      const mine = leases().find(({ placeId }) => placeId === shop.placeId)!;
+      need(mine !== undefined && rentOf(mine.agreement.id) === asked, opened.content);
+      need(world().treasury === treasury + asked, 'the first month is not in the treasury');
+
+      // The mayor asks more from now on: what is empty costs more, what is signed does not.
+      const [other] = vacantShopfronts(world(), shops);
+      const before = shopRentCents(world(), other!);
+      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+        ({ officeId, holder }) =>
+          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
+      )[0]!;
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'land.price_percent',
+        policy_value: '150',
+        text: '镇上的铺面按行情加五成收。',
+      });
+
+      // The first month that falls due: what it was for, and when the next is.
+      const due = Object.values(runtime.state.agreements!.obligations)
+        .filter((one) => one.dueAt > world().clock.now + DAY_MS)
+        .filter((one) => one.creditorId === 'public' && one.source.id.startsWith('g2-tl-'))
+        .filter((one) => ctx.wakeableIds.includes(ownerOf(one.source.id.slice('g2-tl-'.length))))
+        .sort((a, b) => a.dueAt - b.dueAt)[0]!;
+      until(due.dueAt + HOUR_MS);
+      need(
+        runtime.state.agreements!.obligations[due.id]!.status === 'fulfilled',
+        'the rent fell due and nobody paid',
+      );
+      const told = ctx.brief(ownerOf(due.source.id.slice('g2-tl-'.length)));
+      need(
+        /算的是 .* 到 .*；每 30 天一次，下次/u.test(told),
+        `paid, and not told what for: ${told}`,
+      );
+
+      need(
+        shopRentCents(world(), other!) > 1.3 * before,
+        'the mayor asks more and nothing changes',
+      );
+      need(rentOf(mine.agreement.id) === asked, 'a signed lease costs more');
+
+      // Given back on any day: nothing more is owed, and the shop is to let.
+      const back = await ctx.mustOk(founder, 'propose_agreement', {
+        template: 'end_rent',
+        to_person: '镇上',
+        text: '不做了',
+      });
+      need(back.content.includes('退给镇上了'), back.content);
+      need(
+        vacantShopfronts(world(), [shop]).length === 1 &&
+          Object.values(runtime.state.agreements!.obligations).every(
+            ({ source, status }) => source.id !== mine.agreement.id || status !== 'open',
+          ),
+        'given back, and still let or owed for',
+      );
+
+      // One that ends goes on by itself, at what the shop goes for by then.
+      const priced = landPricesOf(world())!.at;
+      until(next.right.to - 2 * DAY_MS);
+      const later = leases().find(
+        ({ placeId, right }) => placeId === next.placeId && right.from === next.right.to,
+      )!;
+      need(later !== undefined, 'a lease ends in two days and does not go on');
+      need(
+        rentOf(later.agreement.id) > rentOf(next.agreement.id),
+        'signed anew, and not at the new price',
+      );
+      until(next.right.to + HOUR_MS);
+      need(landPricesOf(world())!.at > priced, 'days went by and no price was reckoned');
+      need(
+        world().enterprises[next.enterpriseId]!.placeId === next.placeId,
+        'the lease went on and the firm is out',
       );
     },
   },

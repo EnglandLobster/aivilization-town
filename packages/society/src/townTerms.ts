@@ -1,7 +1,6 @@
 import { validateEducationSystemPolicy, type EducationSystemPolicy } from './educationSystem';
 import type { EducationInvestmentPolicy } from './education';
 import { assertClinicTerms, type ClinicTerms, type MedicalTreatmentCostPolicy } from './healthcare';
-import { assertValidLandValuePolicy, type LandValuePolicy } from './landValue';
 import { assertValidLifestylePolicy, type LifestylePolicy } from './lifestyle';
 import { assertOpenLaborPolicy, type OpenLaborPolicy } from './openLabor';
 import {
@@ -65,7 +64,6 @@ export type SurvivalTerms = {
     readonly policyVersion: string;
     readonly costs: readonly (ResidentialUpkeepCost & Sourced)[];
   };
-  readonly landValue: LandValuePolicy;
   /** Includes the essential basket granted to a body in persistent distress (goods by name). */
   readonly physiologicalSafetyNet: PhysiologicalSafetyNetPolicy & Sourced;
 };
@@ -243,7 +241,6 @@ export function assertSocietyTerms(terms: SocietyTerms): void {
   assertValidResidentialUpkeepPolicy(survival.residentialUpkeep);
   for (const cost of survival.residentialUpkeep.costs)
     sourced(cost, `survival-residential-upkeep:${cost.residentialTier}`);
-  assertValidLandValuePolicy(survival.landValue);
   const safetyNet = survival.physiologicalSafetyNet;
   if (safetyNet.policyVersion.trim() === '') fail('survival-safety-net-version');
   for (const axis of ['energy', 'satiety', 'health'] as const)

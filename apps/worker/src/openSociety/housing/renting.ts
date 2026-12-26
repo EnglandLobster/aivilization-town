@@ -21,12 +21,16 @@ import {
   BUILDERS_PARTY,
   builtPlaces,
   enterprisePartyId,
+  firmAt,
   firmsOutOfTheirPlace,
+  tenancyAt,
+  type EnterprisePlacedPayload,
   propertyRegistryOf,
   serviceStateOf,
   settlementOf,
   vacantShopfronts,
   type WorldEvent,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { agreementRulesOf, townRepresentativeOf } from '../agreements/agreementPolicy';
 import {
@@ -39,7 +43,6 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyState } from '../types';
 import { homeBedsOf } from './homeBeds';
 import { homesOfYard, holdsTitle } from './homeNames';
-import { PUBLIC_CREDITOR } from './publicRent';
 import { END_A_LEASE, RENT_A_PLACE } from './rentingCatalog';
 import { tenanciesInForce } from './residencePermit';
 
@@ -66,7 +69,7 @@ function holdingOf(
   /** The account behind a holder's name in a register, if this person answers for it. */
   const accountOf = (holderId: string): string | undefined => {
     if (holderId === landlordId) return holderId;
-    if (holderId === PUBLIC_CREDITOR)
+    if (holderId === TOWN_PARTY)
       return townRepresentativeOf(world) === landlordId ? holderId : undefined;
     const firm = world.enterprises[holderId];
     return firm !== undefined &&
@@ -106,14 +109,8 @@ function holdingOf(
     const holderId = accountOf(firm.enterpriseId);
     return holderId === undefined ? undefined : { holderId, locationId: asset.id };
   }
-  const leases = state.w1?.leases;
-  const lease = leases?.leases[leases.currentLeaseByParcel[asset.id] ?? ''];
-  if (lease !== undefined) {
-    const holderId = accountOf(lease.lesseeId);
-    return holderId === undefined ? undefined : { holderId };
-  }
   // A shop of the town's that nobody is in and nobody has rented.
-  const holderId = accountOf(PUBLIC_CREDITOR);
+  const holderId = accountOf(TOWN_PARTY);
   return holderId !== undefined &&
     vacantShopfronts(world, context.policies.shopfronts ?? []).some(
       ({ placeId }) => placeId === asset.id,
@@ -333,15 +330,25 @@ export function givenBack(
     { type: 'ServiceUseRightExpired', payload: { grantId: right.grantId, at } },
   ]);
   const without = applyOpenSocietyEffects(state, { worldEvents: over });
+  // In the town's own shop there is no title behind the lease that says whose it is now.
+  const firm = right.locationId === undefined ? undefined : firmAt(state.world, right.locationId);
+  const wasTheirs =
+    firm !== undefined &&
+    [enterprisePartyId(firm.enterpriseId), String(firm.ownerAgentId)].includes(right.customerId) &&
+    builtPlaces(state.world).every(({ locationId }) => locationId !== right.locationId) &&
+    tenancyAt(without.world, right.locationId!, at) === undefined;
+  const out: readonly EnterprisePlacedPayload[] = [
+    ...firmsOutOfTheirPlace(without.world, at),
+    ...(wasTheirs
+      ? [{ enterpriseId: firm.enterpriseId, because: 'lease-ended' as const, at }]
+      : []),
+  ];
   // Out of the building it rented, a firm is out of its place too.
   return [
     ...over,
     ...envelopes(
       { ...context, state: without, requestId: `${requestId}:out` },
-      firmsOutOfTheirPlace(without.world, at).map((payload) => ({
-        type: 'EnterprisePlaced',
-        payload,
-      })),
+      out.map((payload) => ({ type: 'EnterprisePlaced', payload })),
     ),
   ];
 }

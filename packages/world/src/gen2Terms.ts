@@ -1,3 +1,4 @@
+import type { LandPriceTerms } from '@aivilization/premises';
 import type { TrafficTerms } from '@aivilization/traffic';
 import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
@@ -423,16 +424,21 @@ export type OpeningTenancy = {
 
 /**
  * `opening-tenure-v1`: who holds each home when the town opens. A home parcel's building title is
- * registered to its holder (it can be sold and mortgaged); the tenancies between residents are
- * founded as accepted rent agreements. Land itself stays public; a firm's land is leased from the
- * town (`w1.land`), whose rent the town collects.
+ * registered to its holder (it can be sold and mortgaged); the tenancies between residents, and
+ * those of the firms in the town's shops, are founded as rent agreements in force.
  */
 export type OpeningTenureTerms = {
   readonly version: typeof OPENING_TENURE_VERSION;
   readonly titles: readonly { readonly parcelId: string; readonly holderId: string }[];
   readonly tenancies: readonly OpeningTenancy[];
-  /** The town collects the rent of its land leases at each due instant (into the treasury). */
-  readonly publicRent: 'collected';
+  /** The town's shops that are let when it opens: until when, and when the next month is due. */
+  readonly townLeases: readonly OpeningTownLease[];
+};
+export type OpeningTownLease = {
+  readonly enterpriseId: string;
+  readonly placeId: string;
+  readonly firstDueAt: number;
+  readonly until: number;
 };
 
 export const PASSERS_BY_VERSION = 'passers-by-v1';
@@ -656,6 +662,8 @@ export type Gen2Terms = {
   readonly settlement?: TownSettlementTerms;
   /** How one gets about: paces, buses, what people go out for (`traffic.ts`). */
   readonly traffic?: TrafficTerms;
+  /** What ground goes for, and why (`landPrices.ts`). */
+  readonly landPrices?: LandPriceTerms;
   /** market-calendar-v1: lunar dates, market days, temporary stalls and festival demand facts. */
   readonly marketCalendar?: MarketCalendarTerms;
   /** town-rules-v1: generic town rule entries (market days, stall fee, later limits). */
@@ -743,6 +751,7 @@ export const GEN2_TERM_CLAUSES = [
   'outwork',
   'settlement',
   'traffic',
+  'landPrices',
   'onlineTrade',
   'stakes',
   'mood',
@@ -1240,12 +1249,18 @@ function assertOpeningTenure(terms: OpeningTenureTerms): void {
     throw new Error(`tenure:${detail}`);
   };
   if (!isRecord(terms) || terms.version !== OPENING_TENURE_VERSION) fail('version');
-  if (terms.publicRent !== 'collected') fail('public-rent');
   const parcels = new Set<string>();
   for (const title of terms.titles) {
     if (!isName(title.parcelId) || !isName(title.holderId)) fail('title');
     if (parcels.has(title.parcelId)) fail(`duplicate-title:${title.parcelId}`);
     parcels.add(title.parcelId);
+  }
+  const let_ = new Set<string>();
+  for (const { enterpriseId, placeId, firstDueAt, until } of terms.townLeases) {
+    if (!isName(enterpriseId) || !isName(placeId) || let_.has(placeId)) fail('town-lease');
+    let_.add(placeId);
+    if (!nonNegative(firstDueAt) || !(until >= firstDueAt && until > 0))
+      fail(`town-lease-term:${placeId}`);
   }
   const ids = new Set<string>();
   for (const t of terms.tenancies) {

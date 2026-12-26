@@ -217,6 +217,8 @@ export type TrafficState = {
   readonly went: readonly Leg[];
   readonly loads: readonly Load[];
   readonly days: readonly TrafficDay[];
+  /** People and vehicles that passed each piece of street since they were last counted up. */
+  readonly passed: { readonly since: number; readonly by: Readonly<Record<string, number>> };
 };
 
 /** An hour as it is drawn up, with its final figures. */
@@ -253,13 +255,14 @@ export function foundTraffic(terms: TrafficTerms, streets: Streets, now: number)
     went: [],
     loads: [],
     days: [],
+    passed: { since: now, by: {} },
   };
 }
 
 export function applyTrafficHour(
   state: TrafficState,
   hour: TrafficHour,
-  nameOf: (a: number, b: number) => string,
+  pieceOf: (a: number, b: number) => { readonly name: string; readonly id: string },
 ): TrafficState {
   if (hour.at <= state.at && state.trips.length > 0) throw new Error('traffic-hour-order');
   const day = Math.floor(hour.at / DAY_MS);
@@ -270,8 +273,10 @@ export function applyTrafficHour(
       ? before
       : { day, fair: hour.fair, streets: {}, buses: {}, residents: NO_RESIDENTS };
   const streets: Record<string, StreetDay> = { ...today.streets };
+  const by: Record<string, number> = { ...state.passed.by };
   for (const [a, b, people, vehicles, foot, wheels] of hour.roads) {
-    const name = nameOf(a, b);
+    const { name, id } = pieceOf(a, b);
+    by[id] = (by[id] ?? 0) + people + vehicles;
     if (name === '') continue;
     const had = streets[name];
     const busier = had === undefined || people + vehicles > had.people + had.vehicles;
@@ -313,6 +318,7 @@ export function applyTrafficHour(
     seats,
     went: [],
     loads: [],
+    passed: { ...state.passed, by },
     days: [
       ...state.days.filter((one) => one.day !== day),
       { ...today, fair: hour.fair, streets, buses },

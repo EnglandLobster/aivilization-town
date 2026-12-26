@@ -185,7 +185,6 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
     employeeIds: [],
     cash: 6_000_000,
     fixedCapitalValue: 3_000_000,
-    monthlyRent: 90_000,
     inventory,
     buildings: [],
     note: '家电行（卖家电和电动车）',
@@ -225,28 +224,6 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
       owner: 'public' as const,
       areaSqm: firmGroundSqm(COUNTY_G2_EBIKE_TERMS.shopPlaceId),
       use: 'production',
-    },
-  ];
-  const leases = [
-    ...opening.leases,
-    {
-      version: 'land-tenure-v1' as const,
-      leaseId: `lease-e-${shopId}`,
-      parcelId: `parcel-e-${shopId}`,
-      lessorId: 'public',
-      lesseeId: shopId,
-      use: 'production' as const,
-      from: 0,
-      to: 10 * YEAR_MS,
-      rentPerPeriod: shop.monthlyRent,
-      due: {
-        version: 'due-schedule-v1' as const,
-        cadence: 'monthly' as const,
-        firstDueAt: 30 * DAY_MS,
-        graceMs: 3 * DAY_MS,
-      },
-      transferable: true,
-      subleaseAllowed: true,
     },
   ];
   const inventoryValueOfShop = inventoryValue(inventory, overrides);
@@ -289,13 +266,6 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
         dailyWage: wage,
       },
     },
-    {
-      id: `ctv2-fact-lease-lease-e-${shopId}`,
-      kind: 'lease-signed',
-      at: 0,
-      subject: shopId,
-      detail: { parcelId: `parcel-e-${shopId}`, rentPerPeriod: shop.monthlyRent },
-    },
   ];
   const openingBalanceSheet = {
     ...opening.openingBalanceSheet,
@@ -317,7 +287,6 @@ export function withG2EbikeOpening(opening: CountyOpening, seed: string): County
     enterprises,
     employmentContracts,
     parcels,
-    leases,
     foundingFacts,
     openingBalanceSheet,
     referencePriceOverrides: overrides,

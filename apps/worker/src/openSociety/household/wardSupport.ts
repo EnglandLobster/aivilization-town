@@ -12,7 +12,6 @@ import type { AgreementEvent, Obligation } from '@aivilization/agreements';
 import { enterprisePartyId, TOWN_PARTY, type TownDefinition } from '@aivilization/world';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { buyFromLocalFoodCounter, stockedLocalFoodCounters } from '../body/localFoodPurchase';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { guardianOfWard } from './wardCare';
 
@@ -78,7 +77,7 @@ export function supportForWard(input: {
     creditorId:
       cheapest.offer.sellerAccount?.kind === 'enterprise'
         ? enterprisePartyId(cheapest.offer.sellerAccount.id)
-        : PUBLIC_CREDITOR,
+        : TOWN_PARTY,
     content: { kind: 'money', amountCents: cents },
     dueAt: now,
     graceUntil: now + 3 * input.dayMs,

@@ -325,43 +325,6 @@ function milestoneOfEvent(
         }),
       ];
     }
-    case 'LeaseSigned':
-    case 'LeaseTransferred': {
-      const lessee = str(payload.lesseeId);
-      const lessor = str(payload.lessorId);
-      if (lessee !== actorId && lessor !== actorId) return [];
-      const leaseId = str(payload.leaseId) ?? '';
-      const parcel = str(payload.parcelId) ?? str(payload.use) ?? '土地';
-      const use = str(payload.use) ?? '';
-      const residential = /(住|房|home|house|resid)/iu.test(use);
-      const category: LifeSpineCategory = residential ? 'residence' : 'contract';
-      const role = lessee === actorId ? '租下' : '租给他人';
-      const key = `residence:lease:${leaseId === '' ? parcel : leaseId}`;
-      const peers =
-        lessee === actorId
-          ? lessor === undefined
-            ? []
-            : [lessor]
-          : lessee === undefined
-            ? []
-            : [lessee];
-      return [
-        make(
-          category,
-          `${role}${parcel === '' ? '' : ` ${parcel}`}${use === '' ? '' : `（${use}）`}`,
-          peers,
-          {
-            openKey: key,
-            closesKey: key,
-          },
-        ),
-      ];
-    }
-    case 'LeaseBreached': {
-      if (str(payload.lesseeId) !== actorId && str(payload.lessorId) !== actorId) return [];
-      const leaseId = str(payload.leaseId) ?? '';
-      return [make('contract', `租约${leaseId === '' ? '' : ` ${leaseId} `}违约`, [])];
-    }
     case 'ResidentHousingVacated': {
       if (str(payload.actorId) !== actorId) return [];
       const previous = str(payload.previousResidenceId) ?? '原住处';
@@ -578,9 +541,6 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'EnterpriseClosed',
   'EnterpriseBankruptcyDeclared',
   'AgentResidenceChanged',
-  'LeaseSigned',
-  'LeaseTransferred',
-  'LeaseBreached',
   'ResidentHousingVacated',
   'HousingPurchased',
   'ResidencePurchased',

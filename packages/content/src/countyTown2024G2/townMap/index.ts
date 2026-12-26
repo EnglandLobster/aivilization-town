@@ -15,13 +15,7 @@ import { deepFreeze } from '../../deepFreeze';
 import type { CountyOpening } from '../base';
 import { COUNTY_ENDOWMENT_ID, townEndowment } from '../endowments';
 import { SINGLE_TOWN_ID_PREFIX } from '../households';
-import {
-  geographyOf,
-  type Geography,
-  type Plot,
-  type RentBand,
-  type SitedPlace,
-} from './geography';
+import { geographyOf, type Geography, type Plot, type SitedPlace } from './geography';
 import type { Facing } from './landforms';
 import { COMPASS, counted } from './names';
 import { isToLet, placesWith, toLetAt, townPlace, TOWN_PLACE_TYPES } from './places';
@@ -43,7 +37,7 @@ const SETTLEMENT = 'county-seat';
 
 function parcelOf(
   parcelId: string,
-  { ground, block, rentBand }: Plot,
+  { ground, block }: Plot,
   areaSqm: number,
   use: string,
   locationId?: string,
@@ -59,7 +53,6 @@ function parcelOf(
     areaSqm,
     use,
     block,
-    rentBand,
     ...(locationId === undefined ? {} : { locationId }),
   };
 }
@@ -305,49 +298,6 @@ export function withYards(
       new Set(plots.flatMap(({ plot }) => plot.stretchId ?? [])),
     ),
   );
-}
-
-const RENT_BAND_MULTIPLIER: Readonly<Record<RentBand, { enterprise: number; home: number }>> = {
-  prime: { enterprise: 1.6, home: 1.4 },
-  main: { enterprise: 1.25, home: 1.15 },
-  side: { enterprise: 1, home: 1 },
-  back: { enterprise: 0.7, home: 0.75 },
-  outer: { enterprise: 0.5, home: 0.6 },
-};
-
-/**
- * Opening default rents follow the street (owner authorisation 2026-12-15): the square and the main
- * street dearer, back lanes and outer production land cheaper. This is opening definition data
- * only; the engine never calculates a landlord's rent from a formula.
- */
-export function withStreetRentDefaults(opening: CountyOpening, town: TownId): CountyOpening {
-  const { sites } = geographyOf(town);
-  const adjusted = (base: number, locationId: string, kind: 'enterprise' | 'home'): number => {
-    const { rentBand } = sites.get(locationId)!;
-    const factor = RENT_BAND_MULTIPLIER[rentBand][kind];
-    return Math.max(10_000, Math.round((base * factor) / 1_000) * 1_000);
-  };
-  const enterprises = opening.enterprises.map((enterprise) => ({
-    ...enterprise,
-    monthlyRent: adjusted(enterprise.monthlyRent, enterprise.placeId, 'enterprise'),
-  }));
-  const households = opening.households.map((household) => ({
-    ...household,
-    monthlyRent: adjusted(household.monthlyRent, household.residenceLocationId, 'home'),
-  }));
-  const rentOf = new Map([
-    ...enterprises.map((entry) => [entry.id, entry.monthlyRent] as const),
-    ...households.map((entry) => [entry.householdId, entry.monthlyRent] as const),
-  ]);
-  return {
-    ...opening,
-    enterprises,
-    households,
-    leases: opening.leases.map((lease) => {
-      const rent = rentOf.get(lease.lesseeId);
-      return rent === undefined ? lease : { ...lease, rentPerPeriod: rent };
-    }),
-  };
 }
 
 const DISTRICTS = {

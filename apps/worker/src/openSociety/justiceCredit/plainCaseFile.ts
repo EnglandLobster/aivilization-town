@@ -5,9 +5,8 @@
  */
 import { agreementParties } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
-import { enterprisePartyId, parseEnterprisePartyId } from '@aivilization/world';
+import { enterprisePartyId, parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
 import { digest } from '../journal';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   aiErr,
@@ -59,7 +58,7 @@ export function findCaseEvidenceBetween(
   targetEnterpriseIds: ReadonlySet<string>,
 ): MatchedCaseEvidence {
   const defendantEntIds = new Set<string>(targetEnterpriseIds);
-  if (respondentId !== PUBLIC_CREDITOR) {
+  if (respondentId !== TOWN_PARTY) {
     for (const ent of Object.values(state.world.enterprises)) {
       if (ent.ownerAgentId === respondentId) {
         defendantEntIds.add(ent.enterpriseId);
@@ -169,7 +168,7 @@ function resolveDefendant(
   if (PUBLIC_ALIASES.has(cleaned.toLowerCase()) || PUBLIC_ALIASES.has(cleaned)) {
     return {
       ok: true,
-      respondentId: PUBLIC_CREDITOR,
+      respondentId: TOWN_PARTY,
       displayName: '镇政府',
       enterpriseIds: new Set(),
     };
@@ -178,7 +177,7 @@ function resolveDefendant(
   if (entMatch.ok) {
     const ent = state.world.enterprises[entMatch.id];
     const ownerId = ent?.ownerAgentId;
-    if (ownerId !== undefined && ownerId !== '' && ownerId !== PUBLIC_CREDITOR) {
+    if (ownerId !== undefined && ownerId !== '' && ownerId !== TOWN_PARTY) {
       return {
         ok: true,
         respondentId: ownerId,
@@ -188,7 +187,7 @@ function resolveDefendant(
     }
     return {
       ok: true,
-      respondentId: PUBLIC_CREDITOR,
+      respondentId: TOWN_PARTY,
       displayName: `${entMatch.name}（镇属）`,
       enterpriseIds: new Set([entMatch.id]),
     };

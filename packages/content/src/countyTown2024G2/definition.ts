@@ -35,7 +35,7 @@ import { countyTownV3DefinitionOf } from './base/w3';
 import { openingSituation } from './circumstances';
 import { withShopfronts } from './shopfronts';
 import { buildG2OpeningTenancies, withOpeningTenure } from './tenure';
-import { calibratedLandRent, fishbowlFirmMonths } from './rentCalibration';
+import { COUNTY_LAND_PRICES } from './landPrices';
 import {
   countyFishbowlOpening,
   FISHBOWL_PUBLIC_OCCUPATIONS,
@@ -200,27 +200,13 @@ const g2Spatial = (town: TownId, opening: CountyOpening): RoadNetworkSpatial =>
   });
 
 /**
- * The g2 society terms on top of a base: the staffed public clinic, and no exogenous v0 housing
- * upkeep. Generation-2 homes are held by real titles or domestic tenancies (`opening-tenure-v1`);
- * county-v2 set tier-1 upkeep to 0 but spread v0's `landValueCoefficientPerHour: 100` on top of
- * `amm-pools` land value, silently draining 11–49 yuan/resident/hour into
- * `external:housing-maintenance`. Land value also reads domestic cash rather than outside AMM pools.
+ * The g2 society terms on top of a base: the staffed public clinic. Generation-2 homes are held by
+ * real titles or domestic tenancies (`opening-tenure-v1`).
  */
 function g2Society(society: TownDefinition['society']): TownDefinition['society'] {
   return {
     ...society,
     healthcare: { ...society.healthcare, clinic: G2_CLINIC },
-    survival: {
-      ...society.survival,
-      residentialUpkeep: {
-        ...society.survival.residentialUpkeep,
-        landValueCoefficientPerHour: 0,
-      },
-      landValue: {
-        ...society.survival.landValue,
-        liquiditySource: 'domestic-cash',
-      },
-    },
   };
 }
 
@@ -685,14 +671,6 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
     ),
     terms,
   );
-  // The rent of a firm's land is paid out of its trade: a quarter of an ordinary month's margin
-  // at most (`rentCalibration.ts`), the opening cash only a buffer.
-  const landRents = new Map(
-    fishbowlFirmMonths(base, opening, passersBy).map((month) => [
-      month.firmId,
-      calibratedLandRent(month),
-    ]),
-  );
   const { society, posts } = withBuilderPost(employment(v3), opening.n);
   const { w3 } = base;
   const builds = (street ? undefined : townEndowment(terms.endowment).builds) ?? 'eu';
@@ -732,10 +710,8 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           passersBy,
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
           townRules: townRulesOf(terms.namesShare?.share ?? 0, busHeadwayOf(town)),
-          settlement: townSettlement(
-            town.endowment,
-            opening.households.map(({ monthlyRent }) => monthlyRent).filter((rent) => rent > 0),
-          ),
+          settlement: townSettlement(town.endowment),
+          landPrices: COUNTY_LAND_PRICES,
           traffic: townTraffic(town),
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
@@ -751,10 +727,10 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
   assertCountyG2UseSpaceAudit(clean);
   const opened = withG2GrowthClock(
     withG2StandingCrops(
-      withShopfronts(
-        withOpeningTenure(withDurablesInUse(clean, opening), opening, tenancies, landRents),
+      withOpeningTenure(
+        withShopfronts(withDurablesInUse(clean, opening), opening, town),
         opening,
-        town,
+        tenancies,
       ),
       opening,
     ),

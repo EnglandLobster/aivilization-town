@@ -13,9 +13,9 @@ import {
   utilityNetworkLedgerOf,
   firmAt,
   publicPostVacancies,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { habitText } from '../agreements/agreementViews';
 import { residentIdentity } from '../residentIdentity';
 import { dailySums, ledgerMoneyViewsFor } from '../ledger/ledger';
@@ -118,7 +118,7 @@ export function stakesFor(
     if (entId !== undefined) {
       return { id, name: state.world.enterprises[entId]?.name ?? entId };
     }
-    if (id === PUBLIC_CREDITOR) return { id, name: '镇公共账户' };
+    if (id === TOWN_PARTY) return { id, name: '镇公共账户' };
     return {
       id,
       name: residentIdentity(state, manifest, id)?.displayName ?? id,
@@ -343,7 +343,7 @@ export function settledMoneyLines(
 /** Everyone the ledger names: the stakes feed follows their public facts. */
 export function stakesParties(ledger: StakesLedger): readonly string[] {
   const isResidentParty = (id: string) =>
-    id !== PUBLIC_CREDITOR && parseEnterprisePartyId(id) === undefined;
+    id !== TOWN_PARTY && parseEnterprisePartyId(id) === undefined;
   return [
     ...ledger.iOwe.map((debt) => debt.counterparty.id).filter(isResidentParty),
     ...ledger.owedToMe.map((debt) => debt.counterparty.id).filter(isResidentParty),

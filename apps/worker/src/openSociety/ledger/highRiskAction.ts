@@ -1,3 +1,4 @@
+import { TOWN_PARTY } from '@aivilization/world';
 /**
  * Memory architecture phase 2, lane B: the world's read-only answer for one resolved action before
  * it runs (design §4 "仅在漏掉对手时补一次").
@@ -30,7 +31,6 @@ import {
   type LargePaymentThresholdSource,
 } from '@aivilization/memory';
 import { stringArrayArg } from '../arguments';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { residentMoneyArguments } from '../units/residentMoney';
@@ -120,7 +120,7 @@ function residentOfParty(state: OpenSocietyState, partyId: string): string | und
 /** Whether the actor may act for this party now (themselves or a firm they may trade for). */
 function actsForParty(state: OpenSocietyState, actorId: string, partyId: string): boolean {
   if (partyId === actorId) return true;
-  if (partyId === PUBLIC_CREDITOR) return townRepresentativeOf(state.world) === actorId;
+  if (partyId === TOWN_PARTY) return townRepresentativeOf(state.world) === actorId;
   const enterpriseId = partyId.startsWith('enterprise:')
     ? partyId.slice('enterprise:'.length)
     : partyId;

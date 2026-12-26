@@ -11,7 +11,6 @@ export * from './consumption';
 export * from './healthcare';
 export * from './moodIllness';
 export * from './governance';
-export * from './landValue';
 export * from './lifestyle';
 export * from './occupation-catalog';
 export * from './occupation';

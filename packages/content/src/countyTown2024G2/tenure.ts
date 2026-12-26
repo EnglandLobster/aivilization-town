@@ -1,23 +1,24 @@
 /**
  * Who holds each home when a g2 town opens (`opening-tenure-v1`, owner decision 2026-12-13).
  *
- * The county opening wrote every home and shop as a lease of public land and no title anywhere, so
- * nothing could be sold or mortgaged, and its residence leases recorded a rent no one collected.
- * Here the opening is read as it is written:
  * - a household whose opening says it rents lives under a real tenancy with its real landlord
  *   (the fishbowl's h12 rents her room from h14; the two months she owes are that tenancy's
  *   arrears), and the landlord holds the home's title;
  * - every other home is the household's own: its building title is registered to the household's
- *   head (the first partner, else the eldest adult), and its public residence lease is gone;
- * - a firm's land stays leased from the town, which now collects that rent at each due instant;
- *   the opening months are staggered (each lease came into force on its own day), so the first
- *   rents fall due across the first month rather than all on day 30.
+ *   head (the first partner, else the eldest adult);
+ * - a firm in one of the town's shops has a lease of it from the town, like any other, at what such
+ *   a shop goes for there; the leases were signed on different days before the opening.
  *
  * Generation-2 only: generation-1 definitions keep their openings byte for byte.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
 import type { ResidencePermitTerms } from '@aivilization/society';
-import type { OpeningTenancy, OpeningTenureTerms, TownDefinition } from '@aivilization/world';
+import type {
+  OpeningTenancy,
+  OpeningTenureTerms,
+  OpeningTownLease,
+  TownDefinition,
+} from '@aivilization/world';
 import type { CountyOpening } from './base';
 
 const DAY_MS = 86_400_000;
@@ -170,13 +171,11 @@ export function buildG2OpeningTenancies(
   });
 }
 
-/** The definition with the opening's tenure: titles, tenancies, the town's land rent collected. */
+/** The definition with the opening's tenure: titles, tenancies, and the town's shops that are let. */
 export function withOpeningTenure(
   definition: TownDefinition,
   opening: CountyOpening,
   tenancies: readonly OpeningTenancy[],
-  /** The calibrated monthly rent of a firm's land lease, by lessee; absent: the opening's. */
-  landRents: ReadonlyMap<string, number> = new Map(),
 ): TownDefinition {
   const landlordOf = new Map(tenancies.map((tenancy) => [tenancy.parcelId, tenancy.landlordId]));
   const titles = opening.households
@@ -197,41 +196,33 @@ export function withOpeningTenure(
       }))
       .sort((a, b) => a.parcelId.localeCompare(b.parcelId)),
   };
+  const shops = new Set(definition.w1?.land.shopfronts?.map(({ placeId }) => placeId));
+  const townLeases = opening.enterprises
+    .filter(({ placeId }) => shops.has(placeId))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id: enterpriseId, placeId }, index): OpeningTownLease => {
+      // Each was signed on its own day before the opening: the months fall due on day 2, 5, 8 … at
+      // 09:00, and the leases run out that day, or one or two months on.
+      const firstDueAt = (1 + ((index * 3) % 28)) * DAY_MS + 9 * HOUR_MS;
+      return {
+        enterpriseId,
+        placeId,
+        firstDueAt,
+        until: firstDueAt + ((index + 1) % 3) * 30 * DAY_MS,
+      };
+    });
   const tenure: OpeningTenureTerms = {
     version: 'opening-tenure-v1',
     titles,
     tenancies,
-    publicRent: 'collected',
+    townLeases,
   };
-  const land = definition.w1?.land;
-  const production = (land?.leases ?? [])
-    .filter((lease) => lease.use !== 'residence')
-    .sort((a, b) => a.leaseId.localeCompare(b.leaseId));
-  const leases = production.map((lease, index) => ({
-    ...lease,
-    rentPerPeriod: landRents.get(lease.lesseeId) ?? lease.rentPerPeriod,
-    due: {
-      ...lease.due,
-      firstDueAt: (1 + ((index * 3) % 28)) * DAY_MS + 9 * HOUR_MS,
-    },
-  }));
-  // The rents people can hear of are the ones somebody pays: these tenancies and these leases, not
-  // the county's monitoring rents the base definition opens its districts with.
-  const placeOfFirm = new Map(opening.enterprises.map((firm) => [firm.id, firm.placeId]));
+  // The rents people can hear of are the ones somebody pays: these tenancies, and the town's leases
+  // once the town is there, not the county's monitoring rents the base opens its districts with.
   const districts = definition.w3?.districts;
-  const paid = [
-    ...tenancies.map(({ id, locationId, monthlyRent }) => ({ id, locationId, monthlyRent })),
-    ...leases.map(({ leaseId, lesseeId, rentPerPeriod }) => ({
-      id: leaseId,
-      locationId: placeOfFirm.get(lesseeId),
-      monthlyRent: rentPerPeriod,
-    })),
-  ];
-  const openingRents = paid.flatMap(({ id, locationId, monthlyRent }) => {
-    const district = districts?.districts.find(
-      ({ placeIds }) => locationId !== undefined && placeIds.includes(locationId),
-    );
-    return district === undefined || locationId === undefined
+  const openingRents = tenancies.flatMap(({ id, locationId, monthlyRent }) => {
+    const district = districts?.districts.find(({ placeIds }) => placeIds.includes(locationId));
+    return district === undefined
       ? []
       : [
           {
@@ -256,19 +247,6 @@ export function withOpeningTenure(
         assignment: { ...definition.society.housing.assignment, permit },
       },
     },
-    ...(definition.w1 === undefined || land === undefined
-      ? {}
-      : {
-          w1: {
-            ...definition.w1,
-            land: {
-              ...land,
-              // Homes are titles now; the town's land leases are the firms'. Each came into force
-              // on its own day: the first rent falls due on day 2, 5, 8 … at 09:00.
-              leases,
-            },
-          },
-        }),
     gen2: { ...definition.gen2!, tenure },
   };
 }

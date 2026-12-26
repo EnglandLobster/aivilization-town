@@ -8,10 +8,10 @@
  *   permit stays good for 180 days.
  * - Land grants: market-priced industrial and commercial lots and collectively allocated homestead
  *   plots for local households. The east plot is an industrial lot sold by a public descending
- *   auction, the centre plot a listed commercial shop site; both carry the county's market price.
+ *   auction, the centre plot a listed commercial shop site; both go at the market price of where they lie.
  *   The west plots are residential homesteads: a local household may apply for one, the town
- *   reviews it (镇长/office-mayor), and it pays only the published small allocation fee (500元),
- *   not a market land price. Every price goes to the land fund.
+ *   reviews it (镇长/office-mayor), and it pays only a small share of the market price,
+ *   the cost of the survey. Every price goes to the land fund.
  * - Property: a flat registration fee and a 2% transfer fee to the treasury.
  * - Construction ledger: at most 5% of booked material may end as waste.
  */
@@ -34,17 +34,18 @@ export const COUNTY_PERMITS = deepFreeze({
 
 /**
  * Land nobody has built on yet, in the order the town would open it up. The mayor puts lots on the
- * list by the town rule `land.releasedLots`; until then they are not to be had. Prices are those
- * of the lots beside them (where each lies is the map's to say, `townMap/geography.ts`): a homestead's small fee, 300 元 a square metre for a shop site, 30 元
- * for industrial land.
+ * list by the town rule `land.releasedLots`; until then they are not to be had. Where each lies is
+ * the map's to say (`townMap/geography.ts`), and what it goes for there the town's (`landPrices.ts`).
  */
+/** 宅基地由集体分配，只收工本和测绘费：行情的四十分之一，平常地段一块约 500 元。 */
+const HOMESTEAD_BPS = 250;
 const homestead = (n: number) => ({
   parcelId: `parcel-grant-west-${n}`,
   areaSqm: 200,
   districtId: 'district-west-residential',
   use: 'residential' as const,
   method: 'homestead-allocation' as const,
-  floorPrice: 50_000,
+  askBps: HOMESTEAD_BPS,
   useRightTermMs: 70 * YEAR,
 });
 const shopSite = (n: number) => ({
@@ -53,7 +54,7 @@ const shopSite = (n: number) => ({
   districtId: 'district-old-town-center',
   use: 'commercial' as const,
   method: 'listed-floor-price' as const,
-  floorPrice: 4_500_000,
+  askBps: 10_000,
   useRightTermMs: 40 * YEAR,
 });
 const workshopSite = (n: number) => ({
@@ -62,7 +63,7 @@ const workshopSite = (n: number) => ({
   districtId: 'district-east-industrial-logistics',
   use: 'industrial' as const,
   method: 'listed-floor-price' as const,
-  floorPrice: 1_200_000,
+  askBps: 10_000,
   useRightTermMs: 50 * YEAR,
 });
 export const COUNTY_LAND_RESERVE = deepFreeze([
@@ -91,8 +92,8 @@ export const COUNTY_LAND_GRANT = deepFreeze({
       districtId: 'district-east-industrial-logistics',
       use: 'industrial',
       method: 'judicial-auction',
-      floorPrice: 3_600_000,
-      startingPrice: 6_000_000,
+      askBps: 7_500,
+      startBps: 12_500,
       listedAt: 0,
       useRightTermMs: 50 * YEAR,
     },
@@ -102,7 +103,7 @@ export const COUNTY_LAND_GRANT = deepFreeze({
       districtId: 'district-old-town-center',
       use: 'commercial',
       method: 'listed-floor-price',
-      floorPrice: 4_500_000,
+      askBps: 10_000,
       useRightTermMs: 40 * YEAR,
     },
     ...['parcel-grant-west-1', 'parcel-grant-west-2', 'parcel-grant-west-3'].map((parcelId) => ({
@@ -111,8 +112,7 @@ export const COUNTY_LAND_GRANT = deepFreeze({
       districtId: 'district-west-residential',
       use: 'residential' as const,
       method: 'homestead-allocation' as const,
-      // 宅基地集体分配只收 500 元工本/测绘费，不是市场地价。
-      floorPrice: 50_000,
+      askBps: HOMESTEAD_BPS,
       useRightTermMs: 70 * YEAR,
     })),
     ...COUNTY_LAND_RESERVE.map((parcel, index) => ({ ...parcel, reserve: index + 1 })),

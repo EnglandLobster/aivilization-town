@@ -44,7 +44,7 @@ import { HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
 import { executeAgreementTool } from './agreements/agreementTools';
 import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
 import { referCase } from '@aivilization/agreements';
-import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
+import { townLeasesWrittenOn, townShopGivenBack, townShopLet } from './housing/townLeases';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
 import {
   nextSettlementBoundary,
@@ -85,6 +85,7 @@ import {
   runBatch4FeatureOperation,
   type Batch4FeatureOperation,
   type FeatureOperationOutcome,
+  envelopes,
 } from './featureOperations';
 import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
@@ -268,6 +269,7 @@ import {
   nextFreightArrival,
   nextOnlineSaleBoundary,
   nextTrafficBoundary,
+  planLandPrices,
   planTrafficHour,
 } from '@aivilization/world';
 import { shelvedOnArrival } from './enterprise/restockCadence';
@@ -566,8 +568,11 @@ export class OpenSocietyRuntime {
           ],
         );
       },
-      onOrdinaryHome: ({ actorId, requestId }) => {
-        const home = homeToLet({ state: this.state, manifest: this.manifest, actorId, requestId });
+      onOrdinaryHome: ({ refuse, ...asked }) => {
+        const { requestId } = asked;
+        const home = homeToLet({ ...asked, state: this.state, manifest: this.manifest });
+        const refused = home === undefined ? undefined : refuse(home);
+        if (refused !== undefined) return { refused };
         if (home?.event !== undefined)
           this.systemCommit(
             'system',
@@ -598,38 +603,52 @@ export class OpenSocietyRuntime {
         }
       },
       onMoveEnterprise: ({ actorId, enterpriseId, placeId, requestId }) => {
-        const state = this.state;
         const { shopfronts } = this.policies();
         const plan = planEnterpriseMove({
-          projection: state.world,
+          projection: this.state.world,
           ...(shopfronts === undefined ? {} : { shopfronts }),
           enterpriseId,
           actorId,
           placeId,
         });
         if (!plan.accepted) return explained(plan.reason, this.dayLengthMs());
-        const at = state.world.clock.now;
-        const worldEvents = plan.facts.map(
-          (fact, index) =>
-            createEventEnvelope({
-              id: `${requestId}:move:${index}`,
-              simulationId: this.manifest.simulationId,
-              commandId: requestId,
-              type: fact.type,
-              occurredAt: at,
-              sequence: state.worldSequence + 1 + index,
-              payload: fact.payload,
-            }) as unknown as WorldEvent,
-        );
-        this.systemCommit(actorId, requestId, 'business.move', { worldEvents }, { placeId });
+        const at = { manifest: this.manifest, requestId, enterpriseId };
+        let state = this.state;
+        let effects: OpenSocietyEffects = {};
+        const add = (step: OpenSocietyEffects | undefined) => {
+          if (step === undefined) return;
+          effects = mergeStepEffects(effects, step);
+          state = applyOpenSocietyEffects(state, step);
+        };
+        // Out of the shop it had of the town, into the new place, on its terms.
+        add(townShopGivenBack({ ...at, state }));
+        add({
+          worldEvents: envelopes({ ...at, state, requestId: `${requestId}:move` }, plan.facts),
+        });
+        if (plan.shop !== undefined)
+          add(townShopLet({ ...at, state, requestId: `${requestId}:let`, shop: plan.shop }));
+        this.systemCommit(actorId, requestId, 'business.move', effects, { placeId });
         const { name } = state.world.enterprises[enterpriseId]!;
         const rent =
-          plan.rentCents === undefined
+          plan.shop === undefined
             ? ''
-            : `，向镇上租的，每月 ${centsToYuan(plan.rentCents)} 元，已付第一个月`;
+            : `，向镇上租的，每月 ${centsToYuan(plan.shop.rentCents)} 元，已付第一个月，以后每 30 天从店里账上付一次`;
         return aiOk({ enterpriseId, placeId }, [
           `「${name}」搬到 ${state.world.locations[placeId]?.name ?? placeId}（${placeId}）${rent}；货和柜台一起过去`,
         ]);
+      },
+      onGiveBackTownShop: ({ actorId, enterpriseId, placeId, requestId }) => {
+        const effects = townShopGivenBack({
+          state: this.state,
+          manifest: this.manifest,
+          requestId,
+          enterpriseId,
+          placeId,
+        });
+        if (effects === undefined)
+          return explained(refusal('rent:no-lease-between-you'), this.dayLengthMs());
+        this.systemCommit(actorId, requestId, 'business.shop-given-back', effects, { placeId });
+        return aiOk({ enterpriseId, placeId });
       },
       onSetEnterprisePolicy: ({ actorId, enterpriseId, change, requestId }) => {
         const state = this.state;
@@ -2481,7 +2500,8 @@ export class OpenSocietyRuntime {
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
-    this.settlePublicRent();
+    this.settleLandPrices();
+    this.settleTownLeases();
     this.settleSpoilage();
     this.settleOutside();
     this.settleDepreciation();
@@ -2529,8 +2549,6 @@ export class OpenSocietyRuntime {
       nextAgreementBoundary(working) ?? requested,
       // service-orders-v1: a use right reaches its end or an order passes its deadline.
       nextServiceBoundary(working) ?? requested,
-      // opening-tenure-v1: a rent of the town's land falls due.
-      nextPublicRentBoundary(working, this.townDefinition) ?? requested,
       // People on a building site are done with it, or with its material.
       nextSiteDone(working.world) ?? requested,
       // perishable-loss-v1: a town midnight, when a day's spoilage is taken.
@@ -2810,7 +2828,8 @@ export class OpenSocietyRuntime {
     this.settleOfficeNotices();
     this.settleDecisions();
     this.settleRelief();
-    this.settlePublicRent();
+    this.settleLandPrices();
+    this.settleTownLeases();
     this.settleSpoilage();
     this.settleOutside();
     this.settleDepreciation();
@@ -3779,25 +3798,40 @@ export class OpenSocietyRuntime {
    * money and goods obligations settle as agreed when the debtor can, unmet ones past their grace
    * are recorded as defaulted (and addressed to both parties).
    */
-  /**
-   * opening-tenure-v1: at an instant a rent of the town's land falls due, one system commit: the
-   * rent paid into the treasury, or the breach and the unpaid month as the lessee's debt.
-   */
-  private settlePublicRent(): void {
-    const w1 = this.state.w1;
-    if (w1 === undefined) return;
-    const requestId = `public-rent-${this.state.world.clock.now}-${this.state.revision}`;
-    const effects = publicRentEffects({
-      state: this.state,
+  /** Leases of the town's shops that end within days are written on, once a day. */
+  private settleTownLeases(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `town-leases-${Math.floor(now / this.dayLengthMs())}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
+    const effects = townLeasesWrittenOn({ state: this.state, manifest: this.manifest, requestId });
+    if (effects === undefined) return;
+    this.systemCommit('system', requestId, 'system.town-leases', effects, { at: now });
+  }
+  /** What ground goes for, reckoned anew every few days. */
+  private settleLandPrices(): void {
+    const { now } = this.state.world.clock;
+    if (this.townDefinition === undefined) return;
+    const payload = planLandPrices({
+      projection: this.state.world,
       definition: this.townDefinition,
+    });
+    if (payload === undefined) return;
+    const requestId = `land-prices-${now}-${this.state.revision}`;
+    const event = createEventEnvelope({
+      id: `${requestId}:priced`,
       simulationId: this.manifest.simulationId,
+      type: 'LandPriced',
+      sequence: this.state.worldSequence + 1,
+      occurredAt: now,
+      payload,
+    });
+    this.systemCommit(
+      'system',
       requestId,
-      from: w1.lastRentCheckpointAt,
-    });
-    if ((effects.worldEvents ?? []).length === 0) return;
-    this.systemCommit('system', requestId, 'system.public-rent', effects, {
-      at: this.state.world.clock.now,
-    });
+      'system.land-prices',
+      { worldEvents: [event] },
+      { at: now },
+    );
   }
   /** perishable-loss-v1: at a town midnight, a day's spoilage, one system commit. */
   private settleSpoilage(): void {

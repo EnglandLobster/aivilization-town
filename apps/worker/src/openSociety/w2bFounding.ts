@@ -66,7 +66,7 @@ export function initialW2bState(manifest: OpenSocietyManifest): OpenSocietyW2bSt
   const contacts = withOpeningTies(
     openingContactsState(relations),
     manifest.initialWorld,
-    foundingAgreementsState(manifest.townDefinition),
+    foundingAgreementsState(manifest),
   );
   return { families: { contacts } };
 }

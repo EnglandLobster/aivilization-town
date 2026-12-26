@@ -2,29 +2,25 @@
  * Where a firm may have its place of business, and what taking one means.
  *
  * - a building a resident put up: whoever holds it, or rents it for as long as the lease runs;
- * - an empty shop of the town's: anybody, on a lease from the town by the month, the first month
- *   paid when it is signed. The lease ends when the firm closes or moves. The mayor may let one to
- *   somebody in the town's name for a time: then it is theirs as a resident's building would be;
+ * - an empty shop of the town's: anybody, on a lease from the town at what such a shop goes for there
+ *   (`landPrices.ts`), the first month paid when it is signed. It is a lease like any other: the
+ *   agreement and the use right are written where all of them are, by whoever carries this out. The
+ *   mayor may let one to somebody in the town's name on terms of their own;
  * - the town's facilities (clinic, schools, offices, utilities, the market) are nobody's shop.
  *
- * Pure reads and plans; the leases themselves are the land-tenure ledger's.
+ * Pure reads and plans.
  */
 import { isEnterpriseOperational, type EnterpriseState } from '@aivilization/enterprise';
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import type { ShopfrontTerms } from '@aivilization/premises';
 import { parcelRightHolder } from '@aivilization/premises';
 import { isLetByNumber, useRightCoversInstant } from '@aivilization/services';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
-import { enterprisePartyId } from './goodsAccounts';
+import { enterprisePartyId, parseEnterprisePartyId } from './goodsAccounts';
 import { propertyRegistryOf } from './handlers/property';
 import type { WorldProjection } from './projection';
 import { serviceStateOf } from './serviceProjection';
 import { builtPlaces, workRoomAt } from './townFacilities';
-import type { LeaseEventPayload } from './w1Events';
-
-const YEAR_MS = 365 * 86_400_000;
-const LEASE_TERM_MS = 10 * YEAR_MS;
-const GRACE_MS = 3 * 86_400_000;
+import { shopRentCents } from './landPrices';
 
 /** Who a firm is when it holds or rents a place: its owner, or the firm itself. */
 const isParty = (firm: { readonly enterpriseId: string; readonly ownerAgentId: string }) => {
@@ -36,10 +32,15 @@ const isParty = (firm: { readonly enterpriseId: string; readonly ownerAgentId: s
   return (id: string) => names.has(id);
 };
 
-/** The leases of a whole place that are not closed: a lodger has a bed there, not the place. */
+/** The leases of a whole place that are not over: a lodger has a bed there, not the place. */
 const leasesOfTheWhole = (w: WorldProjection, placeId: string) =>
   Object.values(serviceStateOf(w).useRights).filter(
-    (grant) => grant.status === 'active' && grant.locationId === placeId && !isLetByNumber(grant),
+    (grant) =>
+      grant.status === 'active' &&
+      grant.locationId === placeId &&
+      !isLetByNumber(grant) &&
+      // A firm that has closed is out of what it rented.
+      w.enterprises[parseEnterprisePartyId(grant.customerId) ?? '']?.status !== 'closed',
   );
 
 /** The one of them in force at an instant. */
@@ -91,11 +92,8 @@ export type PlacePlan =
   | { readonly accepted: false; readonly reason: RefusalReason }
   | {
       readonly accepted: true;
-      /** What the firm signs and pays when the town lets it the place. */
-      readonly lease?: readonly [
-        { readonly type: 'LeaseSigned'; readonly payload: LeaseEventPayload },
-        { readonly type: 'LeaseRentDue'; readonly payload: LeaseEventPayload },
-      ];
+      /** The town's shop the firm takes a lease of, and what it goes for a month. */
+      readonly shop?: ShopfrontTerms & { readonly rentCents: number };
     };
 
 /** A firm taking a place of business: whether it may, and the lease it signs for it. */
@@ -128,42 +126,10 @@ export function planPlace(input: {
   if (holds !== undefined && firm.hands > holds)
     return refuse(refusal('workplace-too-small', { holds }));
   if (shopfront === undefined || theirs === true) return { accepted: true };
-  const { parcelId, rentPerPeriod } = shopfront;
-  if (firm.balance < rentPerPeriod)
-    return refuse(
-      refusal('shop-rent-short', { rentCents: rentPerPeriod, availableCents: firm.balance }),
-    );
-  const lease: LeaseEventPayload = {
-    leaseId: `lease-${firm.enterpriseId}-${placeId}-${at}`,
-    parcelId,
-    lessorId: 'public',
-    lesseeId: firm.enterpriseId,
-    use: 'production',
-    from: at,
-    to: at + LEASE_TERM_MS,
-    rentPerPeriod,
-    graceMs: GRACE_MS,
-    at,
-  };
-  return {
-    accepted: true,
-    lease: [
-      { type: 'LeaseSigned', payload: lease },
-      {
-        type: 'LeaseRentDue',
-        payload: {
-          ...lease,
-          transaction: createMoneyTransfer({
-            transactionId: `${lease.leaseId}:rent`,
-            reason: 'land-lease-rent',
-            from: economicAccount('enterprise', firm.enterpriseId),
-            to: economicAccount('treasury', 'town'),
-            amount: rentPerPeriod,
-          }),
-        },
-      },
-    ],
-  };
+  const rentCents = shopRentCents(w, shopfront);
+  return firm.balance < rentCents
+    ? refuse(refusal('shop-rent-short', { rentCents, availableCents: firm.balance }))
+    : { accepted: true, shop: { ...shopfront, rentCents } };
 }
 
 /** A firm settled in a place, or, without one, out of the place it had. */

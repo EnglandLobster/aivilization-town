@@ -64,7 +64,6 @@ import {
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
 import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
-import { decideLandTenureAction } from './handlers/landTenure';
 import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideTownRuleAction, type TownRulesTerms } from './townRules';
@@ -224,10 +223,6 @@ function decidePublicEffects(
   }
   if (action.kind === 'set-sector-tax') {
     const d = decideSectorTaxAction(input.projection, proposal);
-    if (!d.accepted) return { accepted: false, reason: d.reason };
-  }
-  if (action.kind === 'set-land-tenure') {
-    const d = decideLandTenureAction(input.projection, proposal);
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
   if (action.kind === 'set-town-rule') {

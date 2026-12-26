@@ -3,12 +3,12 @@
  * from the side of whoever reads. Reads committed state only.
  */
 import type { Obligation } from '@aivilization/agreements';
-import { parseEnterprisePartyId } from '@aivilization/world';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
+import { parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { timeText, yuanText } from '../units/humanUnits';
 import { partyIdsFor } from './agreementPolicy';
+import { recurringOf, recurringText, type Recurring } from './regularCharges';
 
 export type Names = (id: string) => string;
 export const clip = (text: string, max: number) =>
@@ -30,7 +30,7 @@ export function namesOf(
       if (ent === undefined) return id;
       return run.has(id) ? `你的「${ent.name}」` : `${ent.name}（${entId}）`;
     }
-    if (id === PUBLIC_CREDITOR) return '镇公共账户（public）';
+    if (id === TOWN_PARTY) return '镇公共账户（public）';
     const firm = state.world.enterprises[id];
     if (firm !== undefined) return `${firm.name}（${id}）`;
     const display = residentIdentity(state, manifest, id)?.displayName;
@@ -67,6 +67,8 @@ export function dueText(
   now: number,
   /** Whether the viewer has the money for it now. */
   canPay = false,
+  /** Whether it is one of several, and which. */
+  recurring?: Recurring,
 ): string {
   const due = timeText(o.dueAt, day);
   const debtor = name(o.debtorId);
@@ -92,9 +94,10 @@ export function dueText(
     const money = price === undefined ? '' : `，同时${creditor}付 ${price}`;
     return `${due} 到期${where}${debtor}自动交给${creditor} ${what}${money}，不用再办；${price === undefined ? '货不够' : '货或钱不够'}就在宽限期里再试${owes ? `，过了宽限期还没有货记你违约` : ''}`;
   }
+  const often = recurringText(recurring, day);
   return owes
-    ? `${due} 到期时镇上自动从${accounts === undefined ? '你账上' : `${debtor}账上`}付 ${what} 给${creditor}，不用再给；钱不够就在宽限期里再试，过了宽限期记违约。${canPay ? `想提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
-    : `${due} 到期时镇上自动从${debtor}账上付给${creditor} ${what}`;
+    ? `${due} 到期时镇上自动从${accounts === undefined ? '你账上' : `${debtor}账上`}付 ${what} 给${creditor}${often}；不用再给，钱不够就在宽限期里再试，过了宽限期记违约。${canPay ? `想提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
+    : `${due} 到期时镇上自动从${debtor}账上付给${creditor} ${what}${often}`;
 }
 
 /** What becomes of one obligation, as `viewer` reads it. */
@@ -111,6 +114,8 @@ export const obligationText = (
     namesOf(state, manifest, viewer),
     day,
     state.world.clock.now,
+    false,
+    recurringOf(state.agreements, o),
   );
 
 /**

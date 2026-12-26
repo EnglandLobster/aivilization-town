@@ -257,8 +257,8 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');
       next = applyApprovedEmployment(w, p, actorId, e.payload.employmentChange);
-    } else if (p.action.kind === 'set-sector-tax' || p.action.kind === 'set-land-tenure') {
-      // These settings are facts in the committed proposal itself; no second state is written.
+    } else if (p.action.kind === 'set-sector-tax') {
+      // This setting is a fact in the committed proposal itself; no second state is written.
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
     } else if (p.action.kind === 'set-town-rule') {
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');

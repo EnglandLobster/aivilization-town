@@ -245,15 +245,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         );
       }
 
-      // 2. Rents (household residential rent, opening tenancies, enterprise land leases, district monitoring rents)
-      for (const hh of opening.households) {
-        expectRealisticYuan(
-          `${tag}.household.${hh.householdId}.monthlyRent`,
-          hh.monthlyRent,
-          100,
-          10_000,
-        );
-      }
+      // 2. Rents (opening tenancies, district monitoring rents)
       for (const tenancy of def.gen2?.tenure?.tenancies ?? []) {
         expectRealisticYuan(
           `${tag}.tenancy.${tenancy.id}.monthlyRent`,
@@ -261,13 +253,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
           100,
           9_000,
         );
-      }
-      for (const lease of def.w1?.land.leases ?? []) {
-        if (lease.use === 'production') {
-          expectRealisticYuan(`${tag}.lease.${lease.leaseId}`, lease.rentPerPeriod, 50, 9_000);
-        } else {
-          expectRealisticYuan(`${tag}.lease.${lease.leaseId}`, lease.rentPerPeriod, 100, 10_000);
-        }
       }
       for (const fact of def.w3?.districts?.openingRents ?? []) {
         expectRealisticYuan(`${tag}.openingRent.${fact.factId}`, fact.monthlyRent, 50, 9_000);

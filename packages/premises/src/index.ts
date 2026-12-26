@@ -22,5 +22,5 @@ export * from './permits/contracts';
 export * from './permits/decisions';
 export * from './landGrant/index';
 export * from './propertyRegistry/index';
-export * from './landTenureLedger';
+export * from './landPrice';
 export type * from './refusals';

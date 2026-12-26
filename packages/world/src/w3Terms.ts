@@ -3,7 +3,7 @@ import {
   assertDevelopmentPermit,
   assertGrantableParcel,
   type HouseType,
-  type GrantableParcel,
+  type ParcelOnOffer,
   assertFieldDiffusionTerms,
   assertLandGrant,
   assertPropertyRecord,
@@ -32,7 +32,7 @@ export type LandGrantTerms = {
   )[];
   readonly landFundAccountId?: string;
   /** Block Ⅱ (additive): the public parcels on offer, each with its method and published prices. */
-  readonly parcels?: readonly GrantableParcel[];
+  readonly parcels?: readonly ParcelOnOffer[];
   /** Block Ⅱ (additive): the public offices whose holder agrees a negotiated lease. */
   readonly grantOfficeIds?: readonly string[];
   /** Block Ⅱ (additive): the auction ladder's step and listing window. */
@@ -171,7 +171,7 @@ function assertLandGrantTerms(terms: LandGrantTerms): void {
   if (terms.landFundAccountId !== undefined && typeof terms.landFundAccountId !== 'string')
     throw new Error('fund');
   if (terms.parcels !== undefined) {
-    if (!isArrayOf<GrantableParcel>(terms.parcels)) throw new Error('parcels');
+    if (!isArrayOf<ParcelOnOffer>(terms.parcels)) throw new Error('parcels');
     const seen = new Set<string>();
     for (const parcel of terms.parcels) {
       assertGrantableParcel(parcel);

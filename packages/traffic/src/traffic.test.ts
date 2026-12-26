@@ -108,7 +108,7 @@ const input = (hour: number, more: Partial<HourInput> = {}): HourInput => ({
   sites: [],
   ...more,
 });
-const names = () => '大街';
+const names = () => ({ name: '', id: '' });
 const [gate, market, school] = [streets.doors.gate!, streets.doors.market!, streets.doors.school!];
 
 describe('one way-finding for everybody', () => {

@@ -31,9 +31,9 @@ import {
   type WorldEvent,
   type W3PropertyFact,
   type WorldProjection,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { publicMoneyToday } from '../publicInfra';
 import {
   consentGate,
@@ -107,7 +107,7 @@ function openSite(
     return over.accepted ? { ok: true, facts: over.facts, site: standing } : no(over.reason);
   }
   // What the town has built is ordered by the very office that grants permits.
-  const permitTerms = principalId === PUBLIC_CREDITOR ? undefined : definition.w3.permits;
+  const permitTerms = principalId === TOWN_PARTY ? undefined : definition.w3.permits;
   const permit = unusedPermit(world, parcel.parcelId, principalId);
   // What is built is what the permit says.
   const permitted = houseTypesOf(definition).find(
@@ -171,9 +171,9 @@ function orderedFor(context: FeatureOperationContext): string {
     String(payload['parcelId']),
     'use-right',
   );
-  return holder === PUBLIC_CREDITOR ||
+  return holder === TOWN_PARTY ||
     (holder === undefined && listedUse(context, payload['parcelId']) !== undefined)
-    ? PUBLIC_CREDITOR
+    ? TOWN_PARTY
     : actorId;
 }
 
@@ -285,7 +285,7 @@ export function buildingContract(context: FeatureOperationContext): FeatureOpera
   const builder = enterprisePartyId(enterpriseId);
   const payerId = orderedFor(context);
   // Asked when it is offered: by the time it is accepted the advance is on its way.
-  if (payerId === PUBLIC_CREDITOR && context.agreementId === undefined) {
+  if (payerId === TOWN_PARTY && context.agreementId === undefined) {
     // What the officer in charge may order with the town's money: no more than it has, and in
     // advance no more than may leave the treasury today.
     const treasuryCents = Math.max(0, Math.floor(state.world.treasury ?? 0));

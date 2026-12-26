@@ -11,7 +11,8 @@ import {
   nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
-import { CONSTRUCTION_TRADE, sitesOfFirm } from '@aivilization/world';
+import { CONSTRUCTION_TRADE, sitesOfFirm, tenancyAt } from '@aivilization/world';
+import { shopRentNow } from '../../housing/townLeases';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -268,7 +269,11 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
   const placeId = place?.id;
-  const rent = input.policies.shopfronts?.find((one) => one.placeId === placeId)?.rentPerPeriod;
+  const rent =
+    placeId === undefined ||
+    tenancyAt(input.state.world, placeId, input.state.world.clock.now) !== undefined
+      ? undefined
+      : shopRentNow(input.state.world, input.manifest.townDefinition, placeId);
   return foundWithPartners(
     input,
     call,
@@ -283,7 +288,7 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     `行业 ${tag ?? (args.partners === undefined ? '待定（用 set_line 选配方来定）' : '待定')}，${
       placeId === undefined
         ? `没有铺面${args.partners === undefined ? '（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）' : ''}`
-        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，先付第一个月`}`
+        : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，先付第一个月，以后每 30 天从店里账上付一次；租 3 个月，到期没退就按当时行情续。这份租约在 query_table(topic="agreements") 里`}`
     }`,
   );
 }

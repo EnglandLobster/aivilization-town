@@ -103,7 +103,6 @@ import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
 import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyResidentLogisticsProjection } from './residentLogistics';
-import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { cowRecord, cowSet } from './projectionDraft';
 import { applyRegisteredWorldEvent } from './worldAppliers';
@@ -420,14 +419,6 @@ export type WorldProjection = {
    * Taxation and treasury spending are transfers and never move moneySupply.
    */
   readonly treasury?: number;
-  /**
-   * Optional per-region land value index slice (regionId -> smoothed index).
-   * Present only once the first RegionalLandValueUpdated event exists (i.e. a
-   * land value policy is active); absent keeps legacy snapshots byte-for-byte
-   * compatible and keeps housing upkeep on flat v1 pricing. The index only
-   * modulates upkeep pricing and never moves currency by itself.
-   */
-  readonly regionalLandValues?: Readonly<Record<string, number>>;
   /**
    * Optional town-bank slice (deposits, loan book, credit history and the bank
    * cash account). Present only once credit events exist or the scenario seeded
@@ -814,10 +805,6 @@ function applyWorldEventUnobserved(
   const creditProjection = applyCreditProjectionEvent(projection, event);
   if (creditProjection !== undefined) {
     return creditProjection;
-  }
-  const landValueProjection = applyRegionalLandValueProjectionEvent(projection, event);
-  if (landValueProjection !== undefined) {
-    return landValueProjection;
   }
   const serviceQualityProjection = applyRegionalServiceQualityProjectionEvent(projection, event);
   if (serviceQualityProjection !== undefined) {

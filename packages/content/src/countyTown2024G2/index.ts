@@ -4,7 +4,6 @@ export * from './circumstances';
 export * from './definition';
 export * from './fishbowl';
 export * from './labour';
-export { fishbowlFirmMonths, type FirmMonth } from './rentCalibration';
 export * from './living';
 export * from './useSpace';
 export * from './commons';

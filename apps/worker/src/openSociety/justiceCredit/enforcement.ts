@@ -16,7 +16,6 @@ import {
   type Case,
   type Obligation,
 } from '@aivilization/agreements';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import {
@@ -28,6 +27,7 @@ import {
   type AgreementSettlementGoods,
   type WorldCommandPolicies,
   type WorldEvent,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { localLowestCounterPriceCents, outsideAskCents } from '../aiNative/sourcing';
 import { mergeStepEffects } from '../agreements/settlement';
@@ -87,7 +87,7 @@ export function buildCaseJudgeDossier(input: {
       })),
     }));
 
-  const bankLoans = bankLoansOf(kase, PUBLIC_CREDITOR).flatMap((loanId) => {
+  const bankLoans = bankLoansOf(kase, TOWN_PARTY).flatMap((loanId) => {
     const stake = mortgageAtStake({ state, manifest, policies, loanId });
     return stake === undefined
       ? []

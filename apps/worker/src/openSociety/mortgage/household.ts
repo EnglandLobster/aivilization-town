@@ -8,6 +8,7 @@
  *   `payments.transfer` (`purpose: 'family'`) emitting a balanced `AccountingTransaction` and
  *   `PaymentReceiptRecorded` visible in both spouses' ledgers.
  */
+import { tenanciesInForce } from '../housing/residencePermit';
 import { COUNTY_RESIDENTIAL_TIER_LABELS } from '@aivilization/content/countyTown2024G2';
 import { asAgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
@@ -260,17 +261,17 @@ export function buildHouseholdLedgerView(input: {
 
   // Estimate monthly rigid bills (30 days).
   const memberSet = new Set(memberIds);
-  const leases = state.w1?.leases.leases ?? {};
-  const now = w.clock.now;
-  let rentCents = 0;
-  for (const lease of Object.values(leases)) {
-    if (!memberSet.has(lease.lesseeId)) continue;
-    if (lease.from > now || lease.to <= now) continue;
-    const periodsPerMonth =
-      lease.due.cadence === 'daily' ? DAYS_PER_MONTH : lease.due.cadence === 'monthly' ? 1 : 0;
-    rentCents += Math.round(lease.rentPerPeriod * periodsPerMonth);
-  }
-  void dayMs;
+  const monthlyRent = (id: string) =>
+    tenanciesInForce(state, id).reduce((sum, { agreementId }) => {
+      const legs = state.agreements!.agreements[agreementId]!.legs;
+      const next = legs.find(
+        (leg) => leg.kind === 'pay' && leg.deposit === undefined && leg.due !== undefined,
+      );
+      if (next?.kind !== 'pay') return sum;
+      const everyDays = next.repeat === undefined ? DAYS_PER_MONTH : next.repeat.everyMs / dayMs;
+      return sum + Math.round((next.amountCents * DAYS_PER_MONTH) / everyDays);
+    }, 0);
+  const rentCents = memberIds.reduce((sum, id) => sum + monthlyRent(id), 0);
 
   let mortgagePaymentCents = 0;
   for (const loan of Object.values(w.bank?.loans ?? {})) {

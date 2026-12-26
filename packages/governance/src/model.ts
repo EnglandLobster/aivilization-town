@@ -14,11 +14,7 @@ import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
 import type { TownRuleSetTerms } from './townRules';
-import type {
-  PublicLandTenureTerms,
-  PublicSectorTaxTerms,
-  PublicStateOwnedTerms,
-} from './publicParameters';
+import type { PublicSectorTaxTerms, PublicStateOwnedTerms } from './publicParameters';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
 /**
@@ -123,16 +119,6 @@ export type PublicAction =
       readonly kind: 'set-subsidy';
       readonly expectedRevision: number;
       readonly terms: SafetyNetSubsidyPolicy;
-    }
-  | {
-      /**
-       * `land-tenure-v1`: the public land-grant policy — term, least premium and use a parcel's
-       * use right may be granted under. The decision names no parcel and no beneficiary; the grant
-       * itself is a separate public act against a bidder.
-       */
-      readonly kind: 'set-land-tenure';
-      readonly expectedRevision: number;
-      readonly terms: PublicLandTenureTerms;
     }
   | {
       /**

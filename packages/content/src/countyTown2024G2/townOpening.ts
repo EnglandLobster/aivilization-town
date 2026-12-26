@@ -21,7 +21,6 @@ import {
   type CountyV2FoundingFact,
   type CountyV2Household,
   type CountyV2LandParcel,
-  type CountyV2LeaseTerms,
   type CountyV2Pregnancy,
   type CountyV2PublicEmployer,
   type CountyV2Relationship,
@@ -39,13 +38,7 @@ import {
 } from './endowments';
 import { withoutFakeServiceOpening } from './fakeServices';
 import { g2Population, shuffled, type TownPerson, type TownPopulation } from './households';
-import {
-  firmGroundSqm,
-  geographyOf,
-  STREET_TOWN,
-  withStreetRentDefaults,
-  type TownId,
-} from './townMap';
+import { firmGroundSqm, geographyOf, STREET_TOWN, type TownId } from './townMap';
 import { applyG2OpeningTierCash } from './opening';
 import { shopNames } from './shopNames';
 import {
@@ -118,7 +111,6 @@ export function writeOpening(town: {
       employeeIds: handIds,
       cash: template.cash,
       fixedCapitalValue: template.fixedCapitalValue,
-      monthlyRent: template.monthlyRent,
       inventory: template.inventory,
       buildings: template.buildings,
       ...(template.line === undefined ? {} : { productionRecipeId: template.line }),
@@ -240,7 +232,6 @@ export function writeOpening(town: {
         relationships: own,
         ...(household.partnerIds === undefined ? {} : { partnerIds: household.partnerIds }),
         monthlyRemittance: town.monthlyRemittance(household.memberIds.length),
-        monthlyRent: 50_000 + household.rentStep * 10_000,
       };
     })
     .sort((a, b) => a.householdId.localeCompare(b.householdId));
@@ -269,47 +260,24 @@ export function writeOpening(town: {
         if (householdOf.get(members[a]!) !== householdOf.get(members[b]!))
           relationships.push({ fromId: members[a]!, toId: members[b]!, kind: 'neighbour' });
 
-  // Land: one production parcel per firm, one residence parcel per household, all public leases.
-  const parcels: CountyV2LandParcel[] = [];
-  const leases: CountyV2LeaseTerms[] = [];
-  const onTownLand = (
-    lesseeId: string,
-    rentPerPeriod: number,
+  // Land: one production parcel per firm, one residence parcel per household.
+  const parcelOf = (
+    key: string,
     use: 'production' | 'residence',
     areaSqm: number,
-  ) => {
-    const key = `${use === 'production' ? 'e' : 'h'}-${lesseeId}`;
-    parcels.push({
-      version: 'land-tenure-v1',
-      parcelId: `parcel-${key}`,
-      owner: 'public',
-      areaSqm,
-      use,
-    });
-    leases.push({
-      version: 'land-tenure-v1',
-      leaseId: `lease-${key}`,
-      parcelId: `parcel-${key}`,
-      lessorId: 'public',
-      lesseeId,
-      use,
-      from: 0,
-      to: 10 * YEAR_MS,
-      rentPerPeriod,
-      due: {
-        version: 'due-schedule-v1',
-        cadence: 'monthly',
-        firstDueAt: 30 * DAY_MS,
-        graceMs: 3 * DAY_MS,
-      },
-      transferable: true,
-      subleaseAllowed: use === 'production',
-    });
-  };
-  for (const { id, placeId, monthlyRent } of enterprises)
-    onTownLand(id, monthlyRent, 'production', firmGroundSqm(placeId));
-  for (const { householdId, monthlyRent } of households)
-    onTownLand(householdId, monthlyRent, 'residence', 120);
+  ): CountyV2LandParcel => ({
+    version: 'land-tenure-v1',
+    parcelId: `parcel-${key}`,
+    owner: 'public',
+    areaSqm,
+    use,
+  });
+  const parcels = [
+    ...enterprises.map(({ id, placeId }) =>
+      parcelOf(`e-${id}`, 'production', firmGroundSqm(placeId)),
+    ),
+    ...households.map(({ householdId }) => parcelOf(`h-${householdId}`, 'residence', 120)),
+  ];
 
   const utilityConnections = [
     ...enterprises.map(({ id }) => id),
@@ -382,13 +350,6 @@ export function writeOpening(town: {
         dailyWage: contract.dailyWage,
       },
     })),
-    ...leases.map((entry) => ({
-      id: `g2-fact-lease-${entry.leaseId}`,
-      kind: 'lease-signed',
-      at: 0,
-      subject: entry.lesseeId,
-      detail: { parcelId: entry.parcelId, rentPerPeriod: entry.rentPerPeriod },
-    })),
   ];
 
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
@@ -415,7 +376,6 @@ export function writeOpening(town: {
     publicEmployers,
     employmentContracts: contracts,
     parcels,
-    leases,
     standingCrops: town.standingCrops,
     pregnancies: town.pregnancies,
     relationships,
@@ -719,11 +679,8 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
   return deepFreeze(
     withG2ValueLevelOpening(
       withoutFakeServiceOpening(
-        withStreetRentDefaults(
-          named(
-            applyG2OpeningTierCash(withG2EbikeOpening(withG2StateOwnedOpening(opening), own), own),
-          ),
-          town,
+        named(
+          applyG2OpeningTierCash(withG2EbikeOpening(withG2StateOwnedOpening(opening), own), own),
         ),
       ),
     ),

@@ -28,7 +28,7 @@ const found = (endowment: string, idPrefix: string) => {
     opening: endowedTownOpening({ endowment, idPrefix, size: 40, seed: 'grow' }),
     homeCapacity: 20,
   });
-  const terms = townSettlement(endowment, []).town;
+  const terms = townSettlement(endowment).town;
   const { state } = foundSettlement({ seed: 's', terms, map, land: landOf, residentShops: 10 });
   const live = (from: SettlementState, first: number, last: number) => {
     let now = from;

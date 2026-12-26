@@ -56,18 +56,11 @@ const events: LifeSpineSourceEvent[] = [
     payload: { partnership: { id: 'p1', memberIds: ['r1', 'r2'] } },
   },
   {
-    eventId: 'ev-lease',
-    seq: 6,
-    occurredAt: occurred(3),
-    type: 'LeaseSigned',
-    payload: { leaseId: 'l1', lesseeId: 'r1', lessorId: 'r3', parcelId: 'field-1', use: '耕地' },
-  },
-  {
-    eventId: 'ev-breach',
+    eventId: 'ev-loan',
     seq: 7,
     occurredAt: occurred(3, 12),
-    type: 'LeaseBreached',
-    payload: { leaseId: 'l1', lesseeId: 'r1' },
+    type: 'LoanDefaulted',
+    payload: { loanId: 'l1', borrowerAgentId: 'r1' },
   },
   {
     eventId: 'ev-ill',
@@ -177,9 +170,7 @@ test('lifeSpine projects milestones deterministically and ignores daily noise', 
   const pair = before.find((entry) => entry.eventId === 'ev-pair');
   expect(pair).toMatchObject({ category: 'family', peerIds: ['r2'] });
   expect(pair?.text).toContain('伴侣');
-  const lease = before.find((entry) => entry.eventId === 'ev-lease');
-  expect(lease).toMatchObject({ category: 'contract', peerIds: ['r3'] });
-  expect(before.find((entry) => entry.eventId === 'ev-breach')?.category).toBe('contract');
+  expect(before.find((entry) => entry.eventId === 'ev-loan')?.category).toBe('contract');
   expect(before.find((entry) => entry.eventId === 'ev-ill')?.category).toBe('health');
   expect(before.find((entry) => entry.eventId === 'ev-ill-end')?.text).toContain('看好了病');
   const court = before.find((entry) => entry.eventId === 'ev-court');

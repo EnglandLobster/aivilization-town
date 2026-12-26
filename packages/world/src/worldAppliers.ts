@@ -35,6 +35,7 @@ import './serviceApplier';
 // Industry S3: factory batches on adopted production lines.
 import './industryFactoryApplier';
 import './settlement';
+import './landPrices';
 import './freightApplier';
 
 export {

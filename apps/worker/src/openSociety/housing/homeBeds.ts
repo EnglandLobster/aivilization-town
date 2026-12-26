@@ -10,9 +10,9 @@ import {
   resolveAgentResidenceLocationId,
   serviceStateOf,
   type TownDefinition,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
-import { PUBLIC_CREDITOR } from './publicRent';
 
 /** Registered couples and kin, as lists of who belongs together. */
 export const familyGroups = (state: OpenSocietyState) =>
@@ -60,7 +60,7 @@ export function homeBedsOf(
   const terms = definition?.society.housing.assignment.permit;
   const holders = new Map<string, string[]>();
   if (terms !== undefined)
-    for (const holderId of [PUBLIC_CREDITOR, ...Object.keys(world.agents).sort()])
+    for (const holderId of [TOWN_PARTY, ...Object.keys(world.agents).sort()])
       for (const placeId of new Set(
         homeTitlesOf(world, terms, holderId).map((home) => home.locationId),
       ))

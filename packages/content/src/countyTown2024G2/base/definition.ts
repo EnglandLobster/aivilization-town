@@ -213,7 +213,7 @@ export function countyTownV2DefinitionOf(
     w1: {
       production: COUNTY_PROCESS_RECIPES,
       capacity: COUNTY_CAPACITY_TERMS,
-      land: { version: 'land-tenure-v1', parcels: opening.parcels, leases: opening.leases },
+      land: { version: 'land-tenure-v1', parcels: opening.parcels },
       port: COUNTY_PORT,
       transfers: {
         version: 'definition-transfers-v1',

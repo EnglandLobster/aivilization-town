@@ -54,6 +54,11 @@ export {
 } from './openSociety/standing/residentStanding';
 export * from './openSociety/roundSchedule';
 export { auditTown, domesticMoney } from './openSociety/townAudit';
+export { ordinaryHomes } from './openSociety/housing/ordinaryHomes';
+export { townShopLeases } from './openSociety/housing/townLeases';
+export { caseJudgeOf } from './openSociety/agreements/agreementPolicy';
+export { regularPayments } from './openSociety/agreements/regularCharges';
+export { spotText } from './openSociety/property/landWords';
 export { fittingTypes } from './openSociety/property/houseTypes';
 export { publishedParcel } from './openSociety/property/parcels';
 export {

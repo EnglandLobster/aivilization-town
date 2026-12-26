@@ -233,10 +233,10 @@ const TRADES: SettlementTerms['trades'] = [
 
 /** How many sleep in a home of ordinary size. */
 const HOME_BEDS = 4;
+/** What a plain home in the usual spot costs a month; where it stands does the rest. */
+const USUAL_HOME_CENTS = 53_000;
 
-/** `rents`: what the town's households pay a month when it opens. */
-export function townSettlement(endowment: string, rents: readonly number[]): TownSettlementTerms {
-  const middle = [...rents].sort((a, b) => a - b)[Math.floor(rents.length / 2)];
+export function townSettlement(endowment: string): TownSettlementTerms {
   const { land, builds = 'eu' } = townEndowment(endowment);
   return {
     town: {
@@ -247,7 +247,6 @@ export function townSettlement(endowment: string, rents: readonly number[]): Tow
       ...BY_LAND[land.form],
     },
     trade: TRADE,
-    // Till homes were let here, one costs what a household of the opening pays.
-    home: { beds: HOME_BEDS, monthlyCents: middle ?? 60_000 },
+    home: { beds: HOME_BEDS, monthlyCents: USUAL_HOME_CENTS },
   };
 }

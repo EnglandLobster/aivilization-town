@@ -18,7 +18,7 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { enablePublicLaborEvent } from '@aivilization/world';
-import { foundTownTraffic, settlementOf } from '@aivilization/world';
+import { foundLandPrices, foundTownTraffic, settlementOf } from '@aivilization/world';
 import { foundTownSettlement } from './settlement';
 import {
   enableResidentStudyEvent,
@@ -42,7 +42,9 @@ import {
 } from '@aivilization/world';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { foundW3CityWorldSlices } from './city/founding';
+import { EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
 import { foundOpeningTitles } from './housing/openingTenure';
+import { foundTownLeases } from './housing/townLeases';
 import { industryCatalogFreezeOf } from '@aivilization/world';
 import { foundOpeningEquipment } from './equipment';
 import { foundOpeningPractice } from './workPractice';
@@ -870,6 +872,10 @@ export function createOpenSocietyManifest(input: {
   );
   // opening-tenure-v1: the opening's home titles, registered as the town opens.
   world = foundOpeningTitles(world, definition);
+  if (definition.gen2?.landPrices !== undefined) {
+    world = foundLandPrices(world, definition, definition.gen2.landPrices);
+    world = foundTownLeases(world, definition, EMPTY_AGREEMENTS_STATE);
+  }
   // standing-crops-v1 (P2-2): opening standing crops on leased farmland parcels.
   if (definition.gen2?.standingCrops !== undefined)
     world = writeStandingCrops(

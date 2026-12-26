@@ -282,7 +282,6 @@ export type TownHousehold = {
   /** The couple the household register opens with. */
   readonly partnerIds?: readonly [string, string];
   /** Which of the four rents its house pays, cheapest first. */
-  readonly rentStep: number;
 };
 export type TownPopulation = {
   readonly people: readonly TownPerson[];
@@ -412,7 +411,6 @@ export function g2Population(
         headId: idOf.get((head ?? members[0]!).role)!,
         memberIds: members.map(({ role }) => idOf.get(role)!),
         ...(couple.length === 2 ? { partnerIds: [couple[0]!, couple[1]!] as const } : {}),
-        rentStep: houses[household]! % 4,
       };
     }),
   };

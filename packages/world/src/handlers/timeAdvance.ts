@@ -39,11 +39,9 @@ import {
 } from '../industryFactoryModel';
 import {
   assertValidStochasticIllnessPolicy,
-  assertValidLandValuePolicy,
   assertValidTownCalendarPolicy,
   calculateCompletedRecruitmentCycleNumbers,
   evaluateEducationExamCycle,
-  evaluateRegionalLandValue,
   evaluateResidentialUpkeep,
   evaluateResidentMood,
   effectiveDietTier,
@@ -59,7 +57,6 @@ import {
   resolveRecruitmentCycle,
   type EducationSystemPolicy,
   type EducationLevel,
-  type LandValuePolicy,
   type LifestylePolicy,
   type RecruitmentCyclePolicy,
   type PublicBudgetPolicy,
@@ -118,7 +115,6 @@ export type AdvanceSimulationTimeInput = {
   readonly calendar?: TownCalendarPolicy;
   readonly residentialUpkeep?: ResidentialUpkeepPolicy;
   readonly residentialAssignment?: ResidentialAssignmentPolicy;
-  readonly landValue?: LandValuePolicy;
   readonly recruitmentCycle?: RecruitmentCyclePolicy;
   readonly consumption?: ConsumptionPolicy;
   readonly externalMarket?: ExternalMarketLiquidityPolicy;
@@ -211,14 +207,6 @@ export function handleAdvanceSimulationTimeCommand(
   });
   // Each budget boundary is settled in time order with the residents' cadences, so the budget sees
   // the treasury of that moment whatever the advance length.
-  // Land value re-evaluation precedes upkeep settlement so the same tick's
-  // housing charges price against the freshly updated index timeline.
-  const landValue = appendRegionalLandValueEvents({
-    input,
-    events,
-    previousSimulationTime: previous.now,
-    nextSimulationTime: next.now,
-  });
   // Fold every town-wide event emitted above before household settlement.
   // This is the in-command read model: dividends, enterprise closures, public
   // spending, arrivals, and other earlier facts must affect later charges,
@@ -350,27 +338,6 @@ export function handleAdvanceSimulationTimeCommand(
       ),
     ),
   ].sort((left, right) => left - right);
-  // In-advance travel arrivals per agent: each switches the region the
-  // agent's residential upkeep prices against from its arrivesAt on. Derived
-  // from the projection transit slice — the same fact appendCompletedTravel
-  // Arrivals settles — so merged and per-cadence advances charge identically.
-  const regionArrivalsByAgent = new Map<
-    AgentId,
-    readonly { readonly atMs: number; readonly regionId: string }[]
-  >();
-  for (const transit of Object.values(input.projection.transitByAgent ?? {})) {
-    if (transit.arrivesAt <= previous.now || transit.arrivesAt > next.now) {
-      continue;
-    }
-    const arrivals = [
-      ...(regionArrivalsByAgent.get(transit.agentId) ?? []),
-      {
-        atMs: transit.arrivesAt,
-        regionId: resolveRegionId(input.projection.locations[transit.toLocationId]?.regionId),
-      },
-    ].sort((left, right) => left.atMs - right.atMs);
-    regionArrivalsByAgent.set(transit.agentId, arrivals);
-  }
   const projectionWithIntervalStartAgents: WorldProjection = {
     ...preSettlementProjection,
     agents: intervalStartAgents,
@@ -538,89 +505,60 @@ export function handleAdvanceSimulationTimeCommand(
         if (residenceLocationId === null) {
           continue;
         }
-        // With a land value policy the interval is segmented at every index
-        // boundary and each segment priced at its own effective rate; without
-        // one the whole interval prices flat (legacy v1 behavior). Arrears
-        // are evaluated after each priced segment so a merged advance
-        // downgrades at the same point step-by-step advances would.
         const interval = currentInterval(agent);
-        const segments =
-          landValue === undefined
-            ? [{ durationSeconds: agentDurationSeconds(agent) }]
-            : resolveUpkeepRateSegments({
-                previousSimulationTime: interval.previousSimulationTime,
-                currentSimulationTime: interval.currentSimulationTime,
-                regionAtStart: resolveAgentRegion({
-                  projection: input.projection,
-                  agentLocationId: residenceLocationId ?? agent.locationId,
-                }),
-                regionArrivals:
-                  residenceLocationId === undefined
-                    ? (regionArrivalsByAgent.get(agent.agentId) ?? [])
-                    : [],
-                timeline: landValue.timeline,
-              });
-        let segmentStartSeconds = interval.previousSimulationTime / 1000;
-        for (const segment of segments) {
-          const startSeconds = segmentStartSeconds;
-          segmentStartSeconds += segment.durationSeconds;
-          const decision = evaluateResidentialUpkeep({
-            residentialTier: agent.residentialTier,
-            balance: getCurrentBalance(balanceByAgent, agent),
-            durationSeconds: segment.durationSeconds,
-            startSeconds,
-            policy: input.residentialUpkeep,
-            ...(segment.landValueIndex === undefined
-              ? {}
-              : { landValueIndex: segment.landValueIndex }),
-          });
-          if (decision.status === 'rejected') {
-            throw new Error(decision.detail);
-          }
-          if (decision.status === 'uncharged') {
-            continue;
-          }
-          const upkeepEvent = makeEvent(input, events.length, 'ResidentialUpkeepCharged', {
+        const decision = evaluateResidentialUpkeep({
+          residentialTier: agent.residentialTier,
+          balance: getCurrentBalance(balanceByAgent, agent),
+          durationSeconds: agentDurationSeconds(agent),
+          startSeconds: interval.previousSimulationTime / 1000,
+          policy: input.residentialUpkeep,
+        });
+        if (decision.status === 'rejected') {
+          throw new Error(decision.detail);
+        }
+        if (decision.status === 'uncharged') {
+          continue;
+        }
+        const upkeepEvent = makeEvent(input, events.length, 'ResidentialUpkeepCharged', {
+          ...publicHousingSource(input.projection),
+          agentId: agent.agentId,
+          residentialTier: decision.residentialTier,
+          amount: decision.amount,
+          unpaidAmount: decision.unpaidAmount,
+          previousBalance: decision.previousBalance,
+          nextBalance: decision.nextBalance,
+          reason: 'residential-upkeep',
+        });
+        const transaction = residentialUpkeepAccountingTransaction({
+          eventId: upkeepEvent.id,
+          agentId: agent.agentId,
+          amount: decision.amount,
+        });
+        events.push(
+          transaction === undefined
+            ? upkeepEvent
+            : {
+                ...upkeepEvent,
+                payload: { ...upkeepEvent.payload, transactions: [transaction] },
+              },
+        );
+        balanceByAgent.set(agent.agentId, decision.nextBalance);
+
+        if (decision.unpaidAmount <= 0) {
+          continue;
+        }
+        const previousArrears = arrearsByAgent.get(agent.agentId) ?? agent.upkeepArrears ?? 0;
+        const nextArrears = previousArrears + decision.unpaidAmount;
+        events.push(
+          makeEvent(input, events.length, 'ResidentialUpkeepArrearsUpdated', {
             ...publicHousingSource(input.projection),
             agentId: agent.agentId,
-            residentialTier: decision.residentialTier,
-            amount: decision.amount,
-            unpaidAmount: decision.unpaidAmount,
-            previousBalance: decision.previousBalance,
-            nextBalance: decision.nextBalance,
-            reason: 'residential-upkeep',
-          });
-          const transaction = residentialUpkeepAccountingTransaction({
-            eventId: upkeepEvent.id,
-            agentId: agent.agentId,
-            amount: decision.amount,
-          });
-          events.push(
-            transaction === undefined
-              ? upkeepEvent
-              : {
-                  ...upkeepEvent,
-                  payload: { ...upkeepEvent.payload, transactions: [transaction] },
-                },
-          );
-          balanceByAgent.set(agent.agentId, decision.nextBalance);
-
-          if (decision.unpaidAmount <= 0) {
-            continue;
-          }
-          const previousArrears = arrearsByAgent.get(agent.agentId) ?? agent.upkeepArrears ?? 0;
-          const nextArrears = previousArrears + decision.unpaidAmount;
-          events.push(
-            makeEvent(input, events.length, 'ResidentialUpkeepArrearsUpdated', {
-              ...publicHousingSource(input.projection),
-              agentId: agent.agentId,
-              previousArrears,
-              nextArrears,
-              reason: 'upkeep-arrears',
-            }),
-          );
-          arrearsByAgent.set(agent.agentId, nextArrears);
-        }
+            previousArrears,
+            nextArrears,
+            reason: 'upkeep-arrears',
+          }),
+        );
+        arrearsByAgent.set(agent.agentId, nextArrears);
       }
     }
 
@@ -910,279 +848,6 @@ function appendPublicBudgetEvents(input: {
       treasury = decision.nextTreasury;
     }
   }
-}
-
-/**
- * Re-evaluates the smoothed per-region land value index at every policy
- * cadence boundary crossed by this advance. Multiple crossed boundaries are
- * replayed one lerp step at a time (the smoothing is stateful and must not be
- * merged, matching the public-budget cadence pattern). Returns the index
- * timeline — initial projection slice plus one snapshot per crossed boundary —
- * so the same tick's residential upkeep can price each time segment against
- * the index that was in effect for it (merging a stateful rate across a
- * boundary would violate cadence equivalence). Undefined when no land value
- * policy is active (flat v1 upkeep pricing).
- */
-type RegionalLandValueTimeline = readonly {
-  /** Boundary the snapshot took effect at; NEGATIVE_INFINITY for the initial slice. */
-  readonly settledAt: number;
-  readonly indexByRegion: Readonly<Record<string, number>>;
-}[];
-
-function appendRegionalLandValueEvents(input: {
-  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
-  readonly events: WorldEvent[];
-  readonly previousSimulationTime: number;
-  readonly nextSimulationTime: number;
-}): { readonly timeline: RegionalLandValueTimeline } | undefined {
-  const policy = input.input.landValue;
-  if (policy === undefined) {
-    return undefined;
-  }
-  assertValidLandValuePolicy(policy);
-  const projection = input.input.projection;
-  const landValueByRegion = new Map<string, number>(
-    Object.entries(projection.regionalLandValues ?? {}),
-  );
-  const timeline: {
-    settledAt: number;
-    indexByRegion: Readonly<Record<string, number>>;
-  }[] = [
-    {
-      // The projection slice keeps only the latest index per region, so
-      // amortized catch-up intervals reaching back before this command settle
-      // at the latest known index. That matches the amortization convention
-      // of pricing elapsed time with settlement-time state (the same way
-      // policy rates apply); exact historical pricing would require retaining
-      // index history beyond the slice.
-      settledAt: Number.NEGATIVE_INFINITY,
-      indexByRegion: Object.fromEntries(landValueByRegion),
-    },
-  ];
-
-  // Regional inputs evolve across the boundaries of a merged advance: travel
-  // arrivals and external-market rebalances taking effect inside the window
-  // are applied boundary by boundary, mirroring what step-by-step advances
-  // would observe from the projection. An effect becomes visible to a
-  // boundary only after the canonical tick containing it has completed, hence
-  // the one-tick horizon behind each boundary.
-  const tickDurationMs = projection.clock.tickDurationMs;
-  // W4.F (P1-1): `domestic-cash` reads the residents' own cash by region instead of the outside
-  // AMM pools' reserves; absent keeps the legacy pool reading byte for byte.
-  const domesticCash = policy.liquiditySource === 'domestic-cash';
-  const regionByAgent = new Map<AgentId, string>();
-  const agentCountByRegion = new Map<string, number>();
-  const cashByRegion = new Map<string, number>();
-  for (const agent of Object.values(projection.agents)) {
-    const regionId = resolveAgentRegion({ projection, agentLocationId: agent.locationId });
-    regionByAgent.set(agent.agentId, regionId);
-    agentCountByRegion.set(regionId, (agentCountByRegion.get(regionId) ?? 0) + 1);
-    if (domesticCash)
-      cashByRegion.set(regionId, (cashByRegion.get(regionId) ?? 0) + Math.max(0, agent.balance));
-  }
-  const pendingArrivals = Object.values(projection.transitByAgent ?? {})
-    .filter(
-      (transit) =>
-        transit.arrivesAt > input.previousSimulationTime &&
-        transit.arrivesAt <= input.nextSimulationTime,
-    )
-    .map((transit) => ({
-      agentId: transit.agentId,
-      arrivesAt: transit.arrivesAt,
-      regionId: resolveRegionId(projection.locations[transit.toLocationId]?.regionId),
-    }))
-    .sort(
-      (left, right) =>
-        left.arrivesAt - right.arrivesAt || left.agentId.localeCompare(right.agentId),
-    );
-
-  const currencyReserveByPoolKey = new Map<string, number>();
-  for (const [poolKey, pool] of Object.entries(projection.marketPools)) {
-    currencyReserveByPoolKey.set(poolKey, pool.currencyReserve);
-  }
-  const liquidityByRegion = new Map<string, number>();
-  for (const [poolKey, reserve] of currencyReserveByPoolKey) {
-    const regionId = regionIdFromPoolKey(poolKey);
-    liquidityByRegion.set(regionId, (liquidityByRegion.get(regionId) ?? 0) + reserve);
-  }
-  const pendingRebalances = input.events
-    .filter(
-      (event): event is Extract<WorldEvent, { type: 'ExternalMarketRebalanced' }> =>
-        event.type === 'ExternalMarketRebalanced',
-    )
-    .map((event) => ({
-      settledAt: event.payload.settledAt,
-      poolKey: resolveMarketPoolKey({
-        regionId: event.payload.regionId,
-        commodity: event.payload.commodityName,
-      }),
-      currencyReserveAfter: event.payload.poolAfter.currencyReserve,
-    }))
-    .sort(
-      (left, right) =>
-        left.settledAt - right.settledAt || left.poolKey.localeCompare(right.poolKey),
-    );
-
-  const regionIds = [
-    ...new Set([
-      ...Object.values(projection.locations).map((location) => resolveRegionId(location.regionId)),
-      ...agentCountByRegion.keys(),
-      ...liquidityByRegion.keys(),
-      ...landValueByRegion.keys(),
-    ]),
-  ].sort((left, right) => left.localeCompare(right));
-
-  const cycles = calculateCompletedRecruitmentCycleNumbers({
-    previousSimulationTime: input.previousSimulationTime,
-    nextSimulationTime: input.nextSimulationTime,
-    cycleDurationMs: policy.updateCadenceMs,
-  });
-  let arrivalCursor = 0;
-  let rebalanceCursor = 0;
-  for (const cycle of cycles) {
-    const settledAt = (cycle + 1) * policy.updateCadenceMs;
-    const horizon = settledAt - tickDurationMs;
-    while (
-      arrivalCursor < pendingArrivals.length &&
-      (pendingArrivals[arrivalCursor] as (typeof pendingArrivals)[number]).arrivesAt <= horizon
-    ) {
-      const arrival = pendingArrivals[arrivalCursor] as (typeof pendingArrivals)[number];
-      arrivalCursor += 1;
-      const previousRegion = regionByAgent.get(arrival.agentId);
-      if (previousRegion !== undefined && previousRegion !== arrival.regionId) {
-        agentCountByRegion.set(previousRegion, (agentCountByRegion.get(previousRegion) ?? 1) - 1);
-        agentCountByRegion.set(
-          arrival.regionId,
-          (agentCountByRegion.get(arrival.regionId) ?? 0) + 1,
-        );
-        regionByAgent.set(arrival.agentId, arrival.regionId);
-        if (domesticCash) {
-          const cash = Math.max(0, projection.agents[arrival.agentId]?.balance ?? 0);
-          cashByRegion.set(
-            previousRegion,
-            Math.max(0, (cashByRegion.get(previousRegion) ?? 0) - cash),
-          );
-          cashByRegion.set(arrival.regionId, (cashByRegion.get(arrival.regionId) ?? 0) + cash);
-        }
-      }
-    }
-    while (
-      rebalanceCursor < pendingRebalances.length &&
-      (pendingRebalances[rebalanceCursor] as (typeof pendingRebalances)[number]).settledAt <=
-        horizon
-    ) {
-      const rebalance = pendingRebalances[rebalanceCursor] as (typeof pendingRebalances)[number];
-      rebalanceCursor += 1;
-      const regionId = regionIdFromPoolKey(rebalance.poolKey);
-      const previousReserve = currencyReserveByPoolKey.get(rebalance.poolKey) ?? 0;
-      currencyReserveByPoolKey.set(rebalance.poolKey, rebalance.currencyReserveAfter);
-      liquidityByRegion.set(
-        regionId,
-        (liquidityByRegion.get(regionId) ?? 0) + rebalance.currencyReserveAfter - previousReserve,
-      );
-    }
-    for (const regionId of regionIds) {
-      const previousIndex = landValueByRegion.get(regionId) ?? policy.baseline;
-      const agentCount = agentCountByRegion.get(regionId) ?? 0;
-      const marketLiquidity = domesticCash
-        ? (cashByRegion.get(regionId) ?? 0)
-        : (liquidityByRegion.get(regionId) ?? 0);
-      const evaluation = evaluateRegionalLandValue({
-        previousIndex,
-        inputs: {
-          agentCount,
-          marketLiquidity,
-        },
-        policy,
-      });
-      input.events.push(
-        makeEvent(input.input, input.events.length, 'RegionalLandValueUpdated', {
-          regionId,
-          previousIndex,
-          nextIndex: evaluation.nextIndex,
-          rawIndex: evaluation.rawIndex,
-          agentCount,
-          marketLiquidity,
-          policyVersion: policy.policyVersion,
-          settledAt,
-          reason: 'land-value-cadence',
-        }),
-      );
-      landValueByRegion.set(regionId, evaluation.nextIndex);
-    }
-    timeline.push({ settledAt, indexByRegion: Object.fromEntries(landValueByRegion) });
-  }
-  return { timeline };
-}
-
-/**
- * Splits an upkeep settlement interval at every land value boundary AND every
- * in-advance travel arrival of the agent inside it, so each segment is priced
- * against the index of the region the agent actually lived in during that
- * segment. A boundary exactly at the interval start applies to the whole
- * interval; one exactly at the end belongs to the next interval (mirroring
- * step-by-step advances, where an arrival at the interval end only affects
- * the NEXT interval's projection). Without this segmentation a merged
- * multi-cadence advance would price the whole interval at the pre-advance
- * region and diverge from per-cadence settlement.
- */
-function resolveUpkeepRateSegments(input: {
-  readonly previousSimulationTime: number;
-  readonly currentSimulationTime: number;
-  /** Region effective at the interval start (the pre-advance location). */
-  readonly regionAtStart: string;
-  /**
-   * In-advance travel arrivals of this agent, chronological: each switches
-   * the effective region from its atMs on.
-   */
-  readonly regionArrivals: readonly {
-    readonly atMs: number;
-    readonly regionId: string;
-  }[];
-  readonly timeline: RegionalLandValueTimeline;
-}): readonly { readonly durationSeconds: number; readonly landValueIndex?: number }[] {
-  const regionAt = (at: number): string => {
-    let region = input.regionAtStart;
-    for (const arrival of input.regionArrivals) {
-      if (arrival.atMs > at) {
-        break;
-      }
-      region = arrival.regionId;
-    }
-    return region;
-  };
-  const indexAt = (at: number, regionId: string): number | undefined => {
-    let value: number | undefined;
-    for (const entry of input.timeline) {
-      if (entry.settledAt > at) {
-        break;
-      }
-      const candidate = entry.indexByRegion[regionId];
-      if (candidate !== undefined) {
-        value = candidate;
-      }
-    }
-    return value;
-  };
-  const splitPoints = [
-    ...input.timeline.map((entry) => entry.settledAt),
-    ...input.regionArrivals.map((arrival) => arrival.atMs),
-  ]
-    .filter((at) => at > input.previousSimulationTime && at < input.currentSimulationTime)
-    .sort((left, right) => left - right);
-  const points = [input.previousSimulationTime, ...splitPoints, input.currentSimulationTime];
-  const segments: { durationSeconds: number; landValueIndex?: number }[] = [];
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const start = points[index] as number;
-    const end = points[index + 1] as number;
-    const regionId = regionAt(start);
-    const landValueIndex = indexAt(start, regionId);
-    segments.push({
-      durationSeconds: (end - start) / 1000,
-      ...(landValueIndex === undefined ? {} : { landValueIndex }),
-    });
-  }
-  return segments;
 }
 
 /**

@@ -110,19 +110,20 @@ export function secondsOnFoot(
   };
 }
 
+/** The middle of the front of an ordinary house. */
+export const houseFront = ({ ground: { x, y, depthM, facing } }: Pick<House, 'ground'>) => ({
+  x: x + (Math.sin(facing) * depthM) / 2,
+  y: y + (Math.cos(facing) * depthM) / 2,
+});
 const doorsKnown = new WeakMap<Streets['pieces'], WeakMap<House['ground'], Stand>>();
 /** The door of an ordinary house, in the middle of its front, on its street. */
-export function houseDoor(streets: Streets, { ground, street }: House): End {
+export function houseDoor(streets: Streets, house: Pick<House, 'ground' | 'street'>): End {
+  const { ground, street } = house;
   let known = doorsKnown.get(streets.pieces);
   if (known === undefined) doorsKnown.set(streets.pieces, (known = new WeakMap()));
   let stand = known.get(ground);
   if (stand === undefined) {
-    const { x, y, depthM, facing } = ground;
-    stand = standAt(
-      streets,
-      { x: x + (Math.sin(facing) * depthM) / 2, y: y + (Math.cos(facing) * depthM) / 2 },
-      street,
-    );
+    stand = standAt(streets, houseFront(house), street);
     known.set(ground, stand);
   }
   return { ...stand, street };
@@ -222,9 +223,12 @@ export const modeNow = (
   now: number,
 ): Leg['mode'] => legAt(trip.legs, trip.departedAt, now)?.leg.mode ?? 'walk';
 
-const streetName = (traffic: TrafficState) => {
-  const graph = graphOf(traffic.streets);
-  return (a: number, b: number) => graph.edges[edgeBetween(graph, a, b)]!.name;
+const streetPiece = ({ streets }: TrafficState) => {
+  const graph = graphOf(streets);
+  return (a: number, b: number) => {
+    const { segmentId: id, name = '' } = streets.pieces[edgeBetween(graph, a, b)]!;
+    return { id, name };
+  };
 };
 
 export function withTrafficHour(
@@ -237,5 +241,5 @@ export function withTrafficHour(
     (world, transaction) => applyCityTransaction(world, transaction, 'TrafficHourBegan'),
     w,
   );
-  return writeTraffic(paid, applyTrafficHour(traffic, hour, streetName(traffic)));
+  return writeTraffic(paid, applyTrafficHour(traffic, hour, streetPiece(traffic)));
 }

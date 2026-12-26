@@ -25,13 +25,19 @@ import {
   wasteStockLedgerOf,
   workRoomAt,
   type WorldProjection,
+  landCents,
+  landPricesOf,
+  landUseOf,
+  shopRentCents,
+  spotOfParcel,
 } from '@aivilization/world';
 import { townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
-import { ORDINARY_HOME_CALL, ordinaryHomes } from '../../housing/ordinaryHomes';
+import { homeRef, ordinaryHomeCall, ordinaryHomes } from '../../housing/ordinaryHomes';
 import { goingRents, homesWithRoom } from '../../newcomers/townOpenings';
+import { goingAt, goingAtPlace } from '../../property/landWords';
 import { goingDailyWageCents, materialOffers } from '../../property/buildCost';
 import { houseTypeRows } from '../../property/houseOffers';
 import { houseTypesOf } from '../../property/houseTypes';
@@ -60,6 +66,16 @@ function shopsToLet(c: QueryContext) {
     beds: w.locations[placeId]?.kind === 'residence' ? w.locations[placeId]!.capacity : null,
     walkMin: walkMinOf(c, placeId) ?? null,
   });
+  /** What shops go for a square metre there; whoever holds one asks what they like. */
+  const nearbyShops = (placeId: string) => {
+    const going = goingAtPlace(w, placeId, 'shop');
+    return going === undefined
+      ? {}
+      : {
+          goingRentYuanPerSqm: centsToYuan(going.shopRentCentsPerSqm),
+          why: going.why,
+        };
+  };
   const built = builtPlaces(w).flatMap(({ parcelId, locationId }) => {
     const holderId = parcelRightHolder(propertyRegistryOf(w), parcelId, 'building-title');
     return holderId === undefined ||
@@ -73,19 +89,22 @@ function shopsToLet(c: QueryContext) {
             landlordId: holderId,
             landlordName: residentNameOf(c.state, holderId, c.manifest),
             monthlyRentYuan: null,
+            ...nearbyShops(locationId),
           },
         ];
   });
   return [
     ...built,
-    ...vacantShopfronts(w, c.policies.shopfronts ?? []).map(({ placeId, rentPerPeriod }) => ({
-      ...row(placeId),
+    ...vacantShopfronts(w, c.policies.shopfronts ?? []).map((shop) => ({
+      ...row(shop.placeId),
       landlordId: 'public',
       landlordName:
         mayorId === undefined
           ? '镇上'
           : `镇上，镇长 ${residentNameOf(c.state, mayorId, c.manifest)}（${mayorId}）代签`,
-      monthlyRentYuan: centsToYuan(rentPerPeriod),
+      areaSqm: shop.areaSqm,
+      monthlyRentYuan: centsToYuan(shopRentCents(w, shop)),
+      why: goingAt(w, spotOfParcel(w, shop.parcelId), shop.use)?.why ?? null,
     })),
   ];
 }
@@ -156,6 +175,29 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       used: p.construction?.usedPermits?.[entry.permitId] !== undefined,
     }));
 
+  /** What a parcel goes for between people now, and why there. */
+  const goingFor = (parcelId: string, use: string, areaSqm: number) => {
+    const [prices, spot] = [landPricesOf(w), spotOfParcel(w, parcelId)];
+    return prices === undefined || spot === undefined
+      ? {}
+      : {
+          goingLandPriceYuan: centsToYuan(landCents(prices, spot, landUseOf(use), areaSqm)),
+          why: goingAt(w, spot, landUseOf(use))?.why ?? null,
+        };
+  };
+  /** What the ground under a house goes for, for whoever thinks of buying or selling it. */
+  const goingOf = (parcelId: string) => {
+    const parcel = input.manifest.townDefinition?.w1?.land.parcels.find(
+      (one) => one.parcelId === parcelId,
+    );
+    const granted = input.manifest.townDefinition?.w3?.landGrant?.parcels?.find(
+      (one) => one.parcelId === parcelId,
+    );
+    const areaSqm = granted?.areaSqm ?? parcel?.areaSqm;
+    return areaSqm === undefined
+      ? {}
+      : goingFor(parcelId, granted?.use ?? parcel?.use ?? 'residential', areaSqm);
+  };
   const properties = Object.values(p.property?.records ?? {})
     .filter((entry) => {
       if (args.scope === 'mine' && entry.holderId !== actorId) return false;
@@ -179,6 +221,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
         w.enterprises[entry.holderId]?.name ??
         residentNameOf(state, entry.holderId, input.manifest),
       rightKind: entry.rightKind,
+      ...goingOf(entry.parcelId),
       liens: entry.liens.map((l) => ({
         lienId: l.lienId,
         holderId: l.holderId,
@@ -270,7 +313,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
               use: parcel.use,
               ...(parcel.districtId === undefined ? {} : { districtId: parcel.districtId }),
               method: parcel.method,
-              floorPriceYuan: centsToYuan(parcel.floorPrice),
+              ...goingFor(parcel.parcelId, parcel.use, parcel.areaSqm),
               currentAskYuan: centsToYuan(currentAskCents),
               affordable: myBalance + 1e-9 >= currentAskCents,
               requiresOfficeConsent,
@@ -320,6 +363,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
         areaSqm: entry.areaSqm,
         ...lotOf(entry.parcelId),
         use: entry.use,
+        ...goingFor(entry.parcelId, entry.use, entry.areaSqm),
         ...(entry.districtId === undefined ? {} : { districtId: entry.districtId }),
         permitStatus: activePermit?.status ?? 'none',
         ...(activePermit === undefined ? {} : { permitId: activePermit.permitId }),
@@ -398,7 +442,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
           }),
     },
   );
-  const ordinary = ordinaryHomes(w, input.manifest.townDefinition);
+  const ordinary = ordinaryHomes(w, input.manifest.townDefinition, actorId);
   const mortgagePlans = buildMortgagePlans({
     state,
     manifest: input.manifest,
@@ -424,6 +468,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       lastMonthlyRentYuan:
         home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
       lastRentFor: home.lastRentFor ?? null,
+      why: goingAtPlace(w, home.placeId, 'home')?.why ?? null,
     })),
     ...(ordinary === undefined || ordinary.free === 0
       ? {}
@@ -431,8 +476,14 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
           ordinaryHomesToRent: {
             free: ordinary.free,
             sleeps: ordinary.beds,
-            monthlyRentYuan: centsToYuan(ordinary.monthlyCents),
-            howTo: ORDINARY_HOME_CALL,
+            someOfThem: ordinary.homes.map(({ houseId, name, monthlyCents, walkMin, why }) => ({
+              placeId: homeRef({ houseId }),
+              placeName: name,
+              monthlyRentYuan: centsToYuan(monthlyCents),
+              walkMin,
+              why,
+            })),
+            howTo: ordinaryHomeCall(ordinary.homes[0]),
           },
         }),
     myResidentialTier,

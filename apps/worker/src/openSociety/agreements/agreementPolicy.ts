@@ -7,9 +7,9 @@ import {
   type TownDefinition,
   type WorldCommandPolicies,
   type WorldProjection,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import type { OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -45,7 +45,7 @@ export function townActor(state: Pick<OpenSocietyState, 'world'>): {
 
 /** Whoever answers for a party: a resident for themselves, an owner for their firm, the mayor for the town. */
 export const personOfParty = (world: WorldProjection, partyId: string): string =>
-  (partyId === PUBLIC_CREDITOR ? townRepresentativeOf(world) : undefined) ??
+  (partyId === TOWN_PARTY ? townRepresentativeOf(world) : undefined) ??
   String(world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.ownerAgentId ?? partyId);
 
 /** Whether somebody is in town to sit in court: not away at work, nor in another town. */
@@ -112,7 +112,7 @@ export function townRepresentativeOf(world: WorldProjection): string | undefined
  */
 export function partyIdsFor(state: OpenSocietyState, actorId: string): string[] {
   const ids = [actorId];
-  if (townRepresentativeOf(state.world) === actorId) ids.push(PUBLIC_CREDITOR);
+  if (townRepresentativeOf(state.world) === actorId) ids.push(TOWN_PARTY);
   const enterprises = Object.values(state.world.enterprises)
     .filter(
       (enterprise) =>

@@ -32,13 +32,6 @@ export type ResidentialUpkeepPolicy = {
    * when omitted, arrears never trigger a downgrade (legacy behavior).
    */
   readonly arrearsDowngradeThresholdHours?: number;
-  /**
-   * Optional coefficient converting the agent's regional land value index
-   * into an additional per-hour upkeep charge:
-   * effectiveRate = tierCost + landValueIndex * landValueCoefficientPerHour.
-   * Absent (or a missing land value index) keeps the flat per-tier v1 pricing.
-   */
-  readonly landValueCoefficientPerHour?: number;
 };
 
 export type ResidentialTierUpgradeAgentState = {
@@ -194,13 +187,9 @@ export function evaluateResidentialTierUpgrade(input: {
 export function resolveResidentialUpkeepRate(input: {
   readonly residentialTier: number;
   readonly policy: ResidentialUpkeepPolicy;
-  readonly landValueIndex?: number;
 }): number | undefined {
   if (!isPositiveInteger(input.residentialTier)) {
     throw new Error('residentialTier must be a positive integer');
-  }
-  if (input.landValueIndex !== undefined && !isNonNegativeFinite(input.landValueIndex)) {
-    throw new Error('landValueIndex must be non-negative');
   }
   const cost = input.policy.costs.find(
     (candidate) => candidate.residentialTier === input.residentialTier,
@@ -208,11 +197,7 @@ export function resolveResidentialUpkeepRate(input: {
   if (cost === undefined) {
     return undefined;
   }
-  const coefficient = input.policy.landValueCoefficientPerHour ?? 0;
-  if (!isNonNegativeFinite(coefficient)) {
-    throw new Error('landValueCoefficientPerHour must be non-negative');
-  }
-  return cost.currencyCostPerHour + (input.landValueIndex ?? 0) * coefficient;
+  return cost.currencyCostPerHour;
 }
 
 export function evaluateResidentialUpkeep(input: {
@@ -226,11 +211,6 @@ export function evaluateResidentialUpkeep(input: {
    */
   readonly startSeconds?: number;
   readonly policy: ResidentialUpkeepPolicy;
-  /**
-   * Regional land value index for the agent's current region. Only affects
-   * pricing when the policy carries landValueCoefficientPerHour.
-   */
-  readonly landValueIndex?: number;
 }): ResidentialUpkeepDecision {
   if (!isPositiveInteger(input.residentialTier)) {
     return rejectUpkeep('residentialTier must be a positive integer');
@@ -240,9 +220,6 @@ export function evaluateResidentialUpkeep(input: {
   }
   if (!isNonNegativeFinite(input.durationSeconds)) {
     return rejectUpkeep('durationSeconds must be non-negative');
-  }
-  if (input.landValueIndex !== undefined && !isNonNegativeFinite(input.landValueIndex)) {
-    return rejectUpkeep('landValueIndex must be non-negative');
   }
 
   const cost = input.policy.costs.find(
@@ -261,7 +238,6 @@ export function evaluateResidentialUpkeep(input: {
   const costPerHour = resolveResidentialUpkeepRate({
     residentialTier: input.residentialTier,
     policy: input.policy,
-    ...(input.landValueIndex === undefined ? {} : { landValueIndex: input.landValueIndex }),
   });
   if (costPerHour === undefined) {
     return { status: 'uncharged', reason: 'no-upkeep-cost' };
@@ -317,12 +293,6 @@ export function assertValidResidentialUpkeepPolicy(policy: ResidentialUpkeepPoli
     !isNonNegativeFinite(policy.arrearsDowngradeThresholdHours)
   ) {
     throw new Error('arrearsDowngradeThresholdHours must be non-negative');
-  }
-  if (
-    policy.landValueCoefficientPerHour !== undefined &&
-    !isNonNegativeFinite(policy.landValueCoefficientPerHour)
-  ) {
-    throw new Error('landValueCoefficientPerHour must be non-negative');
   }
 }
 

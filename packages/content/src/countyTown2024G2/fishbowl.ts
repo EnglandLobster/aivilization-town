@@ -270,7 +270,6 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
         ...base,
         cash: Math.round((base.cash * CASH_SHARE) / 10_000) * 10_000,
         fixedCapitalValue: Math.round(base.fixedCapitalValue * STOCK_SHARE),
-        monthlyRent: Math.round(base.monthlyRent * 0.5),
         inventory: scaledStock(base.inventory),
       },
       ownerId: boss.id,

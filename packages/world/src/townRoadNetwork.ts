@@ -50,7 +50,6 @@ export type RoadNetworkParcel = {
   readonly locationId?: string;
   /** The way its front looks, about its middle; absent: south. */
   readonly facing?: number;
-  readonly rentBand?: 'prime' | 'main' | 'side' | 'back' | 'outer';
 };
 
 export type RoadNetworkLandUse = {

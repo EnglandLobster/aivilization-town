@@ -8,11 +8,7 @@ import {
 import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import { assertTownRuleSetTerms } from './townRules';
-import {
-  assertPublicLandTenureTerms,
-  assertPublicSectorTaxTerms,
-  assertPublicStateOwnedTerms,
-} from './publicParameters';
+import { assertPublicSectorTaxTerms, assertPublicStateOwnedTerms } from './publicParameters';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -157,7 +153,6 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'fund-service',
           'fund-goods',
           'set-sector-tax',
-          'set-land-tenure',
           'set-town-rule',
           'set-state-owned',
         ].includes(a),
@@ -347,16 +342,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(a.expectedRevision >= 1);
     try {
       assertPublicSectorTaxTerms(a.terms);
-    } catch {
-      require(false);
-    }
-    return;
-  }
-  if (a.kind === 'set-land-tenure') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
-    require(a.expectedRevision >= 1);
-    try {
-      assertPublicLandTenureTerms(a.terms);
     } catch {
       require(false);
     }

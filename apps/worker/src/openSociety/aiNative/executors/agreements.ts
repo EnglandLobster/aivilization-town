@@ -1,6 +1,7 @@
 /**
  * Executors of binding deals: `propose_agreement` and `respond_agreement`.
  */
+import { partyIdsFor, townRepresentativeOf } from '../../agreements/agreementPolicy';
 import { agreementParties } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
@@ -13,7 +14,6 @@ import {
   propertyName,
   propertyNamed,
 } from '../../housing/homeNames';
-import { PUBLIC_CREDITOR } from '../../housing/publicRent';
 import { leasesBetween } from '../../housing/renting';
 import { readTime } from '../../units/humanUnits';
 import { explainRefusal } from '../refusals';
@@ -27,6 +27,7 @@ import {
   resolveEnterprise,
   resolvePlace,
   resolveResident,
+  aiOk,
 } from '../selfHeal';
 import type { ToolParam } from '../toolContract';
 import {
@@ -37,8 +38,9 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
-import { BUILDERS_PARTY } from '@aivilization/world';
-import { askedFor, BUILDERS_NAME, isBuilders, ordinaryHomes } from '../../housing/ordinaryHomes';
+import { BUILDERS_PARTY, TOWN_PARTY } from '@aivilization/world';
+import { askedFor, BUILDERS_NAME, houseNamed, isBuilders } from '../../housing/ordinaryHomes';
+import { townShopLeases } from '../../housing/townLeases';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
 import { execFulfillOrder } from './trade';
 
@@ -70,9 +72,18 @@ export function execProposeAgreement(
   const { args } = input;
   const several = args.template === 'joint';
   if (isBuilders(args.to_person)) return offerToBuilders(input, call);
+  if (args.template === 'end_rent' && isTheTown(args.to_person)) return giveBackTownShop(input);
   const found = peopleNamed(input, args.to_person);
   if (!found.ok) return found.err;
   const [first, second] = found.people;
+  if (
+    args.template === 'end_rent' &&
+    first !== undefined &&
+    first.id === townRepresentativeOf(input.state.world) &&
+    leasesBetween(input.state, input.actorId, first.id).length === 0 &&
+    townShopsOf(input).length > 0
+  )
+    return giveBackTownShop(input);
   if (first === undefined || (second !== undefined && !several))
     return aiErr(
       'invalid-argument',
@@ -82,6 +93,46 @@ export function execProposeAgreement(
   return offerAndTell(input, call, found.people, args.text, () =>
     several ? offerToSeveral(input, call, found.people) : offerTo(input, call, first),
   );
+}
+
+const isTheTown = (ref: string): boolean =>
+  ref.trim() === TOWN_PARTY || /^(?:镇上|镇里|公家|镇政府|镇公共账户.*)$/u.test(ref.trim());
+
+/** The town's shops the firms somebody runs are in. */
+function townShopsOf({ state, actorId }: ToolContext) {
+  const mine = new Set(partyIdsFor(state, actorId));
+  return townShopLeases(state).filter(({ right }) => mine.has(right.customerId));
+}
+
+/** A lease of the town's shop ends the day its tenant says so. */
+function giveBackTownShop(input: ToolInput<'propose_agreement'>): AiToolResult {
+  const { args, state } = input;
+  const place = args.place_id === undefined ? undefined : resolvePlace(state, args.place_id);
+  if (place !== undefined && !place.ok) return place.err;
+  const shops = townShopsOf(input).filter((one) => place === undefined || one.placeId === place.id);
+  const places = [...new Set(shops.map(({ placeId }) => placeId))];
+  const [placeId] = places;
+  if (placeId === undefined)
+    return explained(refusal('rent:no-lease-between-you'), dayLengthOfState(state));
+  if (places.length > 1)
+    return aiErr(
+      'which-lease',
+      `你向镇上租着 ${places.length} 处铺面。`,
+      `在 place_id 写上退的是哪一处：${places.map((id) => `${placeNameOf(state, id)}（${id}）`).join('、')}。`,
+    );
+  const { enterpriseId } = shops.find((one) => one.placeId === placeId)!;
+  const done = input.hooks.onGiveBackTownShop({
+    actorId: input.actorId,
+    enterpriseId,
+    placeId,
+    requestId: input.requestId,
+  });
+  if (!done.ok) return done;
+  const { name } = state.world.enterprises[enterpriseId]!;
+  return aiOk(done.data, [
+    `${placeNameOf(state, placeId)}（${placeId}）退给镇上了，以后的租金不用再付，已经付的不退`,
+    `「${name}」还在，但没有铺面了：另找地方用 manage_enterprise(action="move", place_id="<地点ID>")，没有铺面也能在集市卖货`,
+  ]);
 }
 
 /** A home in an ordinary house, or the end of its lease: whoever built it signs there and then. */
@@ -112,25 +163,27 @@ function offerToBuilders(
     );
   const dayMs = dayLengthOf(input);
   const now = state.world.clock.now;
-  const homes = ordinaryHomes(state.world, input.manifest.townDefinition);
-  if (homes === undefined || homes.free < 1)
-    return explained(refusal('rent:no-ordinary-home'), dayMs);
   const from = readTime(args.due_time, now, dayMs);
   const until = readTime(args.until_time, now, dayMs);
-  if (from !== undefined && until !== undefined && until > from) {
-    const askedCents = askedFor(
-      homes.monthlyCents,
-      args.every_days === undefined ? until - from : args.every_days * dayMs,
-    );
-    const offeredCents = Math.round((args.amount_yuan ?? 0) * 100);
-    if (offeredCents < askedCents)
-      return explained(refusal('rent:below-asking', { askedCents, offeredCents }), dayMs);
-  }
+  const houseId = houseNamed(args.place_id ?? '');
   const home = input.hooks.onOrdinaryHome({
     actorId: input.actorId,
     requestId: `${input.requestId}:home`,
+    ...(houseId === undefined ? {} : { houseId: `h${houseId}` }),
+    refuse: ({ monthlyCents }) => {
+      if (from === undefined || until === undefined || until <= from) return undefined;
+      const askedCents = askedFor(
+        monthlyCents,
+        args.every_days === undefined ? until - from : args.every_days * dayMs,
+      );
+      const offeredCents = Math.round((args.amount_yuan ?? 0) * 100);
+      return offeredCents < askedCents
+        ? refusal('rent:below-asking', { askedCents, offeredCents })
+        : undefined;
+    },
   });
   if (home === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
+  if ('refused' in home) return explained(home.refused, dayMs);
   const { placeId } = home;
   const { quantity: _beds, ...rest } = args;
   void _beds;
@@ -206,8 +259,8 @@ function offerToSeveral(
     const from = resolveResident(input.state, row.from_person, { manifest: input.manifest });
     if (!from.ok) return from.err;
     const to =
-      row.to_person.trim() === PUBLIC_CREDITOR
-        ? { ok: true as const, id: PUBLIC_CREDITOR }
+      row.to_person.trim() === TOWN_PARTY
+        ? { ok: true as const, id: TOWN_PARTY }
         : resolveResident(input.state, row.to_person, { manifest: input.manifest });
     if (!to.ok) return to.err;
     payments.push({

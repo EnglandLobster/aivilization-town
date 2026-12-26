@@ -40,11 +40,11 @@ import {
   isAlive,
   parseEnterprisePartyId,
   type TownDefinition,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { stringArrayArg, ToolRefusal } from '../arguments';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { givenBack, leasesBetween } from '../housing/renting';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
@@ -113,7 +113,7 @@ function partyActorFor(
   partyId: string,
 ): string | undefined {
   if (partyId === actorId) return partyId;
-  if (partyId === PUBLIC_CREDITOR)
+  if (partyId === TOWN_PARTY)
     return townRepresentativeOf(state.world) === actorId ? partyId : undefined;
   const enterpriseId =
     parseEnterprisePartyId(partyId) ??
@@ -275,7 +275,7 @@ type AgreementToolInput = {
 const isThere = ({ world }: OpenSocietyState, partyId: string): boolean => {
   const firm = world.enterprises[parseEnterprisePartyId(partyId) ?? partyId];
   return (
-    partyId === PUBLIC_CREDITOR ||
+    partyId === TOWN_PARTY ||
     partyId === BUILDERS_PARTY ||
     isAlive(world, partyId) ||
     (firm !== undefined && firm.status !== 'closed')
@@ -676,7 +676,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
               (id) => id !== undefined && (id === cited?.creditorId || id === cited?.debtorId),
             )
             .find((id) => partyActorFor(state, actorId, id!) !== undefined) ?? actorId);
-      const forTown = filerId === PUBLIC_CREDITOR;
+      const forTown = filerId === TOWN_PARTY;
       const judgeNow = courtJudgeOf(state.world, [filerId, actorId]);
       const d = decided(
         fileCase({
@@ -692,7 +692,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           // Whoever has not got the fee is heard all the same: the loser pays it at the ruling.
           feeLater:
             (state.world.agents[filerId]?.balance ?? Infinity) < terms.filingFee ||
-            filerId === PUBLIC_CREDITOR ||
+            filerId === TOWN_PARTY ||
             forStateOwned ||
             citesUnpaidWages(state, subject, filerId),
         }),
@@ -776,12 +776,12 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           // The town pays from its treasury, up to what an installment may take (town-debt-v1);
           // the rest becomes the town's judgment debt, paid in installments.
           available: (id) =>
-            id === PUBLIC_CREDITOR
+            id === TOWN_PARTY
               ? townSpendable(state, definition)
               : (state.world.agents[id]?.balance ??
                 state.world.enterprises[parseEnterprisePartyId(id) ?? id]?.balance ??
                 0),
-          ...(state.world.treasury === undefined ? {} : { treasuryId: PUBLIC_CREDITOR }),
+          ...(state.world.treasury === undefined ? {} : { treasuryId: TOWN_PARTY }),
           ...courtJudgeFor(state.world, heard),
           bonds: bonds.map(({ id }) => id),
         }),

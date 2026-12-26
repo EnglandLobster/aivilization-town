@@ -1,3 +1,4 @@
+import { regularPayments } from '../../agreements/regularCharges';
 import { computeActorCreditFacts } from '../../justiceCredit';
 import { dailySums, ledgerMoneyViewsFor } from '../../ledger/ledger';
 import { ledgerPartyName } from '../../ledger/partyName';
@@ -90,6 +91,17 @@ export function queryLedger(input: AiQueryInput) {
     myFirms,
     household,
     treasuryYuan: centsToYuan(w.treasury ?? 0),
+    /** What goes out or comes in by itself, before it does. */
+    regularPayments: regularPayments(state, input.manifest, actorId).map(
+      ({ accountId, amountCents, nextAt, ...one }) => ({
+        ...one,
+        account: accountId.startsWith('enterprise:')
+          ? accountId.slice('enterprise:'.length)
+          : 'you',
+        ...(amountCents === undefined ? {} : { amountYuan: centsToYuan(amountCents) }),
+        nextAt: formatTownTime(nextAt, dayMs),
+      }),
+    ),
     entries,
   };
 }

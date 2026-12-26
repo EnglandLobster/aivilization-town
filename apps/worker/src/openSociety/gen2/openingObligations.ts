@@ -11,6 +11,8 @@ import {
 } from '@aivilization/agreements';
 import { roundCents } from '@aivilization/economy';
 import { openingHomeName } from '../housing/homeNames';
+import { openingTownLeases } from '../housing/townLeases';
+import type { OpenSocietyManifest } from '../types';
 import type { OpeningTenancy, OpeningObligation, TownDefinition } from '@aivilization/world';
 
 const HOUR_MS = 3_600_000;
@@ -121,8 +123,11 @@ function tenancyLegs(definition: TownDefinition, t: OpeningTenancy): AgreementLe
   return legs;
 }
 
-/** The agreements state a town founds with: its opening obligations and tenancies. */
-export function foundingAgreementsState(definition: TownDefinition | undefined): AgreementsState {
+/** The agreements state a town founds with: its opening obligations, tenancies and the town's leases. */
+export function foundingAgreementsState({
+  townDefinition: definition,
+  initialWorld,
+}: Pick<OpenSocietyManifest, 'townDefinition' | 'initialWorld'>): AgreementsState {
   const obligations = applyAgreementEvents(
     EMPTY_AGREEMENTS_STATE,
     openingObligations(definition).map((obligation) => ({
@@ -131,5 +136,9 @@ export function foundingAgreementsState(definition: TownDefinition | undefined):
       obligation,
     })),
   );
-  return applyAgreementEvents(obligations, openingTenancyEvents(definition, obligations));
+  const housed = applyAgreementEvents(obligations, openingTenancyEvents(definition, obligations));
+  return openingTownLeases(initialWorld, definition, housed).reduce(
+    (state, { events }) => applyAgreementEvents(state, events),
+    housed,
+  );
 }

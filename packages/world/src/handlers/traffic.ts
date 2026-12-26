@@ -204,8 +204,8 @@ export function planTrafficHour(input: {
 }
 
 /**
- * How long one walks from any door to the nearest work, shop, school and clinic, on empty streets:
- * what growth goes by, and what whoever prices land will want to know.
+ * How long one walks from any door to the nearest work, shop, school and clinic, and to the gate, on
+ * empty streets: what ground is priced by (`landPrices.ts`).
  */
 export function nearnessInTown(w: WorldProjection) {
   const traffic = trafficOf(w);
@@ -220,6 +220,7 @@ export function nearnessInTown(w: WorldProjection) {
       market: [streets.doors[terms.market]!],
       school: [streets.doors[terms.school]!],
       clinic: [streets.doors[terms.clinic]!],
+      gate: [streets.doors[terms.gate]!],
     },
   );
 }

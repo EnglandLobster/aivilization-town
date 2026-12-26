@@ -52,10 +52,10 @@ import {
   type TownDefinition,
   type WorldEvent,
   type WorldProjection,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { periodLabel } from '../city/cityState';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { outsidePortOf } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -65,7 +65,7 @@ const MONTH_MS = MONTH_DAYS * DAY_MS;
 const EXPOSURE_DWELL_MS = 8 * 3_600_000;
 
 /** First living adult currently in town (not away on outwork) in a household to pay home bills. */
-function householdPayerOf(
+export function householdPayerOf(
   world: WorldProjection,
   state: OpenSocietyState,
   definition: TownDefinition,
@@ -654,7 +654,7 @@ export function advanceFiscalCadences(input: {
                 creditorId:
                   payeeEnterpriseId !== undefined
                     ? enterprisePartyId(payeeEnterpriseId)
-                    : PUBLIC_CREDITOR,
+                    : TOWN_PARTY,
                 content: { kind: 'money', amountCents: amount },
                 dueAt: boundary,
                 graceUntil: boundary + graceMs,

@@ -3,8 +3,8 @@
  * §4 D10, invariant 2).
  *
  * The grant, the price paid into the dedicated land fund and the grantee's registered use right are
- * one commit. The method and the prices are the definition's published parcel data; the code never
- * scores land. The land fund is a domestic account inside the money supply, so the grant moves an
+ * one commit. The method is the definition's; the price is the town's share of what the ground
+ * goes for (`landPrices.ts`). The land fund is a domestic account inside the money supply, so the grant moves an
  * existing balance and mints nothing.
  */
 import { refusal } from '@aivilization/sim-core';
@@ -14,11 +14,13 @@ import {
   newPropertyRecord,
   parcelRightHolder,
   type GrantableParcel,
+  type ParcelOnOffer,
 } from '@aivilization/premises';
 import { TOWN_PARTY } from '../goodsAccounts';
 import type { WorldProjection } from '../projection';
 import type { LandGrantTerms } from '../w3Terms';
 import { readTownRule } from '../townRules';
+import { landCents, landPricesOf, landUseOf, spotOfParcel, townAsks } from '../landPrices';
 import { landFundAccount, w3PropertyStateOf } from '../w3PropertyApplierState';
 import {
   balancedTransaction,
@@ -38,6 +40,24 @@ export function landFundIdOf(terms: LandGrantTerms): string {
   return terms.landFundAccountId ?? DEFAULT_LAND_FUND_ID;
 }
 
+/** What the town asks for a parcel now. */
+export function pricedParcel(
+  w: WorldProjection,
+  { askBps, startBps, ...parcel }: ParcelOnOffer,
+): GrantableParcel {
+  const prices = landPricesOf(w);
+  const spot = spotOfParcel(w, parcel.parcelId);
+  if (prices === undefined || spot === undefined)
+    throw new Error(`parcel-off-the-map:${parcel.parcelId}`);
+  const going = landCents(prices, spot, landUseOf(parcel.use), parcel.areaSqm) * townAsks(w);
+  const asked = (bps: number) => Math.max(1_000, Math.round((going * bps) / 1e7) * 1_000);
+  return {
+    ...parcel,
+    floorPrice: asked(askBps),
+    ...(startBps === undefined ? {} : { startingPrice: asked(startBps) }),
+  };
+}
+
 /**
  * The parcels the town has on its list: all but the reserve lots the mayor has not released and
  * those it builds on itself.
@@ -48,13 +68,15 @@ export function listedParcels(
 ): readonly GrantableParcel[] {
   const registry = propertyRegistryOf(projection);
   const released = Number(readTownRule(projection, 'land.releasedLots') ?? 0);
-  return (terms.parcels ?? []).filter(
-    ({ parcelId, reserve }) =>
-      (reserve === undefined || reserve <= released) &&
-      !(['use-right', 'building-title'] as const).some(
-        (right) => parcelRightHolder(registry, parcelId, right) === TOWN_PARTY,
-      ),
-  );
+  return (terms.parcels ?? [])
+    .filter(
+      ({ parcelId, reserve }) =>
+        (reserve === undefined || reserve <= released) &&
+        !(['use-right', 'building-title'] as const).some(
+          (right) => parcelRightHolder(registry, parcelId, right) === TOWN_PARTY,
+        ),
+    )
+    .map((parcel) => pricedParcel(projection, parcel));
 }
 
 export function landAuctionSettings(terms: LandGrantTerms) {

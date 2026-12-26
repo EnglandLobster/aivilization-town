@@ -27,17 +27,19 @@ import {
   type Obligation,
 } from '@aivilization/agreements';
 import {
+  builtPlaces,
   enterpriseWorkRoom,
   parseEnterprisePartyId,
   permitsOf,
+  propertyRegistryOf,
   resolveAgentResidenceLocationId,
   resolveResidentialOccupancy,
   serviceStateOf,
   w3PropertyStateOf,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import type { ServiceUseRightGrant } from '@aivilization/services';
 import type { WorldCommandPolicies } from '@aivilization/world';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { bondsBetween } from './bonds';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import { buildCalls, buildingLines } from '../property/buildingLines';
@@ -57,7 +59,10 @@ import {
   townRepresentativeOf,
 } from './agreementPolicy';
 import { clip, dueText, namesOf, obligationWhat, type Names } from './obligationWords';
+import { landBeside, rentsBeside } from '../property/landWords';
+import { recurringOf } from './regularCharges';
 import { settleLegs } from './settlement';
+import { owesRent, shopRentNow } from '../housing/townLeases';
 import { termOf } from './termsOver';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
@@ -191,12 +196,12 @@ export function termsText(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   policies: Pick<WorldCommandPolicies, 'calendar'>,
-  agreement: Signers & Pick<Agreement, 'legs'>,
+  agreement: Signers & Pick<Agreement, 'legs'> & Partial<Pick<Agreement, 'status'>>,
   viewer: string,
 ): string {
-  const { legs } = agreement;
+  const { legs, status = 'open' } = agreement;
   if (!isBetweenSeveral(agreement) || legs.some((leg) => leg.kind !== 'pay'))
-    return `约定写的是：${legTexts(state, manifest, policies, legs, viewer).join('；')}`;
+    return `约定写的是：${[...legTexts(state, manifest, policies, legs, viewer), ...(status === 'open' ? goingBeside(state, manifest, legs) : [])].join('；')}`;
   const parties = agreementParties(agreement);
   const full = namesOf(state, manifest, viewer);
   // Everybody is introduced by name and ID once; the rows after that say the name alone.
@@ -205,11 +210,43 @@ export function termsText(
     parties.some((other) => other !== id && alone(other) === alone(id)) ? full(id) : alone(id);
   const day = dayLengthOf(policies);
   const rows = legs.map((leg) => legLine(leg, name, day, placeNames(state, manifest)));
-  const paysTown = legs.some((leg) => leg.kind === 'pay' && leg.to === PUBLIC_CREDITOR);
-  const totals = paymentTotals(legs, paysTown ? [...parties, PUBLIC_CREDITOR] : parties).map(
+  const paysTown = legs.some((leg) => leg.kind === 'pay' && leg.to === TOWN_PARTY);
+  const totals = paymentTotals(legs, paysTown ? [...parties, TOWN_PARTY] : parties).map(
     ({ id, pays, receives }) => `${name(id)}共付 ${yuanText(pays)}、共收 ${yuanText(receives)}`,
   );
   return `签约的人：${parties.map(full).join('、')}。付款表：${rows.join('；')}。镇上算的合计：${totals.join('；')}。到期镇上只照这张表自动划账，不垫钱，谁拿不出就是谁欠着收钱的人；没写进表的话，镇上不会自动执行`;
+}
+
+/** What places and ground go for beside what is let or sold here. */
+function goingBeside(
+  { world }: OpenSocietyState,
+  { townDefinition }: Pick<OpenSocietyManifest, 'townDefinition'>,
+  legs: readonly AgreementLeg[],
+): readonly string[] {
+  return legs.flatMap((leg) => {
+    if (leg.kind !== 'act') return [];
+    const record = (id: string) => propertyRegistryOf(world).records[id];
+    const placeOf = (parcelId: string | undefined) =>
+      [
+        ...(townDefinition?.society.housing.assignment.permit?.homes ?? []),
+        ...builtPlaces(world),
+      ].find((one) => one.parcelId === parcelId)?.locationId;
+    if (leg.operation === RENT_A_PLACE) {
+      const { asset } = leg.payload as unknown as RentRequest;
+      const placeId = asset.kind === 'space' ? asset.id : placeOf(record(asset.id)?.parcelId);
+      const said = placeId === undefined ? undefined : rentsBeside(world, townDefinition, placeId);
+      return said === undefined ? [] : [said];
+    }
+    if (leg.operation !== 'property.sell') return [];
+    const parcelId = record(String(leg.payload['propertyId']))?.parcelId;
+    if (parcelId === undefined) return [];
+    const lives = world.locations[placeOf(parcelId) ?? '']?.kind === 'residence';
+    const use =
+      townDefinition?.w3?.landGrant?.parcels?.find((one) => one.parcelId === parcelId)?.use ??
+      (lives ? 'residential' : 'commercial');
+    const said = landBeside(world, parcelId, use);
+    return said === undefined ? [] : [said];
+  });
 }
 
 /** Whose signature an open agreement between several still waits for, and what that means. */
@@ -264,7 +301,7 @@ export function transferLines(
   const name = namesOf(state, manifest, viewer);
   return transfers.map(
     ({ from, to, amountCents }) =>
-      `${name(from)}付给${name(to ?? PUBLIC_CREDITOR)} ${yuanText(amountCents)}`,
+      `${name(from)}付给${name(to ?? TOWN_PARTY)} ${yuanText(amountCents)}`,
   );
 }
 
@@ -481,7 +518,7 @@ export function pendingRequestLines(
   const lines: string[] = [];
   // What a firm they run owes or is owed is theirs to see to; what the town is owed is said once,
   // by debtor, to whoever acts for it.
-  const mine = new Set(partyIdsFor(state, actorId).filter((id) => id !== PUBLIC_CREDITOR));
+  const mine = new Set(partyIdsFor(state, actorId).filter((id) => id !== TOWN_PARTY));
   for (const id of s.openAgreements) {
     const a = s.agreements[id]!;
     if (!unsignedIn(a).includes(actorId)) continue;
@@ -517,7 +554,7 @@ export function pendingRequestLines(
     const owes = mine.has(o.debtorId);
     if (!owes && !mine.has(o.creditorId)) continue;
     const soon = o.dueAt - now <= SOON_DAYS * day;
-    const due = dueText(o, owes, name, day, now, canPayNow(state, actorId, o));
+    const due = dueText(o, owes, name, day, now, canPayNow(state, actorId, o), recurringOf(s, o));
     if (o.content.kind === 'deed') {
       if (owes ? !soon || (o.dueAt <= now && o.priceCents === undefined) : o.dueAt > now) continue;
       const came = o.dueAt <= now ? attendanceText(state, o, name, day) : undefined;
@@ -536,7 +573,7 @@ export function pendingRequestLines(
       );
   }
   if (townRepresentativeOf(state.world) === actorId) lines.push(...owedToTown(s, name, day));
-  lines.push(...endingSoon(state, name, actorId, day));
+  lines.push(...endingSoon(state, name, actorId, day, manifest.townDefinition));
   for (const id of s.openCases) {
     const c = s.cases[id]!;
     if (mine.has(c.respondentId) && c.answer === undefined)
@@ -554,7 +591,13 @@ export function pendingRequestLines(
 }
 
 /** What a job or a lease comes to on its last day, some days before, for both its sides. */
-function endingSoon(state: OpenSocietyState, name: Names, actorId: string, day: number): string[] {
+function endingSoon(
+  state: OpenSocietyState,
+  name: Names,
+  actorId: string,
+  day: number,
+  definition: OpenSocietyManifest['townDefinition'],
+): string[] {
   const { world } = state;
   const { now } = world.clock;
   const accepted = Object.values(state.agreements!.agreements).filter(
@@ -586,6 +629,21 @@ function endingSoon(state: OpenSocietyState, name: Names, actorId: string, day: 
       );
     });
     if (placeId === undefined || again) return [];
+    const shopRent =
+      agreement.proposerId === TOWN_PARTY && parseEnterprisePartyId(tenantId) !== undefined
+        ? shopRentNow(world, definition, placeId)
+        : undefined;
+    // The town's shops are let on by themselves (`townLeases.ts`): the tenant is told what comes.
+    if (shopRent !== undefined) {
+      if (personOfParty(world, tenantId) !== actorId) return [];
+      return [
+        `[${agreement.id}] ${name(tenantId)}向镇上租的${world.locations[placeId]?.name ?? placeId}（${placeId}）${until}到期。${
+          owesRent(state, agreement.id)
+            ? '还欠着这里的租金，镇上不续租：到时候店要搬出来，先把欠的付清'
+            : `不说话就按当时行情续 3 个月，眼下行情每月 ${yuanText(shopRent)}；不想续：propose_agreement(template="end_rent", to_person="镇上", place_id="${placeId}", text="<为什么>")`
+        }`,
+      ];
+    }
     const other = people.find((id) => id !== actorId)!;
     const place = `${world.locations[placeId]?.name ?? placeId}（${placeId}）`;
     const side = tenantId === actorId ? 'pay' : 'provide';
@@ -609,11 +667,7 @@ function owedToTown(s: AgreementsState, name: Names, day: number): string[] {
   const by = new Map<string, Obligation[]>();
   for (const id of s.openObligations) {
     const one = s.obligations[id]!;
-    if (
-      one.creditorId === PUBLIC_CREDITOR &&
-      one.status === 'defaulted' &&
-      one.content.kind === 'money'
-    )
+    if (one.creditorId === TOWN_PARTY && one.status === 'defaulted' && one.content.kind === 'money')
       by.set(one.debtorId, [...(by.get(one.debtorId) ?? []), one]);
   }
   const debtors = [...by]
@@ -686,7 +740,7 @@ function judgeLine(
   const rule = `court_case(action="rule", case_id="${c.id}", text="<理由>"`;
   // The bank asks for the house and nothing else: a payment is not what this case can be ruled to.
   const orders =
-    bankLoansOf(c, PUBLIC_CREDITOR).length > 0
+    bankLoansOf(c, TOWN_PARTY).length > 0
       ? `判收房还贷，房子值多出来的钱退给房主：${rule}, remedies=[{kind:"foreclose"}])`
       : `判${name(c.respondentId)}付钱：${rule}, remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
           state,

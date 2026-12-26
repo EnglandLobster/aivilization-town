@@ -76,7 +76,6 @@ export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
       sleepDeprivation: survival.sleepDeprivation,
       stochasticIllness: survival.stochasticIllness,
       residentialUpkeep: survival.residentialUpkeep,
-      landValue: survival.landValue,
       physiologicalSafetyNet: survival.physiologicalSafetyNet,
     },
     healthcare: {

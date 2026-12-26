@@ -9,7 +9,8 @@ import { ledgerPartyOfAccount, purposeOfReason } from './ledger/ledger';
 import { accountingTransactions } from './moneyTrace';
 import { PAYMENT_PURPOSE_LABELS, type PaymentPurpose } from '@aivilization/commerce';
 import { enterprisePartyId, type WorldEvent } from '@aivilization/world';
-import type { OpenSocietyCommit } from './types';
+import { recurringEvent, recurringOf, type Recurring } from './agreements/regularCharges';
+import type { OpenSocietyCommit, OpenSocietyState } from './types';
 
 /** Who paid whom: a resident, `enterprise:<id>`, `public`, or `outside`. */
 export type Paid = { readonly from: string; readonly to: string; readonly cents: number };
@@ -17,11 +18,13 @@ export type PaidTogether = {
   readonly purpose: PaymentPurpose;
   /** What it was, in a word: 工钱, 养老金, 水费. */
   readonly what: string;
-  /** The obligation, agreement, lease or loan it was paid for. */
+  /** The obligation, agreement or loan it was paid for. */
   readonly ref?: string;
   /** Paid as the agreement was signed, not at a due time. */
   readonly atSigning?: true;
   readonly payments: readonly Paid[];
+  /** One of several like it: for what time, and when the next is. */
+  readonly recurring?: Recurring;
 };
 
 /** The settlements that carry out what an agreement, or a judge, had the parties pay each other. */
@@ -62,7 +65,6 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^outwork-wage$/u, '外出打工的工钱'],
   [/^agreement-deposit$/u, '押金'],
   [/^agreement-case$/u, '判决的赔付'],
-  [/^land-lease-rent$/u, '租地的租金'],
   [/upkeep/u, '住处的维护费'],
   [/^sector-subsidy$/u, '行业补贴'],
   [/tax/u, '税'],
@@ -78,8 +80,6 @@ function refOf(event: WorldEvent): string | undefined {
   switch (event.type) {
     case 'ResidentAgreementSettled':
       return event.payload.ref;
-    case 'LeaseRentDue':
-      return event.payload.leaseId;
     case 'LoanInstallmentCollected':
       return event.payload.loanId;
     default:
@@ -87,14 +87,21 @@ function refOf(event: WorldEvent): string | undefined {
   }
 }
 
-export function paidWithoutTheirHand(commit: OpenSocietyCommit): readonly PaidTogether[] {
+export function paidWithoutTheirHand(
+  { world, agreements }: OpenSocietyState,
+  commit: OpenSocietyCommit,
+): readonly PaidTogether[] {
   const byClock = commit.actorId === 'system';
   return (commit.worldEvents ?? []).flatMap((event): readonly PaidTogether[] => {
     const settled = event.type === 'ResidentAgreementSettled' ? event.payload.reason : undefined;
     // By a resident's own call, only what an agreement or a ruling had them pay or be paid.
     if (byClock ? NOT_DUE.has(event.type) : !AGREED.has(settled)) return [];
     const ref = refOf(event);
+    const debt = agreements?.obligations[ref ?? ''];
+    const recurring =
+      debt === undefined ? recurringEvent(world, event) : recurringOf(agreements, debt);
     const of = {
+      ...(recurring === undefined ? {} : { recurring }),
       ...(ref === undefined ? {} : { ref }),
       ...(settled === 'agreement-leg' ? { atSigning: true as const } : {}),
     };

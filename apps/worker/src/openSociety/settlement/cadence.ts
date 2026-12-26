@@ -20,8 +20,6 @@ import {
   freightOf,
   graphOf,
   metresBetween,
-  nearnessInTown,
-  standAt,
   trafficOf,
   type DayInput,
   homesLet,
@@ -32,7 +30,11 @@ import {
   openSites,
   publicServiceBalance,
   servingOf,
+  homeRentCents,
+  landPricesOf,
   settledMap,
+  spotAt,
+  spotOfHouse,
   settlementDay,
   settlementOf,
   townRuleValue,
@@ -234,6 +236,7 @@ function dawn(due: At): WorldEvent | undefined {
     let: homesLet(world),
     ...sitesLate(world, now),
     ...growthWays(world),
+    ...growthMarket(world, terms.home.monthlyCents),
     ...(zones === undefined
       ? {}
       : { zones: zones.includes('none') ? [] : (zones as readonly string[] as readonly Zone[]) }),
@@ -276,12 +279,35 @@ function dawn(due: At): WorldEvent | undefined {
   })(1);
 }
 
-/** How far things are along the streets, for whoever looks for a lot or lays a road. */
+/** What ground and homes go for, for whoever builds and whoever looks for a home. */
+function growthMarket(world: WorldProjection, usualCents: number): Pick<DayInput, 'market'> {
+  const prices = landPricesOf(world);
+  if (prices === undefined) return {};
+  const rents = new Map<string, number>();
+  return {
+    market: {
+      price: (use, p, street) => spotAt(world, p, street)?.price[use] ?? 1,
+      rent: (house) => {
+        const key = `${house.houseId}:${house.grade}`;
+        const known = rents.get(key);
+        if (known !== undefined) return known;
+        const spot = spotOfHouse(world, house);
+        const rent =
+          spot === undefined
+            ? 1
+            : homeRentCents(prices, spot, usualCents, house.grade) / usualCents;
+        rents.set(key, rent);
+        return rent;
+      },
+    },
+  };
+}
+
+/** How far things are along the streets, for whoever lays a road. */
 function growthWays(world: WorldProjection): Pick<DayInput, 'ways'> {
   const traffic = trafficOf(world);
-  const nearness = nearnessInTown(world);
-  if (traffic === undefined || nearness === undefined) return {};
-  const { streets, terms, days } = traffic;
+  if (traffic === undefined) return {};
+  const { streets, days } = traffic;
   const node = new Map(streets.nodes.map(({ nodeId }, i) => [nodeId, i]));
   const { edges, at } = graphOf(streets);
   const busiest = (name: string) =>
@@ -294,11 +320,6 @@ function growthWays(world: WorldProjection): Pick<DayInput, 'ways'> {
     );
   return {
     ways: {
-      near: (p, street) => {
-        const stand = standAt(streets, p, street);
-        const metres = (kind: string) => nearness[kind]!(stand) * terms.pace.walk;
-        return { market: metres('market'), shop: metres('shop'), work: metres('work') };
-      },
       between: (a, b) =>
         metresBetween(
           streets,

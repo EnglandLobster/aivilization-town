@@ -22,7 +22,7 @@ import { tenanciesInForce } from '../housing/residencePermit';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
-import { ORDINARY_HOME_CALL, ordinaryHomes } from '../housing/ordinaryHomes';
+import { homeRef, ordinaryHomeCall, ordinaryHomes } from '../housing/ordinaryHomes';
 import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
 
 /** The home somebody rents, or will, and does not live in yet; `placeId`: that one. */
@@ -90,7 +90,7 @@ export function withoutHomeOrWorkLines(input: {
   const lines: string[] = [];
   // A visitor has both, at home; what they may want here is a bed for the night.
   const visiting = readCivMigration(world)?.sojourners[actorId] !== undefined;
-  const ordinary = ordinaryHomes(world, manifest.townDefinition);
+  const ordinary = ordinaryHomes(world, manifest.townDefinition, actorId);
   const noHome = visiting ? '你在这个镇没有床' : '你没有住处';
 
   if (resolveAgentResidenceLocationId(world, me) === null) {
@@ -149,7 +149,13 @@ export function withoutHomeOrWorkLines(input: {
     homeRentedBy(state, actorId) === undefined
   )
     lines.push(
-      `普通楼里空着 ${ordinary.free} 套房，一套住 ${ordinary.beds} 人，一个月 ${yuanText(ordinary.monthlyCents)}，开发商当场签：${ORDINARY_HOME_CALL}`,
+      `普通楼里空着 ${ordinary.free} 套房，一套住 ${ordinary.beds} 人：${ordinary.homes
+        .slice(0, 3)
+        .map(
+          ({ houseId, name, monthlyCents, walkMin }) =>
+            `${name}一个月 ${yuanText(monthlyCents)}，走 ${walkMin} 分钟（写作「${homeRef({ houseId })}」）`,
+        )
+        .join('；')}。开发商当场签：${ordinaryHomeCall(ordinary.homes[0])}`,
     );
 
   const owner = Object.values(world.enterprises).some(

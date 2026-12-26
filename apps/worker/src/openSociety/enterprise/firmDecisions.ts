@@ -26,7 +26,10 @@ import {
   enterprisePartnersEvent,
   enterprisePartyId,
   type WorldEvent,
+  shopRentCents,
+  tenancyAt,
 } from '@aivilization/world';
+import { townShopGivenBack, townShopLet } from '../housing/townLeases';
 import { ToolRefusal } from '../arguments';
 import {
   consentGate,
@@ -121,6 +124,11 @@ class Steps {
     this.state = context.state;
   }
   id = () => `${this.context.requestId}:firm-${++this.count}`;
+  input = () => ({
+    state: this.state,
+    manifest: this.context.manifest,
+    requestId: this.id(),
+  });
   firm(enterpriseId: string) {
     return this.state.world.enterprises[enterpriseId]!;
   }
@@ -144,6 +152,14 @@ class Steps {
       throw new ToolRefusal(refused.payload.refusal ?? refused.payload.reason);
     this.add({ worldEvents: events });
   }
+}
+
+/** The shop of the town's a firm just opened in, with its rent; undefined: the place is somebody's. */
+function townShopAt({ state, context }: Steps, placeId: string | undefined) {
+  if (placeId === undefined || tenancyAt(state.world, placeId, state.world.clock.now) !== undefined)
+    return undefined;
+  const shop = context.policies.shopfronts?.find((one) => one.placeId === placeId);
+  return shop === undefined ? undefined : { ...shop, rentCents: shopRentCents(state.world, shop) };
 }
 
 type ActOf<A extends FirmDecision['act']> = Extract<FirmDecision, { readonly act: A }>;
@@ -178,6 +194,8 @@ const ACTS: Acts = {
             },
           }),
     });
+    const shop = townShopAt(steps, placeId);
+    if (shop !== undefined) steps.add(townShopLet({ ...steps.input(), enterpriseId, shop }));
     return {};
   },
 
@@ -304,6 +322,8 @@ const ACTS: Acts = {
             at: steps.state.world.clock.now,
           });
     if (passed.length > 0) steps.add({ agreementEvents: passed });
+    const back = townShopGivenBack({ ...steps.input(), enterpriseId });
+    if (back !== undefined) steps.add(back);
     steps.run(context.actorId, 'AgentCloseEnterprise', { enterpriseId, signedBy });
     return {
       ...(wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents }),

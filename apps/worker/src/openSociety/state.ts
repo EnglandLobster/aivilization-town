@@ -131,7 +131,7 @@ export function normalizeOpenSocietyState(
   // A W1 town's application ledgers are a fold of its journal; a snapshot from before they were
   // stored starts at the manifest's founding facts and the replay tail fills the rest.
   if (manifest.townDefinition?.w1 !== undefined && next.w1 === undefined)
-    next = { ...next, w1: initialW1State(manifest) };
+    next = { ...next, w1: initialW1State() };
   // Likewise a W2b town's information-side state starts at the manifest's opening book.
   if (next.w2b === undefined) {
     const w2b = initialW2bState(manifest);
@@ -219,7 +219,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       : {}),
     ...(manifest.townDefinition?.gen2?.agreements === undefined
       ? {}
-      : { agreements: foundingAgreementsState(manifest.townDefinition) }),
+      : { agreements: foundingAgreementsState(manifest) }),
     ...(manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),
@@ -244,7 +244,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
           balanceOfPayments: initialBalanceOfPayments(manifest, manifest.balanceOfPaymentsPolicy),
         }
       : {}),
-    ...(manifest.townDefinition?.w1 === undefined ? {} : { w1: initialW1State(manifest) }),
+    ...(manifest.townDefinition?.w1 === undefined ? {} : { w1: initialW1State() }),
     // W2b information side: seeded from the manifest only when a W2b information feature is on;
     // every other town keeps `w2b` absent and its bytes unchanged.
     ...(() => {

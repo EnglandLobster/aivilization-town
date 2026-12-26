@@ -14,6 +14,7 @@ import {
   type StandingBuilding,
   type OpenSocietyManifest,
   type OpenSocietyRuntime,
+  townShopLeases,
 } from '@aivilization/worker';
 import {
   builtPlaces,
@@ -372,13 +373,8 @@ function dealsFor(
           who: renter,
           brings: '开店，付了第一个月租金',
           reached: (now) => {
-            const { leases, currentLeaseByParcel, rentFacts } = now.w1!.leases;
             const firmId = firmAt(now, TO_LET)?.enterpriseId;
-            return Object.values(currentLeaseByParcel).some(
-              (id) =>
-                leases[id]!.lesseeId === firmId &&
-                rentFacts.some((fact) => fact.leaseId === id && fact.paid),
-            );
+            return townShopLeases(now).some(({ enterpriseId }) => enterpriseId === firmId);
           },
           call: () => ({
             name: 'manage_enterprise',

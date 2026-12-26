@@ -1,29 +1,6 @@
 import type { AccountingTransaction, GoodSupport } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
-/** A lease signed, transferred, subleased, charged rent or breached (land-tenure-v1). */
-export type LeaseEventPayload = {
-  readonly leaseId: string;
-  readonly parcelId: string;
-  readonly lessorId: string;
-  readonly lesseeId: string;
-  readonly use: string;
-  readonly from: number;
-  readonly to: number;
-  readonly rentPerPeriod?: number;
-  /** How long an unpaid rent may stay open before it is a default (absent: not at all). */
-  readonly graceMs?: number;
-  readonly parentLeaseId?: string;
-  readonly at?: number;
-  readonly because?: string;
-  /**
-   * A public grant's premium, moved from the grantee to the treasury in the same commit. Absent on
-   * a grant without a premium and on a fact committed before the premium moved with it; replay then
-   * keeps the historical meaning (no money).
-   */
-  readonly transaction?: AccountingTransaction;
-};
-
 /** A sector-tax assessment collected into the treasury (`sector-tax`). */
 export type SectorTaxChargedPayload = {
   readonly assessmentId: string;
@@ -101,10 +78,6 @@ export type W1EventPayloadByType = {
   readonly PortTradeSettled: PortTradeSettledPayload;
   readonly OutsideSupportReviewed: OutsideSupportReviewedPayload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
-  readonly LeaseSigned: LeaseEventPayload;
-  readonly LeaseTransferred: LeaseEventPayload;
-  readonly LeaseRentDue: LeaseEventPayload;
-  readonly LeaseBreached: LeaseEventPayload;
   readonly SectorTaxCharged: SectorTaxChargedPayload;
 };
 

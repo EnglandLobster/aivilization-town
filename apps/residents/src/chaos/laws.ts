@@ -5,7 +5,7 @@
  * the plain call that asks for it, so a new way to be bound, to pay or to own is held to them too.
  */
 import type { OpenToolResult } from '@aivilization/agent-runtime';
-import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { caseJudgeOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import {
   BUILDERS_PARTY,
   industryStateOf,
@@ -376,14 +376,9 @@ export function bondsOf(state: State): readonly Bond[] {
   return [...agreed, ...firms, ...couples];
 }
 
-const judgeOf = (state: State, caseId: string): string | undefined => {
-  const one = state.agreements!.cases[caseId]!;
-  if (one.actingJudgeId !== undefined || one.judgeKind === 'arbitrator')
-    return one.actingJudgeId ?? one.judgeId;
-  const sits = state.world.publicGovernance?.authority.offices?.seats['judge']?.holder?.residentId;
-  // Nobody judges their own case: the county names somebody for it.
-  return sits === one.filerId || sits === one.respondentId ? undefined : sits;
-};
+/** Who may rule a case now, by the town's own reading. */
+const judgeOf = (state: State, caseId: string): string | undefined =>
+  caseJudgeOf(state.world, state.agreements!.cases[caseId]!);
 
 /** Somebody bound asks out; the judge, if it comes to that, is on their side; nobody else answers. */
 const waysOut: Reckoning = async (trial, rng) => {
@@ -403,6 +398,8 @@ const waysOut: Reckoning = async (trial, rng) => {
     return [{ bond, who }];
   });
   const judged = new Map<string, string>();
+  /** Cases somebody has ruled on. A judge who is away cannot: whoever the county names then does. */
+  const ruledOn = new Set<string>();
   const sooner = new Set(Object.keys(trial.state.agreements?.cases ?? {}));
   /** Theirs over it, and one that was open over it already. */
   const casesOver = ({ id: bondId }: Bond, who: string) =>
@@ -421,16 +418,17 @@ const waysOut: Reckoning = async (trial, rng) => {
     );
     for (const { id, status } of Object.values(trial.state.agreements?.cases ?? {})) {
       const judge = status === 'open' ? judgeOf(trial.state, id) : undefined;
-      if (judge === undefined || judged.has(id) || !trial.isFree(judge)) continue;
+      if (judge === undefined || ruledOn.has(id) || !trial.isFree(judge)) continue;
       const bondId = wanted.get(id);
       const remedies = [
         bondId === undefined ? { kind: 'dismiss' } : { kind: 'discharge', obligation_id: bondId },
       ];
-      const { text } = trial.ask(judge, () => ({
+      const { ok, text } = trial.ask(judge, () => ({
         name: 'court_case',
         args: { action: 'rule', case_id: id, text: '就这样判。', remedies },
       }));
       judged.set(id, text);
+      if (ok) ruledOn.add(id);
     }
   };
   const left = await trial.pursue(

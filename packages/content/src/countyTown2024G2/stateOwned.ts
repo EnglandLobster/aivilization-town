@@ -186,7 +186,6 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
     employeeIds: waterEmployeeIds,
     cash: waterCash,
     fixedCapitalValue: waterFixedCapital,
-    monthlyRent: 0,
     inventory: waterInventory,
     buildings: [],
     productionRecipeId: COUNTY_G2_WATER_RECIPE_ID,

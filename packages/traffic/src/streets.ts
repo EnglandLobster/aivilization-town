@@ -32,7 +32,7 @@ export type Streets = {
   /** Where one steps from the street into a place. */
   readonly doors: Readonly<Record<string, Stand>>;
   /** Where the front of each lot is, for what will be built on it. */
-  readonly lots: Readonly<Record<string, Stand>>;
+  readonly lots: Readonly<Record<string, Stand & MapPoint & { readonly place?: string }>>;
 };
 
 /** A way between two neighbouring nodes, as an edge of the graph. */
@@ -113,6 +113,8 @@ export function streetsOf(map: {
     readonly widthM: number;
     readonly heightM: number;
     readonly facing?: number;
+    /** The place that stands on it. */
+    readonly locationId?: string;
   }[];
 }): Streets {
   const { roadNodes, growth, waters = [] } = map;
@@ -144,13 +146,16 @@ export function streetsOf(map: {
   const streets: Streets = {
     ...bare,
     lots: Object.fromEntries(
-      map.parcels.map(({ parcelId, x, y, widthM, heightM, facing = 0 }) => [
-        parcelId,
-        standAt(bare, {
+      map.parcels.map(({ parcelId, x, y, widthM, heightM, facing = 0, locationId: place }) => {
+        const front = {
           x: x + widthM / 2 + (Math.sin(facing) * heightM) / 2,
           y: y + heightM / 2 + (Math.cos(facing) * heightM) / 2,
-        }),
-      ]),
+        };
+        return [
+          parcelId,
+          { ...standAt(bare, front), ...front, ...(place === undefined ? {} : { place }) },
+        ];
+      }),
     ),
   };
   assertJoined(streets);
@@ -184,11 +189,11 @@ export function withRoad(streets: Streets, road: OpenedRoad): Streets {
   };
 }
 
-/** Where on the network a point of the ground is reached: the nearest street, and along it. */
-export function standAt(streets: Streets, p: MapPoint, street?: string): Stand {
+/** The nearest piece of street to a point of the ground, on its own street where that is known. */
+function nearestPiece(streets: Streets, p: MapPoint, street?: string) {
   const { edges } = graphOf(streets);
-  let best: { edge: Edge; t: number; distance: number } | undefined;
-  for (const edge of edges) {
+  let best: { index: number; t: number; distance: number } | undefined;
+  edges.forEach((edge, index) => {
     const [a, b] = [streets.nodes[edge.a]!, streets.nodes[edge.b]!];
     const [dx, dy] = [b.x - a.x, b.y - a.y];
     const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1);
@@ -196,12 +201,19 @@ export function standAt(streets: Streets, p: MapPoint, street?: string): Stand {
     const distance =
       Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) +
       (street === undefined || street === edge.name ? 0 : 1_000);
-    if (best === undefined || distance < best.distance) best = { edge, t, distance };
-  }
+    if (best === undefined || distance < best.distance) best = { index, t, distance };
+  });
   if (best === undefined) throw new Error('streets-none');
-  const { edge, t } = best;
+  return { edge: edges[best.index]!, ...best };
+}
+/** Where on the network a point of the ground is reached: the nearest street, and along it. */
+export function standAt(streets: Streets, p: MapPoint, street?: string): Stand {
+  const { edge, t } = nearestPiece(streets, p, street);
   const cm = (metres: number) => Math.round(metres * 100) / 100;
   return t <= 0.5
     ? { node: edge.a, metres: cm(edge.metres * t) }
     : { node: edge.b, metres: cm(edge.metres * (1 - t)) };
 }
+/** The piece of street a point of the ground is on. */
+export const pieceAt = (streets: Streets, p: MapPoint, street?: string): StreetPiece =>
+  streets.pieces[nearestPiece(streets, p, street).index]!;

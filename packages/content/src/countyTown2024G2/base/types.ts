@@ -14,7 +14,6 @@ export type CountyV2ProcessRecipe = CountyV2ProcessCatalog['recipes'][number];
 export type CountyV2ProcessSkillTier = CountyV2ProcessRecipe['skillRequirements'][number]['tier'];
 export type CountyV2CapacityTerms = CountyV2W1Terms['capacity'];
 export type CountyV2LandParcel = CountyV2W1Terms['land']['parcels'][number];
-export type CountyV2LeaseTerms = CountyV2W1Terms['land']['leases'][number];
 export type CountyV2OpeningBalanceSheet = CountyV2W1Terms['openingBalanceSheet'];
 export type CountyV2BuiltStockTerms = CountyV2W2Terms['builtStock'];
 export type CountyV2UtilityTerms = CountyV2W2Terms['utilityNetwork'];
@@ -95,7 +94,6 @@ export type CountyV2Household = {
   readonly partnerIds?: readonly [string, string];
   readonly monthlyRemittance: number;
   /** The household's contracted weekly rent in yuan; paid to the landlord account. */
-  readonly monthlyRent: number;
 };
 
 export type CountyV2Enterprise = {
@@ -110,7 +108,6 @@ export type CountyV2Enterprise = {
   readonly employeeIds: readonly string[];
   readonly cash: number;
   readonly fixedCapitalValue: number;
-  readonly monthlyRent: number;
   readonly inventory: Readonly<Record<string, number>>;
   readonly buildings: readonly string[];
   /** firm-production-v1: what its people make when they come to work; absent: it only sells. */
@@ -181,7 +178,6 @@ export type CountyOpening = {
   readonly publicEmployers: readonly CountyV2PublicEmployer[];
   readonly employmentContracts: readonly CountyV2EmploymentContract[];
   readonly parcels: readonly CountyV2LandParcel[];
-  readonly leases: readonly CountyV2LeaseTerms[];
   readonly standingCrops: readonly CountyV2StandingCrop[];
   readonly pregnancies: readonly CountyV2Pregnancy[];
   readonly relationships: readonly CountyV2Relationship[];

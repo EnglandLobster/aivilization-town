@@ -190,7 +190,6 @@ export function standingSetting(
       );
     }
     case 'set-sector-tax':
-    case 'set-land-tenure':
     case 'set-town-rule':
     case 'set-state-owned': {
       const proposals = w.publicGovernance?.authority.proposals ?? {};

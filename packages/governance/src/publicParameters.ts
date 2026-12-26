@@ -12,7 +12,6 @@
 import type { PublicAction, PublicProposal } from './model';
 
 export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax' as const;
-export const PUBLIC_LAND_TENURE_PARAMETER_VERSION = 'public-land-tenure-v1' as const;
 export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
 
 /** The code bounds every sector-tax term is checked against. */
@@ -23,14 +22,6 @@ export const PUBLIC_SECTOR_TAX_BOUNDS = {
   maximumRate: 1,
   maximumThreshold: 1_000_000_000,
   maximumItems: 128,
-} as const;
-
-/** The code bounds every land-grant term is checked against. */
-export const PUBLIC_LAND_TENURE_BOUNDS = {
-  version: 'public-land-tenure-bounds-v1',
-  minimumTermMs: 60_000,
-  maximumTermMs: 100 * 365 * 86_400_000,
-  maximumBasePremium: 1_000_000_000,
 } as const;
 
 /** One sector-tax line, as a public setting: an industry tag, a fractional rate and a threshold. */
@@ -45,20 +36,6 @@ export type PublicSectorTaxItem = {
 export type PublicSectorTaxTerms = {
   readonly version: typeof PUBLIC_SECTOR_TAX_PARAMETER_VERSION;
   readonly items: readonly PublicSectorTaxItem[];
-};
-
-/**
- * The public land-grant policy: the term a grant may run, the least premium the public body may
- * accept, and the use the granted parcel must carry. The parcel itself is named by the grant, not
- * this setting, so a proposal can never name a beneficiary or a particular piece of land.
- */
-export type PublicLandTenureTerms = {
-  readonly version: typeof PUBLIC_LAND_TENURE_PARAMETER_VERSION;
-  readonly termMs: number;
-  readonly basePremium: number;
-  readonly use: string;
-  /** Reserved for the multi-zone wave; absent means the town's single zone. */
-  readonly zoneId?: string;
 };
 
 /** The code bounds every state-owned enterprise governance term is checked against. */
@@ -85,11 +62,7 @@ export type PublicStateOwnedTerms = {
   readonly maxPrice: number;
 };
 
-export type PublicParameterKind =
-  | 'set-sector-tax'
-  | 'set-land-tenure'
-  | 'set-town-rule'
-  | 'set-state-owned';
+export type PublicParameterKind = 'set-sector-tax' | 'set-town-rule' | 'set-state-owned';
 
 /** The narrow world facts the public-parameter deciders read: committed proposals and office acts. */
 export type PublicParameterWorld = {
@@ -157,28 +130,6 @@ export function assertPublicSectorTaxTerms(terms: PublicSectorTaxTerms): void {
       throw new Error(`invalid-public-sector-tax:duplicate-tag:${item.industryTag}`);
     tags.add(item.industryTag);
   }
-}
-
-/** Throws `invalid-public-land-tenure:<detail>`. */
-export function assertPublicLandTenureTerms(terms: PublicLandTenureTerms): void {
-  if (!isRecord(terms)) throw new Error('invalid-public-land-tenure:shape');
-  if (terms.version !== PUBLIC_LAND_TENURE_PARAMETER_VERSION)
-    throw new Error(`invalid-public-land-tenure:version:${String(terms.version)}`);
-  if (
-    !isWhole(terms.termMs) ||
-    terms.termMs < PUBLIC_LAND_TENURE_BOUNDS.minimumTermMs ||
-    terms.termMs > PUBLIC_LAND_TENURE_BOUNDS.maximumTermMs
-  )
-    throw new Error('invalid-public-land-tenure:term');
-  if (
-    !isWhole(terms.basePremium) ||
-    terms.basePremium < 0 ||
-    terms.basePremium > PUBLIC_LAND_TENURE_BOUNDS.maximumBasePremium
-  )
-    throw new Error('invalid-public-land-tenure:premium');
-  if (!isName(terms.use)) throw new Error('invalid-public-land-tenure:use');
-  if (terms.zoneId !== undefined && !isName(terms.zoneId))
-    throw new Error('invalid-public-land-tenure:zone');
 }
 
 /** Throws `invalid-public-state-owned:<detail>`. */

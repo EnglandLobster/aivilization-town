@@ -133,21 +133,20 @@ export function monthOf(root: string): MonthBooks {
   const wagesFirst = new Map<string, Obligation>();
   const paydays = new Map<string, number>();
   const endedAt = new Map<string, number>();
-  const closedAt = new Map<string, number>();
   const cases = { filed: 0, ruled: 0, withdrawn: 0 };
   /** Jobs and leases signed before, by who signed them. */
   const signed = new Set<string>();
 
-  const kindOf = (state_: State, { source, content }: Obligation): string => {
+  const kindOf = (state_: State, { source, content, creditorId }: Obligation): string => {
     if (source.kind === 'case') return '判决的赔付';
     if (source.kind === 'utility') return '欠下的水电费补缴';
     if (source.kind === 'support') return '孩子口粮欠账';
-    if (source.kind === 'lease') return '欠下的地租补缴';
     if (source.kind === 'wage') return '离开的人没结的工钱';
     if (source.kind === 'opening') return '开镇时的欠账';
     if (content.kind === 'money' && content.deposit === true) return '退押金';
     const { templateId } = state_.agreements!.agreements[source.id] ?? {};
-    if (templateId === 'rent') return '月租（住处和铺面）';
+    if (templateId === 'rent')
+      return creditorId === 'public' ? '镇上铺面的租金（每 30 天）' : '月租（住处和铺面）';
     if (templateId === 'loan') return '私人借款到期还';
     if (templateId === 'payment' || templateId === 'joint') return '分期付款';
     return `${templateId ?? '别的约定'}的付款`;
@@ -218,14 +217,6 @@ export function monthOf(root: string): MonthBooks {
       return;
     }
     switch (event.type) {
-      case 'LeaseRentDue': {
-        const { lesseeId, rentPerPeriod } = event.payload;
-        paid('镇上的地租（每 30 天）', [firmOwner(lesseeId)], at, rentPerPeriod ?? 0);
-        break;
-      }
-      case 'LeaseBreached':
-        but(of('镇上的地租（每 30 天）'), '付不起，记成欠账');
-        break;
       case 'EnterpriseDividendPaid':
         if (event.payload.returnedCapital === undefined)
           paid(
@@ -337,9 +328,6 @@ export function monthOf(root: string): MonthBooks {
           else but(of('镇长法官的薪水（每天）'), '公家没钱');
         }
         break;
-      case 'EnterpriseClosed':
-        closedAt.set(event.payload.enterpriseId, at);
-        break;
       default:
         break;
     }
@@ -444,17 +432,6 @@ export function monthOf(root: string): MonthBooks {
   // How often each was to happen, from the contracts and the calendar alone.
   const days = Math.floor(now / DAY_MS) - Math.floor(opened / DAY_MS);
   const months = Math.floor(now / MONTH_MS);
-  for (const lease of Object.values(state.w1?.leases?.leases ?? {})) {
-    if (lease.lessorId !== 'public') continue;
-    const firm = state.world.enterprises[lease.lesseeId];
-    // A firm that nobody took over closes with the death of its owner.
-    const closed =
-      closedAt.get(lease.lesseeId) ??
-      (firm?.status === 'closed' ? state.residents[firm.ownerAgentId]?.gone?.at : undefined);
-    const until = Math.min(now, lease.to, closed ?? Infinity);
-    for (let at = lease.due.firstDueAt; at <= until; at += MONTH_MS)
-      if (at >= lease.from) of('镇上的地租（每 30 天）').due += 1;
-  }
   const rules = manifest.townDefinition?.w1?.transfers?.rules ?? [];
   of('上级拨款（每天）').due += days * rules.filter(({ cadence }) => cadence === 'daily').length;
   of('在外家人的汇款（每 30 天）').due +=

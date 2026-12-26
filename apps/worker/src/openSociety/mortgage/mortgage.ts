@@ -39,6 +39,7 @@ import {
   handlePropertyLienRelease,
   handlePropertySale,
   listedParcels,
+  pricedParcel,
   permitsOf,
   propertyRegistryOf,
   w3PropertyStateOf,
@@ -133,8 +134,8 @@ export function estimateCollateralValueCents(input: {
   const landTerm = input.manifest.townDefinition?.w3?.landGrant?.parcels?.find(
     (entry) => entry.parcelId === input.record.parcelId,
   );
-  const floorPrice = landTerm?.floorPrice ?? 0;
-  const landValue = Math.max(lastPrice, grantPrice, floorPrice);
+  const asked = landTerm === undefined ? 0 : pricedParcel(w, landTerm).floorPrice;
+  const landValue = Math.max(lastPrice, grantPrice, asked);
   const standing = Object.values(w.premises?.builtStock?.buildings ?? {}).find(
     (building) => building.parcelId === input.record.parcelId,
   );

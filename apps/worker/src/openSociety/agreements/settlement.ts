@@ -30,10 +30,10 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
   handlePropertySecurityForeclosure,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { leasesWithTitles } from '../housing/leaseWithTitle';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand } from '../worldTools';
@@ -103,7 +103,7 @@ function settlementEffects(
     // A payment owed to the town (`public`) goes into the treasury.
     transfers: input.transfers.map((t) => ({
       from: t.from,
-      ...(t.to === undefined || t.to === PUBLIC_CREDITOR ? {} : { to: t.to }),
+      ...(t.to === undefined || t.to === TOWN_PARTY ? {} : { to: t.to }),
       amount: t.amountCents,
       ...(t.what === undefined ? {} : { what: t.what }),
     })),
@@ -199,7 +199,7 @@ export function settleLegs(input: {
       ? [
           {
             from: leg.from,
-            ...(leg.to === PUBLIC_CREDITOR ? {} : { to: leg.to }),
+            ...(leg.to === TOWN_PARTY ? {} : { to: leg.to }),
             amountCents: leg.amountCents,
             ...(leg.deposit !== undefined
               ? { what: 'deposit' as const }

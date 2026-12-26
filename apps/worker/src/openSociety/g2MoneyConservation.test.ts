@@ -62,11 +62,11 @@ describe('county-g2 money conservation', () => {
         // the town's buses, which run whoever rides.
         let prenatal = 0;
         let buses = 0;
-        let landValueUpdated = 0;
+        let landPriced = 0;
         let upkeep = 0;
         forEachCommittedRecord(dir, (record) => {
           for (const event of record.worldEvents ?? []) {
-            if (event.type === 'RegionalLandValueUpdated') landValueUpdated += 1;
+            if (event.type === 'LandPriced') landPriced += 1;
             if (event.type === 'TrafficHourBegan')
               for (const { reason, entries } of event.payload.transactions ?? [])
                 if (reason === 'bus-running') buses += Math.max(...entries.map((e) => e.amount));
@@ -85,7 +85,7 @@ describe('county-g2 money conservation', () => {
         );
         expect(buses).toBeGreaterThan(0);
         expect(monetaryAuthority.net).toBe(0);
-        expect(landValueUpdated).toBeGreaterThanOrEqual(7);
+        expect(landPriced).toBeGreaterThanOrEqual(2);
         expect(upkeep).toBe(0);
 
         const live = digest(runtime.state);

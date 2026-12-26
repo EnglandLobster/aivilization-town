@@ -31,10 +31,10 @@ import {
   type HouseholdEstateSuccession,
   type EarnedWageLeftOwingPayload,
   type WorldEvent,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { agreementRulesOf } from './agreements/agreementPolicy';
 import { mergeStepEffects, settleTransfers, withSecurityReleases } from './agreements/settlement';
-import { PUBLIC_CREDITOR } from './housing/publicRent';
 import { familyOf } from './household/family';
 import { householdEstateSuccession } from './household/householdRegistry';
 import { leasesWithTitles } from './housing/leaseWithTitle';
@@ -340,7 +340,7 @@ function debtsPaidByEstate(input: {
     event.type === 'ResidentEstateSettled' && event.payload.residentId === residentId
       ? event.payload.cash.flatMap(({ from, to, amount }) =>
           from.kind === 'estate' && (to.kind === 'resident' || to.kind === 'treasury')
-            ? [{ id: to.kind === 'resident' ? to.id : PUBLIC_CREDITOR, left: Math.floor(amount) }]
+            ? [{ id: to.kind === 'resident' ? to.id : TOWN_PARTY, left: Math.floor(amount) }]
             : [],
         )
       : [],

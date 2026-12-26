@@ -22,7 +22,6 @@ import { layoutOf, ROAD_WIDTHS, type Layout, type Outlying, type Way } from './l
 import { ROAD_NAMES, STREET_NAMES } from './names';
 import { placesWith, TOWN_HOME_IDS, toLetAt, townPlace, type TownPlace } from './places';
 
-export type RentBand = 'prime' | 'main' | 'side' | 'back' | 'outer';
 /** A lot on one side of a street. */
 export type Plot = {
   /** The stretch of road to come that it lies on: the town opens with it. */
@@ -30,7 +29,6 @@ export type Plot = {
   readonly ground: RoadNetworkGround;
   /** Its street's name, or the square. */
   readonly block: string;
-  readonly rentBand: RentBand;
 };
 /** Where the town's stations stand, by the gate, once there are other towns to go to. */
 export const STATION_SITES = ['passenger-station', 'freight-station'] as const;
@@ -570,22 +568,13 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     });
   }
 
-  const banded = (site: Site): RentBand => {
-    if (site.way.quarter === 'out') return 'outer';
-    if (site.way.later === true) return 'back';
-    const far = farFrom(site.way, site.s);
-    if (site.way.key === 'main') return far < 75 ? 'prime' : 'main';
-    if (site.way.quarter === 'gate' || site.way.quarter === 'work') return 'main';
-    return far < 170 ? 'side' : 'back';
-  };
+  const isOnSquare = ({ way, s }: Site) => way.key === 'main' && farFrom(way, s) < 75;
   const plotOf = (site: Site): Plot => {
-    const rentBand = banded(site);
     const stretchId = stretches.get(site.way.key)?.find(({ to }) => site.s <= to)?.stretchId;
     return {
       ...(stretchId === undefined ? {} : { stretchId }),
       ground: laid(site.ground),
-      block: rentBand === 'prime' ? SQUARE_BLOCK : nameOf(site.way),
-      rentBand,
+      block: isOnSquare(site) ? SQUARE_BLOCK : nameOf(site.way),
     };
   };
   const blocks = new Map<string, Geography['map']['blocks'][number]>([

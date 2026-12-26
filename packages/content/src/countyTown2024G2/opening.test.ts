@@ -42,13 +42,11 @@ describe('county-g2 opening tune', () => {
           expect([enterprise.placeId, resident.residenceLocationId]).toContain(resident.locationId);
         }
         expect(enterprise.cash).toBeGreaterThan(0);
-        // Opening cash covers the first month's rent and a week of its opening payroll.
+        // Opening cash covers a week of its opening payroll.
         const weeklyWages = opening.employmentContracts
           .filter((contract) => contract.employerId === enterprise.id)
           .reduce((sum, contract) => sum + contract.dailyWage * 5, 0);
-        expect(enterprise.cash, enterprise.id).toBeGreaterThanOrEqual(
-          enterprise.monthlyRent + weeklyWages,
-        );
+        expect(enterprise.cash, enterprise.id).toBeGreaterThanOrEqual(weeklyWages);
       }
 
       // The founding transcript applies through the ordinary enterprise aggregate unchanged.
@@ -180,7 +178,7 @@ describe('county-g2 opening tune', () => {
     expect(oldBrick.materialCosts['砖']!).toBeLessThan(1);
   });
 
-  test('a local household gets a home plot at a small allocation fee; commercial and industrial land stay market-priced', () => {
+  test('a local household gets a home plot for a small share of its price; commercial and industrial land go at the market', () => {
     const definition = countyTownG2DefinitionFor(150, DEFAULT_SEED);
     const landGrant = definition.w3?.landGrant;
     const homesteads = (landGrant?.parcels ?? []).filter(
@@ -192,9 +190,8 @@ describe('county-g2 opening tune', () => {
     expect(homesteads.length).toBeGreaterThan(0);
     expect(market.length).toBeGreaterThan(0);
     expect(homesteads.every((parcel) => parcel.use === 'residential')).toBe(true);
-    const homesteadFee = Math.max(...homesteads.map((parcel) => parcel.floorPrice));
-    const cheapestMarket = Math.min(...market.map((parcel) => parcel.floorPrice));
-    expect(homesteadFee * 20).toBeLessThanOrEqual(cheapestMarket);
+    expect(homesteads.every((parcel) => parcel.askBps * 20 <= 10_000)).toBe(true);
+    expect(market.every((parcel) => parcel.askBps >= 7_500)).toBe(true);
   });
 
   test('opening is deterministic per seed and varies with the seed', () => {

@@ -6,7 +6,7 @@
  * to the same table without a new action type.
  */
 import type { TownRulesTerms } from '@aivilization/world';
-import { TOWN_RULES_VERSION } from '@aivilization/world';
+import { TOWN_ASKS, TOWN_RULES_VERSION } from '@aivilization/world';
 
 import { COUNTY_LAND_RESERVE } from './base/w3/clauses/land';
 
@@ -28,6 +28,16 @@ export const townRulesOf = (place: number, busHeadway: number): TownRulesTerms =
       kind: 'integer',
       defaultValue: 0,
       bounds: { min: 0, max: COUNTY_LAND_RESERVE.length },
+      changeBy: 'mayor',
+    },
+    {
+      key: TOWN_ASKS,
+      label: '公家的地和铺面按行情的百分之几收',
+      description:
+        '挂牌的公地、镇上的空铺和到期续约的铺面，都按当时行情乘这个数收；已经签了的约不变。100 就是照行情。',
+      kind: 'integer',
+      defaultValue: 100,
+      bounds: { min: 50, max: 200 },
       changeBy: 'mayor',
     },
     {

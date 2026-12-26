@@ -73,11 +73,6 @@ function worldTies(state: OpenSocietyState, event: WorldEvent): readonly Tie[] {
       return Object.keys(readStateOwnedState(world)?.enterprises ?? {}).flatMap((id) =>
         staffTies(world, id),
       );
-    case 'LeaseSigned':
-    case 'LeaseTransferred': {
-      const { leaseId, lessorId, lesseeId } = event.payload;
-      return [{ between: [lessorId, lesseeId], source: 'tenancy', factId: leaseId }];
-    }
     case 'ResidentBorn': {
       const { residentId, partnerIds = [] } = event.payload;
       const family = partnerIds.flatMap((id) => [id, ...familyOf(state, id).map((one) => one.id)]);

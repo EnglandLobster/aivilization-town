@@ -3,11 +3,14 @@
  *
  * 1. People come from the villages while there is a free home, work and enough shops; some always
  *    leave, more of them without work. Fewer are left to come with every household that came.
- * 2. Too few free homes, too few shops for the people, or no work left to fill: somebody builds, on
- *    the best lot there is, as long as there is a gang of builders free.
+ * 2. Too few free homes, too few shops for the people, or no work left to fill: somebody builds, where
+ *    ground brings the most, as long as there is a gang of builders free.
  * 3. When hardly a lot is free along the streets, the next stretch of road is opened.
- * 4. A house that is full is kept up and one day rebuilt better; one that stands half empty runs
- *    down, closes, and is pulled down.
+ * 4. A house whose rents pay for it is kept up and one day rebuilt better; one that stands half empty,
+ *    or brings too little, runs down, closes, and is pulled down.
+ *
+ * What ground and homes go for in each spot comes from outside (`market`): dear homes fill slowly, for
+ * not every household can pay for one, and who no longer can moves to a cheaper one or away.
  *
  * Pure: state, land and terms in, the day's final values out. The town a day opens with is the same
  * rules played from one empty street until the houses there are to be stand.
@@ -58,7 +61,18 @@ const ROAD_EVERY = 2;
 /** Nobody lives within so many metres of a kiln or a pit if they can help it. */
 const DUST_M = 140;
 const LOTS_LOOKED_AT = 5;
+/** How much what ground goes for weighs in choosing a lot. */
+const PRICE_WEIGHS = 5;
+/** Of the households that cannot pay for the home they are in, how many move on a day. */
+const PRICED_OUT = 0.02;
+/** A house brings enough to be kept up and bettered, or too little to be kept, by what its homes
+ *  bring against a full house at the usual rent; a new one has some days to fill. */
+const BRINGS_ENOUGH = 0.7;
+const BRINGS_TOO_LITTLE = 0.3;
+const DAYS_TO_FILL = 14;
 
+/** Of the households that look for a home, how many can pay so many times the usual rent. */
+const canPay = (rent: number): number => clamp(1.7 - 0.75 * rent, 0.05, 1);
 const buildDays = (areaSqm: number) => Math.min(6, 2 + Math.round(areaSqm / 400));
 const clamp = (value: number, from = 0, to = 1) => Math.max(from, Math.min(to, value));
 
@@ -77,13 +91,18 @@ export type DayInput = {
   /** What the town lets be built on, and which way it wants its roads to go; absent: any. */
   readonly zones?: readonly Zone[];
   readonly towards?: Side | 'crowded';
-  /** How the town gets about, once it does; before that everything is as far as the bird flies. */
+  /**
+   * What things go for, once the town has streets and a day behind it; before that a lot is as good
+   * as it is near to the middle, as the bird flies.
+   */
+  readonly market?: {
+    /** Ground on a street for a use, against the usual spot. */
+    readonly price: (use: Zone, p: MapPoint, street: string) => number;
+    /** A home of a house, by the month, against the usual one. */
+    readonly rent: (house: House) => number;
+  };
+  /** How the town gets about, once it does. */
   readonly ways?: {
-    /** Metres along the streets from ground on a street to the market, a shop, and work. */
-    readonly near: (
-      p: MapPoint,
-      street: string,
-    ) => { readonly market: number; readonly shop: number; readonly work: number };
     /** Metres along the streets from one corner to another. */
     readonly between: (nodeId: string, other: string) => number;
     /** People and vehicles past a corner in its busiest hour of late. */
@@ -132,6 +151,14 @@ class Day {
   private roomIn(house: House): number {
     return house.homes - house.households - (this.input.let?.[house.houseId] ?? 0);
   }
+  /** A home's rent there against the usual one, once anybody knows. */
+  private rentOf(house: House): number {
+    return this.input.market?.rent(house) ?? 1;
+  }
+  /** Of a house's free homes, those somebody who comes can pay for. */
+  private roomToPay(house: House): number {
+    return Math.max(0, this.roomIn(house)) * canPay(this.rentOf(house));
+  }
   /** A whole number that is `value` on average. */
   private whole(value: number): number {
     return Math.floor(value + this.rng.nextFloat());
@@ -142,6 +169,7 @@ class Day {
       households: 0,
       homes: 0,
       room: 0,
+      roomToPay: 0,
       homesToCome: 0,
       jobs: this.state.otherJobs,
       jobsToCome: 0,
@@ -156,6 +184,7 @@ class Day {
       if (house.state === 'site') n.sites += 1;
       n.homes += isNew ? 0 : house.homes;
       n.room += isNew ? 0 : Math.max(0, this.roomIn(house));
+      n.roomToPay += isNew ? 0 : this.roomToPay(house);
       n.jobs += isNew ? 0 : house.jobs;
       n.homesToCome += isNew ? house.homes : 0;
       n.jobsToCome += isNew ? house.jobs : 0;
@@ -190,19 +219,51 @@ class Day {
     );
     this.came = Math.min(
       this.villages,
-      Math.ceil(n.room * TAKEN_A_DAY),
+      Math.ceil(n.roomToPay * TAKEN_A_DAY),
       this.whole(
         this.villages *
           COME *
           jobs *
           (0.4 + 0.6 * shops) *
-          clamp(n.room / Math.max(1, FREE_HOMES * n.homes)),
+          clamp(n.roomToPay / Math.max(1, FREE_HOMES * n.homes)),
       ),
     );
     this.villages += this.left - this.came;
     // Whoever came today does not leave today.
     this.moveOut(this.left);
     this.moveIn(this.came);
+    this.moveWhereItIsCheaper();
+  }
+  /** Who can no longer pay for the home they have takes a cheaper one, or leaves. */
+  private moveWhereItIsCheaper(): void {
+    if (this.input.market === undefined) return;
+    const dear = [...this.houses.values()]
+      .filter((one) => one.households > 0 && canPay(this.rentOf(one)) < 1)
+      .sort((a, b) => this.rentOf(b) - this.rentOf(a) || order(a, b));
+    let going = this.whole(
+      dear.reduce(
+        (sum, one) => sum + one.households * PRICED_OUT * (1 - canPay(this.rentOf(one))),
+        0,
+      ),
+    );
+    for (const { houseId } of dear) {
+      if (going <= 0) break;
+      const from = this.houses.get(houseId)!;
+      const to = [...this.houses.values()]
+        .filter(
+          (one) =>
+            one.state === 'open' &&
+            this.roomIn(one) > 0 &&
+            this.rentOf(one) < 0.85 * this.rentOf(from),
+        )
+        .sort((a, b) => this.rentOf(b) - this.rentOf(a) || order(a, b))[0];
+      this.put(this.moved(from, -1));
+      if (to === undefined) {
+        this.left += 1;
+        this.villages += 1;
+      } else this.put(this.moved(to, 1));
+      going -= 1;
+    }
   }
   /**
    * New houses nobody lived in yet first, the longest waiting before the others; then what stands
@@ -224,7 +285,11 @@ class Day {
       );
     for (const house of open) {
       if (rest <= 0) break;
-      const n = Math.min(rest, this.roomIn(house), Math.ceil(house.homes / 4));
+      const n = Math.min(
+        rest,
+        this.roomIn(house),
+        Math.ceil((house.homes / 4) * canPay(this.rentOf(house))),
+      );
       this.put(this.moved(house, n));
       rest -= n;
     }
@@ -296,15 +361,25 @@ class Day {
     const value = (model: HouseModel, spot: Spot): number => {
       const { ground, frontage, corner: atCorner, lost, behind } = spot;
       const { zone } = frontage;
-      const ways = this.input.ways?.near(ground, frontage.street);
-      const out = ways?.market ?? (square === undefined ? 0 : far(square, ground));
+      const { market } = this.input;
+      const out = square === undefined ? 0 : far(square, ground);
+      const price = (of: Zone) => market!.price(of, ground, frontage.street);
       // The dearer the ground, the more floor is put on every metre of the street.
       const { inside, outside, fadesM } = terms.floorPerM;
-      const floor = outside + (inside - outside) * Math.exp(-((out / fadesM) ** 2));
+      const middle =
+        market === undefined
+          ? Math.exp(-((out / fadesM) ** 2))
+          : clamp((price('shop') - 0.9) / 1.1);
+      const floor = outside + (inside - outside) * middle;
       const suits = Math.abs(Math.log(model.areaSqm / model.widthM / floor));
-      let worth = -out / 100 - lost * 0.12 - (use === 'civic' ? 0 : 0.45 * suits);
+      let worth =
+        (market === undefined
+          ? -out / 100
+          : PRICE_WEIGHS * Math.log(price(use === 'civic' ? 'shop' : use))) -
+        lost * 0.12 -
+        (use === 'civic' ? 0 : 0.45 * suits);
       // Behind other houses one builds where ground is dear, along a country road last of all.
-      if (behind) worth -= 0.3 + out / 150;
+      if (behind) worth -= 0.3 + (market === undefined ? out / 150 : 1.5 * (1 - middle));
       if (frontage.country) worth -= 0.8;
       if (model.corner === true) worth += atCorner ? 0.7 : -0.9;
       if (use === 'work') worth += zone === 'work' ? 1.5 : -1.2;
@@ -314,14 +389,10 @@ class Day {
       if (use === 'home') {
         const near = (all: readonly House[], within: number) =>
           all.reduce((best, one) => Math.min(best, far(one.ground, ground)), within) / within;
-        const share = (metres: number, within: number) => Math.min(metres, within) / within;
-        worth -=
-          ways === undefined
-            ? 0.3 * near(shops, 120) + 0.15 * near(work, 300)
-            : 0.3 * share(ways.shop, 160) + 0.15 * share(ways.work, 400);
+        if (market === undefined) worth -= 0.3 * near(shops, 120) + 0.15 * near(work, 300);
         if (work.some((one) => far(one.ground, ground) < 30)) worth -= 0.4;
       }
-      if (use !== 'work')
+      if (use !== 'work' && market === undefined)
         for (const { x, y, widthM, heightM } of dust) {
           const off = far({ x: x + widthM / 2, y: y + heightM / 2 }, ground) - widthM / 2;
           worth -= 1.5 * clamp(1 - off / DUST_M);
@@ -435,11 +506,16 @@ class Day {
     const idleWork = n.jobs > n.workers * 1.15;
     // The homes a town keeps free are not homes nobody wants.
     const tooManyHomes = n.room > 2 * FREE_HOMES * n.homes;
-    /** The worst kept, and of those the last to come. */
+    /** The one in the worst spot for it; before anybody knows, the worst kept, the last to come. */
+    const { market } = this.input;
+    const spot = (one: House, use: Zone) => market?.price(use, one.ground, one.street) ?? 1;
     const weakest = (use: Zone): string | undefined =>
       [...this.houses.values()]
         .filter((one) => one.use === use && one.state === 'open')
-        .sort((a, b) => a.care - b.care || b.since - a.since || order(b, a))[0]?.houseId;
+        .sort(
+          (a, b) =>
+            spot(a, use) - spot(b, use) || a.care - b.care || b.since - a.since || order(b, a),
+        )[0]?.houseId;
     const failing = new Set([
       tooMany ? weakest('shop') : undefined,
       idleWork ? weakest('work') : undefined,
@@ -457,8 +533,18 @@ class Day {
       const let_ = this.input.let?.[house.houseId] ?? 0;
       const lived = house.households + let_;
       const share = house.homes === 0 ? 1 : lived / house.homes;
+      const brings = share * (house.homes === 0 ? 1 : this.rentOf(house));
+      const poor =
+        house.use === 'home' &&
+        day - Math.max(house.openedOn ?? 0, house.since) > DAYS_TO_FILL &&
+        brings < BRINGS_TOO_LITTLE;
       const unwanted = house.use === 'home' && tooManyHomes && share < 0.5;
-      const step = failing.has(house.houseId) || unwanted ? -1 : share >= 0.85 ? 1 : 0;
+      const step =
+        failing.has(house.houseId) || unwanted || poor
+          ? -1
+          : share >= 0.85 && brings >= BRINGS_ENOUGH
+            ? 1
+            : 0;
       // Where a resident rents a home the house is not given up.
       const care = Math.max(
         let_ > 0 ? 1 - CLOSED_AFTER : -CLOSED_AFTER,

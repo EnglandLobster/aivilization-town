@@ -1,3 +1,4 @@
+import { shopRentLine } from '../housing/townLeases';
 import { paymentsAfterTheNext } from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
 import {
@@ -18,6 +19,7 @@ import {
   sitesOfFirm,
   utilityNetworkLedgerOf,
   type WorldCommandPolicies,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
@@ -98,7 +100,6 @@ import {
 } from '../gen2/townVoice';
 import { townNumbers, yuanText as numberYuan } from '../gen2/townNumbers';
 import { formatTownStatsBriefLine } from '../gen2/townStats';
-import { PUBLIC_CREDITOR } from '../housing/publicRent';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -127,6 +128,7 @@ type Relation =
   | 'employer'
   | 'employee'
   | 'firm-stock'
+  | 'firm-rent'
   | 'same-good-seller'
   | 'election-rival'
   | 'governance-vote'
@@ -244,6 +246,10 @@ export function residentStakes(
             : `合伙「${enterprise.name}」，日常由${enterprise.ownerAgentId === actorId ? '你' : ` ${name(enterprise.ownerAgentId)} `}管`
         }；你占 ${percentOf(shareOf(enterprise, actorId))}%，账上现金 ${amount(enterprise.balance)} 元`,
       });
+    }
+    if (enterprise.ownerAgentId === actorId) {
+      const rent = shopRentLine(state, enterprise.enterpriseId);
+      if (rent !== undefined) lines.push({ relation: 'firm-rent', text: rent });
     }
     if (enterprise.ownerAgentId === actorId && !nobodyActsAlone(enterprise)) {
       // Surface objective raw-material stockouts / low stock and empty counters BEFORE the
@@ -514,7 +520,7 @@ export function residentStakes(
   const partyLabel = (id: string) => {
     const entId = parseEnterprisePartyId(id);
     if (entId !== undefined) return state.world.enterprises[entId]?.name ?? entId;
-    if (id === PUBLIC_CREDITOR) return '镇公共账户';
+    if (id === TOWN_PARTY) return '镇公共账户';
     return name(id);
   };
   const later = agreements === undefined ? undefined : paymentsAfterTheNext(agreements);
@@ -531,7 +537,7 @@ export function residentStakes(
     if (o.debtorId !== actorId && !householdUtilityArrears && o.creditorId !== actorId) continue;
     const owe = o.debtorId === actorId || householdUtilityArrears;
     const other = owe ? o.creditorId : o.debtorId;
-    if (other !== PUBLIC_CREDITOR && parseEnterprisePartyId(other) === undefined) party(other);
+    if (other !== TOWN_PARTY && parseEnterprisePartyId(other) === undefined) party(other);
     // A promised deed is not a debt: what waits is its doing, its confirmation, its pay.
     if (o.content.kind === 'deed') {
       const pay = o.priceCents === undefined ? '' : `，做到了付 ${amount(o.priceCents)} 元`;

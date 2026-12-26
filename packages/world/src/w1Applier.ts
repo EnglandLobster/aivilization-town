@@ -109,24 +109,6 @@ export function applyW1ProjectionEvent(
       return applyPortTradeSettled(projection, event);
     case 'DefinitionTransferPosted':
       return applyDefinitionTransferPosted(projection, event);
-    case 'LeaseSigned': {
-      // The owning aggregate keeps the lease; the money it moved in the same commit is a
-      // domestic balanced transaction the projection applies, so a later event sees the balances.
-      const transaction = event.payload.transaction;
-      return transaction === undefined
-        ? projection
-        : applyDomesticTransaction(projection, transaction, event.type);
-    }
-    case 'LeaseRentDue': {
-      // opening-tenure-v1: a collected rent moves from the lessee to the lessor (the treasury for
-      // the town's land) in the same fact. A rent fact without a transaction stays a fact only.
-      const transaction = event.payload.transaction;
-      return transaction === undefined
-        ? projection
-        : applyDomesticTransaction(projection, transaction, event.type);
-    }
-    case 'LeaseTransferred':
-    case 'LeaseBreached':
     case 'OutsideSupportReviewed':
       // Fact-only for the world projection; the owning aggregate applies it in its own context.
       return projection;

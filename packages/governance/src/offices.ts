@@ -239,7 +239,6 @@ export const OFFICE_ACTION_KINDS = [
   'set-relief',
   'set-logistics',
   'set-sector-tax',
-  'set-land-tenure',
   'set-town-rule',
   'set-state-owned',
   /** The judge's: whoever holds it rules the town's cases (agreements-v1). It is no public action. */

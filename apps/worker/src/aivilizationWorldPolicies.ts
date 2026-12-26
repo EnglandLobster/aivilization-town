@@ -277,24 +277,6 @@ function policiesSnapshot(
             arrearsDowngradeThresholdHours:
               survival.residentialUpkeep.arrearsDowngradeThresholdHours,
           }),
-      ...(survival.residentialUpkeep.landValueCoefficientPerHour === undefined
-        ? {}
-        : {
-            landValueCoefficientPerHour: survival.residentialUpkeep.landValueCoefficientPerHour,
-          }),
-    },
-    landValue: {
-      policyVersion: survival.landValue.policyVersion,
-      updateCadenceMs: survival.landValue.updateCadenceMs,
-      baseline: survival.landValue.baseline,
-      populationWeight: survival.landValue.populationWeight,
-      liquidityWeight: survival.landValue.liquidityWeight,
-      smoothingFactor: survival.landValue.smoothingFactor,
-      minIndex: survival.landValue.minIndex,
-      maxIndex: survival.landValue.maxIndex,
-      ...(survival.landValue.liquiditySource === undefined
-        ? {}
-        : { liquiditySource: survival.landValue.liquiditySource }),
     },
   };
 }

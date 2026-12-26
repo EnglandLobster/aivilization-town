@@ -20,16 +20,14 @@ function harvestWorkMsPerUnitOf(commodity: string): number {
   return commodity === '蔬菜' ? 30_000 : 15_000;
 }
 
-/** Build `gen2.standingCrops` from an opening's `standingCrops`, leases and enterprises. */
+/** Build `gen2.standingCrops` from an opening's `standingCrops` and enterprises. */
 export function openingStandingCrops(opening: CountyOpening): StandingCropsTerms | undefined {
   if (opening.standingCrops.length === 0) return undefined;
-  const leaseByParcel = new Map(opening.leases.map((lease) => [lease.parcelId, lease]));
-  const enterpriseById = new Map(opening.enterprises.map((firm) => [firm.id, firm]));
+  const firmOfParcel = new Map(opening.enterprises.map((firm) => [`parcel-e-${firm.id}`, firm]));
   const crops: StandingCropOpening[] = [];
   for (let index = 0; index < opening.standingCrops.length; index += 1) {
     const raw = opening.standingCrops[index]!;
-    const lease = leaseByParcel.get(raw.parcelId);
-    const firm = lease === undefined ? undefined : enterpriseById.get(lease.lesseeId);
+    const firm = firmOfParcel.get(raw.parcelId);
     if (firm === undefined) continue;
     const plantedAt = raw.plantedOnDay * DAY_MS;
     const readyAt = raw.expectedHarvestDay * DAY_MS;

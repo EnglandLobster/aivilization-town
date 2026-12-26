@@ -39,6 +39,7 @@ import {
   type BundleTerms,
   type WorldEvent,
   type WorldProjection,
+  TOWN_PARTY,
 } from '@aivilization/world';
 import { parcelRightHolder } from '@aivilization/premises';
 import { digest } from '../journal';
@@ -119,7 +120,7 @@ function buildingMetricsForParcel(
 
 /**
  * Resolve real premises held (owned or leased) by an actor or their enterprise.
- * Supports `w1.leases`, `propertyRegistry` ownership/use-right, and founded enterprise parcels.
+ * Supports the shop it is in, `propertyRegistry` ownership/use-right, and founded enterprise parcels.
  */
 export function resolveEnterprisePremisesHolding(input: {
   readonly state: OpenSocietyState;
@@ -146,21 +147,12 @@ export function resolveEnterprisePremisesHolding(input: {
     manifest.townDefinition?.w3?.landGrant?.parcels ??
     manifest.townDefinition?.w1?.land.parcels ??
     [];
-  const ledger = state.w1?.leases;
   const registry = propertyRegistryOf(world);
   const candidateParcelIds: string[] = [];
   if (explicitPremisesId !== undefined) {
     candidateParcelIds.push(explicitPremisesId);
   } else {
     candidateParcelIds.push(`parcel-e-${enterpriseId}`);
-    if (ledger !== undefined) {
-      for (const [parcelId, leaseId] of Object.entries(ledger.currentLeaseByParcel)) {
-        const lessee = ledger.leases[leaseId]?.lesseeId;
-        if (lessee === enterpriseId || lessee === actorId) {
-          candidateParcelIds.push(parcelId);
-        }
-      }
-    }
     for (const rec of Object.values(registry.records)) {
       if (rec.holderId === enterpriseId || rec.holderId === actorId) {
         candidateParcelIds.push(rec.parcelId);
@@ -168,30 +160,28 @@ export function resolveEnterprisePremisesHolding(input: {
     }
   }
 
-  for (const candidateParcelId of [...new Set(candidateParcelIds)]) {
-    // 1. W1 lease ledger check.
-    const leasedParcel = ledger?.parcels[candidateParcelId];
-    if (ledger !== undefined && leasedParcel !== undefined) {
-      const leaseId = ledger.currentLeaseByParcel[candidateParcelId];
-      const lessee = leaseId === undefined ? undefined : ledger.leases[leaseId]?.lesseeId;
-      if (lessee === actorId || lessee === enterpriseId) {
-        const metrics = buildingMetricsForParcel(world, candidateParcelId);
-        return {
-          ok: true,
-          holding: {
-            premisesId: candidateParcelId,
-            ownerId: leasedParcel.owner,
-            tenantId: actorId,
-            floorArea: metrics.floorArea ?? leasedParcel.areaSqm,
-            condition: metrics.condition,
-            comfort: metrics.comfort,
-          },
-          payee,
-        };
-      }
-    }
+  // A shop of the town's the firm is in.
+  const shop = manifest.townDefinition?.w1?.land.shopfronts?.find(
+    ({ placeId }) => placeId === ent.placeId,
+  );
+  if (shop !== undefined && [undefined, shop.parcelId].includes(explicitPremisesId)) {
+    const metrics = buildingMetricsForParcel(world, shop.parcelId);
+    return {
+      ok: true,
+      holding: {
+        premisesId: shop.parcelId,
+        ownerId: TOWN_PARTY,
+        tenantId: actorId,
+        floorArea: metrics.floorArea ?? shop.areaSqm,
+        condition: metrics.condition,
+        comfort: metrics.comfort,
+      },
+      payee,
+    };
+  }
 
-    // 2. W3 property registry building-title / use-right check.
+  for (const candidateParcelId of [...new Set(candidateParcelIds)]) {
+    // 1. W3 property registry building-title / use-right check.
     const propOwner = parcelRightHolder(registry, candidateParcelId, 'building-title');
     const propUser = parcelRightHolder(registry, candidateParcelId, 'use-right');
     const holdsProperty =
@@ -220,7 +210,7 @@ export function resolveEnterprisePremisesHolding(input: {
       };
     }
 
-    // 3. Enterprise founded on a real definition parcel (e.g., county-g2 opening shops/venues).
+    // 2. Enterprise founded on a real definition parcel (e.g., county-g2 opening shops/venues).
     if (defParcel !== undefined && ent.placeId !== undefined) {
       const metrics = buildingMetricsForParcel(world, defParcel.parcelId);
       return {

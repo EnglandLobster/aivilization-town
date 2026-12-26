@@ -15,7 +15,6 @@ import type { OutsidePort } from '@aivilization/economy';
 import type {
   EducationInvestmentPolicy,
   EducationSystemPolicy,
-  LandValuePolicy,
   MedicalTreatmentCostPolicy,
   ClinicTerms,
   RecruitmentCyclePolicy,
@@ -233,14 +232,6 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly socialMatters?: SocialMattersPolicy;
   readonly residentialUpkeep?: ResidentialUpkeepPolicy;
   /**
-   * Optional regional land value policy. When present, AdvanceSimulationTime
-   * re-evaluates the smoothed per-region land value index at each policy
-   * cadence (recorded as RegionalLandValueUpdated) and residential upkeep
-   * pricing may reference the index. Omitted keeps flat v1 upkeep pricing
-   * byte-for-byte.
-   */
-  readonly landValue?: LandValuePolicy;
-  /**
    * Optional town-bank credit policy. When present, AgentDeposit,
    * AgentWithdraw and AgentRequestLoan settle against the bank aggregate and
    * AdvanceSimulationTime settles the daily credit accrual cadence (loan
@@ -414,7 +405,6 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.residentialAssignment === undefined
           ? {}
           : { residentialAssignment: input.policies.residentialAssignment }),
-        ...(input.policies.landValue === undefined ? {} : { landValue: input.policies.landValue }),
         ...(input.serviceQualityFundingBySettledAt === undefined
           ? {}
           : {

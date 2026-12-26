@@ -41,7 +41,6 @@ export * from './w1Terms';
 export * from './useSpace';
 export * from './ports';
 export * from './projectionDraft';
-export * from './handlers/landTenure';
 export * from './handlers/sectorTax';
 export {
   clinicOnCallRoster,
@@ -194,6 +193,8 @@ export {
   unplacedStartupFallbackPlace,
   workRoomAt,
 } from './townFacilities';
+export * from './landPrices';
+export * from './handlers/landPrices';
 export * from './shopfronts';
 export { resolveSleepRecoveryMultiplier } from './handlers/physiology';
 export * from './firmProduction';

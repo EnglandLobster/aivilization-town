@@ -48,7 +48,6 @@ export const OFFICE_NOTICE_SETTING_KINDS = [
   'set-subsidy',
   'set-tax',
   'set-sector-tax',
-  'set-land-tenure',
   'set-town-rule',
   'set-state-owned',
 ] as const;

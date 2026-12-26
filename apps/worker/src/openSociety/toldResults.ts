@@ -14,6 +14,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
+import { recurringText } from './agreements/regularCharges';
 import { termOf } from './agreements/termsOver';
 import { remediesText } from './lifeSpine';
 import { landlordAccountOf } from './housing/residencePermit';
@@ -636,7 +637,7 @@ const rulingsOf = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
-  return paidWithoutTheirHand(commit).flatMap((together, index): readonly Told[] => {
+  return paidWithoutTheirHand(state, commit).flatMap((together, index): readonly Told[] => {
     const { ref, payments } = together;
     const debt = ref === undefined ? undefined : state.agreements?.obligations[ref];
     const goods = debt?.content.kind === 'goods' ? debt.content : undefined;
@@ -1041,5 +1042,5 @@ function paidText(
   const done = result.payments.some(({ from }) => personOf(state, from) === actorId)
     ? '这些钱镇上已经替你付出去了，不用再付'
     : '这些钱已经到你手里了';
-  return `${when} ${why}：${goods}${paid.join('；')}${left}。${done}`;
+  return `${when} ${why}：${goods}${paid.join('；')}${left}${recurringText(result.recurring, dayMs)}。${done}`;
 }

@@ -22,20 +22,17 @@ import {
 } from '@aivilization/materials';
 import {
   assertLandParcel,
-  assertLeaseTerms,
   assertPremisesCapacityTermsV2,
   type LandParcel,
-  type LeaseTerms,
   type ShopfrontTerms,
   type PremisesCapacityTermsV2,
 } from '@aivilization/premises';
 import type { TownDefinition } from './townDefinition';
 
-/** A lease and the parcel it holds, as founding data. */
+/** The town's land, as founding data. */
 export type LandTenureTerms = {
   readonly version: 'land-tenure-v1';
   readonly parcels: readonly LandParcel[];
-  readonly leases: readonly LeaseTerms[];
   /** The town's shops to let. A workplace that is neither here nor a resident's is public. */
   readonly shopfronts?: readonly ShopfrontTerms[];
 };
@@ -159,21 +156,15 @@ export function assertW1Terms(terms: W1Terms): void {
   part('land', () => {
     if (!isRecord(terms.land) || terms.land.version !== 'land-tenure-v1')
       throw new Error('version');
-    if (!isArrayOf<LandParcel>(terms.land.parcels) || !isArrayOf<LeaseTerms>(terms.land.leases))
-      throw new Error('arrays');
+    if (!isArrayOf<LandParcel>(terms.land.parcels)) throw new Error('arrays');
     const parcelIds = new Set(terms.land.parcels.map((parcel) => parcel.parcelId));
     for (const parcel of terms.land.parcels) assertLandParcel(parcel);
-    for (const lease of terms.land.leases) {
-      assertLeaseTerms(lease);
-      if (!parcelIds.has(lease.parcelId)) throw new Error(`unknown-parcel:${lease.parcelId}`);
-    }
     const places = new Set<string>();
-    for (const { placeId, parcelId, rentPerPeriod } of terms.land.shopfronts ?? []) {
+    for (const { placeId, parcelId, areaSqm } of terms.land.shopfronts ?? []) {
       if (!parcelIds.has(parcelId)) throw new Error(`shopfront-unknown-parcel:${parcelId}`);
       if (places.has(placeId)) throw new Error(`shopfront-twice:${placeId}`);
       places.add(placeId);
-      if (!Number.isSafeInteger(rentPerPeriod) || rentPerPeriod <= 0)
-        throw new Error(`shopfront-rent:${placeId}`);
+      if (!(areaSqm > 0)) throw new Error(`shopfront-area:${placeId}`);
     }
   });
 

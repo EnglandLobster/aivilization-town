@@ -19,6 +19,7 @@ import {
   type W3PropertyHandlerResult,
   type WorldEvent,
   type WorldProjection,
+  pricedParcel,
 } from '@aivilization/world';
 import type { OpenSocietyManifest } from '../types';
 import { fittingTypes } from './houseTypes';
@@ -70,7 +71,7 @@ export function withStandingBuildings(
       },
       moneySupply: world.moneySupply + FOR_THE_LAND_CENTS,
     };
-    const parcel = land.parcels!.find((one) => one.parcelId === parcelId)!;
+    const parcel = pricedParcel(world, land.parcels!.find((one) => one.parcelId === parcelId)!);
     accept(
       `land:${parcelId}`,
       handleLandGrant({

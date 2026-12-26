@@ -19,7 +19,6 @@ export type PublicHousingStandard = {
 };
 export type PublicHousingTerms = {
   readonly standards: readonly PublicHousingStandard[];
-  readonly landValueCoefficientPerHour: number;
 };
 export type PublicHousingSource =
   | { readonly kind: 'inherited-scenario'; readonly version: string }
@@ -64,8 +63,7 @@ const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
  */
 export function assertPublicHousingTerms(t: PublicHousingTerms) {
   if (
-    !exact(t, ['standards', 'landValueCoefficientPerHour']) ||
-    !price(t.landValueCoefficientPerHour) ||
+    !exact(t, ['standards']) ||
     !isArray(t.standards) ||
     !t.standards.length ||
     t.standards.length > PUBLIC_HOUSING_POLICY.maxStandards ||
@@ -113,7 +111,6 @@ export function inheritedPublicHousingTerms(
   goods: GoodsCatalog,
 ): PublicHousingTerms {
   const terms: PublicHousingTerms = {
-    landValueCoefficientPerHour: upkeep.landValueCoefficientPerHour ?? 0,
     standards: tiers.map((tier) => {
       const fee = upkeep.costs.find((c) => c.residentialTier === tier),
         u = upgrade.costs.find((c) => c.targetResidentialTier === tier);
@@ -258,7 +255,6 @@ export function publicHousingPolicies(p: PublicHousingRevision): {
         residentialTier: s.tier,
         currencyCostPerHour: s.upkeepPerHour,
       })),
-      landValueCoefficientPerHour: p.terms.landValueCoefficientPerHour,
     },
     upgrade: {
       maxResidentialTier: Math.max(...p.terms.standards.map((s) => s.tier)),

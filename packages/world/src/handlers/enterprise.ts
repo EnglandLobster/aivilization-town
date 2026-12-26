@@ -333,7 +333,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
   );
   // A firm opens where its founder stands, in a place that is theirs to use or to let. Several
   // who open one together have seen it when they sign, wherever they are then.
-  let lease: Extract<PlacePlan, { readonly accepted: true }>['lease'];
   if (payload.placeId !== undefined) {
     const w = input.projection;
     const plan = planPlace({
@@ -349,7 +348,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
       at: w.clock.now,
     });
     if (!plan.accepted) return rejectCommand(input, 'AgentFoundEnterprise', plan.reason);
-    lease = plan.lease;
     if (
       partners === undefined &&
       (owner.locationId !== payload.placeId || w.transitByAgent?.[owner.agentId])
@@ -428,9 +426,6 @@ export function handleAgentFoundEnterpriseCommand(input: {
       tags: ['enterprise', 'founded', payload.enterpriseId, payload.occupationName],
       sourceEventOffsets: [0],
     }),
-    ...(lease ?? []).map((fact, index) =>
-      makeEvent(input, offset + 1 + index, fact.type, fact.payload),
-    ),
   ];
 }
 
@@ -1150,7 +1145,8 @@ export function planEnterpriseMove(input: {
   | {
       readonly accepted: true;
       readonly facts: readonly { readonly type: string; readonly payload: unknown }[];
-      readonly rentCents?: number;
+      /** The town's shop it takes a lease of. */
+      readonly shop?: Extract<PlacePlan, { readonly accepted: true }>['shop'];
     } {
   const { projection: w, placeId } = input;
   const enterprise = w.enterprises[input.enterpriseId];
@@ -1185,8 +1181,8 @@ export function planEnterpriseMove(input: {
   };
   return {
     accepted: true,
-    facts: [{ type: 'EnterprisePlaced', payload: placed }, ...(plan.lease ?? [])],
-    ...(plan.lease === undefined ? {} : { rentCents: plan.lease[0].payload.rentPerPeriod! }),
+    facts: [{ type: 'EnterprisePlaced', payload: placed }],
+    ...(plan.shop === undefined ? {} : { shop: plan.shop }),
   };
 }
 

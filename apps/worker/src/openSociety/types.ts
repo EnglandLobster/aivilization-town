@@ -51,7 +51,6 @@ import type {
 import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
-import type { LandTenureLedger } from '@aivilization/premises';
 import type { PortBook } from '@aivilization/economy';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
@@ -196,12 +195,9 @@ export type ResidentMemories = {
  * projection never carries a second copy. Absent on every town without W1 features.
  */
 export type OpenSocietyW1State = {
-  readonly skills?: unknown;
-  readonly leases: LandTenureLedger;
   /** The port depth used on the simulated day the last trade fell in; a later day starts empty. */
   readonly port: PortBook;
   readonly lastSpoilageCheckpointAt: number;
-  readonly lastRentCheckpointAt: number;
   readonly lastTransferAt: number;
 };
 

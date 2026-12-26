@@ -26,6 +26,7 @@ import {
   w3PropertyStateOf,
   type WorldProjection,
   freightFor,
+  shopRentCents,
 } from '@aivilization/world';
 import { Affairs, isDueNow, type Asked } from './affairs';
 import { holderOf, isAt } from './dealers';
@@ -507,9 +508,9 @@ export class Livelihood {
         .filter((one) => one.status !== 'closed')
         .map((one) => one.productionRecipeId),
     );
-    const [shop] = [...vacantShopfronts(world, townDefinition.w1?.land.shopfronts ?? [])].sort(
-      (a, b) => a.rentPerPeriod - b.rentPerPeriod || (a.placeId < b.placeId ? -1 : 1),
-    );
+    const [shop] = vacantShopfronts(world, townDefinition.w1?.land.shopfronts ?? [])
+      .map((one) => ({ ...one, rentCents: shopRentCents(world, one) }))
+      .sort((a, b) => a.rentCents - b.rentCents || (a.placeId < b.placeId ? -1 : 1));
     // Not everybody opens the same shop: each takes the next best trade nobody is in.
     const trades = [...this.recipes.values()]
       .filter((one) => !taken.has(one.id) && one.industryTag !== undefined)

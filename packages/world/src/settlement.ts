@@ -85,7 +85,7 @@ export type SettlementTradeTerms = {
 export type TownSettlementTerms = {
   readonly town: SettlementTerms;
   readonly trade: SettlementTradeTerms;
-  /** A home let to a resident: how many sleep there, and its rent where nobody else pays one. */
+  /** A home let to a resident: how many sleep there, and the rent of a plain one in the usual spot. */
   readonly home: { readonly beds: number; readonly monthlyCents: number };
 };
 

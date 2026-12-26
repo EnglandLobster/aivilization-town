@@ -69,7 +69,21 @@ export type AiNativeHooks = {
   readonly onOrdinaryHome: (input: {
     readonly actorId: string;
     readonly requestId: string;
-  }) => { readonly placeId: string; readonly state: OpenSocietyState } | undefined;
+    /** The house it is to be in; absent: the nearest. */
+    readonly houseId?: string;
+    /** Why what is offered for it will not do, before anything is written. */
+    readonly refuse: (home: { readonly monthlyCents: number }) => RefusalReason | undefined;
+  }) =>
+    | { readonly placeId: string; readonly state: OpenSocietyState }
+    | { readonly refused: RefusalReason }
+    | undefined;
+  /** A firm is out of the shop it rents of the town, and its lease is over. */
+  readonly onGiveBackTownShop: (input: {
+    readonly actorId: string;
+    readonly enterpriseId: string;
+    readonly placeId: string;
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Whoever built the ordinary houses signs what a resident offered them. */
   readonly onBuildersSign: (input: {
     readonly agreementId: string;

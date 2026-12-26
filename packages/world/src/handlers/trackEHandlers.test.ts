@@ -1,18 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { calculateCirculatingMoneyDelta, type SectorTaxSchedule } from '@aivilization/economy';
-import { createLandTenureLedger, type LandParcel } from '@aivilization/premises';
 import type { PublicAction, PublicProposal } from '@aivilization/governance';
-import { decideLandTenureAction } from './landTenure';
 import { chargeSectorTax, decideSectorTaxAction, sectorTaxScheduleOf } from './sectorTax';
-
-const parcel: LandParcel = {
-  version: 'land-tenure-v1',
-  parcelId: 'parcel-1',
-  owner: 'public',
-  areaSqm: 200,
-  use: 'workshop',
-};
-const due = { version: 'due-schedule-v1', cadence: 'daily', firstDueAt: 100, graceMs: 0 } as const;
 
 function proposal(
   action: PublicAction,
@@ -58,35 +47,9 @@ const sectorTaxAction: PublicAction = {
     items: [{ industryTag: 'milling', rate: 0.03, threshold: 0 }],
   },
 };
-const landAction: PublicAction = {
-  kind: 'set-land-tenure',
-  expectedRevision: 1,
-  terms: {
-    version: 'public-land-tenure-v1',
-    termMs: 60_000,
-    basePremium: 50,
-    use: 'workshop',
-  },
-};
 
 const world = (proposals: Readonly<Record<string, PublicProposal>>) => ({
   publicGovernance: { authority: { proposals } },
-});
-
-describe('land-tenure handler', () => {
-  test('the land-grant public action checks the exact revision and bounds', () => {
-    const accepted = decideLandTenureAction(
-      world({ p1: proposal(landAction) }),
-      proposal(landAction),
-    );
-    expect(accepted).toEqual({ accepted: true, action: landAction.terms });
-    expect(
-      decideLandTenureAction(
-        world({ p1: proposal(landAction) }),
-        proposal({ ...landAction, expectedRevision: 2 }),
-      ),
-    ).toEqual({ accepted: false, reason: 'public-parameter-revision-conflict' });
-  });
 });
 
 describe('sector-tax handler', () => {

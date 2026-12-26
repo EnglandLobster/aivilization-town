@@ -12,8 +12,8 @@
  * - `homestead-allocation`: a local household's collective allocation of a home plot at the
  *   published small fee (not a market price), still needing the competent office's consent.
  *
- * The method and the prices are published parcel data, never a land-price score the code invents.
- * Pure decisions; no clock, randomness or I/O.
+ * The method is published parcel data; the prices are shares of what the ground goes for when it is
+ * asked for (`landPrice.ts`). Pure decisions; no clock, randomness or I/O.
  */
 import { roundCents } from '@aivilization/economy';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
@@ -27,14 +27,22 @@ import {
   type LandUseClass,
 } from '../permits/contracts';
 
-/** One grantable public parcel, as the definition publishes it. */
+/** One public parcel to be granted, as the definition publishes it: its prices by the going one. */
+export type ParcelOnOffer = Omit<GrantableParcel, 'floorPrice' | 'startingPrice'> & {
+  /** What is asked, in ten-thousandths of what the ground goes for: the floor of an auction. */
+  readonly askBps: number;
+  /** Where an auction starts. */
+  readonly startBps?: number;
+};
+
+/** One grantable public parcel, with what is asked for it now. */
 export type GrantableParcel = {
   readonly parcelId: string;
   readonly areaSqm: number;
   readonly districtId: string;
   readonly use: LandUseClass;
   readonly method: LandGrantMethod;
-  /** The published floor; the auction ladder stops here. */
+  /** The least it goes for; the auction ladder stops here. */
   readonly floorPrice: number;
   /** The auction's starting ask (judicial auction only; defaults to the floor). */
   readonly startingPrice?: number;
@@ -61,7 +69,7 @@ const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 
 /** Throws `invalid-grantable-parcel:<detail>`. */
-export function assertGrantableParcel(parcel: GrantableParcel): void {
+export function assertGrantableParcel(parcel: ParcelOnOffer): void {
   if (parcel === null || typeof parcel !== 'object' || Array.isArray(parcel))
     throw new Error('invalid-grantable-parcel:shape');
   if (!isName(parcel.parcelId) || !isName(parcel.districtId))
@@ -72,12 +80,8 @@ export function assertGrantableParcel(parcel: GrantableParcel): void {
     throw new Error('invalid-grantable-parcel:use');
   if (!(LAND_GRANT_METHODS as readonly string[]).includes(parcel.method))
     throw new Error('invalid-grantable-parcel:method');
-  if (!Number.isFinite(parcel.floorPrice) || parcel.floorPrice <= 0)
-    throw new Error('invalid-grantable-parcel:floor');
-  if (
-    parcel.startingPrice !== undefined &&
-    (!Number.isFinite(parcel.startingPrice) || parcel.startingPrice < parcel.floorPrice)
-  )
+  if (!(parcel.askBps > 0)) throw new Error('invalid-grantable-parcel:floor');
+  if (parcel.startBps !== undefined && !(parcel.startBps >= parcel.askBps))
     throw new Error('invalid-grantable-parcel:start');
   if (
     parcel.listedAt !== undefined &&
@@ -122,7 +126,10 @@ export function decideLandGrant(input: {
   readonly granteeId: string;
   readonly offer: number;
   readonly auction: LandAuctionSettings;
-  /** Negotiated lease / homestead allocation: the grantee and a competent office consented. */
+  /**
+   * Negotiated lease / homestead allocation: the grantee and a competent office consented to this
+   * offer, which holds whatever the ground goes for by then.
+   */
   readonly negotiatedConsent?: boolean;
   readonly at: number;
 }): LandGrantDecision {
@@ -150,17 +157,14 @@ export function decideLandGrant(input: {
       price = roundCents(input.offer);
       break;
     case 'negotiated-lease':
-      if (input.negotiatedConsent !== true) return refuse('land-grant:negotiation-not-agreed');
-      if (input.offer + 1e-9 < parcel.floorPrice)
-        return refuse(refusal('land-grant:below-ask', { askCents: parcel.floorPrice }));
-      price = roundCents(input.offer);
-      break;
     case 'homestead-allocation':
-      if (input.negotiatedConsent !== true) return refuse('land-grant:allocation-not-agreed');
-      if (input.offer + 1e-9 < parcel.floorPrice)
-        return refuse(refusal('land-grant:below-ask', { askCents: parcel.floorPrice }));
-      // Collective allocation charges the published small fee, never a negotiated premium.
-      price = roundCents(parcel.floorPrice);
+      if (input.negotiatedConsent !== true)
+        return refuse(
+          parcel.method === 'negotiated-lease'
+            ? 'land-grant:negotiation-not-agreed'
+            : 'land-grant:allocation-not-agreed',
+        );
+      price = roundCents(input.offer);
       break;
   }
   const grant: LandGrant = {

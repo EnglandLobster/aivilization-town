@@ -4,7 +4,7 @@
 import { endTimeText } from '../../units/humanUnits';
 import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { canHandOver, onlineOrderPhase, readOnlineTrade } from '@aivilization/world';
+import { canHandOver, freightFor, readOnlineTrade } from '@aivilization/world';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildDeliveryGigs } from '../../logistics/view';
 import {
@@ -161,9 +161,12 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       ...(o.asEnterpriseId === undefined ? {} : { forFirmId: o.asEnterpriseId }),
       commodity: o.commodity,
       quantity: o.quantity,
-      phase: onlineOrderPhase(o, w.clock.now),
+      phase: o.status,
       totalPaidYuan: centsToYuan(o.totalPaid),
-      arrivesAt: endTimeText(o.arrivesAt, dayMs),
+      arrivesAt: endTimeText(
+        o.readyAt ?? freightFor(w, { kind: 'online-order', id: o.id })[0]?.expectedAt ?? o.gateAt,
+        dayMs,
+      ),
       pickupLocationId: o.pickupLocationId,
       pickupPlaceName: placeNameOf(state, o.pickupLocationId),
     }));

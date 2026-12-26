@@ -30,6 +30,10 @@ export function utilityNetworkLedgerOf(
   return projection.premises?.utilityNetwork;
 }
 
+/** Whether a good comes through the town's pipes and wires, not on a lorry. */
+export const isPiped = (w: WorldProjection, commodity: string): boolean =>
+  utilityNetworkLedgerOf(w)?.law.terms.carriers.some((one) => one.commodity === commodity) === true;
+
 export type UtilityPeriodOutcome = {
   readonly plan: NetworkPeriodPlan;
   readonly bills: readonly NetworkBillDraft[];

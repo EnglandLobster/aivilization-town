@@ -284,6 +284,8 @@ export function applyResidentLaborProjection(
   let recipeBySession = p.recipe
     ? { ...state.recipeBySession, [s.id]: structuredClone(p.recipe) }
     : state.recipeBySession;
+  let lineBySession =
+    p.line === undefined ? state.lineBySession : { ...state.lineBySession, [s.id]: p.line };
   if (retired !== process) {
     const kept = ([id]: [string, unknown]) => Object.hasOwn(retired.sessions, id);
     termsBySession = Object.fromEntries(Object.entries(termsBySession).filter(kept));
@@ -292,6 +294,8 @@ export function applyResidentLaborProjection(
     );
     if (recipeBySession !== undefined)
       recipeBySession = Object.fromEntries(Object.entries(recipeBySession).filter(kept));
+    if (lineBySession !== undefined)
+      lineBySession = Object.fromEntries(Object.entries(lineBySession).filter(kept));
   }
   const currentStandingCrops = readStandingCrops(w);
   const nextStandingCrops =
@@ -316,6 +320,7 @@ export function applyResidentLaborProjection(
       termsBySession,
       withheldCentsBySession,
       ...(recipeBySession === undefined ? {} : { recipeBySession }),
+      ...(lineBySession === undefined ? {} : { lineBySession }),
     },
   };
   const nextWorld = withPractice(

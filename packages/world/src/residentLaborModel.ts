@@ -52,6 +52,8 @@ export type ResidentLaborWorldState = {
   readonly withheldCentsBySession: Readonly<Record<string, number>>;
   /** firm-production-v1: the recipe each production session makes (absent: none ever started). */
   readonly recipeBySession?: Readonly<Record<string, FirmRecipe>>;
+  /** The line a shift waits to begin on, where its materials were on the way when it began. */
+  readonly lineBySession?: Readonly<Record<string, string>>;
   /** What everybody has worked at each trade; absent until anybody has. */
   readonly practiceMs?: WorkPractice;
 };
@@ -75,6 +77,8 @@ export type ResidentLaborPayload = {
   readonly transactions: readonly AccountingTransaction[];
   /** firm-production-v1, on a session's start: the recipe it makes. */
   readonly recipe?: FirmRecipe;
+  /** On the start of a shift that waits for materials: the line it is to make. */
+  readonly line?: string;
   /** firm-production-v1: what this settlement made from the firm's stock into it. */
   readonly made?: FirmProductionMade;
 };

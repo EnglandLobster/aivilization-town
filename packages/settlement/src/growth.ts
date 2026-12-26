@@ -72,6 +72,8 @@ export type DayInput = {
   readonly residentShops: number;
   /** Homes of theirs that residents rent, by house: nobody else moves into those. */
   readonly let?: Readonly<Record<string, number>>;
+  /** Sites yesterday's lorry did not get to: nobody could go on there. */
+  readonly late?: ReadonlySet<string>;
   /** What the town lets be built on, and which way it wants its roads to go; absent: any. */
   readonly zones?: readonly Zone[];
   readonly towards?: Side | 'crowded';
@@ -168,6 +170,7 @@ class Day {
     const { day } = this.input;
     for (const house of this.houses.values()) {
       if (house.state !== 'site' || house.doneOn! > day) continue;
+      if (this.input.late?.has(house.houseId) === true) continue;
       const { doneOn: _done, ...rest } = house;
       void _done;
       const isNew = house.openedOn === undefined;

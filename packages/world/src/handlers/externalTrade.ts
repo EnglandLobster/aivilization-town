@@ -96,6 +96,7 @@ function settleOutsidePortTrade(
       projection: input.projection,
       nextSequence: input.nextSequence,
       port: outsidePort,
+      asked: true,
     });
   } catch (error) {
     return rejectCommand(input, commandType, reasonOfError(error));
@@ -110,7 +111,7 @@ function settleOutsidePortTrade(
       summary:
         direction === 'export'
           ? `Exported ${quantity} ${payload.commodityName} to the external market for ${formatYuan(payment)}.`
-          : `Imported ${quantity} ${payload.commodityName} from the external market for ${formatYuan(payment)}.`,
+          : `Bought ${quantity} ${payload.commodityName} from the external market for ${formatYuan(payment)}; it comes by lorry.`,
       status: 'succeeded',
       sourceEventOffsets: [0],
       tags: [

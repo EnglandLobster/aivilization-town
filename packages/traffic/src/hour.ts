@@ -15,6 +15,7 @@ import {
   DAY_MS,
   HOUR_MS,
   runKey,
+  secondsOf,
   type End,
   type Leg,
   type Mode,
@@ -33,6 +34,8 @@ export type Door = End & {
   readonly jobs: number;
   /** 1 for a shop. */
   readonly shop: number;
+  /** An ordinary house, by its id, that gets its goods by van. */
+  readonly restocks?: string;
 };
 export type HourInput = {
   readonly at: number;
@@ -77,6 +80,7 @@ class Hour {
   private made = 0;
   private readonly seats: Record<string, number>;
   readonly seatsTaken: Record<string, number> = {};
+  readonly there: string[] = [];
   private readonly day: number;
   private readonly clock: number;
   constructor(
@@ -135,10 +139,11 @@ class Hour {
     mode: Mode,
     trip: Omit<Trip, 'id' | 'legs' | 'departs'>,
     departs: readonly [number, number],
-  ): void {
+  ): boolean {
     const leg = legBetween(this.state, mode, trip.from, trip.to);
-    if (leg === undefined || leg.metres === 0) return;
+    if (leg === undefined || leg.metres === 0) return false;
     this.add({ ...trip, from: endOf(trip.from), to: endOf(trip.to), legs: [leg], departs });
+    return true;
   }
 
   /** An occasion: those who set out for it this hour, and those whose time there is over. */
@@ -298,44 +303,56 @@ class Hour {
   /** A lorry there with the goods, and back without. */
   private haul(
     rng: SeededRandom,
-    trip: Pick<Trip, 'who' | 'from' | 'to' | 'of' | 'goods'>,
-    n = 1,
+    trip: Pick<Trip, 'who' | 'from' | 'to' | 'of' | 'goods' | 'carries' | 'house'>,
+    readyAt = 0,
   ): void {
-    const departs = this.depart(rng);
-    this.vehicle('lorry', { ...trip, purpose: 'delivery', n }, departs);
-    const { goods: _goods, ...empty } = trip;
-    void _goods;
-    const there = this.trips.at(-1)?.legs[0]?.seconds ?? 0;
-    const later = departs[0] + there * 1000 + 10 * 60_000;
-    this.vehicle('lorry', { ...empty, purpose: 'empty', n, from: trip.to, to: trip.from }, [
+    const at = Math.max(this.depart(rng)[0], readyAt);
+    if (!this.vehicle('lorry', { ...trip, purpose: 'delivery', n: 1 }, [at, at])) {
+      this.there.push(...(trip.carries ?? []));
+      return;
+    }
+    const { goods: _goods, carries: _carries, house: _house, ...empty } = trip;
+    void [_goods, _carries, _house];
+    const later = at + secondsOf(this.trips.at(-1)!.legs) * 1000 + 10 * 60_000;
+    this.vehicle('lorry', { ...empty, purpose: 'empty', n: 1, from: trip.to, to: trip.from }, [
       later,
-      later + SPREAD_MS,
+      later,
     ]);
   }
   goods(): void {
     const { terms, loads } = this.state;
     const gate = this.place(terms.gate);
-    const byWay = new Map<string, { load: (typeof loads)[number]; goods: string[] }>();
+    const byWay = new Map<
+      string,
+      { load: (typeof loads)[number]; goods: string[]; carries: string[]; readyAt: number }
+    >();
     for (const load of loads) {
       const to = typeof load.to === 'string' ? load.to : `${load.to.node}/${load.to.metres}`;
       const key = [load.from, to, load.of, load.courier === true].join('|');
-      const one = byWay.get(key) ?? { load, goods: [] };
+      const one = byWay.get(key) ?? { load, goods: [], carries: [], readyAt: 0 };
       if (!one.goods.includes(load.goods)) one.goods.push(load.goods);
+      if (load.id !== undefined) one.carries.push(load.id);
+      one.readyAt = Math.max(one.readyAt, load.readyAt ?? 0);
       byWay.set(key, one);
     }
-    for (const [key, { load, goods }] of byWay) {
+    for (const [key, { load, goods, carries, readyAt }] of byWay) {
       const [from, to] = [load.from, load.to].map((end): End | undefined => {
         if (typeof end !== 'string') return end;
         const door = this.state.streets.doors[end];
         return door === undefined ? undefined : { ...door, place: end };
       });
-      if (from === undefined || to === undefined) continue;
+      if (from === undefined || to === undefined) {
+        this.there.push(...carries);
+        continue;
+      }
       const rng = this.rng('load', this.input.at, key);
       const trip = {
         from,
         to,
         of: load.of,
         goods: goods.join('、'),
+        ...(carries.length === 0 ? {} : { carries }),
+        ...(load.house === undefined ? {} : { house: load.house }),
       };
       if (load.courier === true)
         this.vehicle(
@@ -343,7 +360,7 @@ class Hour {
           { ...trip, who: 'courier', purpose: 'delivery', n: 1 },
           this.depart(rng),
         );
-      else this.haul(rng, { ...trip, who: 'firm' });
+      else this.haul(rng, { ...trip, who: load.house === undefined ? 'firm' : 'builder' }, readyAt);
     }
     const { everyDays, hours } = terms.restock;
     const slot = hours.indexOf(this.clock);
@@ -351,12 +368,18 @@ class Hour {
       this.input.doors.forEach((door, i) => {
         if (
           // What residents' shops get is bought by somebody and driven for them.
-          door.shop > 0 &&
-          door.place === undefined &&
-          (this.day * hours.length + slot) % (everyDays * hours.length) ===
-            i % (everyDays * hours.length)
+          door.restocks !== undefined &&
+          // A shop that has nothing yet gets the next van there is.
+          (door.shop === 0 ||
+            (this.day * hours.length + slot) % (everyDays * hours.length) ===
+              i % (everyDays * hours.length))
         )
-          this.haul(this.rng('restock', this.input.at, i), { who: 'shop', from: gate, to: door });
+          this.haul(this.rng('restock', this.input.at, i), {
+            who: 'shop',
+            from: gate,
+            to: door,
+            house: door.restocks,
+          });
       });
     if (this.clock === 8)
       for (const site of this.input.sites)
@@ -365,6 +388,7 @@ class Hour {
           from: gate,
           to: site,
           goods: '建材',
+          house: site.id,
         });
   }
   buses(): void {
@@ -442,6 +466,7 @@ export function trafficHour(before: TrafficState, input: HourInput): TrafficHour
     trips,
     roads,
     seats: hour.seatsTaken,
+    ...(hour.there.length === 0 ? {} : { there: hour.there }),
     ...(headways === undefined ? {} : { headways }),
     ...(busesStopped === true ? { busesStopped } : {}),
   };

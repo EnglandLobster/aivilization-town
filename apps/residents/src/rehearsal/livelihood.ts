@@ -25,6 +25,7 @@ import {
   vacantShopfronts,
   w3PropertyStateOf,
   type WorldProjection,
+  freightFor,
 } from '@aivilization/world';
 import { Affairs, isDueNow, type Asked } from './affairs';
 import { holderOf, isAt } from './dealers';
@@ -310,6 +311,7 @@ export class Livelihood {
         name: 'market_buy',
         args: { item_or_offer_id: offer.id, quantity: 2 },
       }));
+    if (freightFor(world, { kind: 'agent', id: actorId }).length > 0) return undefined;
     return once(`import food:${hour}`, () => ({
       name: 'port_trade',
       args: { action: 'import', commodity: '大米', quantity: 2 },

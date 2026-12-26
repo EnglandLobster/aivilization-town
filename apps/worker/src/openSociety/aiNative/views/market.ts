@@ -21,6 +21,7 @@ import {
 import { outsidePortOf } from '../../outside';
 import { boughtYesterday, sitesLookFor } from '../../settlement';
 import { liveOfferAvailable } from '../executors/shared';
+import { onTheWayRows } from '../onTheWay';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { outsidePoolForCommodity, portQuote } from '../sourcing';
 import { openOrderRowsFor } from './orders';
@@ -275,27 +276,30 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     };
   });
   // Whose the order is: the resident's, or a firm's they run.
-  const coming = Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
-    order.side === 'buyer' &&
-    order.status === 'ordered' &&
-    (order.buyerId === actorId ||
-      (order.buyerEnterpriseId !== undefined &&
-        w.enterprises[order.buyerEnterpriseId] !== undefined &&
-        isEnterpriseOwnerOrManager(w.enterprises[order.buyerEnterpriseId]!, actorId)))
-      ? [
-          {
-            orderId: order.orderId,
-            fromTown: civTownText(w, order.sellerTown),
-            commodity: order.commodity,
-            quantity: order.quantity,
-            paidYuan: centsToYuan(order.goodsCents + order.freightCents),
-            ...(order.buyerEnterpriseId === undefined
-              ? {}
-              : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),
-          },
-        ]
-      : [],
-  );
+  const coming = [
+    ...Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
+      order.side === 'buyer' &&
+      order.status === 'ordered' &&
+      (order.buyerId === actorId ||
+        (order.buyerEnterpriseId !== undefined &&
+          w.enterprises[order.buyerEnterpriseId] !== undefined &&
+          isEnterpriseOwnerOrManager(w.enterprises[order.buyerEnterpriseId]!, actorId)))
+        ? [
+            {
+              orderId: order.orderId,
+              fromTown: civTownText(w, order.sellerTown),
+              commodity: order.commodity,
+              quantity: order.quantity,
+              paidYuan: centsToYuan(order.goodsCents + order.freightCents),
+              ...(order.buyerEnterpriseId === undefined
+                ? {}
+                : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),
+            },
+          ]
+        : [],
+    ),
+    ...onTheWayRows(w, { kind: 'agent', id: actorId }, dayMs),
+  ];
 
   const openOrders = openOrderRowsFor(input, {
     ...(args.filter === undefined ? {} : { target: args.filter }),

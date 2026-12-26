@@ -168,7 +168,7 @@ function portTradesOf(event: WorldEvent): readonly PortTrade[] {
         at,
       }));
     }
-    case 'PublicInfraUpgraded': {
+    case 'PublicInfraOrdered': {
       const { at, importPurchases } = event.payload;
       return importPurchases
         .filter(({ mode }) => mode === 'port-v3')

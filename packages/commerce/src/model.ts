@@ -342,6 +342,10 @@ export type StockTransfer = {
   /** commerce-enterprise-sellers-v1: this endpoint is an enterprise, not a resident. */
   fromKind?: 'enterprise';
   toKind?: 'enterprise';
+  /** Nobody of the firm fetched it: it is driven there from this place. */
+  drivenFrom?: string;
+  /** Who bought it for the firm. */
+  buyerId?: string;
 };
 export type CommerceDecision =
   | {

@@ -53,6 +53,13 @@ export type PortTradeSettledPayload = {
   readonly freight: number;
   readonly total: number;
   readonly at: number;
+  /**
+   * An import comes by lorry and is at the edge of town then (`freight.ts`); absent: an export, or
+   * something the town's pipes and wires bring, which is there as it is paid.
+   */
+  readonly gateAt?: number;
+  /** Bought by somebody's own hand, not by a shop's standing order. */
+  readonly asked?: true;
   readonly counterparty: 'outside';
   /** The balanced transfer of cash across the boundary; the BoP classifier reads it. */
   readonly transaction?: AccountingTransaction;

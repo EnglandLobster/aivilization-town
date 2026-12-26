@@ -23,6 +23,7 @@ import {
   commerceFreedomStateOf,
   CONSTRUCTION_TRADE,
   factoryStateOf,
+  freightFor,
   holdersOf,
   industryStateOf,
   isMarketDayIndex,
@@ -203,6 +204,33 @@ class LoopContext {
     return res;
   }
 
+  /** Buys at the port, for oneself or a firm, and waits for the lorry. */
+  async fromPort(
+    actorId: string,
+    goods: Readonly<Record<string, number>>,
+    firmId?: string,
+  ): Promise<void> {
+    for (const [commodity, quantity] of Object.entries(goods))
+      await this.mustOk(actorId, 'port_trade', {
+        action: 'import',
+        commodity,
+        quantity,
+        ...(firmId === undefined ? {} : { as_enterprise_id: firmId }),
+      });
+    this.untilHere(
+      firmId === undefined ? { kind: 'agent', id: actorId } : { kind: 'enterprise', id: firmId },
+    );
+  }
+  /** Until all that is on the way to somebody is there. */
+  untilHere(whom: Parameters<typeof freightFor>[1]): void {
+    for (;;) {
+      const { world } = this.runtime.state;
+      const last = freightFor(world, whom).at(-1);
+      if (last === undefined) return;
+      this.advance(Math.max(60_000, last.expectedAt - world.clock.now));
+    }
+  }
+
   async goToAndArrive(actorId: string, destination: string): Promise<void> {
     const agent = this.runtime.state.world.agents[actorId];
     if (agent?.locationId === destination) return;
@@ -367,15 +395,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           )!.coordinates['nutrition']!,
         ]),
       );
-      for (const [commodity, quantity] of [
-        [GRAIN, 16],
-        [GREENS, 12],
-      ] as const)
-        await ctx.mustOk(cook, 'port_trade', {
-          action: 'import',
-          commodity,
-          quantity,
-        });
+      await ctx.fromPort(cook, { [GRAIN]: 16, [GREENS]: 12 });
       const home = world().agents[cook]!.residenceLocationId!;
       const materials = [
         { commodity: GRAIN, quantity: 1.2 },
@@ -614,18 +634,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         `the shift does not add up: ${JSON.stringify(world().enterprises[firmId]!.inventory)}`,
       );
       // A shift stopped half way: the batches done are there, the materials of the others back.
-      await ctx.mustOk(cook, 'port_trade', {
-        action: 'import',
-        commodity: GRAIN,
-        quantity: 6,
-        as_enterprise_id: firmId,
-      });
-      await ctx.mustOk(cook, 'port_trade', {
-        action: 'import',
-        commodity: GREENS,
-        quantity: 4,
-        as_enterprise_id: firmId,
-      });
+      await ctx.fromPort(cook, { [GRAIN]: 6, [GREENS]: 4 }, firmId);
       const [dishes, grain] = [store(renamed), store(GRAIN)];
       await ctx.mustOk(cook, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
       const running = Object.values(factoryStateOf(world()).sessions).find(
@@ -654,11 +663,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const cold = await tryOut({ ...cooked, recipe_name: '丁', firm_id: firmId });
       need(!cold.ok && cold.content.includes('电'), `heated without power: ${cold.content}`);
       const uncooked = held(cook, GRAIN);
-      await ctx.mustOk(cook, 'port_trade', {
-        action: 'import',
-        commodity: GRAIN,
-        quantity: 2,
-      });
+      await ctx.fromPort(cook, { [GRAIN]: 2 });
       for (let time = 0; time < 4 && triedRight(cook, '丁') === undefined; time++) {
         await ctx.mustOk(cook, 'cook_or_craft', { action: 'try', recipe_name: '丁', ...cooked });
         rest();
@@ -676,15 +681,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // Whoever gets the same thing right alone may make it, whoever registered it first.
       const theirs = world().agents[eater]!.residenceLocationId!;
-      for (const [commodity, quantity] of [
-        [GRAIN, 8],
-        [GREENS, 5],
-      ] as const)
-        await ctx.mustOk(eater, 'port_trade', {
-          action: 'import',
-          commodity,
-          quantity,
-        });
+      await ctx.fromPort(eater, { [GRAIN]: 8, [GREENS]: 5 });
       await ctx.goToAndArrive(eater, theirs);
       const copy = { action: 'try', recipe_name: '戊', method: 'mix', materials };
       for (let time = 0; time < 5; time++) {
@@ -803,12 +800,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       }
 
-      await ctx.mustOk(founder, 'port_trade', {
-        action: 'import',
-        commodity: '大米',
-        quantity: 2,
-        as_enterprise_id: firm.enterpriseId,
-      });
+      await ctx.fromPort(founder, { 大米: 2 }, firm.enterpriseId);
       await ctx.goToAndArrive(worker, workPlace);
       await ctx.mustOk(worker, 'work_shift', {
         action: 'start',
@@ -827,6 +819,94 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         firm_id: firm.enterpriseId,
         amount_yuan: 1,
       });
+    },
+  },
+  {
+    id: 'goods-on-the-way',
+    domain: 'employment-business',
+    description:
+      'Bought at the port: paid, on the way, there when the lorry is; a shift without materials waits for it and begins by itself',
+    async run(ctx) {
+      const world = () => ctx.runtime.state.world;
+      const recipeOf = (id = '') => world().recipes?.find((one) => one.id === id);
+      const firm = Object.values(world().enterprises)
+        .sort((a, b) => (a.enterpriseId < b.enterpriseId ? -1 : 1))
+        .find(
+          ({ ownerAgentId, productionRecipeId, placeId, status }) =>
+            status === 'active' &&
+            placeId !== undefined &&
+            ctx.wakeableIds.includes(String(ownerAgentId)) &&
+            Object.keys(recipeOf(productionRecipeId)?.inputs ?? {}).length > 0,
+        );
+      if (firm === undefined) throw new Error('no firm makes something of anything');
+      const { enterpriseId: firmId, ownerAgentId } = firm;
+      const owner = String(ownerAgentId);
+      const recipe = recipeOf(firm.productionRecipeId)!;
+      const [[good, each], ...others] = Object.entries(recipe.inputs) as [
+        [string, number],
+        ...[string, number][],
+      ];
+      const stock = () => world().enterprises[firmId]!.inventory[good] ?? 0;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      await ctx.mustOk(owner, 'set_shop_policy', {
+        firm_id: firmId,
+        auto_restock: false,
+        // More than there is, so that there is something to make.
+        skus: Object.keys(recipe.outputs).map((made) => ({
+          commodity: made,
+          retail_price_yuan: 5,
+          target_shelf: 0,
+          target_stock: Math.ceil(world().enterprises[firmId]!.inventory[made] ?? 0) + 5_000,
+        })),
+      });
+      await ctx.goToAndArrive(owner, firm.placeId!);
+      if (others.length > 0)
+        await ctx.fromPort(
+          owner,
+          Object.fromEntries(others.map(([one, n]) => [one, Math.ceil(n * 3)])),
+          firmId,
+        );
+      if (stock() > 0)
+        await ctx.mustOk(owner, 'port_trade', {
+          action: 'export',
+          commodity: good,
+          quantity: stock(),
+          as_enterprise_id: firmId,
+        });
+      const shift = { action: 'start', firm_id: firmId, hours: 6 };
+      const idle = await ctx.call(owner, 'work_shift', shift);
+      need(!idle.ok && idle.content.includes(good), `began on nothing: ${idle.content}`);
+
+      const [till, supply] = [world().enterprises[firmId]!.balance, world().moneySupply];
+      const quantity = Math.ceil(each * 3);
+      const bought = await ctx.mustOk(owner, 'port_trade', {
+        action: 'import',
+        commodity: good,
+        quantity,
+        as_enterprise_id: firmId,
+      });
+      need(bought.content.includes('在路上'), `not told when it comes: ${bought.content}`);
+      const paid = till - world().enterprises[firmId]!.balance;
+      need(paid > 0 && supply - world().moneySupply === paid, 'the goods were not paid at once');
+      need(stock() < each, 'the goods were there before the lorry');
+      const [coming] = freightFor(world(), { kind: 'enterprise', id: firmId });
+      need(coming?.quantity === quantity, 'the goods are nowhere');
+      const books = await ctx.mustOk(owner, 'query_table', { topic: 'business', filter: firmId });
+      need(books.content.includes('on_the_way'), 'the shop does not say what is on the way');
+
+      const began = await ctx.mustOk(owner, 'work_shift', shift);
+      need(began.content.includes('自动接着干'), `not told it waits: ${began.content}`);
+      const making = () =>
+        Object.values(factoryStateOf(world()).sessions).filter(
+          (one) => one.enterpriseId === firmId && one.workerId === owner,
+        );
+      const before = making().length;
+      ctx.untilHere({ kind: 'enterprise', id: firmId });
+      need(making().length === before + 1, 'the work did not begin when the goods were there');
+      const told = ctx.brief(owner);
+      need(told.includes(`从口岸买的 ${good}`), 'nobody said the goods are there');
     },
   },
   {
@@ -922,12 +1002,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         ({ placeId }) => !taken.has(placeId),
       )!;
       await manage(a, { action: 'move', firm_id: firmId, place_id: empty.placeId });
-      await ctx.mustOk(a, 'port_trade', {
-        action: 'import',
-        commodity: '大米',
-        quantity: 10,
-        as_enterprise_id: firmId,
-      });
+      await ctx.fromPort(a, { 大米: 10 }, firmId);
       const outsider = await ctx.call(b, 'port_trade', {
         action: 'import',
         commodity: '大米',
@@ -1492,7 +1567,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       if (orderOf() === undefined) throw new Error('online order not created in world state');
       const order = orderOf()!;
-      ctx.advance(order.arrivesAt - ctx.runtime.state.world.clock.now);
+      ctx.untilHere({ kind: 'online-order', id: order.id });
       await ctx.goToAndArrive(buyer, order.pickupLocationId);
       await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
       const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
@@ -1525,7 +1600,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const theirs = Object.values(world().onlineTrade!.orders).find((o) => o.buyerId === boss)!;
       if (ctx.balanceOf(boss) !== own || till().balance !== had - theirs.totalPaid)
         throw new Error('the order for the firm was not paid by the firm');
-      ctx.advance(theirs.arrivesAt - world().clock.now);
+      ctx.untilHere({ kind: 'online-order', id: theirs.id });
       await ctx.goToAndArrive(boss, theirs.pickupLocationId);
       await ctx.mustOk(boss, 'fulfill_order', { action: 'collect_parcel', order_id: theirs.id });
       if ((till().inventory[onlineCommodity] ?? 0) !== held + 2)
@@ -1671,11 +1746,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         if (about(id, what).length > 0) throw new Error(`${id} was told twice of 「${what}」`);
       };
 
-      await ctx.mustOk(cook, 'port_trade', {
-        action: 'import',
-        commodity: '大米',
-        quantity: 4,
-      });
+      await ctx.fromPort(cook, { 大米: 4 });
       await ctx.goToAndArrive(cook, world().agents[cook]!.residenceLocationId!);
       const started = await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'try',
@@ -1739,11 +1810,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const stranger = Object.keys(world().agents).find(
         (id) => isGrown(id) && home(id) !== home(cook),
       )!;
-      await ctx.mustOk(cook, 'port_trade', {
-        action: 'import',
-        commodity: '大米',
-        quantity: 4,
-      });
+      await ctx.fromPort(cook, { 大米: 4 });
       await ctx.goToAndArrive(cook, home(cook));
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'try',

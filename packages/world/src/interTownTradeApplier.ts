@@ -34,16 +34,8 @@ import { applyCityTransaction } from './handlers/districts';
 import { withGoodsFromElsewhere } from './industryProjection';
 import { soldToOutsiders } from './projectionReducers/residentCommerce';
 import type { InterTownParty } from './interTownAccounting';
-import type { Load } from '@aivilization/traffic';
-import { resolveEnterpriseTradingPlaceId } from './townFacilities';
+import { withFreight } from './freight';
 import { soldAt, withLoad } from './traffic';
-
-/** Where a firm's goods are taken; what somebody bought for themselves they fetch. */
-const boughtFor = (w: WorldProjection, { kind, id }: InterTownParty): Partial<Load> => {
-  const firm = kind === 'enterprise' ? w.enterprises[id] : undefined;
-  const to = firm && resolveEnterpriseTradingPlaceId(w, firm);
-  return to === undefined ? {} : { to, of: id };
-};
 
 const TYPES: ReadonlySet<string> = new Set(INTER_TOWN_TRADE_EVENT_TYPES);
 
@@ -253,14 +245,21 @@ export function applyInterTownTradeEvent(
         p.fromTown,
         (flows) => ({ ...flows, arrived: addQty(flows.arrived, p.commodity, p.quantity) }),
       );
+      // From the freight station it goes on through town like anything else.
+      const { buyerId, buyerEnterpriseId, orderedAt } = state.orders[p.orderId]!;
       return writeInterTownTradeState(
-        p.receiver === undefined
-          ? projection
-          : withLoad(moveAccountGoods(projection, p.receiver, p.commodity, p.quantity), {
-              from: p.stationId,
-              ...boughtFor(projection, p.receiver),
-              goods: p.commodity,
-            }),
+        withFreight(projection, {
+          id: p.orderId,
+          goods: p.commodity,
+          quantity: p.quantity,
+          for:
+            buyerEnterpriseId === undefined
+              ? { kind: 'agent', id: buyerId }
+              : { kind: 'enterprise', id: buyerEnterpriseId, buyerId },
+          from: p.stationId,
+          orderedAt,
+          readyAt: p.at,
+        }),
         next,
       );
     }

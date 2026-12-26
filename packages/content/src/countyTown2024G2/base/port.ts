@@ -88,6 +88,8 @@ export const COUNTY_PORT: OutsidePortTerms = deepFreeze({
   version: 'outside-port',
   currency: 'CNY',
   portDistanceKm: COUNTY_PORT_DISTANCE_KM,
+  // As between towns (`civilization2024G2/map.ts`).
+  lorryKmPerHour: 40,
   freightPerKgKm: COUNTY_FREIGHT_PER_KG_KM,
   goods: COUNTY_CATALOG_GOOD_SPECS.map(portGood),
   drift: { days: 5, most: 0.3 },

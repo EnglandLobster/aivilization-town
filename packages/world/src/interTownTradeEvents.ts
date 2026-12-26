@@ -81,8 +81,6 @@ export type InterTownOrderArrivedPayload = {
   readonly fromTown: string;
   readonly commodity: string;
   readonly quantity: number;
-  /** Whose stock it goes to; absent: neither the firm nor the person that bought it is here. */
-  readonly receiver?: InterTownParty;
   readonly stationId: string;
   readonly at: number;
 };

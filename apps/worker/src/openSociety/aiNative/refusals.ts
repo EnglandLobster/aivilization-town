@@ -454,8 +454,8 @@ const WORDS: Dictionary = {
     next: '先结婚：propose_agreement(template="marriage", to_person="<对方>", text="…")。',
   },
   'couple:relatives': { message: '你们是近亲，不能结婚。' },
-  'leave-town:goods-on-the-way': ({ orderId }) => ({
-    message: `你在邻镇买的货 ${orderId} 还在路上，到了以后才能走。`,
+  'leave-town:goods-on-the-way': ({ goods }) => ({
+    message: `你买的${goods}还在路上，到了以后才能走。`,
   }),
   'migration:dependents': ({ wardIds }) => ({
     message: `你走了，${wardIds.join('、')} 在镇上没有大人照看，不能丢下孩子出门；没有动身。`,

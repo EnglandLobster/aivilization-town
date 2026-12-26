@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
-import { readOnlineTrade, type WorldProjection } from '@aivilization/world';
+import { freightFor, readOnlineTrade, type WorldProjection } from '@aivilization/world';
 import { domesticMoney } from '../townAudit';
 import type { AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
@@ -107,6 +107,9 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
       'gig-seed-rice',
     );
     expect(importRes.ok, JSON.stringify(importRes)).toBe(true);
+
+    for (let i = 0; freightFor(runtime.state.world, { kind: 'agent', id: seller! }).length > 0; i++)
+      expect(runtime.advanceTime(1_800_000, `rice-lorry-${i}`).ok).toBe(true);
 
     // Ensure seller and buyer are distinct locations (advanceTime above keeps them parked).
     const sellerStartRice = runtime.state.world.agents[seller!]!.inventory['大米'] ?? 0;
@@ -376,12 +379,14 @@ describe('Item 127: crowdsourced gig delivery & freight visibility', () => {
       (typeof onlineOrders)[number],
     ];
 
-    // Advance past deliveryDays in 12h steps so both orders are 'ready'.
-    const onlineTarget = ordDeliver.arrivesAt + 1_000;
-    let stepIdx = 0;
-    while (runtime.state.world.clock.now < onlineTarget) {
-      const step = Math.min(12 * 3_600_000, onlineTarget - runtime.state.world.clock.now);
-      const adv = runtime.advanceTime(step, `online-arrive-${++stepIdx}`);
+    // Some days to the edge of the town, and then the van that takes them to where they wait.
+    const there = () => readOnlineTrade(runtime.state.world)!.orders[ordPickup.id]!.status;
+    for (let i = 0; there() === 'in-transit'; i++) {
+      const left = ordPickup.gateAt - runtime.state.world.clock.now;
+      const adv = runtime.advanceTime(
+        Math.max(600_000, Math.min(12 * 3_600_000, left)),
+        `online-arrive-${i}`,
+      );
       expect(adv.ok, adv.error).toBe(true);
     }
     const afterOnlineBuyMoney = runtime.state.world.moneySupply;

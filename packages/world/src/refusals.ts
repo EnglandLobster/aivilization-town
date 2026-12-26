@@ -50,7 +50,7 @@ declare module '@aivilization/sim-core' {
     'insufficient funds for return fare': null;
     'insufficient funds for return-to-work fare': null;
     'labor-effort-spent': null;
-    'leave-town:goods-on-the-way': { readonly orderId: string };
+    'leave-town:goods-on-the-way': { readonly goods: string };
     'leave-town:not-at-gate': { readonly placeId: string };
     'leave-town:office-held': null;
     'leave-town:owns-firm': { readonly enterpriseId: string };

@@ -263,7 +263,15 @@ import {
   nextOrderConfirmationBoundary,
   residentOrdersAutoConfirmedEvent,
 } from '@aivilization/world';
-import { nextOnlineSaleBoundary, nextTrafficBoundary, planTrafficHour } from '@aivilization/world';
+import {
+  freightArrivedEvents,
+  nextFreightArrival,
+  nextOnlineSaleBoundary,
+  nextTrafficBoundary,
+  planTrafficHour,
+} from '@aivilization/world';
+import { shelvedOnArrival } from './enterprise/restockCadence';
+import { formatTownTime } from './aiNative/selfHeal';
 import { moodSocialByAgent } from './gen2/moodSocial';
 import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';
 
@@ -1248,7 +1256,7 @@ export class OpenSocietyRuntime {
             materials: handled.materials,
           },
           [
-            `已完成「${handled.label}」第 ${handled.nextTier} 档扩容（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）`,
+            `「${handled.label}」第 ${handled.nextTier} 档扩容已付款开工，材料在路上，约 ${formatTownTime(handled.expectedAt, this.dayLengthMs())} 到齐，到齐即完工（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）`,
             ...(handled.insiders.length === 0 ? [] : [insidersText(state.world, handled.insiders)]),
           ],
         );
@@ -2480,6 +2488,7 @@ export class OpenSocietyRuntime {
     this.servePassersBy();
     this.settleSettlement();
     this.settleTraffic();
+    this.settleFreight();
     this.settleOnlineSales();
     this.settleMortgages();
     this.settleAgreements();
@@ -2512,6 +2521,8 @@ export class OpenSocietyRuntime {
       nextPublicReliefBoundary(working.world) ?? requested,
       // The full hour, when who is on the streets is listed anew.
       nextTrafficBoundary(working.world) ?? requested,
+      // A lorry is there with goods somebody waits for.
+      nextFreightArrival(working.world) ?? requested,
       // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
@@ -2803,6 +2814,7 @@ export class OpenSocietyRuntime {
     this.settleSpoilage();
     this.settleOutside();
     this.settleDepreciation();
+    this.settleFreight();
     this.servePassersBy();
     this.settleSettlement();
     this.settleOnlineSales();
@@ -3934,6 +3946,38 @@ export class OpenSocietyRuntime {
       'system.traffic',
       { worldEvents: [event] },
       { at: now, trips: payload.hour.trips.length },
+    );
+  }
+  /** Lorries that are there now are unloaded: goods into stock and on the shelf, and work goes on. */
+  private settleFreight(): void {
+    const { world, worldSequence, revision } = this.state;
+    const requestId = `freight-${world.clock.now}-${revision}`;
+    const nextSequence = worldSequence + 1;
+    const events = freightArrivedEvents({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence,
+      policies: this.policies(),
+    });
+    if (events.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.freight',
+      {
+        worldEvents: [
+          ...events,
+          ...shelvedOnArrival({
+            world: events.reduce(applyWorldEvent, world),
+            manifest: this.manifest,
+            arrived: events,
+            requestId,
+            nextSequence: nextSequence + events.length,
+          }),
+        ],
+      },
+      { at: world.clock.now },
     );
   }
   /** online-trade-v1: settle the daily online sale instant due now, one system commit. */

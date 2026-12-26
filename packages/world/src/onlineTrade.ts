@@ -56,7 +56,8 @@ import type { WorldProjection } from './projection';
 import type { WorldEnterpriseState } from './enterprise';
 import { rejectCommand } from './handlers/shared';
 import { isAgentOnOutwork } from './outwork';
-import { secondsOnFoot, withLoad } from './traffic';
+import { withFreight } from './freight';
+import { secondsOnFoot, trafficOf, withLoad } from './traffic';
 import {
   parcelDeliveryArrivalAt,
   parcelPickupTerms,
@@ -79,7 +80,7 @@ export type OnlineTradeTerms = {
   /** Delivery fee base of one online parcel (plus the per-kilogram part). */
   readonly deliveryBaseFeeCents: number;
   readonly deliveryPerKgFeeCents: number;
-  /** Days from purchase to arrival at the station or county pickup place. */
+  /** Days from purchase to the edge of the town; a lorry takes it on to where it is picked up. */
   readonly deliveryDays: number;
   /** Return window after pickup or delivery. */
   readonly returnWindowMs: number;
@@ -140,8 +141,8 @@ export function assertOnlineTradeTerms(terms: OnlineTradeTerms): OnlineTradeTerm
   return terms;
 }
 
-export type OnlineOrderStatus = 'in-transit' | 'picked-up' | 'delivered' | 'returned';
-export type OnlineOrderPhase = 'in-transit' | 'ready' | 'picked-up' | 'delivered' | 'returned';
+/** `ready`: it is there to be picked up. */
+export type OnlineOrderStatus = 'in-transit' | 'ready' | 'picked-up' | 'delivered' | 'returned';
 
 export type OnlineDelivery = ParcelDeliveryTask;
 
@@ -158,7 +159,9 @@ export type OnlineOrder = {
   readonly shippingFee: number;
   readonly totalPaid: number;
   readonly orderedAt: number;
-  readonly arrivesAt: number;
+  /** When it is at the edge of the town, and when it was where it is picked up. */
+  readonly gateAt: number;
+  readonly readyAt?: number;
   readonly returnWindowMs: number;
   readonly returnShippingFeeCents: number;
   /** Where the parcel waits when it arrives. */
@@ -175,9 +178,18 @@ export type OnlineOrder = {
   readonly delivery?: OnlineDelivery;
 };
 
-export function onlineOrderPhase(order: OnlineOrder, at: number): OnlineOrderPhase {
-  if (order.status !== 'in-transit') return order.status;
-  return at >= order.arrivesAt ? 'ready' : 'in-transit';
+/** The parcel is where it is picked up. */
+export function withParcelReady(w: WorldProjection, orderId: string, at: number): WorldProjection {
+  const state = w.onlineTrade;
+  const order = state?.orders[orderId];
+  if (state === undefined || order === undefined) throw new Error('online-parcel-unknown');
+  return {
+    ...w,
+    onlineTrade: {
+      ...state,
+      orders: { ...state.orders, [orderId]: { ...order, status: 'ready', readyAt: at } },
+    },
+  };
 }
 
 export type OnlineListing = {
@@ -796,7 +808,7 @@ export function handleAgentOnlineTradeCommand(input: {
       shippingFee,
       totalPaid,
       orderedAt: now,
-      arrivesAt: now + terms.deliveryDays * DAY_MS,
+      gateAt: now + terms.deliveryDays * DAY_MS,
       returnWindowMs: terms.returnWindowMs,
       returnShippingFeeCents: terms.returnShippingFeeCents,
       pickupLocationId: station === undefined ? terms.countyPickupLocationId : station.stationPlace,
@@ -831,7 +843,7 @@ export function handleAgentOnlineTradeCommand(input: {
     if (!isTheirOrder(input.projection, order, actorId))
       return reject(refusal('only the buyer may pick up this order'));
     const firm = firmOfOrder(input.projection, order);
-    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
+    if (order.status !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery !== undefined) return reject('order already has a delivery request');
     const pickup = onlineOrderPickupTerms(input.projection, terms, order);
     if (agent.locationId !== pickup.locationId)
@@ -877,7 +889,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const firm = firmOfOrder(input.projection, order);
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
       return reject('this order has no parcel station; pick it up at the county pickup place');
-    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
+    if (order.status !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery !== undefined) return reject('delivery already requested for this order');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
     if (
@@ -929,7 +941,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const delivery = order.delivery;
     if (delivery === undefined) return reject(refusal('no delivery requested for this order'));
     if (delivery.status !== 'requested') return reject(`delivery is already ${delivery.status}`);
-    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
+    if (order.status !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.stationEnterpriseId === undefined || order.stationPlaceId === undefined)
       return reject('order has no station');
     const stationEnterprise = input.projection.enterprises[order.stationEnterpriseId];
@@ -1035,7 +1047,7 @@ export function handleAgentOnlineTradeCommand(input: {
       return reject(
         refusal('only another resident may gig-deliver; buyer should call online_pickup'),
       );
-    if (onlineOrderPhase(order, now) !== 'ready') return reject(refusal('online-order-not-ready'));
+    if (order.status !== 'ready') return reject(refusal('online-order-not-ready'));
     if (order.delivery?.status === 'delivered') return reject('delivery is already delivered');
     if (input.projection.transitByAgent?.[actorId] !== undefined)
       return reject(refusal('resident is in transit'));
@@ -1124,7 +1136,7 @@ export function handleAgentOnlineTradeCommand(input: {
     const order = state.orders[parsed.orderId];
     if (order === undefined) return reject(refusal('unknown-online-order'));
     if (order.buyerId !== actorId) return reject(refusal('only the buyer may return this order'));
-    const phase = onlineOrderPhase(order, now);
+    const phase = order.status;
     if (phase !== 'picked-up' && phase !== 'delivered')
       return reject(refusal('online-order-not-returnable'));
     if (order.returnUntil === undefined || now > order.returnUntil)
@@ -1395,8 +1407,18 @@ export function applyOnlineTradeEvent(
       const state = projection.onlineTrade ?? emptyOnlineTradeState();
       const delta = calculateCirculatingMoneyDelta(transaction);
       if (delta !== -order.totalPaid) throw new Error('online-order-money');
+      const paid = withFreight(withOrderParty(projection, order, { cents: -order.totalPaid }), {
+        id: order.id,
+        goods: order.commodity,
+        quantity: order.quantity,
+        for: { kind: 'online-order', id: order.id },
+        from: trafficOf(projection)?.terms.gate ?? '',
+        to: order.pickupLocationId,
+        orderedAt: order.orderedAt,
+        readyAt: order.gateAt,
+      });
       return {
-        ...withOrderParty(projection, order, { cents: -order.totalPaid }),
+        ...paid,
         moneySupply: projection.moneySupply + delta,
         onlineTrade: {
           ...state,

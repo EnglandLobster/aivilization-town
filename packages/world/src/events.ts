@@ -13,7 +13,8 @@ import type {
 } from './outwork';
 import type { StandingCropMaturedPayload, StandingCropSpoiledPayload } from './standingCrops';
 import type { StateOwnedSubsidySettledPayload } from './stateOwned';
-import type { PublicInfraUpgradedPayload } from './publicInfra';
+import type { FreightArrivedPayload } from './freight';
+import type { PublicInfraOrderedPayload, PublicInfraUpgradedPayload } from './publicInfra';
 import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
 import type { EnterpriseOwnership, EnterprisePartnersChanged } from '@aivilization/enterprise';
@@ -1200,6 +1201,7 @@ export type WorldEventPayloadByType = {
   readonly PublicJobLeft: PublicJobLeftPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
   readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
+  readonly PublicInfraOrdered: PublicInfraOrderedPayload;
   readonly PublicInfraUpgraded: PublicInfraUpgradedPayload;
   readonly DividendTaxCharged: DividendTaxChargedPayload;
   readonly PublicBudgetSpent: PublicBudgetSpentPayload;
@@ -1232,7 +1234,10 @@ export type WorldEventPayloadByType = {
   ServiceEventPayloadByType &
   FactoryEventPayloadByType &
   OnlineTradeEventPayloadByType &
-  SettlementEventPayloadByType & { readonly TrafficHourBegan: TrafficHourBeganPayload };
+  SettlementEventPayloadByType & {
+    readonly TrafficHourBegan: TrafficHourBeganPayload;
+    readonly FreightArrived: FreightArrivedPayload;
+  };
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

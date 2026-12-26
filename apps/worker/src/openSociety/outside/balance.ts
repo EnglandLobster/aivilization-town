@@ -105,7 +105,7 @@ const toYuan = (cents: number): number => Math.round(cents) / 100;
 type FlowPurpose = 'rescue' | 'public-works' | undefined;
 
 const purposeOf = (event: WorldEvent): FlowPurpose =>
-  event.type === 'PublicInfraUpgraded'
+  event.type === 'PublicInfraOrdered'
     ? 'public-works'
     : event.type === 'PassersByServed' && event.payload.rescue === true
       ? 'rescue'

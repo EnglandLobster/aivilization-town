@@ -15,7 +15,13 @@ import {
   type OpenSocietyManifest,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
-import { builtPlaces, permitsOf, propertyRegistryOf, siteOnParcel } from '@aivilization/world';
+import {
+  builtPlaces,
+  comingTo,
+  permitsOf,
+  propertyRegistryOf,
+  siteOnParcel,
+} from '@aivilization/world';
 import { holderOf, isAt, type Deal, type Step } from './dealers';
 
 type State = OpenSocietyRuntime['state'];
@@ -265,15 +271,20 @@ function dealsFor(
     who,
     brings: `进了${commodity}`,
     reached: (now) => (firmAt(now, place(now))?.inventory[commodity] ?? 0) > 0,
-    call: (now) => ({
-      name: 'port_trade',
-      args: {
-        action: 'import',
-        commodity,
-        quantity: 20,
-        as_enterprise_id: firmAt(now, place(now))!.enterpriseId,
-      },
-    }),
+    call: (now) => {
+      const { enterpriseId } = firmAt(now, place(now))!;
+      return comingTo(now.world, enterpriseId)[commodity] !== undefined
+        ? undefined
+        : {
+            name: 'port_trade',
+            args: {
+              action: 'import',
+              commodity,
+              quantity: 20,
+              as_enterprise_id: enterpriseId,
+            },
+          };
+    },
   });
   const shop = building(shopkeeper!, atShop, LOTS.shop);
   /** From an opened shop to its first sale. */

@@ -22,11 +22,12 @@ export type Step = {
   readonly reached: (state: State) => boolean;
   /** The record whose settlement moved money with this step, and into whose hands. */
   readonly paid?: (state: State) => { readonly ref: string | undefined; readonly to: string };
-} & (
-  | { readonly call: (state: State) => Call }
-  /** The call as the resident's own brief writes it. */
-  | { readonly written: (state: State) => RegExp }
-);
+} &
+  /** Nothing: there is only waiting to be done. */
+  (| { readonly call: (state: State) => Call | undefined }
+    /** The call as the resident's own brief writes it. */
+    | { readonly written: (state: State) => RegExp }
+  );
 export type Deal = {
   readonly name: string;
   readonly steps: readonly Step[];
@@ -322,7 +323,11 @@ export class Dealers {
     for (const deal of this.deals) {
       const step = this.stepOf(deal);
       if (step === undefined || !this.is(step, actorId)) continue;
-      if ('call' in step) return step.call(this.runtime.state);
+      if ('call' in step) {
+        const call = step.call(this.runtime.state);
+        if (call === undefined) continue;
+        return call;
+      }
       const pattern = step.written(this.runtime.state);
       const written = writtenCalls(brief).find((call) => pattern.test(call.text));
       if (written === undefined || (this.tries.get(step) ?? 0) >= 3) continue;

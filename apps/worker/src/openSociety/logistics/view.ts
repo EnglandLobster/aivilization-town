@@ -4,12 +4,7 @@
  */
 import { refusal } from '@aivilization/sim-core';
 import { netOpenJobSlots } from '@aivilization/enterprise';
-import {
-  onlineOrderPhase,
-  onlineOrderPickupTerms,
-  pickupTravelSeconds,
-  readOnlineTrade,
-} from '@aivilization/world';
+import { onlineOrderPickupTerms, pickupTravelSeconds, readOnlineTrade } from '@aivilization/world';
 import { parcelPhase } from '@aivilization/society';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { centsToYuan, placeNameOf, residentNameOf } from '../aiNative/selfHeal';
@@ -194,7 +189,7 @@ export function buildDeliveryGigs(input: {
   const onlineTerms = manifest.townDefinition?.gen2?.onlineTrade;
   if (online !== undefined && onlineTerms !== undefined) {
     for (const order of Object.values(online.orders)) {
-      if (onlineOrderPhase(order, now) !== 'ready') continue;
+      if (order.status !== 'ready') continue;
       if (order.delivery?.status === 'delivered') continue;
       const pickup = onlineOrderPickupTerms(w, onlineTerms, order);
       const buyer = w.agents[order.buyerId];

@@ -1,4 +1,5 @@
 import { houseDoor, soldAt, trafficOf, withLoad } from '../traffic';
+import { withFreight } from '../freight';
 import { BUILDERS_FUND, settlementOf, withSettlementTrade, withSiteSupplied } from '../settlement';
 import { movePublicServiceBalance } from '../publicServices';
 import { withFirmDaysClosed } from '../firmBooks';
@@ -352,6 +353,8 @@ export function applyResidentCommerceProjection(
       [t.from, t.fromKind, -1],
       [t.to, t.toKind, 1],
     ] as const) {
+      // It is on the way to them, not in their stock.
+      if (sign === 1 && t.drivenFrom !== undefined) continue;
       if (id === 'escrow') {
         stockDelta[t.commodity] = (stockDelta[t.commodity] ?? 0) + sign * t.quantity;
         continue;
@@ -396,7 +399,21 @@ export function applyResidentCommerceProjection(
     ...(treasuryChanged ? { treasury } : {}),
     residentCommerce: state,
   };
-  return projected;
+  return e.payload.stockTransfers.reduce(
+    (world, one, index) =>
+      one.drivenFrom === undefined
+        ? world
+        : withFreight(world, {
+            id: `${e.id}:${index}`,
+            goods: one.commodity,
+            quantity: one.quantity,
+            for: { kind: 'enterprise', id: one.to, buyerId: one.buyerId ?? one.to },
+            from: one.drivenFrom,
+            orderedAt: e.occurredAt,
+            readyAt: e.occurredAt,
+          }),
+    projected,
+  );
 }
 
 /**
@@ -526,16 +543,20 @@ function applyPassersByServed(
           { builders: paid },
         );
   const house = p.forHouse === undefined ? undefined : settlementOf(w)?.town.houses[p.forHouse];
-  const streets = trafficOf(w)?.streets;
+  const streets = trafficOf(w)?.terms;
   const driven =
     house === undefined || streets === undefined
       ? sold
       : p.servings.reduce(
-          (world, { offerId, commodity }) =>
-            withLoad(world, {
-              ...soldAt(w, offerId),
-              to: houseDoor(streets, house),
+          (world, { offerId, commodity, quantity }) =>
+            withFreight(world, {
+              id: `${e.id}:${offerId}`,
               goods: commodity,
+              quantity,
+              for: { kind: 'house', id: house.houseId },
+              from: soldAt(w, offerId).from ?? streets.gate,
+              orderedAt: p.at,
+              readyAt: p.at,
             }),
           sold,
         );

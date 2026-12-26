@@ -8,7 +8,9 @@
  * Track S); this file owns the rule and the effect so the line is one call.
  */
 import { resolveEnterpriseTradingPlaceId } from '../townFacilities';
+import { withFreight } from '../freight';
 import { trafficOf, withLoad } from '../traffic';
+import { isPiped } from './utilityNetwork';
 import {
   addInventory,
   assertMoneySupplyDelta,
@@ -16,6 +18,7 @@ import {
   decidePortTrade,
   economicAccount,
   getInventoryQuantity,
+  portGateAt,
   removeInventory,
   withPortTrade,
   type OutsidePort,
@@ -138,6 +141,8 @@ export function handleAgentTradePortCommand(input: {
   readonly nextSequence: number;
   readonly port: OutsidePort;
   readonly clock?: SimulationClock;
+  /** Somebody's own command, not a shop's standing order. */
+  readonly asked?: true;
   /** The owning context's lien verdict for tracked batches an export would remove. */
   readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
 }): PortTradeHandlerResult {
@@ -234,6 +239,10 @@ export function handleAgentTradePortCommand(input: {
       freight: quote.freight,
       total: quote.total,
       at,
+      ...(payload.direction === 'export' || isPiped(input.projection, payload.commodity)
+        ? {}
+        : { gateAt: portGateAt(input.port.terms, at) }),
+      ...(input.asked === true ? { asked: input.asked } : {}),
       counterparty: 'outside',
       transaction,
     },
@@ -246,22 +255,50 @@ export function handleAgentTradePortCommand(input: {
 }
 
 /**
- * Applies one `PortTradeSettled` event. Inventory, balance and the money supply move by exactly
- * the event's recorded transaction: an import burns cash into the outside and adds goods, an
- * export removes goods and receives outside cash. Replays derive the same numbers from the payload.
+ * Applies one `PortTradeSettled` event. Balance and the money supply move by exactly the event's
+ * recorded transaction: an import burns cash into the outside and puts goods on the way to whoever
+ * paid, an export removes goods and receives outside cash. Replays derive the same numbers from the
+ * payload.
  */
 export function applyPortTradeSettled(
   projection: WorldProjection,
   event: W1EventOf<'PortTradeSettled'>,
 ): WorldProjection {
   const payload = event.payload;
-  const transaction = payload.transaction;
+  const { transaction, gateAt } = payload;
   if (transaction === undefined) throw new Error('port-trade-missing-transaction');
   const actorId = payload.asEnterpriseId ?? payload.actorId;
   if (actorId === undefined) throw new Error('port-trade-missing-actor');
   const sign = payload.direction === 'import' ? -1 : 1;
   const delta = sign * payload.total;
   assertMoneySupplyDelta({ transaction, moneySupplyDelta: delta });
+  const gate = trafficOf(projection)?.terms.gate;
+  const stockAfter = (inventory: WorldAgentState['inventory']) =>
+    payload.direction === 'export'
+      ? removeInventory(inventory, payload.commodity, payload.quantity)
+      : gateAt === undefined
+        ? addInventory(inventory, payload.commodity, payload.quantity)
+        : inventory;
+  const onTheWay = (w: WorldProjection): WorldProjection =>
+    gateAt === undefined
+      ? w
+      : withFreight(w, {
+          id: event.id,
+          goods: payload.commodity,
+          quantity: payload.quantity,
+          for:
+            payload.asEnterpriseId === undefined
+              ? { kind: 'agent', id: actorId }
+              : {
+                  kind: 'enterprise',
+                  id: payload.asEnterpriseId,
+                  buyerId: payload.actorId ?? payload.asEnterpriseId,
+                },
+          from: gate ?? '',
+          orderedAt: payload.at,
+          readyAt: gateAt,
+          ...(payload.asked === true ? { asked: true } : {}),
+        });
 
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
@@ -271,44 +308,34 @@ export function applyPortTradeSettled(
       delta,
       payload.direction === 'import' ? 'purchase' : 'sale',
     );
-    const inventory =
-      payload.direction === 'import'
-        ? addInventory(enterprise.inventory, payload.commodity, payload.quantity)
-        : removeInventory(enterprise.inventory, payload.commodity, payload.quantity);
-    const gate = trafficOf(projection)?.terms.gate;
+    const settled: WorldProjection = {
+      ...projection,
+      moneySupply: projection.moneySupply + delta,
+      enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
+        ...paid,
+        inventory: stockAfter(enterprise.inventory),
+      }),
+    };
+    if (payload.direction === 'import') return onTheWay(settled);
     const place = resolveEnterpriseTradingPlaceId(projection, enterprise);
-    return withLoad(
-      {
-        ...projection,
-        moneySupply: projection.moneySupply + delta,
-        enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
-          ...paid,
-          inventory,
-        }),
-      },
-      {
-        ...(gate === undefined || place === undefined
-          ? {}
-          : payload.direction === 'import'
-            ? { from: gate, to: place }
-            : { from: place, to: gate }),
-        goods: payload.commodity,
-        of: payload.asEnterpriseId,
-      },
-    );
+    return withLoad(settled, {
+      ...(gate === undefined || place === undefined ? {} : { from: place, to: gate }),
+      goods: payload.commodity,
+      of: payload.asEnterpriseId,
+    });
   }
 
   const agent = projection.agents[actorId];
   if (agent === undefined) throw new Error('port-trade-unknown-agent');
   const balance = agent.balance + delta;
   if (balance < 0) throw new Error('port-trade-negative-agent-balance');
-  const inventory =
-    payload.direction === 'import'
-      ? addInventory(agent.inventory, payload.commodity, payload.quantity)
-      : removeInventory(agent.inventory, payload.commodity, payload.quantity);
-  return {
+  return onTheWay({
     ...projection,
     moneySupply: projection.moneySupply + delta,
-    agents: cowSet('agents', projection.agents, actorId, { ...agent, balance, inventory }),
-  };
+    agents: cowSet('agents', projection.agents, actorId, {
+      ...agent,
+      balance,
+      inventory: stockAfter(agent.inventory),
+    }),
+  });
 }

@@ -5,6 +5,8 @@ import { endTimeText } from '../../units/humanUnits';
 import { ownsAlone } from '@aivilization/enterprise';
 import {
   firmStockOf,
+  goodsMissing,
+  sitesOfFirm,
   keptOf,
   makingOf,
   maxAvailableLaborSeconds,
@@ -18,6 +20,7 @@ import {
 } from '@aivilization/world';
 import { ageDaysOf, workedTodaySeconds } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
+import { comingText } from '../onTheWay';
 import { restockHint } from '../restockHint';
 import {
   aiErr,
@@ -95,8 +98,37 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
   if (!result.ok) return work.kind === 'post' ? wrapResult(result) : whyNot(input, result, work);
   return wrapResult(
     result,
-    `上工（${work.occupation} · ${inHours(length.seconds)} 小时）${length.note}${work.kind === 'firm' ? toMake(input, work) : ''}`,
+    `上工（${work.occupation} · ${inHours(length.seconds)} 小时）${length.note}${work.kind === 'firm' ? toMake(input, work) + waitsFor(input, work) : ''}`,
   );
+}
+
+/** What they lack and wait for: the work begins by itself when the lorry is there. */
+function waitsFor(
+  input: ToolContext,
+  { firm, recipeId }: Extract<Work, { readonly kind: 'firm' }>,
+): string {
+  const { world } = input.state;
+  const site = sitesOfFirm(world, firm.enterpriseId).find(
+    ({ place }) => place.locationId === world.agents[input.actorId]?.locationId,
+  );
+  const line =
+    site === undefined
+      ? resolveFactoryLine({
+          projection: world,
+          enterprise: firm,
+          ...(recipeId === undefined ? {} : { recipeId }),
+        })
+      : undefined;
+  const lacking =
+    site !== undefined
+      ? goodsMissing(site, firm.inventory)
+      : line?.kind === 'recipe'
+        ? Object.entries(line.recipe.inputs).flatMap(([good, per]) =>
+            (firm.inventory[good] ?? 0) < per ? [good] : [],
+          )
+        : [];
+  const coming = comingText(world, firm.enterpriseId, lacking, dayLengthOf(input));
+  return coming === undefined ? '' : `；${coming}，到了自动接着干，不用再上一次工`;
 }
 
 /** How much of it the owner keeps, and so how much this shift is asked for. */
@@ -382,10 +414,13 @@ function lacksInputs(
   const own = isSoleEnterpriseOwner(firm, input.actorId)
     ? lacking.find((good) => (pocket[good] ?? 0) > 0)
     : undefined;
+  const coming = comingText(input.state.world, firm.enterpriseId, lacking, result.dayMs);
   return enrichRefusal(result, {
     nextHint:
       own === undefined
-        ? howToGetInput(input, firm.enterpriseId, lacking[0])
+        ? coming !== undefined
+          ? `${coming}，到了再来，班要够长。`
+          : howToGetInput(input, firm.enterpriseId, lacking[0])
         : `缺的${own}你身上就有：transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${own}", quantity=${pocket[own]!}) 放进店仓再开工。`,
   });
 }

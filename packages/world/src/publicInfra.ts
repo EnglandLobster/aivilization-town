@@ -9,6 +9,8 @@
  *   remaining deficit via the outside port).
  * - Local purchases are balanced domestic transfers (`treasury -> seller`, `moneySupplyDelta = 0`)
  *   and decrement the seller's real counter shelf.
+ * - What was bought comes by lorry like any other goods (`freight.ts`); the works are done, and the
+ *   capacity there, when the last of it is.
  * - Outside-port imports are balanced external transfers (`treasury -> external:port`,
  *   `moneySupplyDelta = -totalCents`), automatically folded by `openSociety/outside/balance.ts`.
  * - Sidecar state (`projection.publicInfra`) keeps `projection.ts` frozen; old snapshots without
@@ -27,7 +29,9 @@ import {
   type EnterpriseSkuPolicy,
 } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
+import { withFreight } from './freight';
 import type { InsiderCompared } from './procurement';
+import { soldAt, trafficOf } from './traffic';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
 import { readStateOwnedState, writeStateOwnedState } from './stateOwned';
@@ -143,9 +147,16 @@ export type PublicInfraSpendEntry = {
   readonly amountCents: number;
 };
 
+/** Works that are paid and wait for their materials. */
+export type PublicInfraWorks = Pick<
+  PublicInfraOrderedPayload,
+  'targetId' | 'nextTier' | 'deltaCapacity' | 'nextAddedCapacity' | 'unitLabel' | 'actorId' | 'at'
+>;
+
 export type PublicInfraState = {
   readonly version: typeof PUBLIC_INFRA_VERSION;
   readonly targets: Readonly<Partial<Record<PublicInfraTargetId, PublicInfraTargetState>>>;
+  readonly works?: Readonly<Partial<Record<PublicInfraTargetId, PublicInfraWorks>>>;
   /** Bounded log of recent spends for exact combined daily fiscal cap checks. */
   readonly recentSpends?: readonly PublicInfraSpendEntry[];
   /** What was bought of shops the spender had a part in, latest last: anybody may read it. */
@@ -171,9 +182,15 @@ export type PublicInfraImportPurchase = {
   readonly unitPriceCents: number;
   readonly totalCents: number;
   readonly mode: 'port-v3';
+  /** At the edge of the town by lorry then. */
+  readonly gateAt: number;
 };
 
-export type PublicInfraUpgradedPayload = {
+/** The materials of works that were paid for are all there: they are done. */
+export type PublicInfraUpgradedPayload = PublicInfraWorks;
+
+/** Works on one of the town's own places are begun: everything they take is bought. */
+export type PublicInfraOrderedPayload = {
   readonly version: typeof PUBLIC_INFRA_VERSION;
   readonly targetId: PublicInfraTargetId;
   readonly nextTier: number;
@@ -288,15 +305,18 @@ export function buildPublicInfraTransactions(input: {
 }
 
 /**
- * Projection applier for `PublicInfraUpgraded` (registered from `gen2DomainApplier.ts`).
+ * Projection applier for public works (registered from `gen2DomainApplier.ts`).
  * Replays strictly from event payload facts with full money-supply and shelf conservation checks.
  */
-export function applyPublicInfraUpgradedEvent(
+export function applyPublicInfraEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
-  if (event.type !== 'PublicInfraUpgraded') return undefined;
+  if (event.type === 'PublicInfraUpgraded') return withWorksDone(projection, event.payload);
+  if (event.type !== 'PublicInfraOrdered') return undefined;
   const p = event.payload;
+  if (readPublicInfraState(projection)?.works?.[p.targetId] !== undefined)
+    throw new Error('public-infra-works-under-way');
   const spec = PUBLIC_INFRA_SPECS[p.targetId];
   if (spec === undefined) throw new Error(`public-infra-unknown-target:${String(p.targetId)}`);
   if (p.localSpendCents < 0 || p.importSpendCents < 0) {
@@ -387,7 +407,88 @@ export function applyPublicInfraUpgradedEvent(
     moneySupply: nextMoneySupply,
   };
 
-  // 3. Apply real physical capacity expansion to state-owned utilities (`water-works` / `power-station`).
+  // 3. What was bought goes on the way there.
+  const place = worksPlace(projection, p.targetId);
+  const bought = [
+    ...p.localPurchases.map((one) => ({ ...one, from: soldAt(projection, one.offerId).from })),
+    ...p.importPurchases.map((one) => ({ ...one, from: undefined, readyAt: one.gateAt })),
+  ];
+  bought.forEach(({ commodity, quantity, from, ...one }, index) => {
+    next = withFreight(next, {
+      id: `${event.id}:${index}`,
+      goods: commodity,
+      quantity,
+      for: { kind: 'works', id: p.targetId },
+      from: from ?? trafficOf(projection)?.terms.gate ?? '',
+      ...(place === undefined ? {} : { to: place }),
+      orderedAt: p.at,
+      readyAt: 'readyAt' in one ? one.readyAt : p.at,
+    });
+  });
+
+  // 4. Persist sidecar state.
+  const prevState = readPublicInfraState(next);
+  const ownShops = [
+    ...(prevState?.ownShops ?? []),
+    ...(p.insiders ?? [])
+      .filter(({ bought }) => bought > 0)
+      .map((one) => ({ ...one, at: p.at, spenderId: p.actorId })),
+  ].slice(-10);
+  const prevTarget = prevState?.targets[p.targetId];
+  const nextTargetState: PublicInfraTargetState = {
+    targetId: p.targetId,
+    tier: prevTarget?.tier ?? 0,
+    addedCapacity: prevTarget?.addedCapacity ?? 0,
+    totalInvestedCents: (prevTarget?.totalInvestedCents ?? 0) + p.totalSpendCents,
+    localSpendCents: (prevTarget?.localSpendCents ?? 0) + p.localSpendCents,
+    importSpendCents: (prevTarget?.importSpendCents ?? 0) + p.importSpendCents,
+    lastUpgradedAt: p.at,
+    lastUpgradedBy: p.actorId,
+  };
+  const recentSpends = [
+    ...(prevState?.recentSpends ?? []).filter((e) => e.at > p.at - MAX_RECENT_SPEND_AGE_MS),
+    { targetId: p.targetId, at: p.at, amountCents: p.totalSpendCents },
+  ];
+  return writePublicInfraState(next, {
+    version: PUBLIC_INFRA_VERSION,
+    targets: {
+      ...(prevState?.targets ?? {}),
+      [p.targetId]: nextTargetState,
+    },
+    works: {
+      ...prevState?.works,
+      [p.targetId]: {
+        targetId: p.targetId,
+        nextTier: p.nextTier,
+        deltaCapacity: p.deltaCapacity,
+        nextAddedCapacity: p.nextAddedCapacity,
+        unitLabel: p.unitLabel,
+        actorId: p.actorId,
+        at: p.at,
+      },
+    },
+    recentSpends,
+    ...(ownShops.length === 0 ? {} : { ownShops }),
+  });
+}
+
+/** Where the works on a target are, as far as it is one place; the materials for a road go to it. */
+function worksPlace(w: WorldProjection, targetId: PublicInfraTargetId): string | undefined {
+  if (targetId === 'clinic') return trafficOf(w)?.terms.clinic;
+  return w.enterprises[targetId]?.placeId;
+}
+
+/** The capacity is there from now on. */
+function withWorksDone(
+  projection: WorldProjection,
+  p: PublicInfraUpgradedPayload,
+): WorldProjection {
+  const state = readPublicInfraState(projection);
+  const target = state?.targets[p.targetId];
+  if (state?.works?.[p.targetId] === undefined || target === undefined)
+    throw new Error('public-infra-no-works');
+  let next = projection;
+  // A state-owned utility keeps so much more.
   if (p.targetId === 'water-works' || p.targetId === 'power-station') {
     const so = readStateOwnedState(next);
     const record = so?.enterprises[p.targetId];
@@ -437,37 +538,14 @@ export function applyPublicInfraUpgradedEvent(
       }
     }
   }
-
-  // 4. Persist sidecar state.
-  const prevState = readPublicInfraState(next);
-  const ownShops = [
-    ...(prevState?.ownShops ?? []),
-    ...(p.insiders ?? [])
-      .filter(({ bought }) => bought > 0)
-      .map((one) => ({ ...one, at: p.at, spenderId: p.actorId })),
-  ].slice(-10);
-  const prevTarget = prevState?.targets[p.targetId];
-  const nextTargetState: PublicInfraTargetState = {
-    targetId: p.targetId,
-    tier: p.nextTier,
-    addedCapacity: p.nextAddedCapacity,
-    totalInvestedCents: (prevTarget?.totalInvestedCents ?? 0) + p.totalSpendCents,
-    localSpendCents: (prevTarget?.localSpendCents ?? 0) + p.localSpendCents,
-    importSpendCents: (prevTarget?.importSpendCents ?? 0) + p.importSpendCents,
-    lastUpgradedAt: p.at,
-    lastUpgradedBy: p.actorId,
-  };
-  const recentSpends = [
-    ...(prevState?.recentSpends ?? []).filter((e) => e.at > p.at - MAX_RECENT_SPEND_AGE_MS),
-    { targetId: p.targetId, at: p.at, amountCents: p.totalSpendCents },
-  ];
+  const { [p.targetId]: _done, ...works } = state.works;
+  void _done;
   return writePublicInfraState(next, {
-    version: PUBLIC_INFRA_VERSION,
+    ...state,
     targets: {
-      ...(prevState?.targets ?? {}),
-      [p.targetId]: nextTargetState,
+      ...state.targets,
+      [p.targetId]: { ...target, tier: p.nextTier, addedCapacity: p.nextAddedCapacity },
     },
-    recentSpends,
-    ...(ownShops.length === 0 ? {} : { ownShops }),
+    works,
   });
 }

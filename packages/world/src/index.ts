@@ -23,6 +23,7 @@ export { countAgentsAtLocation, countTransitReservations } from './locationOccup
 export * from '@aivilization/settlement';
 export * from '@aivilization/traffic';
 export * from './traffic';
+export * from './freight';
 export * from './townRoadNetwork';
 export * from './streetFootfall';
 export * from './townPulse';
@@ -138,6 +139,7 @@ export { applyW3CityEvent } from './w3CityApplier';
 export * from './handlers/districts';
 export * from './handlers/cityEvents';
 export * from './handlers/traffic';
+export * from './handlers/freight';
 export * from './handlers/diffusion';
 export * from './handlers/townArrival';
 export * from './handlers/townDeparture';

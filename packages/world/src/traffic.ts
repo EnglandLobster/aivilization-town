@@ -33,8 +33,6 @@ import {
   type TrafficTerms,
   type Way,
 } from '@aivilization/traffic';
-import { registerWorldEventApplier } from './applierRegistry';
-import type { WorldEvent } from './events';
 import { applyCityTransaction } from './handlers/districts';
 import type { WorldProjection } from './projection';
 
@@ -70,7 +68,10 @@ export function withDoor(w: WorldProjection, placeId: string, door: Stand): Worl
     streets: { ...streets, doors: { ...streets.doors, [placeId]: door } },
   });
 }
-/** Goods changed hands between two places: they are driven in the next hour. */
+/**
+ * Goods that are their new owner's already, or have left town: they are driven in the next hour, and
+ * nobody waits for them. What somebody waits for is on the way instead (`freight.ts`).
+ */
 export function withLoad(w: WorldProjection, load: Partial<Load>): WorldProjection {
   const traffic = trafficOf(w);
   const { from, to, goods, of } = load;
@@ -226,15 +227,15 @@ const streetName = (traffic: TrafficState) => {
   return (a: number, b: number) => graph.edges[edgeBetween(graph, a, b)]!.name;
 };
 
-function applyTrafficEvent(w: WorldProjection, event: WorldEvent): WorldProjection | undefined {
-  if (event.type !== 'TrafficHourBegan') return undefined;
+export function withTrafficHour(
+  w: WorldProjection,
+  { hour, transactions = [] }: TrafficHourBeganPayload,
+): WorldProjection {
   const traffic = trafficOf(w);
   if (traffic === undefined) throw new Error('traffic-not-founded');
-  const { hour, transactions = [] } = event.payload;
   const paid = transactions.reduce(
-    (world, transaction) => applyCityTransaction(world, transaction, event.type),
+    (world, transaction) => applyCityTransaction(world, transaction, 'TrafficHourBegan'),
     w,
   );
   return writeTraffic(paid, applyTrafficHour(traffic, hour, streetName(traffic)));
 }
-registerWorldEventApplier(applyTrafficEvent);

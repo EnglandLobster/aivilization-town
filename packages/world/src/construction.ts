@@ -15,6 +15,7 @@ import {
 } from '@aivilization/premises';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { propertyRegistryOf } from './handlers/property';
+import { firmStockToCome } from './freight';
 import type { WorldProjection } from './projection';
 import type { FirmProductionMade, FirmRecipe } from './residentLaborModel';
 import type { ConstructionSite } from './w3PropertyEvents';
@@ -84,20 +85,35 @@ export const siteOnRecipe = (w: WorldProjection, recipeId: string): Construction
 
 /**
  * Whether a shift that was to build has nothing to do any more: the building is finished, another
- * firm builds it now, or the material is used up. People are sent home then, paid for their time.
+ * firm builds it now, or the material is used up and none is about to come. People are sent home
+ * then, paid for their time.
  */
 export const nothingToBuild = (
   w: WorldProjection,
   recipeId: string | undefined,
   enterpriseId: string,
+  /** The end of the shift: who waits for a lorry that is here before stays. */
+  until: number,
 ): boolean => {
   if (siteOfRecipe(recipeId) === undefined) return false;
   const site = siteOnRecipe(w, recipeId!);
   const stock = w.enterprises[enterpriseId]?.inventory;
   return (
-    site?.enterpriseId !== enterpriseId || stock === undefined || workStockAllows(site, stock) === 0
+    site?.enterpriseId !== enterpriseId ||
+    stock === undefined ||
+    (workStockAllows(site, stock) === 0 && siteGoesOnAt(w, site, until) === undefined)
   );
 };
+/** When what is on the way lets a site that lacks material go on, if that is before an instant. */
+export const siteGoesOnAt = (
+  w: WorldProjection,
+  site: ConstructionSite,
+  until: number,
+): number | undefined =>
+  firmStockToCome(w, site.enterpriseId, until).find(
+    ({ projection }) =>
+      workStockAllows(site, projection.enterprises[site.enterpriseId]!.inventory) > 0,
+  )?.at;
 
 /** The goods the next step of work cannot be done without and the stock has not got. */
 export const goodsMissing = (

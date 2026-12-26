@@ -83,7 +83,7 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
     const dayMs = dayLengthOfState(state);
     return aiOk({ firmId: enterpriseId, placeId, workHours: Math.round(hours) }, [
       `「${houseName}」的工地开了：${placeId}。班子 ${enterpriseId} 拿着你给的 ${args.budget_yuan} 元，在招 ${args.open_slots} 人，日工资 ${args.daily_wage_yuan} 元`,
-      `买料花了 ${yuanText(townCents + portCents)}（镇上 ${yuanText(townCents)}，口岸 ${yuanText(portCents)}），料够盖到 ${coveredPercent}%`,
+      `买料花了 ${yuanText(townCents + portCents)}（镇上 ${yuanText(townCents)}，口岸 ${yuanText(portCents)}），料够盖到 ${coveredPercent}%。货由车送来，到了自动接着盖`,
       `熟手来干还要 ${Math.round(hours)} 个工时，新手更久：有人来干才会盖起来，干完就完工，到时会叫醒你`,
       ...(stall === undefined
         ? []

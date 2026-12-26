@@ -112,6 +112,8 @@ export type SettlementWorldState = {
   readonly flats: Readonly<Record<string, string>>;
   /** The last days, the latest last. */
   readonly trade: readonly SettlementTrade[];
+  /** When a lorry was last at an ordinary house, by the house: at a shop's, or at a site. */
+  readonly supplied?: Readonly<Record<string, number>>;
   /** The last instant they were out buying, or their workers lodged. */
   readonly servedAt?: number;
 };
@@ -303,6 +305,13 @@ export function withSiteSupplied(
   });
 }
 
+/** A lorry is at an ordinary house. */
+export function withHouseSupplied(w: WorldProjection, houseId: string, at: number) {
+  const state = settlementOf(w);
+  if (state?.town.houses[houseId] === undefined) return w;
+  return writeSettlement(w, { ...state, supplied: { ...state.supplied, [houseId]: at } });
+}
+
 /** Sites still open after a day's changes. */
 export const openSites = (
   sites: SettlementWorldState['sites'],
@@ -343,9 +352,17 @@ function applySettlementEvent(w: WorldProjection, event: WorldEvent): WorldProje
     const state = settlementOf(w);
     if (state === undefined) throw new Error('settlement-not-founded');
     const { day, sites, paidIn, paidBack } = event.payload;
+    const gone = new Set(day.gone);
     let next = writeSettlement(day.road === undefined ? w : withRoadOpened(w, day.road), {
       ...state,
       town: applySettlementDay(state.town, day),
+      ...(state.supplied === undefined
+        ? {}
+        : {
+            supplied: Object.fromEntries(
+              Object.entries(state.supplied).filter(([id]) => !gone.has(id)),
+            ),
+          }),
       sites: { ...openSites(state.sites, day), ...sites },
     });
     for (const transaction of [paidBack, paidIn]) {

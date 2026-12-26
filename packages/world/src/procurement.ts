@@ -23,9 +23,11 @@ import {
   type CounterNextDoor,
 } from './handlers/interTownTrade';
 import { handleAgentTradePortCommand } from './handlers/outsidePort';
+import { isPiped } from './handlers/utilityNetwork';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { residentCommerceEvent } from './residentCommerce';
 import type { TownDefinition } from './townDefinition';
+import { soldAt } from './traffic';
 
 const EPSILON = 1e-9;
 const HOUR_MS = 3_600_000;
@@ -441,6 +443,29 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
   return { ok: true, ...purchases };
 }
 
+/** Nobody of the firm stands at the counter: what it bought there is driven to it. */
+function sentFor(
+  event: WorldEvent,
+  w: WorldProjection,
+  offerId: string,
+  enterpriseId: string,
+): WorldEvent {
+  const { from } = soldAt(w, offerId);
+  const piped = isPiped(w, w.residentCommerce?.offers[offerId]?.commodity ?? '');
+  if (event.type !== 'ResidentCommerceCommitted' || from === undefined || piped) return event;
+  return {
+    ...event,
+    payload: {
+      ...event.payload,
+      stockTransfers: event.payload.stockTransfers.map((one) =>
+        one.toKind === 'enterprise' && one.to === enterpriseId
+          ? { ...one, drivenFrom: from, buyerId: w.enterprises[enterpriseId]!.ownerAgentId }
+          : one,
+      ),
+    },
+  };
+}
+
 /**
  * Carries out what a firm planned to buy: each counter is paid as any customer pays it, each
  * import settles at the port. A seller who changed in the meantime is passed over.
@@ -489,7 +514,10 @@ export function firmPurchaseEvents(input: {
         nextSequence,
         inTownCounterErrand: true,
       });
-      if (bought.accepted) bought.events.forEach(emit);
+      if (bought.accepted)
+        bought.events.forEach((event) =>
+          emit(sentFor(event, projection, one.offerId, enterpriseId)),
+        );
     } else if (one.source === 'neighbour-town') {
       const ordered =
         input.definition === undefined

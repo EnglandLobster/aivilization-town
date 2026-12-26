@@ -17,6 +17,7 @@ import {
   buildersWages,
   commoditySatietyRecovery,
   decideRoad,
+  freightOf,
   graphOf,
   metresBetween,
   nearnessInTown,
@@ -197,6 +198,21 @@ const atPort = ({ state, manifest, now }: At) => {
     port === undefined ? undefined : portQuote(port, commodity, 'import', now)?.unitPrice;
 };
 
+/** Sites no lorry was at since the last dawn, or that wait for one still. */
+function sitesLate(w: WorldProjection, now: number): { readonly late?: ReadonlySet<string> } {
+  const settled = settlementOf(w);
+  if (settled === undefined || trafficOf(w) === undefined) return {};
+  const waiting = new Set(
+    Object.values(freightOf(w)).flatMap((one) => (one.for.kind === 'house' ? [one.for.id] : [])),
+  );
+  const late = Object.values(settled.town.houses).flatMap(({ houseId, state }) =>
+    state === 'site' && (waiting.has(houseId) || (settled.supplied?.[houseId] ?? -1) < now - DAY_MS)
+      ? [houseId]
+      : [],
+  );
+  return { late: new Set(late) };
+}
+
 function dawn(due: At): WorldEvent | undefined {
   const { state, definition, terms, now, requestId } = due;
   const { world } = state;
@@ -216,6 +232,7 @@ function dawn(due: At): WorldEvent | undefined {
     land: landOf,
     residentShops: residentShops(world, definition),
     let: homesLet(world),
+    ...sitesLate(world, now),
     ...growthWays(world),
     ...(zones === undefined
       ? {}

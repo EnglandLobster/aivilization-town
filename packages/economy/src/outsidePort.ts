@@ -97,6 +97,8 @@ export type OutsidePortTerms = {
   readonly version: OutsidePortVersion;
   readonly currency: string;
   readonly portDistanceKm: number;
+  /** How fast a lorry comes from there to the edge of the town. */
+  readonly lorryKmPerHour: number;
   readonly freightPerKgKm: number;
   readonly goods: readonly PortGoodTerms[];
   readonly drift: PortPriceDriftTerms;
@@ -126,6 +128,12 @@ const count = (value: unknown): value is number =>
 
 const below1 = (value: unknown): value is number => fraction(value) && value < 1;
 
+/** When goods ordered at the port now are at the edge of the town. */
+export const portGateAt = (
+  { portDistanceKm, lorryKmPerHour }: Pick<OutsidePortTerms, 'portDistanceKm' | 'lorryKmPerHour'>,
+  at: number,
+): number => at + Math.round((portDistanceKm / lorryKmPerHour) * 3_600_000);
+
 export function assertPortReferencePricePath(path: PortReferencePricePath): void {
   if (!isRecord(path)) throw new Error('invalid-port-path:shape');
   if (!positive(path.referencePrice)) throw new Error('invalid-port-path:reference');
@@ -154,6 +162,7 @@ export function assertOutsidePortTerms(terms: OutsidePortTerms): void {
     throw new Error(`invalid-port-terms:version:${String(terms.version)}`);
   if (!isName(terms.currency)) throw new Error('invalid-port-terms:currency');
   if (!finiteNonNegative(terms.portDistanceKm)) throw new Error('invalid-port-terms:distance');
+  if (!positive(terms.lorryKmPerHour)) throw new Error('invalid-port-terms:lorry');
   if (!finiteNonNegative(terms.freightPerKgKm)) throw new Error('invalid-port-terms:freight');
   if (!isArrayOf<PortGoodTerms>(terms.goods) || terms.goods.length === 0)
     throw new Error('invalid-port-terms:goods');

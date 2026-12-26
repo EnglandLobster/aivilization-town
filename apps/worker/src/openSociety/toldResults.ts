@@ -101,6 +101,14 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       /** Why it came back (a refusal of the seller's town). */
       readonly why?: string;
     }
+  /** What they bought at the port themselves was brought. */
+  | {
+      readonly kind: 'goods-came';
+      readonly commodity: string;
+      readonly quantity: number;
+      /** The firm it was for; absent: themselves. */
+      readonly firmName?: string;
+    }
   /** A case they brought, or that was brought against them, has been ruled on. */
   | {
       readonly kind: 'ruled';
@@ -394,8 +402,30 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             result: fromFirm(event.payload.enterpriseId, 'partners', takenOut, goodsOut),
           }));
       }
-      case 'InterTownOrderArrived':
-        return withTown(state, orderOf(event.payload.orderId), 'buyer', { ...of, came: 'goods' });
+      case 'FreightArrived':
+        return event.payload.arrived.flatMap((one): readonly Told[] => {
+          const order = orderOf(one.id);
+          if (order !== undefined)
+            return withTown(state, order, 'buyer', { ...of, id: one.id, came: 'goods' });
+          if (one.asked !== true || one.receiver === undefined) return [];
+          const firm =
+            one.receiver.kind === 'enterprise'
+              ? state.world.enterprises[one.receiver.id]
+              : undefined;
+          return [
+            {
+              residentId: one.for.kind === 'enterprise' ? one.for.buyerId : one.for.id,
+              result: {
+                ...of,
+                id: one.id,
+                kind: 'goods-came',
+                commodity: one.goods,
+                quantity: one.quantity,
+                ...(firm === undefined ? {} : { firmName: firm.name }),
+              },
+            },
+          ];
+        });
       case 'InterTownOrderSent':
         return withTown(state, event.payload.order, 'seller', { ...of, came: 'money' });
       case 'InterTownOrderRefunded': {
@@ -826,6 +856,8 @@ export function resultText(
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;
     }
+    case 'goods-came':
+      return `${when} 从口岸买的 ${result.commodity} ×${result.quantity} 到了，在${result.firmName === undefined ? '你手里' : `「${result.firmName}」`}`;
     case 'election': {
       const { count, seatsAt } = result;
       const title = officeTitle(count.officeId);

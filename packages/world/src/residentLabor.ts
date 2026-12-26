@@ -39,6 +39,7 @@ import type {
 import {
   goodsMissing,
   nothingToBuild,
+  siteGoesOnAt,
   siteOfRecipe,
   siteOnRecipe,
   siteRecipeAt,
@@ -49,6 +50,7 @@ import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import { factoryStateOf, type IndustryFactoryPolicy } from './industryFactoryModel';
 import {
   factoryEventsForStoppedLabor,
+  factoryGoesOnAt,
   factoryStartEvent,
   planFactoryStart,
   resolveFactoryLine,
@@ -138,6 +140,8 @@ export function residentLaborCommit(
     readonly pay: boolean;
     /** firm-production-v1, on a start: the recipe the session makes. */
     readonly recipe?: FirmRecipe;
+    /** On a start that waits for materials: the line it is to make. */
+    readonly line?: string;
   },
 ): WorldEvent {
   const w = input.projection,
@@ -249,6 +253,7 @@ export function residentLaborCommit(
       ...compensation,
       ...(estatePayment ? { estatePayment } : {}),
       ...(input.recipe ? { recipe: input.recipe } : {}),
+      ...(input.line === undefined ? {} : { line: input.line }),
       ...(made ? { made } : {}),
     },
   });
@@ -436,7 +441,10 @@ export function handleResidentLabor(input: {
       if (building !== undefined) {
         if (p.recipeId !== undefined) throw new RefusedError(refusal('unknown-recipe'));
         const site = siteOnRecipe(w, building.id)!;
-        if (workStockAllows(site, enterprise.inventory) === 0)
+        if (
+          workStockAllows(site, enterprise.inventory) === 0 &&
+          siteGoesOnAt(w, site, w.clock.now + p.laborSeconds * 1000) === undefined
+        )
           throw new RefusedError(
             refusal('firm-lacks-inputs', {
               commodities: goodsMissing(site, enterprise.inventory),
@@ -561,7 +569,7 @@ export function handleResidentLabor(input: {
         input.policies.industryFactory !== undefined &&
         input.policies.useSpace !== undefined
       ) {
-        const plan = planFactoryStart({
+        const start = {
           projection: w,
           enterpriseId: enterprise.enterpriseId,
           workerId: actor.agentId,
@@ -573,7 +581,8 @@ export function handleResidentLabor(input: {
           at: w.clock.now,
           space: input.policies.useSpace,
           factory: input.policies.industryFactory,
-        });
+        };
+        const plan = planFactoryStart(start);
         if (plan.status === 'planned') {
           factoryStart = factoryStartEvent({
             session: plan.session,
@@ -584,7 +593,7 @@ export function handleResidentLabor(input: {
           });
         } else if (plan.status === 'rejected') {
           throw new RefusedError(plan.reason);
-        } else if (plan.status === 'empty') {
+        } else if (plan.status === 'empty' && factoryGoesOnAt(start) === undefined) {
           throw new RefusedError(plan.reason);
         }
       }
@@ -594,6 +603,10 @@ export function handleResidentLabor(input: {
         labor,
         terms,
         pay: false,
+        // Materials on the way: the work begins when they are here (`resumedWorkEvents`).
+        ...(p.recipeId === undefined || factoryLine === undefined || factoryStart !== undefined
+          ? {}
+          : { line: p.recipeId }),
         ...(recipe
           ? {
               recipe:
@@ -707,7 +720,9 @@ export function resumedWorkEvents(input: {
     )
       continue;
     const before = work.find((one) => one.laborSessionId === laborId)?.source;
-    const recipeId = before?.kind === 'definition' ? before.definitionId : before?.recipeId;
+    const recipeId =
+      (before?.kind === 'definition' ? before.definitionId : before?.recipeId) ??
+      labor.lineBySession?.[laborId];
     const line = resolveFactoryLine({
       projection: w,
       enterprise: firm,
@@ -763,7 +778,7 @@ export function stopUnavailableResidentLabor(
         ? (actor.job ?? enterprise.occupationName) !== s.occupation
         : !enterprise.employeeAgentIds.some((id) => id === actorId) || actor.job !== s.occupation)
         ? ('employment-ended' as const)
-        : nothingToBuild(w, state.recipeBySession?.[s.id]?.id, s.enterpriseId)
+        : nothingToBuild(w, state.recipeBySession?.[s.id]?.id, s.enterpriseId, s.until)
           ? ('employment-ended' as const)
           : actor.physiology.energy <= state.configuration.critical.energy ||
               actor.physiology.health <= state.configuration.critical.health

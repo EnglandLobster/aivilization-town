@@ -9,8 +9,11 @@
 import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
 import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
 import { createEventEnvelope, refusal } from '@aivilization/sim-core';
+import { portGateAt } from '@aivilization/economy';
 import {
+  applyWorldEvent,
   buildPublicInfraTransactions,
+  freightFor,
   effectiveClinicCapacity,
   parsePublicInfraTarget,
   planMarketProcurement,
@@ -28,10 +31,11 @@ import {
   type PublicInfraLocalPurchase,
   type PublicInfraSpec,
   type PublicInfraTargetId,
-  type PublicInfraUpgradedPayload,
+  type PublicInfraOrderedPayload,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
+import { dayLengthOfState, formatTownTime } from '../aiNative/selfHeal';
 import { townRepresentativeOf } from '../agreements/agreementPolicy';
 import { outsidePortOf } from '../outside';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -57,6 +61,8 @@ export type InfrastructureProjectView = {
   readonly estimatedCostYuan: number | null;
   readonly estimatedLocalSpendYuan: number | null;
   readonly estimatedImportSpendYuan: number | null;
+  /** Works on it are paid and wait for their materials. */
+  readonly underWay?: string;
   readonly procurementReady: boolean;
   readonly totalInvestedYuan: number;
   /** Where shops the spender has a part in stand against the others, for all to read. */
@@ -240,6 +246,10 @@ export function publicMoneyToday(
   };
 }
 
+/** When the last of what works on a target wait for is there. */
+const worksDoneAt = (w: WorldProjection, targetId: PublicInfraTargetId): number =>
+  freightFor(w, { kind: 'works', id: targetId }).at(-1)?.expectedAt ?? w.clock.now;
+
 /** Compact read-side catalog of public infrastructure projects for `query(gov)` & `query(utilities)`. */
 export function buildInfrastructureProjectsView(
   state: OpenSocietyState,
@@ -252,6 +262,7 @@ export function buildInfrastructureProjectsView(
   return PUBLIC_INFRA_TARGET_IDS.map((targetId) => {
     const spec = PUBLIC_INFRA_SPECS[targetId];
     const tier = publicInfraTierOf(state.world, targetId);
+    const under = infraState?.works?.[targetId];
     const { baseCapacity, addedCapacity, currentLoad } = capacityAndLoadOf(state, targetId);
     const currentCapacity = Math.round((baseCapacity + addedCapacity) * 1000) / 1000;
     const utilizationPct =
@@ -279,13 +290,18 @@ export function buildInfrastructureProjectsView(
       estimatedCostYuan,
       estimatedLocalSpendYuan: quote.ok ? toYuan(quote.localSpendCents) : null,
       estimatedImportSpendYuan: quote.ok ? toYuan(quote.importSpendCents) : null,
-      procurementReady: quote.ok && tier < spec.maxTier,
+      ...(under === undefined
+        ? {}
+        : {
+            underWay: `第 ${under.nextTier} 档已付款，材料约 ${formatTownTime(worksDoneAt(state.world, targetId), dayLengthOfState(state))} 到齐，到齐完工`,
+          }),
+      procurementReady: quote.ok && tier < spec.maxTier && under === undefined,
       totalInvestedYuan: toYuan(infraState?.targets[targetId]?.totalInvestedCents ?? 0),
       ...((quote.ok ? quote : quote.available).insiders.length > 0
         ? { ownShop: insidersText(state.world, (quote.ok ? quote : quote.available).insiders) }
         : {}),
       // Only whoever holds the purse can start it.
-      ...(mayPay && quote.ok && tier < spec.maxTier
+      ...(mayPay && quote.ok && tier < spec.maxTier && under === undefined
         ? {
             investCommand: `civic_governance(action="public_spend", to_account="${commandTarget}", amount_yuan=${estimatedCostYuan})`,
           }
@@ -298,6 +314,8 @@ export type PublicInfraPlanResult =
   | {
       readonly ok: true;
       readonly event: WorldEvent;
+      /** When the last of the materials is there. */
+      readonly expectedAt: number;
       readonly targetId: PublicInfraTargetId;
       readonly label: string;
       readonly nextTier: number;
@@ -320,7 +338,7 @@ export type PublicInfraPlanResult =
 
 /**
  * Pure planner that validates sitting-office authority, treasury balance, daily pay cap, and
- * real material procurement before emitting one atomic `PublicInfraUpgraded` event.
+ * real material procurement before emitting one atomic `PublicInfraOrdered` event; the capacity is there when the lorries are.
  */
 export function planPublicInfraUpgrade(input: {
   readonly state: OpenSocietyState;
@@ -364,6 +382,14 @@ export function planPublicInfraUpgrade(input: {
       ok: false,
       error: 'public-infra-max-tier',
       message: `「${spec.label}」已达到最高扩容档位（${spec.maxTier} 级）。`,
+    };
+  }
+
+  if (readPublicInfraState(w)?.works?.[targetId] !== undefined) {
+    return {
+      ok: false,
+      error: 'public-infra-works-under-way',
+      message: `「${spec.label}」上一档的材料还在路上，约 ${formatTownTime(worksDoneAt(w, targetId), dayLengthOfState(state))} 到齐；完工后才能再投下一档。`,
     };
   }
 
@@ -457,6 +483,7 @@ export function planPublicInfraUpgrade(input: {
         unitPriceCents: allocation.unitPriceCents,
         totalCents: allocation.totalCents,
         mode: 'port-v3',
+        gateAt: portGateAt(port!.terms, now),
       });
     }
   }
@@ -468,7 +495,7 @@ export function planPublicInfraUpgrade(input: {
   });
   const nextTier = currentTier + 1;
   const nextAddedCapacity = publicInfraAddedCapacityOf(w, targetId) + spec.deltaCapacity;
-  const payload: PublicInfraUpgradedPayload = {
+  const payload: PublicInfraOrderedPayload = {
     version: PUBLIC_INFRA_VERSION,
     targetId,
     nextTier,
@@ -492,7 +519,7 @@ export function planPublicInfraUpgrade(input: {
   const event = createEventEnvelope({
     id: `${requestId}:public-infra:${targetId}`,
     simulationId: manifest.simulationId,
-    type: 'PublicInfraUpgraded',
+    type: 'PublicInfraOrdered',
     sequence: nextSequence,
     occurredAt: now,
     payload,
@@ -501,6 +528,7 @@ export function planPublicInfraUpgrade(input: {
   return {
     ok: true,
     event,
+    expectedAt: worksDoneAt(applyWorldEvent(w, event), targetId),
     targetId,
     label: spec.label,
     nextTier,

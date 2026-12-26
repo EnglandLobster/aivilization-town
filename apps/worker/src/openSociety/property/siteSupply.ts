@@ -15,7 +15,7 @@ import type { OutsidePort } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
-  comingFromTowns,
+  comingTo,
   CONSTRUCTION_TRADE,
   firmPurchaseEvents,
   goodsMissing,
@@ -34,10 +34,10 @@ import type { OpenSocietyManifest } from '../types';
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-/** What a firm has, and what it waits for from other towns. */
+/** What a firm has, and what is on the way to it. */
 function withComing(world: WorldProjection, enterpriseId: string): Record<string, number> {
   const has: Record<string, number> = { ...world.enterprises[enterpriseId]?.inventory };
-  for (const [good, coming] of Object.entries(comingFromTowns(world, enterpriseId)))
+  for (const [good, coming] of Object.entries(comingTo(world, enterpriseId)))
     has[good] = (has[good] ?? 0) + coming;
   return has;
 }
@@ -74,9 +74,9 @@ export function siteWageCents(
   return Math.ceil((wageOffer * workMs) / pace / 1000 / seconds);
 }
 
-/** How far a building gets on the material its firm has, in percent of the whole. */
+/** How far a building gets on the material its firm has and has bought, in percent of the whole. */
 export function materialsReach(world: WorldProjection, site: ConstructionSite): number {
-  const stock = world.enterprises[site.enterpriseId]?.inventory ?? {};
+  const stock = withComing(world, site.enterpriseId);
   return Math.floor(((site.workedMs + workStockAllows(site, stock)) / site.workMs) * 100);
 }
 

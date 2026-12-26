@@ -10,7 +10,7 @@
  *   2. Calls the shared `planMarketProcurement` (the town's counters, the neighbour towns' offers and
  *      the outside port, by what a unit costs delivered); what is on the lorry counts as kept.
  *   3. Commits local purchases via `ResidentCommerceCommitted` (`moneySupplyDelta === 0`) and
- *      outside imports via `PortTradeSettled` / `ExternalTradeExecuted` (balanced BoP goods).
+ *      outside imports via `PortTradeSettled`; what was bought is on the way until a lorry brings it.
  *   4. Auto-opens or refills active counters from enterprise warehouse stock -> escrow via
  *      `ResidentCommerceCommitted`.
  *   5. Emits deduplicated `EnterpriseAutoRestockAlerted` events only when a restock is blocked
@@ -24,7 +24,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   canonicalAutoCounterOfferId,
-  comingFromTowns,
+  comingTo,
   constructionSites,
   defaultStateOwnedOperatingPolicy,
   enterpriseRestockAlertKey,
@@ -219,9 +219,7 @@ export function runEnterpriseAutoRestock(
 
       // Step 2: Restock total inventory (warehouse + shelf) toward targetStock.
       const totalHave =
-        warehouseBefore +
-        shelfBefore +
-        (comingFromTowns(working, firm.enterpriseId)[commodity] ?? 0);
+        warehouseBefore + shelfBefore + (comingTo(working, firm.enterpriseId)[commodity] ?? 0);
       const deficit = Math.max(0, targetStock - totalHave);
       if (deficit > 0) {
         const availableCash = Math.min(
@@ -571,6 +569,56 @@ export function syncEnterpriseCounterShelvesNow(input: {
     }
   }
   return { world: working, events, nextSequence: seq, shelved };
+}
+
+/** What a lorry brought a shop goes on its counters at once, as its owner has it. */
+export function shelvedOnArrival(input: {
+  readonly world: WorldProjection;
+  readonly manifest: OpenSocietyManifest;
+  readonly arrived: readonly WorldEvent[];
+  readonly requestId: string;
+  readonly nextSequence: number;
+}): readonly WorldEvent[] {
+  const goods = new Map<string, Set<string>>();
+  for (const event of input.arrived)
+    if (event.type === 'FreightArrived')
+      for (const { receiver, goods: good } of event.payload.arrived)
+        if (receiver?.kind === 'enterprise')
+          goods.set(receiver.id, (goods.get(receiver.id) ?? new Set()).add(good));
+  let world = input.world;
+  const events: WorldEvent[] = [];
+  for (const [enterpriseId, came] of [...goods].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const policy = world.enterprises[enterpriseId]?.operatingPolicy;
+    if (policy?.autoRestock !== true) continue;
+    const synced = syncEnterpriseCounterShelvesNow({
+      world,
+      simulationId: input.manifest.simulationId,
+      enterpriseId,
+      skus: Object.fromEntries(
+        Object.entries(policy.skus).flatMap(([good, sku]) => {
+          const retailPriceCents =
+            findActiveCounter(world, enterpriseId, good)?.unitPrice ?? sku.retailPriceCents;
+          return came.has(good)
+            ? [
+                [
+                  good,
+                  {
+                    targetShelf: sku.targetShelf ?? sku.targetStock ?? 0,
+                    ...(retailPriceCents === undefined ? {} : { retailPriceCents }),
+                  },
+                ],
+              ]
+            : [];
+        }),
+      ),
+      at: world.clock.now,
+      nextSequence: input.nextSequence + events.length,
+      requestId: `${input.requestId}:${enterpriseId}`,
+    });
+    world = synced.world;
+    events.push(...synced.events);
+  }
+  return events;
 }
 
 /**

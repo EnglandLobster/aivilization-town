@@ -64,7 +64,16 @@ export type Trip = {
   readonly of?: string;
   readonly goods?: string;
   readonly aboard?: number;
+  /** What is on the lorry, by the ids of the loads: it is there when the lorry is (`lorryTimes`). */
+  readonly carries?: readonly string[];
+  /** The ordinary house a lorry supplies. */
+  readonly house?: string;
 };
+/** When a lorry leaves, and when it is there, to the full minute. */
+export const lorryTimes = ({ departs, legs }: Pick<Trip, 'departs' | 'legs'>) => ({
+  departsAt: departs[0],
+  arrivesAt: Math.ceil((departs[0] + secondsOf(legs) * 1000) / 60_000) * 60_000,
+});
 /** A trip is over when the last of them is there. */
 export const secondsOf = (legs: readonly Leg[]): number =>
   legs.reduce((sum, leg) => sum + leg.seconds, 0);
@@ -158,6 +167,11 @@ export type Load = {
   readonly goods: string;
   readonly of: string;
   readonly courier?: true;
+  /** Somebody waits for it: its id, and since when it is there to be loaded. */
+  readonly id?: string;
+  readonly readyAt?: number;
+  /** The ordinary house it is for. */
+  readonly house?: string;
 };
 
 /** A street on one day: its busiest hour, and its slowest. */
@@ -214,6 +228,8 @@ export type TrafficHour = {
   /** Seats ordinary people take, by run. */
   readonly seats: Readonly<Record<string, number>>;
   readonly busesStopped?: true;
+  /** Loads that have no way to go: they are where they are wanted. */
+  readonly there?: readonly string[];
   /** Lines whose timetable is another from now on. */
   readonly headways?: Readonly<Record<string, number>>;
 };

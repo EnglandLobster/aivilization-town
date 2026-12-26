@@ -14,6 +14,7 @@ import {
 } from '@aivilization/sim-core';
 import { heldBySeveral } from '@aivilization/enterprise';
 import type { WorldEvent } from '../events';
+import { freightFor } from '../freight';
 import type { WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
 import { prepareResidentEstateSettlement, wagesLeftOwing } from '../residentEstate';
@@ -68,8 +69,8 @@ function heldHereBlocker(input: {
       order.buyerEnterpriseId === undefined &&
       order.status === 'ordered',
   );
-  if (underWay !== undefined)
-    return refusal('leave-town:goods-on-the-way', { orderId: underWay.orderId });
+  const goods = underWay?.commodity ?? freightFor(w, { kind: 'agent', id })[0]?.goods;
+  if (goods !== undefined) return refusal('leave-town:goods-on-the-way', { goods });
   return undefined;
 }
 

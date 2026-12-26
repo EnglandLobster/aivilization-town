@@ -223,7 +223,7 @@ describe('the outside', () => {
       const works = createEventEnvelope({
         id: 'ev:works',
         simulationId: runtime.manifest.simulationId,
-        type: 'PublicInfraUpgraded',
+        type: 'PublicInfraOrdered',
         sequence: 3,
         occurredAt: at,
         payload: {

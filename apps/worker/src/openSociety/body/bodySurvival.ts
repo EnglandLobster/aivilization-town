@@ -11,6 +11,7 @@
  */
 import {
   commoditySatietyRecovery,
+  freightFor,
   isAgentOnOutwork,
   isResidentPresent,
   type WorldCommandPolicies,
@@ -27,7 +28,8 @@ const TARGET_SATIETY_MARGIN = 30;
 const MAX_PORTIONS_PER_MEAL = 3;
 const MIN_FRACTIONAL_RECOVERY = 5;
 
-export type BodyMealOutcome = 'fed' | 'bought-local-and-fed' | 'bought-and-fed' | 'no-food';
+/** `ordered`: nobody in town sells food; some is on the way from outside, to be eaten when it comes. */
+export type BodyMealOutcome = 'fed' | 'bought-local-and-fed' | 'ordered' | 'no-food';
 
 /** The satiety threshold below which this resident's body eats automatically. */
 export function bodyEatThresholdOf(state: OpenSocietyState, residentId: string): number {
@@ -187,7 +189,7 @@ export function bodyEatForResident(input: {
 
   if (chosen === undefined) {
     // No edible food on hand: buy from a stocked local town counter first (cheapest per satiety,
-    // then nearest). Import from the outside market ONLY when no local seller in town has any food.
+    // then nearest). Food is ordered from outside only when nobody in town has any.
     const local = buyFromLocalFoodCounter({
       state: run.state,
       manifest: input.manifest,
@@ -209,6 +211,9 @@ export function bodyEatForResident(input: {
       boughtSellerId = local.sellerId;
       boughtSellerEnterpriseId = local.sellerEnterpriseId;
     } else if (local.status === 'no-local-food') {
+      const coming = freightFor(run.state.world, { kind: 'agent', id: residentId });
+      if (coming.some(({ goods }) => recoveryOf(goods) > 0))
+        return { outcome: 'ordered', effects: run.effects, state: run.state };
       // No local seller in town has any edible stock: fall back to the outside market.
       const purchasable = Object.keys(recoveryTable)
         .filter((food) => (recoveryTable[food] ?? 0) > 0)
@@ -238,11 +243,7 @@ export function bodyEatForResident(input: {
           });
           if (bought) break;
         }
-        if (bought) {
-          chosen = candidate;
-          outcome = 'bought-and-fed';
-          break;
-        }
+        if (bought) return { outcome: 'ordered', effects: run.effects, state: run.state };
       }
     }
   }

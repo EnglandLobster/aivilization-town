@@ -52,6 +52,7 @@ const PORT_TERMS: OutsidePortTerms = {
   version: OUTSIDE_PORT_VERSION,
   currency: 'CNY',
   portDistanceKm: 0,
+  lorryKmPerHour: 40,
   freightPerKgKm: 0,
   drift: { days: 5, most: 0.3 },
   buying: { hours: 12, kindsAtOnce: 1, kindsAtOnceInRescue: 1, moreDepth: 0, dearer: 0, kinds: [] },

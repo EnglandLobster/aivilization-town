@@ -8,6 +8,7 @@
  *   escrow (`status: 'paid'`).
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
+import { fromPortAbout } from '../onTheWay';
 import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
@@ -15,6 +16,7 @@ import { refusal } from '@aivilization/sim-core';
 import { parcelPhase } from '@aivilization/society';
 import {
   affairsElsewhereOf,
+  isPiped,
   isInTown,
   civTownText,
   livesInTown,
@@ -1011,6 +1013,14 @@ function importFromPort(
   );
   if (refused !== undefined) return refused;
   const result = call('world.import', { commodityName: commodity, quantity, ...asFirm(firmId) });
+  const about = fromPortAbout(
+    input.state.world,
+    { terms: input.manifest.townDefinition!.w1!.port! },
+    firmId === undefined
+      ? { kind: 'agent', id: input.actorId }
+      : { kind: 'enterprise', id: firmId, buyerId: input.actorId },
+    dayLengthOfState(input.state),
+  );
   const shortFirm =
     firmId !== undefined
       ? undefined
@@ -1022,10 +1032,14 @@ function importFromPort(
         });
   return tellTrade(
     result,
-    `口岸进口 ${commodity} ×${quantity}，${firmId === undefined ? '在你自己手里' : '已入企业仓'}${
+    `从口岸买了 ${commodity} ×${quantity}，${
+      isPiped(input.state.world, commodity)
+        ? '随管线到了'
+        : `货在路上，约 ${about} 到${firmId === undefined ? '你家，算你手里的' : '店里'}`
+    }${
       shortFirm === undefined
         ? ''
-        : `。你的「${shortFirm.name}」正缺它：可用 transfer_pay(to_account="enterprise:${shortFirm.enterpriseId}", commodity="${commodity}", quantity=${quantity}) 送进店仓，下次进口直接填 as_enterprise_id="${shortFirm.enterpriseId}"`
+        : `。你的「${shortFirm.name}」正缺它：可用 transfer_pay(to_account="enterprise:${shortFirm.enterpriseId}", commodity="${commodity}", quantity=${quantity}) 送进店仓（货到了再送），下次进口直接填 as_enterprise_id="${shortFirm.enterpriseId}"`
     }`,
   );
 }

@@ -24,6 +24,7 @@ import { personOfParty } from '../agreements/agreementPolicy';
 import { formatTownTime } from '../aiNative/selfHeal';
 import { yuanText } from '../units/humanUnits';
 import type { OpenSocietyState } from '../types';
+import { comingText } from '../aiNative/onTheWay';
 import { materialsReach, siteWageCents } from './siteSupply';
 
 const NEW_FOR_DAYS = 3;
@@ -88,11 +89,12 @@ function siteLine(
   }
   const { openSlots = 0, wageOffer = 0 } = firm.jobPosting ?? {};
   const reach = materialsReach(w, site);
+  const coming = comingText(w, firm.enterpriseId, Object.keys(site.materials), dayMs);
   const wages = siteWageCents(w, firm.enterpriseId, workLeftMs(site), proficiency);
   const facts = [
     `现在 ${siteHands(w, site).length} 人在干`,
     `雇了 ${firm.employeeAgentIds.length} 人，招到 ${openSlots} 人为止，日工资 ${yuanText(wageOffer)}`,
-    `料够盖到 ${reach}%`,
+    `料够盖到 ${reach}%${coming === undefined ? '' : `（还有${coming}）`}`,
     `账上 ${yuanText(firm.balance)}，剩下的工钱约 ${yuanText(wages)}`,
   ].join('；');
   const { stall } = site;

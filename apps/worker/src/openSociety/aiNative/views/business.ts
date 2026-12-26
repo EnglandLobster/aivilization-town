@@ -28,6 +28,7 @@ import {
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import { practiceText } from '../../workPractice';
 import { canContributeEnterpriseInventory } from '../executors/shared';
+import { onTheWayRows } from '../onTheWay';
 import { restockHint } from '../restockHint';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { openOrderRowsFor } from './orders';
@@ -157,6 +158,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
             ? 'retail'
             : 'service-order';
       const firmOrders = openOrderRowsFor(input, { enterpriseId: firm.enterpriseId });
+      const coming = onTheWayRows(w, { kind: 'enterprise', id: firm.enterpriseId }, dayMs);
       const activeManagerIds = activeDelegatedManagerIds(firm);
       const myRole =
         firm.ownerAgentId === actorId && !nobodyActsAlone(firm)
@@ -239,6 +241,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         profitSoFarYuan: centsToYuan(Math.round(firm.retainedEarnings ?? 0)),
         ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
+        ...(coming.length === 0 ? {} : { onTheWay: coming }),
         ...(myRole !== 'employee' && myRole !== 'visitor' ? { books: shopBooks(input, firm) } : {}),
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),

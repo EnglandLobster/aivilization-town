@@ -16,6 +16,7 @@ const PORT: OutsidePort = {
     version: 'outside-port',
     currency: 'CNY',
     portDistanceKm: 10,
+    lorryKmPerHour: 40,
     freightPerKgKm: 0.1,
     goods: ['小麦', '熟食'].map((commodity) => ({
       commodity,

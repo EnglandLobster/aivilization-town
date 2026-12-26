@@ -15,7 +15,6 @@ import {
   type Door,
   type End,
   type HourInput,
-  type Load,
   type TrafficState,
 } from '@aivilization/traffic';
 import { isMarketDayIndex, marketCalendarScheduleOf } from '../marketCalendar';
@@ -23,6 +22,7 @@ import { outsiderFlowVisits } from '../outsiderFlow';
 import type { WorldProjection } from '../projection';
 import { settlementOf } from '../settlement';
 import type { TownDefinition } from '../townDefinition';
+import { freightToLoad } from '../freight';
 import { readTownRule } from '../townRules';
 import {
   BUS_RIDERS_OUTSIDE,
@@ -39,7 +39,8 @@ export function nextTrafficBoundary(w: WorldProjection): number | undefined {
 
 /** Everybody's doors: ordinary houses, residents' shops, and where else ordinary people work. */
 function doorsOf(w: WorldProjection, { streets, terms }: TrafficState): Door[] {
-  const town = settlementOf(w)?.town;
+  const settled = settlementOf(w);
+  const town = settled?.town;
   const none = { households: 0, jobs: 0, shop: 0 };
   const at = (placeId: string): End | undefined => {
     const door = streets.doors[placeId];
@@ -54,7 +55,16 @@ function doorsOf(w: WorldProjection, { streets, terms }: TrafficState): Door[] {
               ...houseDoor(streets, house),
               households: house.households,
               jobs: house.jobs,
-              shop: house.use === 'shop' && house.state === 'open' ? 1 : 0,
+              // One that has just opened is a shop once its first van has been.
+              ...(house.use === 'shop' && house.state === 'open'
+                ? {
+                    shop:
+                      house.openedOn === 0 || settled?.supplied?.[house.houseId] !== undefined
+                        ? 1
+                        : 0,
+                    restocks: house.houseId,
+                  }
+                : { shop: 0 }),
             },
           ],
     ),
@@ -150,8 +160,16 @@ export function planTrafficHour(input: {
     ...(headways === undefined ? {} : { headways }),
     ...(cost > (w.treasury ?? 0) ? { busesStopped: true } : {}),
   };
-  const hour = trafficHour({ ...traffic, loads: [...traffic.loads, ...parcelsCome(w, at)] }, plan);
-  if (hour.trips.length === 0 && traffic.trips.length === 0 && traffic.roads.length === 0)
+  const hour = trafficHour(
+    { ...traffic, loads: [...traffic.loads, ...freightToLoad(w, at)] },
+    plan,
+  );
+  if (
+    hour.trips.length === 0 &&
+    hour.there === undefined &&
+    traffic.trips.length === 0 &&
+    traffic.roads.length === 0
+  )
     return undefined;
   const fares = Object.entries(hour.seats).reduce((sum, [run, n]) => {
     const line = terms.lines.find(({ lineId }) => run.startsWith(`${lineId}/`));
@@ -183,23 +201,6 @@ export function planTrafficHour(input: {
         ]),
   ];
   return { hour, ...(transactions.length === 0 ? {} : { transactions }) };
-}
-
-/** Parcels from outside that came in within the hour go to where they are picked up. */
-function parcelsCome(w: WorldProjection, at: number): Load[] {
-  const gate = trafficOf(w)!.terms.gate;
-  return Object.values(w.onlineTrade?.orders ?? {}).flatMap((order) =>
-    order.arrivesAt > at - HOUR_MS && order.arrivesAt <= at && order.pickupLocationId !== gate
-      ? [
-          {
-            from: gate,
-            to: order.pickupLocationId,
-            goods: order.commodity,
-            of: order.stationEnterpriseId ?? 'post',
-          },
-        ]
-      : [],
-  );
 }
 
 /**

@@ -50,6 +50,7 @@ import {
 } from './industryFactoryModel';
 import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { WorldEvent } from './events';
+import { firmStockToCome } from './freight';
 import { batchesDone, evaluationOfFirst, goodsLeft, goodsUsed } from './partialWork';
 import type { WorldProjection } from './projection';
 
@@ -376,9 +377,9 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     return { status: 'empty', reason: refusal('firm-lacks-inputs', { commodities: [] }) };
   }
   const batches = low;
-  // Work that is done at the owner's number is over then; its maker stays, and goes on when some
-  // of it is gone (`resumedWorkEvents`).
-  const durationMs = batches === wanted ? effectiveWorkMs * batches : input.shiftMs;
+  // Work that is done at the owner's number, or with the materials, is over then; its maker stays,
+  // and goes on when some of it is gone or a lorry has come (`resumedWorkEvents`).
+  const durationMs = batches < maxByTime ? effectiveWorkMs * batches : input.shiftMs;
   const wearShare = Math.min(1, durationMs / (input.wholeShiftMs ?? input.shiftMs));
   const toolFacts = stockTools(
     stockOf(input, enterprise.inventory),
@@ -747,6 +748,15 @@ export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlan
     if (refusal !== undefined) return { status: 'rejected', reason: refusal };
   }
   return result;
+}
+
+/** When what is on the way to the firm lets work start that lacks materials now. */
+export function factoryGoesOnAt(input: FactoryStartPlanInput): number | undefined {
+  const until = input.at + input.shiftMs;
+  return firmStockToCome(input.projection, input.enterpriseId, until).find(
+    ({ at, projection }) =>
+      planFactoryStart({ ...input, projection, at, shiftMs: until - at }).status === 'planned',
+  )?.at;
 }
 
 export function factoryStartEvent(input: {

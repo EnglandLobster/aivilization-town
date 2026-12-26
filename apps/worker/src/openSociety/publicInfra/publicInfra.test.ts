@@ -51,6 +51,16 @@ function freshTown(treasuryCents = 20_000_000, count = 40) {
   return { root, runtime, manifest, mayorId };
 }
 
+/** Until the lorries with the materials of all works have been. */
+function untilBuilt(runtime: OpenSocietyRuntime): void {
+  for (
+    let i = 0;
+    Object.keys(readPublicInfraState(runtime.state.world)?.works ?? {}).length > 0;
+    i++
+  )
+    expect(runtime.advanceTime(1_800_000, `lorries-${i}`).ok).toBe(true);
+}
+
 describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
   test('target alias parser and legacy snapshot defaults', () => {
     expect(parsePublicInfraTarget('infra:clinic')).toBe('clinic');
@@ -237,23 +247,27 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(runtime.state.world.agents[seller]!.balance).toBe(sellerBefore + localCents);
     expect(runtime.state.world.residentCommerce!.offers['offer-local-brick-infra']!.shelf).toBe(0);
     expect(runtime.state.world.moneySupply).toBe(supplyBefore - importCents);
+    // Paid, and not there: the beds are when the materials are.
+    expect(effectiveClinicCapacity(runtime.state.world, clinicLoc.locationId)).toBe(clinicBaseCap);
+    const paid = runtime.state.world;
+    untilBuilt(runtime);
     expect(effectiveClinicCapacity(runtime.state.world, clinicLoc.locationId)).toBe(
       clinicBaseCap + 15,
     );
+    expect(publicInfraTierOf(runtime.state.world, 'clinic')).toBe(1);
     expect(runtime.state.worldSequence).toBeGreaterThan(eventsBefore);
 
     // Verify BoP fold classifies the import outflow with zero residual!
     const commits = runtime.journal.readCommits(1, 500);
     const infraEvent = commits
       .flatMap((c) => c.worldEvents ?? [])
-      .find((e) => e.type === 'PublicInfraUpgraded');
+      .find((e) => e.type === 'PublicInfraOrdered');
     expect(infraEvent).toBeDefined();
     if (infraEvent !== undefined) {
       const replayed = applyWorldEvent(beforeWorld, infraEvent);
-      expect(replayed.treasury).toBe(runtime.state.world.treasury);
-      expect(replayed.moneySupply).toBe(runtime.state.world.moneySupply);
-      expect(replayed.agents[seller]!.balance).toBe(runtime.state.world.agents[seller]!.balance);
-      expect(effectiveClinicCapacity(replayed, clinicLoc.locationId)).toBe(clinicBaseCap + 15);
+      expect(replayed.treasury).toBe(paid.treasury);
+      expect(replayed.moneySupply).toBe(paid.moneySupply);
+      expect(replayed.agents[seller]!.balance).toBe(paid.agents[seller]!.balance);
       const fold = foldOutsideBopWorldEvent(undefined, {
         event: infraEvent,
         before: beforeWorld,
@@ -298,6 +312,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(pRes.ok, JSON.stringify(pRes)).toBe(true);
     expect(rRes.ok, JSON.stringify(rRes)).toBe(true);
 
+    untilBuilt(runtime);
     const soAfter = readStateOwnedState(runtime.state.world)!;
     expect(soAfter.enterprises['water-works']!.minShelfTarget).toBe(waterBefore + 50);
     expect(soAfter.enterprises['power-station']!.minShelfTarget).toBe(powerBefore + 200);
@@ -330,7 +345,7 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     });
     const second = runtime.invoke(mayorId, {
       name: 'civic_governance',
-      arguments: { action: 'public_spend', to_account: 'infra:clinic', amount_yuan: 5_000 },
+      arguments: { action: 'public_spend', to_account: 'infra:water-works', amount_yuan: 5_000 },
       requestId: 'infra-cap-2',
     });
     runtime.finishTurn(mayorId, { summary: 'infra-daily-cap' });
@@ -338,6 +353,6 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(first.ok, JSON.stringify(first)).toBe(true);
     expect(second.ok).toBe(false);
     expect((second as unknown as AiToolErr).error).toBe('public-office-daily-pay-limit');
-    expect(publicInfraTierOf(runtime.state.world, 'clinic')).toBe(1);
+    expect(readPublicInfraState(runtime.state.world)!.works).toHaveProperty('clinic');
   });
 });

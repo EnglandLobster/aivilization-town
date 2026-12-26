@@ -19,6 +19,7 @@ import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G
 import { guardianOf } from '@aivilization/society';
 import {
   agreementSettlementEvent,
+  freightFor,
   isAgentOnOutwork,
   isResidentPresent,
   TOWN_PARTY,
@@ -36,6 +37,8 @@ import { kinIdsOf } from './householdRegistry';
 export type WardCareOutcome =
   | 'fed'
   | 'bought-and-fed'
+  /** Nobody in town sells food: some is on the way from outside. */
+  | 'ordered'
   | 'guardian-away'
   | 'no-guardian'
   | 'no-food';
@@ -329,7 +332,7 @@ export function careForWard(input: {
   let boughtSellerEnterpriseId: string | undefined;
   if (food === undefined) {
     // No food at home: buy from a stocked local town counter first (cheapest per satiety, then
-    // nearest). Import from the outside market ONLY when no local seller in town has any food.
+    // nearest). Food is ordered from outside only when nobody in town has any.
     const local = buyFromLocalFoodCounter({
       state: run.state,
       manifest: input.manifest,
@@ -362,6 +365,13 @@ export function careForWard(input: {
       boughtSellerId = local.sellerId;
       boughtSellerEnterpriseId = local.sellerEnterpriseId;
     } else if (local.status === 'no-local-food') {
+      const ordered = {
+        outcome: 'ordered',
+        guardianId: town ? guardianId : keeper,
+      } as const;
+      const coming = freightFor(run.state.world, { kind: 'agent', id: keeper });
+      if (coming.some(({ goods }) => foods.includes(goods)))
+        return { ...ordered, effects: run.effects };
       // No local seller has any edible stock: fall back to the outside market. If cash is too
       // tight for the full batch (`buyPortions`), fall back to what is needed for this meal or 1.
       for (const candidate of foods) {
@@ -384,11 +394,7 @@ export function careForWard(input: {
           });
           if (bought) break;
         }
-        if (bought) {
-          food = candidate;
-          outcome = 'bought-and-fed';
-          break;
-        }
+        if (bought) return { ...ordered, effects: run.effects };
       }
     }
   }

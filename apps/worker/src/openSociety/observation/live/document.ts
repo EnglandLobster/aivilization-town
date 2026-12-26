@@ -74,14 +74,9 @@ function personFrame(
 function onlineTradeAtlasOf(state: OpenSocietyState): AtlasOnlineTrade | undefined {
   const online = state.world.onlineTrade;
   if (online === undefined) return undefined;
-  const now = state.world.clock.now;
   const orders = Object.values(online.orders);
-  let ready = 0;
-  for (const order of orders)
-    if (order.status === 'in-transit' && now >= order.arrivesAt) ready += 1;
-  const inTransit = orders.filter(
-    (order) => order.status === 'in-transit' && now < order.arrivesAt,
-  ).length;
+  const ready = orders.filter(({ status }) => status === 'ready').length;
+  const inTransit = orders.filter(({ status }) => status === 'in-transit').length;
   const activeListings = Object.values(online.listings).filter(
     (listing) => listing.status === 'active' && listing.remaining > 0,
   );

@@ -23,15 +23,11 @@ import {
 } from '@aivilization/sim-core';
 import { goodsOnSaleHere, servingOf } from '../goodsOnSale';
 import { madeGoodsAmong, type MadeGood } from '../industryProjection';
-import {
-  interTownBuyerAccount,
-  interTownPurchase,
-  interTownReceiver,
-  interTownRefund,
-} from '../interTownAccounting';
+import { interTownBuyerAccount, interTownPurchase, interTownRefund } from '../interTownAccounting';
 import type { PostElsewhere, TownPublicChange } from '../interTownTradeEvents';
 import type { CivFederationTerms, InterTownRouteTerms } from '../interTownTradeTerms';
 import type { WorldEvent } from '../events';
+import { freightOf } from '../freight';
 import type { WorldProjection } from '../projection';
 import { publicInfraAddedCapacityOf } from '../publicInfra';
 import type { TownDefinition } from '../townDefinition';
@@ -460,14 +456,12 @@ export function receiveTradeEnvelope(
       const order = waitingFor(orderId);
       if (order?.commodity !== commodity || order?.quantity !== quantity)
         return rejected('trade:payload');
-      const receiver = interTownReceiver(projection, order!);
       builder.push('InterTownOrderArrived', {
         envelopeId,
         orderId,
         fromTown,
         commodity,
         quantity,
-        ...(receiver === undefined ? {} : { receiver }),
         stationId: state.federation.freightStationId,
         at,
       });
@@ -578,8 +572,8 @@ function serveOrder(
   });
 }
 
-/** What a firm has ordered in other towns and still waits for, by good. */
-export function comingFromTowns(
+/** What a firm has bought and still waits for, by good: ordered in other towns, or on the way here. */
+export function comingTo(
   projection: WorldProjection,
   enterpriseId: string,
 ): Readonly<Record<string, number>> {
@@ -587,5 +581,8 @@ export function comingFromTowns(
   for (const one of Object.values(readInterTownTradeState(projection)?.orders ?? {}))
     if (one.side === 'buyer' && one.status === 'ordered' && one.buyerEnterpriseId === enterpriseId)
       coming[one.commodity] = (coming[one.commodity] ?? 0) + one.quantity;
+  for (const { for: whom, goods, quantity } of Object.values(freightOf(projection)))
+    if (whom.kind === 'enterprise' && whom.id === enterpriseId)
+      coming[goods] = (coming[goods] ?? 0) + quantity;
   return coming;
 }

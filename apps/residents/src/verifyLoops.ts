@@ -1307,6 +1307,48 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '不租了',
       });
       need(over.content.includes('当场签了'), `the lease is not over: ${over.content}`);
+
+      // From outside: a road aslant out of town, along which they build by themselves.
+      const { spatial } = runtime.townDefinition;
+      need('roadNodes' in spatial && spatial.middle !== undefined, 'a town without streets');
+      const { middle, roadNodes } = spatial;
+      const road = roadNodes.reduce<ReturnType<typeof runtime.layRoad> | undefined>(
+        (laid, { x, y }) => {
+          if (laid !== undefined && 'road' in laid) return laid;
+          const out = Math.atan2(y - middle.y, x - middle.x) + 0.6;
+          return runtime.layRoad({
+            roadId: 'loop',
+            name: '斜街',
+            kind: 'street',
+            widthM: 10,
+            zone: 'home',
+            points: [0, 50, 100, 150].map((far) => ({
+              x: x + Math.cos(out) * far,
+              y: y + Math.sin(out) * far,
+            })),
+          });
+        },
+        undefined,
+      );
+      need(road !== undefined && 'road' in road, `no road can be laid: ${JSON.stringify(road)}`);
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'growth.zones',
+        policy_value: 'home',
+        text: '接着盖住家。',
+      });
+      runtime.setSettlementTap(0);
+      const shutOn = Math.floor(world().clock.now / DAY_MS);
+      ctx.advance(6 * DAY_MS);
+      const { town: grown, trade: since } = settlementOf(world())!;
+      need(
+        Object.values(grown.houses).some(({ street }) => street === '斜街'),
+        'a road was laid and nobody built along it',
+      );
+      need(
+        since.every((day) => day.day <= shutOn || day.households === 0),
+        'the tap is shut and they buy all the same',
+      );
     },
   },
   {

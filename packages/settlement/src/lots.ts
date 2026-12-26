@@ -117,8 +117,13 @@ export class Lots {
         for (const run of this.runs(i, depthM, behind)) {
           const spare = run.to - run.from - wide;
           if (spare < 0) continue;
-          const { track, side, roadM, corner } = frontage;
-          const ends = spare < 0.5 ? [run.from] : [run.from, run.to - wide];
+          const { track, side, roadM, corner, depth } = frontage;
+          // From where something stands or a street crosses; the open end of a road is no beginning.
+          const begins = [
+            run.from > 0 || corner[0] ? [run.from] : [],
+            spare >= 0.5 && (run.to < depth.length || corner[1]) ? [run.to - wide] : [],
+          ].flat();
+          const ends = begins.length === 0 ? [run.from] : begins;
           for (const from of ends) {
             const s = from + wide / 2;
             const wall = behind

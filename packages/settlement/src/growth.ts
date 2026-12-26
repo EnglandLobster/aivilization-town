@@ -46,7 +46,7 @@ const DAYS_AHEAD = 3;
 const TAKEN_A_DAY = 0.4;
 /** One gang of builders for so many houses, and one more. */
 const HOUSES_A_GANG = 45;
-/** A full house is rebuilt after so many days; a half-empty one closes after so many. */
+/** A full house is rebuilt after so many days; one the town has too many of closes after so many. */
 const RAISED_AFTER = 14;
 const CLOSED_AFTER = 10;
 const PULLED_DOWN_AFTER = 4;
@@ -185,16 +185,23 @@ class Day {
       ),
     );
     this.villages += this.left - this.came;
-    this.moveIn(this.came);
+    // Whoever came today does not leave today.
     this.moveOut(this.left);
+    this.moveIn(this.came);
   }
-  /** What stands empty first, then the best kept with room; a large house fills over some days. */
+  /**
+   * New houses nobody lived in yet first, the longest waiting before the others; then what stands
+   * empty, then the best kept with room. A large house fills over some days.
+   */
   moveIn(households: number): void {
     let rest = households;
+    const waiting = ({ openedOn = 0, firstLivedOn }: House): number =>
+      openedOn > 0 && firstLivedOn === undefined ? openedOn : Infinity;
     const open = [...this.houses.values()]
       .filter((one) => one.state === 'open' && this.roomIn(one) > 0)
       .sort(
         (a, b) =>
+          (waiting(a) < waiting(b) ? -1 : waiting(a) > waiting(b) ? 1 : 0) ||
           Number(b.households === 0) - Number(a.households === 0) ||
           b.care - a.care ||
           a.since - b.since ||
@@ -398,6 +405,8 @@ class Day {
     const n = this.count();
     const tooMany = n.shops + residentShops - n.shopsWanted > Math.max(2, 0.12 * n.shopsWanted);
     const idleWork = n.jobs > n.workers * 1.15;
+    // The homes a town keeps free are not homes nobody wants.
+    const tooManyHomes = n.room > 2 * FREE_HOMES * n.homes;
     /** The worst kept, and of those the last to come. */
     const weakest = (use: Zone): string | undefined =>
       [...this.houses.values()]
@@ -420,7 +429,8 @@ class Day {
       const let_ = this.input.let?.[house.houseId] ?? 0;
       const lived = house.households + let_;
       const share = house.homes === 0 ? 1 : lived / house.homes;
-      const step = failing.has(house.houseId) ? -1 : share >= 0.85 ? 1 : share < 0.5 ? -1 : 0;
+      const unwanted = house.use === 'home' && tooManyHomes && share < 0.5;
+      const step = failing.has(house.houseId) || unwanted ? -1 : share >= 0.85 ? 1 : 0;
       // Where a resident rents a home the house is not given up.
       const care = Math.max(
         let_ > 0 ? 1 - CLOSED_AFTER : -CLOSED_AFTER,

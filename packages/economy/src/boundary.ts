@@ -162,9 +162,11 @@ export function classifyBoundaryAccount(input: {
   if (reason.includes('online-')) return 'goods';
   // People passing through, who eat, sleep and shop here.
   if (reason === 'passers-by-purchase') return 'services';
-  // Ordinary households buying of residents, and what their builders pay in to spend here.
-  if (input.accountId === 'external:house-builders') return 'services';
-  if (reason.startsWith('ordinary-household') || reason.startsWith('house-builders'))
+  // What builders of ordinary houses pay in beforehand, and get back of it, is held for them; it buys
+  // nothing yet.
+  if (reason.startsWith('house-builders-paid')) return 'transfers';
+  // What ordinary households buy of residents, and rents and nights between them and residents.
+  if (reason.startsWith('ordinary-household') || input.accountId === 'external:house-builders')
     return 'services';
   // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).
   if (reason === 'inter-town-goods') return 'goods';

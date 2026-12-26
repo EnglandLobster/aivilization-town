@@ -13,6 +13,7 @@ import { useRightCoversInstant, type ServiceUseRightGrant } from '@aivilization/
 import {
   evaluateTransformation,
   matchesRequirement,
+  recipeBatchMs,
   type BatchProfile,
   type MethodEvaluationBatch,
   type MethodEvaluationSuccess,
@@ -28,6 +29,7 @@ import {
 } from '@aivilization/premises';
 import type { ProcessRecipe } from '@aivilization/materials';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
+import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import { batchesToKept } from './keptStock';
 import { goodsMadeBy, industryStateOf, mayMakeRecipe } from './industryProjection';
 import { stockProfiles, stockTools, type StockHolder } from './industryStock';
@@ -47,6 +49,7 @@ import {
   type FactorySessionRecord,
   type FactoryToolFact,
   type IndustryFactoryPolicy,
+  type WorkStand,
 } from './industryFactoryModel';
 import type { FactoryEventPayloadByType } from './industryFactoryEvents';
 import type { WorldEvent } from './events';
@@ -166,10 +169,14 @@ export type FactoryStartPlanInput = {
 
 export type FactoryStartPlanResult =
   | { readonly status: 'planned'; readonly session: FactorySessionRecord }
-  | { readonly status: 'empty'; readonly reason: RefusalReason }
+  | (WorkStand & { readonly status: 'empty'; readonly reason: RefusalReason })
   /** There is as much of it as the owner keeps: nothing to make for now. */
-  | { readonly status: 'enough' }
-  | { readonly status: 'rejected'; readonly reason: RefusalReason };
+  | (WorkStand & { readonly status: 'enough' })
+  | (WorkStand & { readonly status: 'rejected'; readonly reason: RefusalReason });
+
+const ENOUGH = { status: 'enough', stop: 'enough' } as const;
+/** It cannot be made here at all, whoever comes and whatever is brought. */
+const barred = (reason: RefusalReason) => ({ status: 'rejected', stop: 'barred', reason }) as const;
 
 type ActiveCalendarEntry = {
   readonly sessionId: string;
@@ -201,6 +208,7 @@ function calendarEntries(projection: WorldProjection): readonly ActiveCalendarEn
   return entries;
 }
 
+const NO_ROOM: WorkStand = { stop: 'room' };
 function reserveFactorySlot(input: {
   readonly projection: WorldProjection;
   readonly factory: IndustryFactoryPolicy;
@@ -215,15 +223,24 @@ function reserveFactorySlot(input: {
   readonly entries: readonly ActiveCalendarEntry[];
 }):
   | { readonly ok: true; readonly siteSlot: number; readonly facilitySlots: number }
-  | { readonly ok: false; readonly reason: RefusalReason } {
+  | { readonly ok: false; readonly stand: WorkStand; readonly reason: RefusalReason } {
   const capacity = facilityCapacityOf(input.factory.capacity, input.facilityKind);
   if (capacity === undefined)
-    return { ok: false, reason: `factory-capacity-kind-unknown:${input.facilityKind}` };
+    return {
+      ok: false,
+      stand: { stop: 'barred' },
+      reason: `factory-capacity-kind-unknown:${input.facilityKind}`,
+    };
   if (capacity.semantics !== 'time-slot')
-    return { ok: false, reason: `factory-capacity-unsupported:${capacity.semantics}` };
+    return {
+      ok: false,
+      stand: { stop: 'barred' },
+      reason: `factory-capacity-unsupported:${capacity.semantics}`,
+    };
   if (input.slots > capacity.slots)
     return {
       ok: false,
+      stand: NO_ROOM,
       reason: refusal('work-needs-more-room', { needs: input.slots, holds: capacity.slots }),
     };
   const during = input.entries.filter((active) =>
@@ -234,11 +251,16 @@ function reserveFactorySlot(input: {
   );
   for (const active of during) {
     if (active.actorId === input.workerId)
-      return { ok: false, reason: refusal('agent-busy', { activity: 'labor', until: active.to }) };
+      return {
+        ok: false,
+        stand: NO_ROOM,
+        reason: refusal('agent-busy', { activity: 'labor', until: active.to }),
+      };
     const tool = input.tools.find(({ batchId }) => active.toolBatchIds.includes(batchId));
     if (tool !== undefined)
       return {
         ok: false,
+        stand: { stop: 'tool', goods: [tool.commodity] },
         reason: refusal('work-place-taken', {
           tool: tool.commodity,
           by: [active.actorId],
@@ -274,6 +296,7 @@ function reserveFactorySlot(input: {
   const there = during.filter(({ stationId }) => stationId === input.stationId);
   return {
     ok: false,
+    stand: NO_ROOM,
     reason: refusal('work-place-taken', {
       tool: null,
       by: there.map(({ actorId }) => actorId),
@@ -314,19 +337,16 @@ function definitionRecipeRequirements(recipe: ProcessRecipe) {
 }
 
 function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult {
-  if (input.line.kind !== 'recipe') return { status: 'rejected', reason: 'factory:line-kind' };
+  if (input.line.kind !== 'recipe') return barred('factory:line-kind');
   const recipe = input.line.recipe;
   const enterprise = input.projection.enterprises[input.enterpriseId];
-  if (enterprise === undefined) return { status: 'rejected', reason: 'enterprise is missing' };
-  if (!(input.shiftMs > 0)) return { status: 'rejected', reason: 'factory:shift-invalid' };
+  if (enterprise === undefined) return barred('enterprise is missing');
+  if (!(input.shiftMs > 0)) return barred('factory:shift-invalid');
   const source = factoryRecipeSourceOf(recipe);
   const worker = input.projection.agents[input.workerId];
   const stationId = input.line.sitePlaceId || enterprise.placeId || worker?.locationId || '';
-  if (!stationId) return { status: 'rejected', reason: 'factory:site-place-missing' };
-  const effectiveWorkMs = Math.max(
-    1,
-    Math.round(source.workMs / Math.max(0.01, input.proficiencyOutput)),
-  );
+  if (!stationId) return barred('factory:site-place-missing');
+  const effectiveWorkMs = recipeBatchMs(source.workMs, input.proficiencyOutput);
   const maxByTime = Math.floor(input.shiftMs / effectiveWorkMs);
   if (maxByTime < 1) {
     const baseMinutes = Math.ceil(source.workMs / 60_000);
@@ -335,6 +355,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     const profPct = Math.round(Math.max(0.01, input.proficiencyOutput) * 100);
     return {
       status: 'empty',
+      stop: 'shift',
       reason: refusal('shift-too-short', {
         shiftMinutes,
         needMinutes,
@@ -344,7 +365,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     };
   }
   const wanted = batchesToKept(input.projection, enterprise, source.outputs);
-  if (wanted < 1) return { status: 'enough' };
+  if (wanted < 1) return ENOUGH;
   const requirements = definitionRecipeRequirements(recipe);
   const allocate = (batches: number) =>
     allocateRequirementsFromInventory({
@@ -369,12 +390,13 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   }
   if (low < 1 || allocation === undefined || !allocation.ok) {
     const one = allocate(1);
-    if (!one.ok)
-      return {
-        status: 'empty',
-        reason: refusal('firm-lacks-inputs', { commodities: one.missing }),
-      };
-    return { status: 'empty', reason: refusal('firm-lacks-inputs', { commodities: [] }) };
+    const goods = one.ok ? [] : one.missing;
+    return {
+      status: 'empty',
+      stop: 'materials',
+      goods,
+      reason: refusal('firm-lacks-inputs', { commodities: goods }),
+    };
   }
   const batches = low;
   // Work that is done at the owner's number, or with the materials, is over then; its maker stays,
@@ -400,6 +422,8 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
       const present = (enterprise.inventory[requirement.commodity] ?? 0) > 0;
       return {
         status: 'rejected',
+        stop: 'tool',
+        goods: [requirement.commodity],
         reason: refusal('work-tool-needed', {
           commodity: requirement.commodity,
           wornOut: present,
@@ -435,7 +459,8 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     tools: toolWear.map(({ batchId }) => toolNamed(toolFacts, batchId)),
     entries,
   });
-  if (!reservation.ok) return { status: 'rejected', reason: reservation.reason };
+  if (!reservation.ok)
+    return { ...reservation.stand, status: 'rejected', reason: reservation.reason };
   const evaluation: FactoryRecipeEvaluation = {
     kind: 'recipe',
     batches,
@@ -521,18 +546,15 @@ function evaluateDefinition(input: {
 
 function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanResult {
   const line = input.line;
-  if (line.kind !== 'definition') return { status: 'rejected', reason: 'factory:line-kind' };
+  if (line.kind !== 'definition') return barred('factory:line-kind');
   const enterprise = input.projection.enterprises[input.enterpriseId];
-  if (enterprise === undefined) return { status: 'rejected', reason: 'enterprise is missing' };
-  if (!(input.shiftMs > 0)) return { status: 'rejected', reason: 'factory:shift-invalid' };
+  if (enterprise === undefined) return barred('enterprise is missing');
+  if (!(input.shiftMs > 0)) return barred('factory:shift-invalid');
   const method = line.method;
   if (method.capacityRequirement.semantics !== 'time-slot')
-    return {
-      status: 'rejected',
-      reason: `factory-capacity-unsupported:${method.capacityRequirement.semantics}`,
-    };
+    return barred(`factory-capacity-unsupported:${method.capacityRequirement.semantics}`);
   if (method.family === 'grow' || method.family === 'extract')
-    return { status: 'rejected', reason: `factory-method-unsupported:${method.family}` };
+    return barred(`factory-method-unsupported:${method.family}`);
   const source = factoryDefinitionSourceOf({
     definitionId: line.definitionId,
     method,
@@ -551,11 +573,13 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
         readonly inputBatches: readonly MethodEvaluationBatch[];
         readonly evaluation: MethodEvaluationSuccess;
       }
-    | { readonly ok: false; readonly reason: RefusalReason } => {
+    | (WorkStand & { readonly ok: false; readonly reason: RefusalReason }) => {
     const allocated = allocateMethodInputs(method, available, batches);
     if ('missingSlot' in allocated)
       return {
         ok: false,
+        stop: 'materials',
+        goods: [allocated.missingSlot],
         reason: refusal('firm-lacks-inputs', { commodities: [allocated.missingSlot] }),
       };
     const evaluation = evaluateDefinition({
@@ -567,30 +591,40 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
       workerProficiency: input.workerProficiency,
       batchesToMake: batches,
     });
-    if (!evaluation.ok) return { ok: false, reason: evaluation.reason };
+    if (!evaluation.ok)
+      return {
+        ok: false,
+        stop: /^tool-/u.test(evaluation.reason) ? 'tool' : 'barred',
+        reason: evaluation.reason,
+      };
     if ((evaluation.outcome ?? 'success') === 'failed')
-      return { ok: false, reason: 'factory-method-failed' };
+      return { ok: false, stop: 'barred', reason: 'factory-method-failed' };
     if (evaluation.durationMs > input.shiftMs)
       return {
         ok: false,
+        stop: 'shift',
         reason: refusal('shift-too-short', {
           shiftMinutes: Math.floor(input.shiftMs / 60_000),
           needMinutes: Math.ceil(evaluation.durationMs / 60_000),
         }),
       };
-    if (!(evaluation.output.quantity > 0)) return { ok: false, reason: 'factory-no-output' };
+    if (!(evaluation.output.quantity > 0))
+      return { ok: false, stop: 'barred', reason: 'factory-no-output' };
     return { ok: true, inputBatches: allocated.entries, evaluation };
   };
   const first = evaluateFor(1);
   if (!first.ok) {
-    if (typeof first.reason !== 'string') return { status: 'empty', reason: first.reason };
-    const [cause, capability] = first.reason.split(':');
+    const { ok: _no, reason, ...stand } = first;
+    void _no;
+    if (typeof reason !== 'string') return { ...stand, status: 'empty', reason };
+    const [cause, capability] = reason.split(':');
     return {
+      ...stand,
       status: 'rejected',
       reason:
         (cause === 'tool-required' || cause === 'tool-exhausted') && capability !== undefined
           ? refusal('recipe:tool-needed', { capability })
-          : refusal('work-makes-nothing', { cause: first.reason }),
+          : refusal('work-makes-nothing', { cause: reason }),
     };
   }
   const wanted = batchesToKept(
@@ -611,7 +645,7 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
         .map(({ good, quantity }) => [good.goodId, quantity]),
     ),
   );
-  if (wanted < 1) return { status: 'enough' };
+  if (wanted < 1) return ENOUGH;
   const maxByTime = Math.min(
     1_000,
     wanted,
@@ -636,7 +670,7 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
   };
   const worker = input.projection.agents[input.workerId];
   const stationId = line.sitePlaceId || enterprise.placeId || worker?.locationId || '';
-  if (!stationId) return { status: 'rejected', reason: 'factory:site-place-missing' };
+  if (!stationId) return barred('factory:site-place-missing');
   const slots = Math.max(1, method.capacityRequirement.slots ?? 1);
   const startedAt = input.at;
   const workMs = Math.max(1, Math.round(evaluationWithId.workMs));
@@ -655,7 +689,8 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
     tools: evaluationWithId.toolWear.map(({ batchId }) => toolNamed(toolFacts, batchId)),
     entries: calendarEntries(input.projection),
   });
-  if (!reservation.ok) return { status: 'rejected', reason: reservation.reason };
+  if (!reservation.ok)
+    return { ...reservation.stand, status: 'rejected', reason: reservation.reason };
   const evaluation: FactoryDefinitionEvaluation = {
     kind: 'definition',
     batches: best.batches,
@@ -719,6 +754,15 @@ export function factoryUseRightRefusal(input: {
 
 /** Plan one batch session for a worker's shift on a resolved line. */
 export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlanResult {
+  // A firm whose power or water is cut off makes nothing.
+  const cut = enterpriseUtilityLimit(input.projection, input.enterpriseId, input.at);
+  if (cut?.blocked === true)
+    return {
+      status: 'rejected',
+      stop: 'power',
+      goods: [cut.carrier],
+      reason: `utility-capacity-exhausted:${cut.carrier}`,
+    };
   const enterprise = input.projection.enterprises[input.enterpriseId];
   const sitePlaceId = input.line.sitePlaceId || enterprise?.placeId || '';
   if (enterprise !== undefined && sitePlaceId !== '') {
@@ -731,7 +775,7 @@ export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlan
       at: input.at,
       through: input.at,
     });
-    if (refusal !== undefined) return { status: 'rejected', reason: refusal };
+    if (refusal !== undefined) return barred(refusal);
   }
   const result =
     input.line.kind === 'recipe' ? planRecipeSession(input) : planDefinitionSession(input);
@@ -745,7 +789,7 @@ export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlan
       at: input.at,
       through: result.session.endsAt,
     });
-    if (refusal !== undefined) return { status: 'rejected', reason: refusal };
+    if (refusal !== undefined) return barred(refusal);
   }
   return result;
 }
@@ -758,6 +802,38 @@ export function factoryGoesOnAt(input: FactoryStartPlanInput): number | undefine
       planFactoryStart({ ...input, projection, at, shiftMs: until - at }).status === 'planned',
   )?.at;
 }
+
+/** What a plan that makes nothing says of whoever is at work on it. */
+export const standOf = (
+  plan: Exclude<FactoryStartPlanResult, { readonly status: 'planned' }>,
+): WorkStand => ({
+  stop: plan.stop,
+  ...(plan.goods === undefined || plan.goods.length === 0 ? {} : { goods: plan.goods }),
+});
+
+/** Somebody at work makes nothing for now, and why. */
+export const workStoodEvent = (input: {
+  readonly laborSessionId: string;
+  readonly stand: WorkStand;
+  readonly requestId: string;
+  readonly simulationId: string;
+  readonly occurredAt: number;
+  readonly nextSequence: number;
+}): WorldEvent =>
+  factoryEventEnvelope({
+    id: `${input.requestId}:stood`,
+    simulationId: input.simulationId,
+    commandId: input.requestId,
+    occurredAt: input.occurredAt,
+    sequence: input.nextSequence,
+    type: 'FactoryWorkStood',
+    payload: {
+      version: FACTORY_BATCH_VERSION,
+      laborSessionId: input.laborSessionId,
+      at: input.occurredAt,
+      stand: input.stand,
+    },
+  });
 
 export function factoryStartEvent(input: {
   readonly session: FactorySessionRecord;

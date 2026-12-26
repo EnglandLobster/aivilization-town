@@ -180,6 +180,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       return {
         enterpriseId: firm.enterpriseId,
         name: firm.name,
+        ...(myRole !== 'employee' && myRole !== 'visitor' ? { books: shopBooks(input, firm) } : {}),
         status: firm.status,
         myRole,
         ownerId: firm.ownerAgentId,
@@ -242,7 +243,6 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         ...(unpaidEarnedWorkers.length === 0 ? {} : { unpaidEarnedWorkers }),
         inventory: firm.inventory,
         ...(coming.length === 0 ? {} : { onTheWay: coming }),
-        ...(myRole !== 'employee' && myRole !== 'visitor' ? { books: shopBooks(input, firm) } : {}),
         shelves,
         ...(firmOrders.length === 0 ? {} : { openOrders: firmOrders }),
         productionMode,

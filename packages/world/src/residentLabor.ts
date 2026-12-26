@@ -19,7 +19,7 @@ import {
 } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
-import type { UseSpaceConfig } from '@aivilization/industry';
+import { recipeBatchMs, type UseSpaceConfig } from '@aivilization/industry';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
@@ -45,15 +45,16 @@ import {
   siteRecipeAt,
   siteWorkMade,
 } from './construction';
-import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
-import { factoryStateOf, type IndustryFactoryPolicy } from './industryFactoryModel';
+import { factoryStateOf, type IndustryFactoryPolicy, type WorkStand } from './industryFactoryModel';
 import {
   factoryEventsForStoppedLabor,
   factoryGoesOnAt,
   factoryStartEvent,
   planFactoryStart,
   resolveFactoryLine,
+  standOf,
+  workStoodEvent,
 } from './industryFactory';
 import {
   readStandingCrops,
@@ -154,10 +155,9 @@ export function residentLaborCommit(
   const terms = input.terms ?? state.termsBySession[session.id];
   if (!terms) throw new RefusedError('labor-compensation-missing');
   const id = `${input.requestId}:labor`;
-  // firm-production-v1: the whole units the work settled now completes, from the firm's stock
-  // (or from a ripe standing crop in the field when the session harvests one).
+  // What the work settled now brings on a building site or in a ripe field; a line's work has facts
+  // of its own (`industryFactory.ts`).
   const recipe = input.recipe ?? state.recipeBySession?.[session.id];
-  const utilityCap = enterpriseUtilityLimit(w, session.enterpriseId, session.settledAt)?.maxUnits;
   const fromMs = input.recipe ? 0 : (state.process.sessions[session.id]?.elapsedMs ?? 0);
   const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
@@ -173,14 +173,7 @@ export function residentLaborCommit(
               fromMs,
               session.elapsedMs,
             )
-          : firmProductionMade(
-              recipe,
-              enterprise.inventory,
-              fromMs,
-              session.elapsedMs,
-              utilityCap,
-              input.useSpace,
-            )
+          : undefined
       : undefined;
   const compensation = decideEarnedCompensation({
     enterprise,
@@ -425,8 +418,6 @@ export function handleResidentLabor(input: {
         }
         return standingCropHarvestRecipe(crop, enterprise.industryTag ?? 'agriculture');
       };
-      const usingFactory =
-        input.policies.industryFactory !== undefined && input.policies.useSpace !== undefined;
       const defaultStandingCrop =
         p.recipeId === undefined && enterprise.productionRecipeId !== undefined
           ? resolveStandingCropRecipe(enterprise.productionRecipeId, false)
@@ -451,8 +442,7 @@ export function handleResidentLabor(input: {
             }),
           );
         recipe = building;
-      } else if (usingFactory) {
-        // Generation-2 firm work is production lines only; the simplified firm recipe path is gone.
+      } else {
         if (standingCropRecipe === undefined)
           factoryLine = resolveFactoryLine({
             projection: w,
@@ -468,39 +458,9 @@ export function handleResidentLabor(input: {
           throw new RefusedError(refusal('unknown-recipe'));
         if (owner && standingCropRecipe === undefined && factoryLine === undefined)
           throw new RefusedError(refusal('owner-work-makes-a-recipe'));
-      } else {
-        const line =
-          p.recipeId === undefined && enterprise.productionRecipeId !== undefined
-            ? (resolveStandingCropRecipe(enterprise.productionRecipeId, false) ??
-              input.policies.firmRecipes?.find(
-                (candidate) =>
-                  candidate.id === enterprise.productionRecipeId &&
-                  candidate.industryTag === enterprise.industryTag,
-              ))
-            : undefined;
-        recipe =
-          p.recipeId === undefined
-            ? line
-            : (explicitStandingCrop ??
-              input.policies.firmRecipes?.find((candidate) => candidate.id === p.recipeId));
-        if (p.recipeId !== undefined && explicitStandingCrop === undefined) {
-          if (recipe === undefined) throw new RefusedError(refusal('unknown-recipe'));
-          if (recipe.industryTag !== enterprise.industryTag)
-            throw new RefusedError(refusal('recipe-not-of-this-trade'));
-          if (firmRecipeUnitsInStock(recipe, enterprise.inventory, input.policies.useSpace) < 1)
-            throw new RefusedError(
-              refusal('firm-lacks-inputs', {
-                commodities: Object.entries(recipe.inputs)
-                  .filter(([good, per]) => (enterprise.inventory[good] ?? 0) < per)
-                  .map(([good]) => good),
-              }),
-            );
-        }
-        if (owner && recipe === undefined)
-          throw new RefusedError(refusal('owner-work-makes-a-recipe'));
       }
       // utility-network-v1: a firm under a committed zero-allocation utility outage cannot produce.
-      if (building === undefined && (recipe !== undefined || factoryLine !== undefined)) {
+      if (building === undefined && recipe !== undefined) {
         const limit = enterpriseUtilityLimit(w, enterprise.enterpriseId, w.clock.now);
         if (limit?.blocked === true)
           throw new RefusedError(`utility-capacity-exhausted:${limit.carrier}`);
@@ -563,7 +523,9 @@ export function handleResidentLabor(input: {
       });
       if (!started.accepted) throw new RefusedError(started.reason);
       const labor = started.events[0]!;
+      // On a line: the work begins, or it is said why it does not yet.
       let factoryStart: WorldEvent | undefined;
+      let stand: WorkStand | undefined;
       if (
         factoryLine !== undefined &&
         input.policies.industryFactory !== undefined &&
@@ -595,7 +557,7 @@ export function handleResidentLabor(input: {
           throw new RefusedError(plan.reason);
         } else if (plan.status === 'empty' && factoryGoesOnAt(start) === undefined) {
           throw new RefusedError(plan.reason);
-        }
+        } else stand = standOf(plan);
       }
       const laborEvent = residentLaborCommit({
         ...context,
@@ -612,11 +574,23 @@ export function handleResidentLabor(input: {
               recipe:
                 step === undefined || step.output === 1
                   ? recipe
-                  : { ...recipe, workMs: Math.max(1, Math.round(recipe.workMs / step.output)) },
+                  : { ...recipe, workMs: recipeBatchMs(recipe.workMs, step.output) },
             }
           : {}),
       });
-      return factoryStart === undefined ? [laborEvent] : [laborEvent, factoryStart];
+      const onTheLine =
+        factoryStart ??
+        (stand === undefined
+          ? undefined
+          : workStoodEvent({
+              laborSessionId: labor.session.id,
+              stand,
+              requestId: input.command.id,
+              simulationId: input.command.simulationId,
+              occurredAt: w.clock.now,
+              nextSequence: input.nextSequence + 1,
+            }));
+      return onTheLine === undefined ? [laborEvent] : [laborEvent, onTheLine];
     }
     const p = input.command.payload;
     if (
@@ -685,10 +659,13 @@ const handAt = (output: number | undefined) => ({
   workerProficiency: Math.min(1, Math.max(0, output ?? 0.5)),
 });
 
+const sameStand = (a: WorkStand | undefined, b: WorkStand): boolean =>
+  a?.stop === b.stop && (a.goods ?? []).join() === (b.goods ?? []).join();
+
 /**
  * People at work whose firm has less again than its owner keeps go on making it. One who can make
  * nothing now (nothing short, no materials, too little of the shift left) stays at work all the
- * same, and is paid.
+ * same, and is paid; why they stand is said when it begins and when it changes.
  */
 export function resumedWorkEvents(input: {
   readonly projection: WorldProjection;
@@ -743,14 +720,19 @@ export function resumedWorkEvents(input: {
       space,
       factory,
     });
-    if (plan.status !== 'planned') continue;
-    const event = factoryStartEvent({
-      session: plan.session,
+    const said = {
       requestId: `${input.requestId}:${actorId}`,
       simulationId: input.simulationId,
       occurredAt: at,
       nextSequence: input.nextSequence + events.length,
-    });
+    };
+    let event: WorldEvent;
+    if (plan.status === 'planned') event = factoryStartEvent({ session: plan.session, ...said });
+    else {
+      const stand = standOf(plan);
+      if (sameStand(factoryStateOf(w).stands?.[laborId], stand)) continue;
+      event = workStoodEvent({ laborSessionId: laborId, stand, ...said });
+    }
     events.push(event);
     w = applyWorldEvent(w, event);
   }

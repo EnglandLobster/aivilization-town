@@ -11,6 +11,7 @@
  * refusals (nothing consumed); physical trial failures are `ok: true` with `outcome: 'failed'`
  * and zero output, so the caller consumes the real inputs and records the failed fact.
  */
+import { methodStretch } from './workTime';
 import { matchesRequirement, type BatchProfile, type UseSpaceTerms } from './useSpace';
 import {
   assertMethodEvaluationInputShape,
@@ -468,7 +469,7 @@ export function evaluateTransformation(input: MethodEvaluationInput): MethodEval
     difficultyMultiplier =
       difficulty.minMultiplier + (difficulty.maxMultiplier - difficulty.minMultiplier) * normalized;
   }
-  const proficiencyMultiplier = 1.2 - 0.4 * clamp01(input.workerProficiency);
+  const proficiencyMultiplier = methodStretch(input.workerProficiency);
   let savingFactor = 1;
   for (const selected of selectedForRule) savingFactor *= 1 - selected.savingBps / 10_000;
   const workMs = Math.max(

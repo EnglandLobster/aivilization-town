@@ -32,6 +32,17 @@ export type AtlasFirm = {
   readonly sales: number;
   readonly purchases: number;
   readonly foundedAt: number;
+  /** How it did of late and what it was down to: what its owner reads, word for word. */
+  readonly why?: AtlasFirmWhy;
+};
+export type AtlasFirmWhy = {
+  readonly text: string;
+  readonly factors: readonly {
+    readonly what: string;
+    /** What it brought, or took. */
+    readonly yuan: number;
+    readonly text: string;
+  }[];
 };
 
 type AtlasRect = {

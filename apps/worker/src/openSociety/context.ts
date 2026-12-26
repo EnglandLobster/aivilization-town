@@ -462,7 +462,7 @@ export function buildOpenResidentContext(
                   text.includes('饿得直哭') ? { text, critical: true as const } : { text },
                 ),
               ...(stakesView?.lines ?? [])
-                .filter(({ relation }) => relation === 'firm-stock' || relation === 'firm-rent')
+                .filter(({ relation }) => relation.startsWith('firm-'))
                 .map((line) => ({
                   relation: line.relation,
                   text: line.text,
@@ -473,7 +473,7 @@ export function buildOpenResidentContext(
                   text.includes('饿得直哭') ? { text, critical: true as const } : { text },
                 ),
               ...(stakesView?.lines ?? [])
-                .filter(({ relation }) => relation !== 'firm-stock' && relation !== 'firm-rent')
+                .filter(({ relation }) => !relation.startsWith('firm-'))
                 .map((line) => ({
                   relation: line.relation,
                   text: line.text,

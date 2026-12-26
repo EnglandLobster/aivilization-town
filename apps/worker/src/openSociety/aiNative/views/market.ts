@@ -9,7 +9,10 @@ import {
   countersNextDoor,
   publicInfraAddedCapacityOf,
   readInterTownTradeState,
+  sellerOf,
 } from '@aivilization/world';
+import type { Offer } from '@aivilization/commerce';
+import { customOfLate, customRows } from '../../enterprise/firmWhy';
 import { madeGoodFacts } from '../../industry/ownRecipes';
 import { buildFreightSupplyView } from '../../logistics/view';
 import {
@@ -53,6 +56,16 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       a.unitPrice - b.unitPrice ||
       a.id.localeCompare(b.id, 'en'),
   );
+  /** What whoever came by bought of it lately, and what kept others: the same as in a shop's books. */
+  const passersByAt = (offer: Offer) => {
+    const row = customRows(customOfLate(state, sellerOf(offer))).find(
+      ({ commodity }) => commodity === offer.commodity,
+    );
+    if (row === undefined) return {};
+    const { commodity: _same, ...said } = row;
+    void _same;
+    return said;
+  };
   for (const offer of offers) {
     if (!offer.active) continue;
     if (
@@ -106,7 +119,9 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
       unitPriceYuan: centsToYuan(offer.unitPrice),
       available,
       ...madeGoodFacts(w, input.policies, offer.commodity),
-      ...(mineOnly ? { availableNow: available, maxQuantity: offer.maxQuantity } : {}),
+      ...(mineOnly
+        ? { availableNow: available, maxQuantity: offer.maxQuantity, ...passersByAt(offer) }
+        : {}),
       isMine,
       reputation: sellerReputationFor(reputationIndex, sellerId),
     });

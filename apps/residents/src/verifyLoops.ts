@@ -1792,7 +1792,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           scope: 'mine',
           filter: firmId,
         });
-        const sold = /when=今天 sold_for_yuan=([\d.]+)/u.exec(content)?.[1];
+        const sold = /sold_today_yuan=([\d.]+)/u.exec(content)?.[1];
         if (!(Number(sold) * 100 >= cents - 1))
           throw new Error(
             `${firmId} took ${cents / 100} 元 from visitors and reads of ${sold}: ${content.slice(0, 1500)}`,

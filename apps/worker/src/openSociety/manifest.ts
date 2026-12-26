@@ -45,7 +45,7 @@ import { foundW3CityWorldSlices } from './city/founding';
 import { EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
 import { foundOpeningTitles } from './housing/openingTenure';
 import { foundTownLeases } from './housing/townLeases';
-import { industryCatalogFreezeOf } from '@aivilization/world';
+import { industryCatalogFreezeOf, withFirmBooksOpened } from '@aivilization/world';
 import { foundOpeningEquipment } from './equipment';
 import { foundOpeningPractice } from './workPractice';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
@@ -885,6 +885,7 @@ export function createOpenSocietyManifest(input: {
   world = foundOpeningPractice(world, definition);
   // equipment-depreciation-v1: the opening firms' equipment, valued as the town opens.
   world = foundOpeningEquipment(world, definition);
+  world = withFirmBooksOpened(world);
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   // W5 founding-time policies.
   const w5Policy = {

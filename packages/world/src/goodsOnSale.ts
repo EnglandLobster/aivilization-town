@@ -82,3 +82,21 @@ export function goodsLeftOnSale(w: WorldProjection) {
     },
   };
 }
+
+/** The town with what was bought gone from its shelves and stalls, for whoever comes next. */
+export function withoutSold(
+  w: WorldProjection,
+  servings: readonly { readonly offerId: string; readonly quantity: number }[],
+): WorldProjection {
+  const commerce = w.residentCommerce;
+  if (commerce === undefined || servings.length === 0) return w;
+  const offers = { ...commerce.offers };
+  for (const { offerId, quantity } of servings) {
+    const offer = offers[offerId]!;
+    offers[offerId] =
+      offer.counter === true
+        ? { ...offer, shelf: (offer.shelf ?? 0) - quantity }
+        : { ...offer, maxQuantity: offer.maxQuantity - quantity };
+  }
+  return { ...w, residentCommerce: { ...commerce, offers } };
+}

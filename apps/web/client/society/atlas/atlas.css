@@ -282,6 +282,36 @@
   color: var(--quiet);
   margin-top: 7px;
 }
+.at-why > p {
+  font-size: 1.1em;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.at-why table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.at-why th,
+.at-why td {
+  padding: 4px 6px 4px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.at-why th {
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.at-why td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.at-why .lost {
+  color: #b4412f;
+}
+.at-why .won {
+  color: #3a7a4a;
+}
 .at-values {
   margin: 15px 0;
   display: grid;

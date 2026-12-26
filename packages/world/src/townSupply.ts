@@ -8,7 +8,7 @@ import {
   type OutsidePort,
   type SupplyDay,
 } from '@aivilization/economy';
-import { firmBookOf, type ClosedFirmDay } from './firmBooks';
+import { firmBookOf, lastClosedDay } from './firmBooks';
 import { readEnterpriseRestockAlerts } from './handlers/enterprise';
 import type { WorldProjection } from './projection';
 
@@ -30,13 +30,15 @@ export function townSupplyOn(
   const to = from + PORT_DAY_MS;
   const goods = new Set(Object.keys(port.book.support));
   const made = new Map<string, number>();
-  const makers = new Map<string, ClosedFirmDay>();
+  /** By firm, the goods it is a maker of. */
+  const makers = new Map<string, readonly string[]>();
   for (const firmId of Object.keys(w.enterprises)) {
-    const closed = firmBookOf(w, firmId)?.yesterday;
-    if (closed?.closedAt !== to) continue;
-    makers.set(firmId, closed);
+    const book = firmBookOf(w, firmId);
+    const closed = lastClosedDay(book);
+    if (book === undefined || closed?.closedAt !== to) continue;
+    makers.set(firmId, book.makes);
     for (const [good, quantity] of Object.entries(closed.made)) add(made, good, quantity);
-    for (const good of Object.keys(closed.left)) goods.add(good);
+    for (const good of book.makes) goods.add(good);
   }
   const taken = new Map<string, number>();
   for (const order of Object.values(w.residentCommerce?.orders ?? {}))
@@ -49,8 +51,7 @@ export function townSupplyOn(
     if (alert.reason === 'no-margin') continue;
     if (alert.reason !== 'cash-reserve') failed.add(alert.commodity);
     // A maker without the money for its material: none of its goods can be counted on.
-    else
-      for (const good of Object.keys(makers.get(alert.enterpriseId)?.left ?? {})) failed.add(good);
+    else for (const good of makers.get(alert.enterpriseId) ?? []) failed.add(good);
   }
   const trade = port.book.days.find((one) => one.day === day)?.goods ?? {};
   for (const good of Object.keys(trade)) if ((trade[good]?.fromTowns ?? 0) > 0) goods.add(good);
@@ -60,7 +61,7 @@ export function townSupplyOn(
    */
   const left = new Map<string, number>();
   for (const good of goods) {
-    const here = [...makers].filter(([, day]) => day.left[good] !== undefined).map(([id]) => id);
+    const here = [...makers].filter(([, makes]) => makes.includes(good)).map(([id]) => id);
     for (const firmId of here.length > 0 ? here : Object.keys(w.enterprises))
       add(left, good, w.enterprises[firmId]!.inventory[good] ?? 0);
   }

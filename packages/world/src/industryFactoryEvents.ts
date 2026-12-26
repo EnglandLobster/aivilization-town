@@ -6,7 +6,7 @@
  * completion moves in what is left; interruption does so for the batches done by then and gives the
  * materials of the others back (tool wear stays spent).
  */
-import type { FactorySessionRecord } from './industryFactoryModel';
+import type { FactorySessionRecord, WorkStand } from './industryFactoryModel';
 import type { FACTORY_BATCH_VERSION } from './industryFactoryModel';
 
 export type FactoryBatchStartedPayload = {
@@ -39,7 +39,16 @@ export type FactoryBatchInterruptedPayload = {
   readonly reason?: string;
 };
 
+/** Somebody at work makes nothing from now on, and why; it is said again when the reason changes. */
+export type FactoryWorkStoodPayload = {
+  readonly version: typeof FACTORY_BATCH_VERSION;
+  readonly laborSessionId: string;
+  readonly at: number;
+  readonly stand: WorkStand;
+};
+
 export type FactoryEventPayloadByType = {
+  readonly FactoryWorkStood: FactoryWorkStoodPayload;
   readonly FactoryBatchStarted: FactoryBatchStartedPayload;
   readonly FactoryBatchesDone: FactoryBatchesDonePayload;
   readonly FactoryBatchCompleted: FactoryBatchCompletedPayload;

@@ -352,6 +352,28 @@ function Storefront({ data, news, select, site, lots }: Props & { site: AtlasSit
             {f.ownership === 'state-owned' ? '负责人' : '经营者'} · {news.name(f.owner)}{' '}
             {f.occupation}
           </p>
+          {f.why && (
+            <div className="at-why">
+              <p>{f.why.text}</p>
+              {f.why.factors.length > 0 && (
+                <table>
+                  <tbody>
+                    {f.why.factors.map((one) => (
+                      <tr key={one.what + one.text}>
+                        <th>{one.what}</th>
+                        <td>{one.text}</td>
+                        <td className={one.yuan < 0 ? 'lost' : 'won'}>
+                          {one.yuan > 0 ? '+' : one.yuan < 0 ? '−' : ''}
+                          {Math.abs(one.yuan)} 元
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <small>店主看到的也是这句话。</small>
+            </div>
+          )}
           {f.lines && (
             <div className="at-history at-lines">
               <b>产线 · {f.lines.length} 条</b>

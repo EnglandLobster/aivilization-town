@@ -16,6 +16,7 @@ import {
   listedParcels,
   propertyRegistryOf,
   readStateOwnedState,
+  resolveAgentResidenceLocationId,
   serviceStateOf,
   siteHands,
   siteOwner,
@@ -24,6 +25,7 @@ import {
   w3PropertyStateOf,
   wasteStockLedgerOf,
   workRoomAt,
+  type ConstructionSite,
   type WorldProjection,
   landCents,
   landPricesOf,
@@ -36,14 +38,16 @@ import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildMortgagePlans, enrichResidentialTierView } from '../../mortgage/view';
 import { homeRef, ordinaryHomeCall, ordinaryHomes } from '../../housing/ordinaryHomes';
-import { goingRents, homesWithRoom } from '../../newcomers/townOpenings';
+import { goingRents, homesWithRoom, type HomeWithRoom } from '../../newcomers/townOpenings';
 import { goingAt, goingAtPlace } from '../../property/landWords';
 import { goingDailyWageCents, materialOffers } from '../../property/buildCost';
 import { houseTypeRows } from '../../property/houseOffers';
 import { houseTypesOf } from '../../property/houseTypes';
 import { officeHolder } from '../../property/context';
+import { standsText } from '../../property/buildingLines';
 import { publishedParcel } from '../../property/parcels';
 import { buildInfrastructureProjectsView } from '../../publicInfra';
+import { yuanText } from '../../units/humanUnits';
 import type { QueryContext } from '../queryContext';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText, walkMinOf } from './shared';
@@ -229,6 +233,9 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       })),
     }));
 
+  /** What the town found keeps a site standing, as long as nobody has worked on it since. */
+  const standsStill = ({ stall, lastWorkedAt = 0 }: ConstructionSite) =>
+    stall === undefined || lastWorkedAt > stall.at ? {} : { standsStill: standsText(stall) };
   const openConstructions = Object.entries(p.construction?.open ?? {})
     .filter(([id, proj]) => {
       const builderId = w.enterprises[proj.enterpriseId]?.ownerAgentId;
@@ -257,6 +264,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       builtPercent: Math.floor((proj.workedMs / proj.workMs) * 100),
       workHoursLeft: Math.round(workLeftMs(proj) / 3_600_000),
       handsNow: siteHands(w, proj).length,
+      ...standsStill(proj),
       ...(proj.dueAt === undefined ? {} : { dueAt: formatTownTime(proj.dueAt, dayMs) }),
     }));
 
@@ -443,6 +451,24 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     },
   );
   const ordinary = ordinaryHomes(w, input.manifest.townDefinition, actorId);
+  const withRoom = homesWithRoom(state, input.manifest.townDefinition);
+  /** Nobody picks a home by a formula: what whoever looks for one compares it with, and how many look. */
+  const besideMyEmptyBeds = (home: HomeWithRoom): string => {
+    const looking = Object.values(w.agents).filter(
+      (one) =>
+        state.residents[one.agentId]?.gone === undefined &&
+        resolveAgentResidenceLocationId(w, one) === null,
+    ).length;
+    const others = withRoom.filter(({ placeId }) => placeId !== home.placeId);
+    const beds = others.reduce((sum, one) => sum + one.beds, 0);
+    const last =
+      home.lastMonthlyRentCents === undefined
+        ? ''
+        : `；这里上次月租 ${yuanText(home.lastMonthlyRentCents)}（${home.lastRentFor}）`;
+    const usual =
+      rents.bedCents === undefined ? '' : `，镇上一张床一般 ${yuanText(rents.bedCents)}`;
+    return `空着 ${home.beds} 张床：镇上没住处的居民 ${looking} 人，别处还空着 ${beds} 张床${ordinary === undefined ? '' : `和 ${ordinary.free} 套普通房`}${last}${usual}`;
+  };
   const mortgagePlans = buildMortgagePlans({
     state,
     manifest: input.manifest,
@@ -453,7 +479,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   return {
     topic: 'property',
     asOf: formatTownTime(w.clock.now, dayMs),
-    homesWithRoom: homesWithRoom(state, input.manifest.townDefinition).map((home) => ({
+    homesWithRoom: withRoom.map((home) => ({
       placeId: home.placeId,
       placeName: placeNameOf(state, home.placeId),
       holders: home.holderIds.map((id) => ({
@@ -469,6 +495,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
         home.lastMonthlyRentCents === undefined ? null : centsToYuan(home.lastMonthlyRentCents),
       lastRentFor: home.lastRentFor ?? null,
       why: goingAtPlace(w, home.placeId, 'home')?.why ?? null,
+      ...(home.holderIds.includes(actorId) ? { stillEmpty: besideMyEmptyBeds(home) } : {}),
     })),
     ...(ordinary === undefined || ordinary.free === 0
       ? {}

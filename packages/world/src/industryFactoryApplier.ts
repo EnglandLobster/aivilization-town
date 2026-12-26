@@ -8,6 +8,7 @@ import { withGoodsMade } from './firmBooks';
 import {
   assertMethodParameters,
   evaluateTransformation,
+  recipeBatchMs,
   type MethodEvaluationSuccess,
   type UseSpaceTerms,
 } from '@aivilization/industry';
@@ -27,6 +28,7 @@ import {
   factoryLanesOverlap,
   factoryStateOf,
   type FactoryEvaluation,
+  type FactoryProjectionState,
   type FactorySessionRecord,
   type FactoryToolWear,
 } from './industryFactoryModel';
@@ -224,9 +226,7 @@ function verifyRecipeEvaluation(
     invalid('recipe-produced-mismatch');
   if (!closeRecord(recorded.byproducts, scale(source.byproducts, recorded.batches)))
     invalid('recipe-byproduct-mismatch');
-  const expectedWorkMs =
-    Math.max(1, Math.round(source.workMs / Math.max(0.01, session.workerProficiency))) *
-    recorded.batches;
+  const expectedWorkMs = recipeBatchMs(source.workMs, session.workerProficiency) * recorded.batches;
   if (
     recorded.workMs < 1 ||
     recorded.workMs > recorded.durationMs ||
@@ -313,6 +313,38 @@ const withoutOldWork = (
   return kept.length === Object.keys(sessions).length ? sessions : Object.fromEntries(kept);
 };
 
+const withoutStand = (
+  { sessions, stands }: FactoryProjectionState,
+  laborSessionId: string | undefined,
+): FactoryProjectionState => {
+  if (stands === undefined) return { sessions };
+  const { [laborSessionId ?? '']: _over, ...left } = stands;
+  void _over;
+  return { sessions, stands: left };
+};
+
+/** Whoever stands idle, and why; a shift that is over stands no more. */
+function applyStood(
+  projection: WorldProjection,
+  payload: Extract<WorldEvent, { readonly type: 'FactoryWorkStood' }>['payload'],
+): WorldProjection {
+  const labor = projection.residentLabor?.process.sessions ?? {};
+  if (labor[payload.laborSessionId]?.status !== 'active') invalid('stood-not-at-work');
+  const factory = factoryStateOf(projection);
+  return writeIndustryProjection(projection, {
+    ...industryStateOf(projection),
+    factory: {
+      ...factory,
+      stands: {
+        ...Object.fromEntries(
+          Object.entries(factory.stands ?? {}).filter(([id]) => labor[id]?.status === 'active'),
+        ),
+        [payload.laborSessionId]: payload.stand,
+      },
+    },
+  });
+}
+
 function applyStarted(
   projection: WorldProjection,
   payload: Extract<WorldEvent, { readonly type: 'FactoryBatchStarted' }>['payload'],
@@ -371,6 +403,7 @@ function applyStarted(
     ...currentIndustry,
     toolDurability,
     factory: {
+      ...withoutStand(factory, session.laborSessionId),
       sessions: {
         ...withoutOldWork(factory.sessions, session),
         [session.sessionId]: {
@@ -426,6 +459,7 @@ function applyBatchesDone(
     {
       ...industryStateOf(projection),
       factory: {
+        ...factory,
         sessions: {
           ...factory.sessions,
           [session.sessionId]: { ...session, handedOver: payload.batches },
@@ -470,6 +504,7 @@ function withWorkOver(
       ...currentIndustry,
       goods,
       factory: {
+        ...factoryStateOf(projection),
         sessions: { ...factoryStateOf(projection).sessions, [session.sessionId]: session },
       },
     },
@@ -532,6 +567,7 @@ export function applyIndustryFactoryEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   if (event.type === 'FactoryBatchStarted') return applyStarted(projection, event.payload);
+  if (event.type === 'FactoryWorkStood') return applyStood(projection, event.payload);
   if (event.type === 'FactoryBatchesDone') return applyBatchesDone(projection, event.payload);
   if (event.type === 'FactoryBatchCompleted') return applyCompleted(projection, event.payload);
   if (event.type === 'FactoryBatchInterrupted') return applyInterrupted(projection, event.payload);

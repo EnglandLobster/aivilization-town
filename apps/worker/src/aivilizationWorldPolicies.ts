@@ -182,23 +182,6 @@ function policiesSnapshot(
       },
       ...(society.healthcare.clinic === undefined ? {} : { clinic: society.healthcare.clinic }),
     },
-    production: {
-      efficiency: {
-        minEfficiency: economy.productionEfficiency.minEfficiency,
-        educationScoreForMaxEfficiency: economy.productionEfficiency.educationScoreForMaxEfficiency,
-        educationLevelMultipliers: [...economy.productionEfficiency.educationLevelMultipliers],
-        physiologyCaps: {
-          caps: economy.productionEfficiency.physiologyCaps.caps.map((cap) => ({
-            residentialTier: cap.residentialTier,
-            maxEnergy: cap.maxEnergy,
-            maxSatiety: cap.maxSatiety,
-            maxHealth: cap.maxHealth,
-          })),
-        },
-        residentialTierForMaxEfficiency:
-          economy.productionEfficiency.residentialTierForMaxEfficiency,
-      },
-    },
     tradeActivity: {
       durationSeconds: CANONICAL_TRADE_ACTIVITY_DURATION_SECONDS,
     },

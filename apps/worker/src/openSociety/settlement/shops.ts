@@ -6,17 +6,6 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 
-/** Residents' shops that have something on sale to whoever comes in. */
-export const shopsSelling = (world: WorldProjection): number =>
-  new Set(
-    Object.values(world.residentCommerce?.offers ?? {}).flatMap(
-      ({ active, kind, placeId, sellerAccount }) =>
-        active && kind === 'goods' && placeId !== undefined && sellerAccount !== undefined
-          ? [sellerAccount.id]
-          : [],
-    ),
-  ).size;
-
 /**
  * Shops residents trade in, and those they are about to: a counter, a shop rented and still empty,
  * and one going up. An ordinary shop is only opened for custom they leave.

@@ -35,6 +35,14 @@ const DAY_MS = 86_400_000;
 export const buildCalls = (parcelId: string): string =>
   `自己雇人盖：build_on_land(action="build", parcel_id="${parcelId}", budget_yuan=<给工地买料付工钱的钱>, daily_wage_yuan=<日工资>, open_slots=<招几个人>, buy_from="<cheapest、town-first 或 port-only>")。整个包给一家店：build_on_land(action="build_contract", parcel_id="${parcelId}", firm_id="<企业ID>", price_yuan=<总价>, due_time="<几天后盖好>")。要多少料、多少工、哪里什么价，见 query_table(topic="property")`;
 
+/** Why a site stands, for anybody who asks. */
+export const standsText = ({ reason, commodities = [] }: ConstructionStall): string =>
+  reason === 'hands'
+    ? '有料没人干'
+    : reason === 'money'
+      ? `没钱买料付工钱${commodities.length === 0 ? '' : `，缺${commodities.join('、')}`}`
+      : `缺${commodities.join('、')}`;
+
 /** Why nothing gets built, and when or how it can go on. */
 export function stallText(
   stall: ConstructionStall,

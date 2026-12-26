@@ -69,7 +69,7 @@ describe('an order at a counter in another town', () => {
       topic: 'business',
       filter: 'brickworks',
     });
-    const [, sold] = /"sold_for_yuan":([\d.]+)/u.exec(JSON.stringify(books))!;
+    const [, sold] = /"sold_today_yuan":([\d.]+)/u.exec(JSON.stringify(books))!;
     expect(Number(sold) * 100).toBeGreaterThanOrEqual(PRICE_CENTS);
     expect(audits(county)).toEqual([]);
   });

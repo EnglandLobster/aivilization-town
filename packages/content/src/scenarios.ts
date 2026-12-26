@@ -250,32 +250,6 @@ export type ScenarioEducationSystemPolicyConfig = {
   readonly source: string;
 };
 
-export type ScenarioProductionEfficiencyPhysiologyCapConfig = {
-  readonly residentialTier: number;
-  readonly maxEnergy: number;
-  readonly maxSatiety: number;
-  readonly maxHealth: number;
-};
-
-export type ScenarioProductionEfficiencyPhysiologyCapPolicyConfig = {
-  readonly caps: readonly ScenarioProductionEfficiencyPhysiologyCapConfig[];
-};
-
-export type ScenarioProductionEfficiencyPolicyConfig = {
-  readonly minEfficiency: number;
-  readonly educationScoreForMaxEfficiency: number;
-  /**
-   * Per-level multiplier applied to the education efficiency factor
-   * (education-system-v4), indexed by discrete education level 0..5. Only
-   * applies when the caller supplies the agent's education level; legacy
-   * continuous-score runs omit the level and keep the un-multiplied factor.
-   */
-  readonly educationLevelMultipliers: readonly number[];
-  readonly physiologyCaps: ScenarioProductionEfficiencyPhysiologyCapPolicyConfig;
-  readonly residentialTierForMaxEfficiency: number;
-  readonly source: string;
-};
-
 export type ScenarioSurvivalTimePolicyDefaults = {
   readonly sleepDeprivation: ScenarioSleepDeprivationPolicyConfig;
   readonly starvation: ScenarioStarvationHealthDecayPolicyConfig;
@@ -296,10 +270,6 @@ export type ScenarioEducationPolicyDefaults = {
 /** The wage and job-application terms are society's (`WageTerms`, `JobApplicationTerms`). */
 export type ScenarioWagePolicyDefaults = WageTerms;
 export type ScenarioJobApplicationPolicyDefaults = JobApplicationTerms;
-
-export type ScenarioProductionPolicyDefaults = {
-  readonly productionEfficiency: ScenarioProductionEfficiencyPolicyConfig;
-};
 
 export type ScenarioInventorySeed = Readonly<Record<string, number>>;
 
@@ -340,8 +310,6 @@ const jobApplicationPolicySource =
   'AIvilization v0 Section 3.2.3 Equation 13 requires a non-negative, bounded, non-decreasing Nmax(R); application-quota-v1 is a repository policy decision because the paper does not specify tier values';
 const recruitmentCyclePolicySource =
   'AIvilization v0 Section 3.2.3 requires recruitment cycles and competitive scarcity; recruitment-cycle-v1 is a repository policy decision because the paper does not specify cadence, capacity, ranking tie-breaks, or matching strategy';
-const productionPolicySource =
-  'AIvilization v0 Section 3.1.1 productive efficiency G(S,E,J,R,H) and Section 3.2.1 education score default runtime tuning';
 const townGovernancePolicySource =
   'Town governance command surface; town-governance-v1 authorization, revision, petition-consumption, and governable policy bounds are repository policy decisions benchmarked against CS2 fiscal controls';
 const townBulletinPolicySource =
@@ -632,24 +600,6 @@ export const aivilizationJobApplicationPolicyDefaults = {
     source: recruitmentCyclePolicySource,
   },
 } as const satisfies ScenarioJobApplicationPolicyDefaults;
-
-export const aivilizationProductionPolicyDefaults = {
-  productionEfficiency: {
-    minEfficiency: 0.5,
-    educationScoreForMaxEfficiency: 500,
-    educationLevelMultipliers: [1, 1.2, 1.5, 2, 2.5, 3],
-    physiologyCaps: {
-      caps: aivilizationResidentialPhysiologyCaps.map((cap) => ({
-        residentialTier: cap.residentialTier,
-        maxEnergy: cap.maxEnergy,
-        maxSatiety: cap.maxSatiety,
-        maxHealth: cap.maxHealth,
-      })),
-    },
-    residentialTierForMaxEfficiency: 5,
-    source: productionPolicySource,
-  },
-} as const satisfies ScenarioProductionPolicyDefaults;
 
 export const TAX_POLICY_VERSION = 'tax-regime-v2';
 

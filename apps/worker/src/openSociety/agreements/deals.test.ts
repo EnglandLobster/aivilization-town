@@ -158,7 +158,7 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
   expect([stock(seller.enterpriseId), shelf()]).toEqual([0, 15]);
   // What it was paid for them is in its sales.
   const books = act(sellerId, 'query_table', { topic: 'business', scope: 'mine' });
-  expect(JSON.stringify(books)).toContain('"when":"今天","sold_for_yuan":25');
+  expect(JSON.stringify(books)).toContain('"sold_today_yuan":25');
 
   // No money, no goods: they stay with the seller, who did not default.
   setFirm(buyer.enterpriseId, kept, 1_000);

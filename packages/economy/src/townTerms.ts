@@ -4,22 +4,15 @@ import {
   assertValidExternalMarketLiquidityPolicy,
   type ExternalMarketLiquidityPolicy,
 } from './liquidity';
-import { productionEfficiencyPolicyError, type ProductionEfficiencyPolicy } from './production';
 import { validatePriceIndexWinsorPolicy, type PriceIndexWinsorPolicy } from './priceIndex';
 import { validateTwapPolicy, type TwapPolicy } from './twap';
 
-/** Production-efficiency terms as a town states them: every factor given, with its provenance. */
-export type ProductionEfficiencyTerms = Required<ProductionEfficiencyPolicy> & {
-  readonly source: string;
-};
-
 /**
- * The economy part of a town definition: what goods the town has and how they are made, how
- * production efficiency is calibrated, and how the town trades with the outside.
+ * The economy part of a town definition: what goods the town has and how they are made, and how the
+ * town trades with the outside.
  */
 export type EconomyTerms = {
   readonly goods: GoodsCatalog;
-  readonly productionEfficiency: ProductionEfficiencyTerms;
   /** Import/export pricing against the outside (anchored, path-priced). */
   readonly externalTrade: ExternalTradePolicy;
   /** Reserve floors and ceilings the outside keeps in the town's market pools. */
@@ -51,11 +44,6 @@ export function assertEconomyTerms(terms: EconomyTerms): void {
     }
   }
   assertGoodsCatalog(terms.goods);
-  const efficiencyError = productionEfficiencyPolicyError(terms.productionEfficiency);
-  if (efficiencyError !== undefined)
-    throw new Error(`invalid-economy-terms:production-efficiency:${efficiencyError}`);
-  if (typeof terms.productionEfficiency.source !== 'string')
-    throw new Error('invalid-economy-terms:production-efficiency:source');
   validateExternalTradePolicy(terms.externalTrade);
   assertValidExternalMarketLiquidityPolicy(terms.externalMarket);
 }

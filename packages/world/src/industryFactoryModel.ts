@@ -123,8 +123,30 @@ export type FactorySessionRecord = {
   readonly reason?: string;
 };
 
+/** What keeps somebody at work from making anything, as the planner found it. */
+export type WorkStop =
+  | 'materials'
+  | 'tool'
+  /** Every place to work at is taken. */
+  | 'room'
+  /** No power or no water. */
+  | 'power'
+  /** There is as much as the owner keeps. */
+  | 'enough'
+  /** What is left of the shift is shorter than one piece of the work. */
+  | 'shift'
+  /** The place is not the firm's to work in, or what it makes comes to nothing. */
+  | 'barred';
+export type WorkStand = {
+  readonly stop: WorkStop;
+  /** What they lack. */
+  readonly goods?: readonly string[];
+};
+
 export type FactoryProjectionState = {
   readonly sessions: Readonly<Record<string, FactorySessionRecord>>;
+  /** Shifts whose people are at work and make nothing now, by the shift, and why. */
+  readonly stands?: Readonly<Record<string, WorkStand>>;
 };
 
 export const emptyFactoryState = (): FactoryProjectionState => ({ sessions: {} });

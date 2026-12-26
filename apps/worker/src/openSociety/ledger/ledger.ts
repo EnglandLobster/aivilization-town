@@ -630,9 +630,21 @@ export function ledgerMoneyViewsFor(
   actorId: string,
   options: { readonly withPartyId?: string; readonly purpose?: PaymentPurpose } = {},
 ): readonly LedgerMoneyView[] {
-  const ledger = state.ledger;
+  return moneyViews(state.ledger, ledgerAccountsOf(state.world, actorId), options);
+}
+
+/** Everything that came into or left one account. */
+export const ledgerMoneyOf = (
+  { ledger }: { readonly ledger?: LedgerState },
+  accountId: string,
+): readonly LedgerMoneyView[] => moneyViews(ledger, new Set([accountId]));
+
+function moneyViews(
+  ledger: LedgerState | undefined,
+  accounts: ReadonlySet<string>,
+  options: { readonly withPartyId?: string; readonly purpose?: PaymentPurpose } = {},
+): readonly LedgerMoneyView[] {
   if (ledger === undefined) return [];
-  const accounts = ledgerAccountsOf(state.world, actorId);
   const accountsKey = [...accounts].sort((a, b) => a.localeCompare(b, 'en')).join('\0');
   const cacheKey = `${accountsKey}\0${options.withPartyId ?? ''}\0${options.purpose ?? ''}`;
   let perLedger = moneyViewsCache.get(ledger);

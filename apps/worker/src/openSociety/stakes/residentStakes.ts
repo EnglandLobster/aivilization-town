@@ -1,3 +1,4 @@
+import { firmWhy } from '../enterprise/firmWhy';
 import { shopRentLine } from '../housing/townLeases';
 import { paymentsAfterTheNext } from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
@@ -11,9 +12,7 @@ import {
 } from '@aivilization/enterprise';
 import { formatTownClock } from '@aivilization/society';
 import {
-  firmBookOf,
   firmRecipeUnitsInStock,
-  goneToSomebody,
   isSiteCrew,
   parseEnterprisePartyId,
   sitesOfFirm,
@@ -24,24 +23,6 @@ import {
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
-
-/** Where the last of a good a firm makes went: goods spoil as a day ends, so today none did. */
-function whereItWent(world: OpenSocietyState['world'], firmId: string, good: string): string {
-  const book = firmBookOf(world, firmId);
-  if (book === undefined) return '';
-  const units = (value: number) => Math.round(value * 100) / 100;
-  const { today, yesterday } = book;
-  const had = (today.opened[good] ?? 0) + (today.made[good] ?? 0);
-  if (had > 0) return `（今天的 ${units(had)} 份都卖出或拿走了）`;
-  if (yesterday === undefined) return '';
-  const gone = goneToSomebody(yesterday, good);
-  const spoiled = yesterday.spoiled[good] ?? 0;
-  const ways = [
-    ...(gone > 0 ? [`卖出或拿走 ${units(gone)} 份`] : []),
-    ...(spoiled > 0 ? [`坏掉 ${units(spoiled)} 份`] : []),
-  ];
-  return ways.length === 0 ? '' : `（昨天${ways.join('、')}）`;
-}
 
 type PublicSpeechItem = {
   readonly kind: 'post' | 'review' | 'reply';
@@ -127,6 +108,7 @@ type Relation =
   | 'partner'
   | 'employer'
   | 'employee'
+  | 'firm-result'
   | 'firm-stock'
   | 'firm-rent'
   | 'same-good-seller'
@@ -248,6 +230,9 @@ export function residentStakes(
       });
     }
     if (enterprise.ownerAgentId === actorId) {
+      const why = firmWhy({ state, manifest }, enterprise);
+      if (why !== undefined)
+        lines.push({ relation: 'firm-result', text: `「${enterprise.name}」${why.text}` });
       const rent = shopRentLine(state, enterprise.enterpriseId);
       if (rent !== undefined) lines.push({ relation: 'firm-rent', text: rent });
     }
@@ -270,7 +255,7 @@ export function residentStakes(
           if (missing.length > 0)
             lines.push({
               relation: 'firm-stock',
-              text: `店里缺料：你的 ${enterprise.name} 做 ${outputs} 缺料停产（缺：${missing.join('、')}；店里现金 ${amount(enterprise.balance)} 元，外地或市集可以店名义进货，进不进由你定）`,
+              text: `「${enterprise.name}」缺 ${missing.join('、')}，做不了 ${outputs}；店里现金 ${amount(enterprise.balance)} 元`,
             });
         } else if (units < 5) {
           const low = Object.entries(recipe.inputs)
@@ -278,7 +263,7 @@ export function residentStakes(
             .map(([good]) => good);
           lines.push({
             relation: 'firm-stock',
-            text: `店里料紧：你的 ${enterprise.name} 做 ${outputs} 的料只够做 ${units} 份（偏少：${low.join('、')}；店里现金 ${amount(enterprise.balance)} 元）`,
+            text: `「${enterprise.name}」的料只够再做 ${units} 份 ${outputs}（偏少：${low.join('、')}）；店里现金 ${amount(enterprise.balance)} 元`,
           });
         }
       }
@@ -304,13 +289,13 @@ export function residentStakes(
             .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `柜台空了：你的 ${enterprise.name} 柜台上没有 ${detail}（可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, withBackroom[0]!)} 上架，补不补由你定）`,
+            text: `「${enterprise.name}」柜台上没有 ${detail}；上架：${listingCall(enterprise.enterpriseId, withBackroom[0]!)}`,
           });
         }
         if (allGone.length > 0)
           lines.push({
             relation: 'firm-stock',
-            text: `柜台空了：你的 ${enterprise.name} 柜台和库房都没有 ${allGone.map((good) => `${good}${whereItWent(state.world, enterprise.enterpriseId, good)}`).join('、')}（补不补由你定）`,
+            text: `「${enterprise.name}」柜台和库房都没有 ${allGone.join('、')}`,
           });
         // Retail / non-recipe firms: surface when nothing is on sale at all so an empty shop
         // owner knows whether to shelve backroom stock or procure from market/port.
@@ -334,8 +319,8 @@ export function residentStakes(
             relation: 'firm-stock',
             text:
               backroom.length > 0
-                ? `店铺未上架：你的 ${enterprise.name} 柜台眼下没有在卖的货（库房有 ${backroom.join('、')}，可用 set_shop_policy 设零售价与 target_shelf 自动上架库存，或 ${listingCall(enterprise.enterpriseId, onHand[0]!)} 上架，上不上由你定）`
-                : `店里无货：你的 ${enterprise.name} 库房和柜台都空了（店里现金 ${amount(enterprise.balance)} 元，进不进货由你定）`,
+                ? `「${enterprise.name}」柜台眼下没有在卖的货（库房有 ${backroom.join('、')}）；上架：${listingCall(enterprise.enterpriseId, onHand[0]!)}`
+                : `「${enterprise.name}」库房和柜台都空了；店里现金 ${amount(enterprise.balance)} 元`,
           });
         }
       }
@@ -354,7 +339,7 @@ export function residentStakes(
         .filter((offer) => offer.active && offer.sellerId === actorId)
         .map((offer) => offer.commodity),
     );
-    for (const commodity of [...mine].sort()) {
+    const others = [...mine].sort().flatMap((commodity) => {
       const rivals = [
         ...new Set(
           Object.values(commerce.offers)
@@ -366,12 +351,10 @@ export function residentStakes(
         ),
       ].sort();
       rivals.forEach(party);
-      if (rivals.length > 0)
-        lines.push({
-          relation: 'same-good-seller',
-          text: `和你同卖 ${commodity} 的：${rivals.map(name).join('、')}`,
-        });
-    }
+      return rivals.length === 0 ? [] : [`${commodity}：${rivals.map(name).join('、')}`];
+    });
+    if (others.length > 0)
+      lines.push({ relation: 'same-good-seller', text: `和你卖一样货的：${others.join('；')}` });
   }
   const governance = state.world.publicGovernance?.authority;
   const now = state.world.clock.now;

@@ -1,3 +1,4 @@
+import { withFirmBooksOpened } from '../firmBooks';
 import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
@@ -40,36 +41,38 @@ export function applyEnterpriseProjectionEvent(
           amount: event.payload.initialCapital,
         });
       }
-      return updateAgent(
-        {
-          ...projection,
-          enterprises: cowSet(
-            'enterprises',
-            projection.enterprises,
-            event.payload.enterpriseId,
-            applyEnterpriseDomainEvent(undefined, {
-              type: 'EnterpriseFounded',
-              enterpriseId: event.payload.enterpriseId,
-              name: event.payload.name,
-              ownerAgentId: event.payload.ownerAgentId,
-              occupationName: event.payload.occupationName,
-              initialCapital: event.payload.initialCapital,
-              occurredAt: event.occurredAt,
-              ...(event.payload.placeId === undefined ? {} : { placeId: event.payload.placeId }),
-              ...(event.payload.industryTag === undefined
-                ? {}
-                : { industryTag: event.payload.industryTag }),
-              ...(event.payload.productionRecipeId === undefined
-                ? {}
-                : { productionRecipeId: event.payload.productionRecipeId }),
-              ...(event.payload.ownership === undefined || event.payload.ownership === 'private'
-                ? {}
-                : { ownership: event.payload.ownership }),
-            }),
-          ),
-        },
-        event.payload.ownerAgentId,
-        (agent) => ({ ...agent, balance: event.payload.ownerNextBalance }),
+      return withFirmBooksOpened(
+        updateAgent(
+          {
+            ...projection,
+            enterprises: cowSet(
+              'enterprises',
+              projection.enterprises,
+              event.payload.enterpriseId,
+              applyEnterpriseDomainEvent(undefined, {
+                type: 'EnterpriseFounded',
+                enterpriseId: event.payload.enterpriseId,
+                name: event.payload.name,
+                ownerAgentId: event.payload.ownerAgentId,
+                occupationName: event.payload.occupationName,
+                initialCapital: event.payload.initialCapital,
+                occurredAt: event.occurredAt,
+                ...(event.payload.placeId === undefined ? {} : { placeId: event.payload.placeId }),
+                ...(event.payload.industryTag === undefined
+                  ? {}
+                  : { industryTag: event.payload.industryTag }),
+                ...(event.payload.productionRecipeId === undefined
+                  ? {}
+                  : { productionRecipeId: event.payload.productionRecipeId }),
+                ...(event.payload.ownership === undefined || event.payload.ownership === 'private'
+                  ? {}
+                  : { ownership: event.payload.ownership }),
+              }),
+            ),
+          },
+          event.payload.ownerAgentId,
+          (agent) => ({ ...agent, balance: event.payload.ownerNextBalance }),
+        ),
       );
     case 'EnterpriseMemberJoined':
       return updateAgent(

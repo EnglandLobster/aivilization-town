@@ -394,7 +394,7 @@ export function observationAtlas(
       return traffic === undefined ? {} : { traffic };
     })(),
     foundingLocations: Object.keys(history.manifest.initialWorld.locations).sort(),
-    sites: history.addresses.sites(state, keyframes, history.map),
+    sites: history.addresses.sites(state, keyframes, history.map, history.manifest),
     people,
     ...(residentId
       ? { activityDay: history.day({ resident: residentId }, undefined, commit) }

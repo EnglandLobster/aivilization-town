@@ -5,6 +5,7 @@ import {
   firmBookOf,
   firmStockOf,
   goneToSomebody,
+  lastClosedDay,
 } from '@aivilization/world';
 import { afterEach, expect, test } from 'vitest';
 import type { OpenSocietyRuntime } from '../runtime';
@@ -82,18 +83,18 @@ test('two at the stove share one number, stop at it, go on when some is gone, an
 
   // The day closed at midnight: had + made = went + spoiled + left.
   wait(24 * HOUR - (runtime.state.world.clock.now % (24 * HOUR)) + 60_000, 'midnight');
-  const day = firmBookOf(runtime.state.world, 'noodle-shop')!.yesterday!;
+  const day = lastClosedDay(firmBookOf(runtime.state.world, 'noodle-shop'))!;
   // What the shop sold at noon was made again as well.
   expect(day.made[NOODLES]).toBeGreaterThanOrEqual(50 - before + 8);
   expect(day.opened[NOODLES]).toBe(before);
   expect(day.opened[NOODLES]! + day.made[NOODLES]!).toBeCloseTo(
-    goneToSomebody(day, NOODLES) + (day.spoiled[NOODLES] ?? 0) + day.left[NOODLES]!,
+    goneToSomebody(day, NOODLES) + (day.spoiled[NOODLES] ?? 0) + (day.left[NOODLES] ?? 0),
     5,
   );
   const mine = JSON.stringify(
     callTool(runtime, owner, 'query_table', { topic: 'business', scope: 'mine' }),
   );
-  for (const said of ['made_yesterday', 'spoiled_yesterday', 'stock_worth_yuan'])
+  for (const said of ['how_it_went', 'made_yesterday', 'spoiled_yesterday'])
     expect(mine).toContain(said);
 });
 

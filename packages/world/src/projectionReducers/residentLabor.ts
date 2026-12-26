@@ -18,8 +18,8 @@ import { assertResidentLaborConfiguration } from '../residentLabor';
 import { applyEarnedWageEstatePayment } from '../earnedWageEstate';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { ownsFirmWithoutPayroll } from '../residentLabor';
-import { applyFirmProductionMade, assertFirmRecipe, firmProductionMade } from '../firmProduction';
-import { enterpriseUtilityLimit } from '../handlers/utilityNetwork';
+import { withWorkTime } from '../firmBooks';
+import { applyFirmProductionMade, assertFirmRecipe } from '../firmProduction';
 import { applySiteWork, siteOfRecipe, siteWorkMade } from '../construction';
 import {
   applyStandingCropHarvest,
@@ -199,7 +199,6 @@ export function applyResidentLaborProjection(
       throw Error('firm-recipe-trade-mismatch');
   }
   const recipe = p.recipe ?? state.recipeBySession?.[s.id];
-  const utilityCap = enterpriseUtilityLimit(w, s.enterpriseId, s.settledAt)?.maxUnits;
   const standingCropId = standingCropIdFromRecipe(recipe?.id);
   const made =
     recipe && p.labor
@@ -214,13 +213,7 @@ export function applyResidentLaborProjection(
               old?.elapsedMs ?? 0,
               s.elapsedMs,
             )
-          : firmProductionMade(
-              recipe,
-              initialEnterprise.inventory,
-              old?.elapsedMs ?? 0,
-              s.elapsedMs,
-              utilityCap,
-            )
+          : undefined
       : undefined;
   if (canonicalJsonDigest(made ?? null) !== canonicalJsonDigest(p.made ?? null))
     throw Error('firm-production-mismatch');
@@ -324,7 +317,14 @@ export function applyResidentLaborProjection(
     },
   };
   const nextWorld = withPractice(
-    worked,
+    old === undefined
+      ? worked
+      : withWorkTime(worked, {
+          enterpriseId: s.enterpriseId,
+          laborId: s.id,
+          from: old.settledAt,
+          to: s.settledAt,
+        }),
     s.actorId,
     recipe?.industryTag ?? initialEnterprise.industryTag,
     s.elapsedMs - (old?.elapsedMs ?? 0),

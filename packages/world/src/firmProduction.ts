@@ -101,45 +101,6 @@ export function firmRecipeUnitsInStock(
   return low;
 }
 
-/** What settling a session from `fromMs` to `toMs` of work makes, or undefined: nothing. */
-export function firmProductionMade(
-  recipe: FirmRecipe,
-  stock: Inventory,
-  fromMs: number,
-  toMs: number,
-  /** Optional unit cap from committed utility rationing (utility-network-v1). */
-  maxUnits?: number,
-  /** S1 use-space policy; when absent, calibrated `inputs` are used (replay/legacy). */
-  useSpace?: UseSpaceConfig,
-): FirmProductionMade | undefined {
-  const byTime = Math.floor(toMs / recipe.workMs) - Math.floor(fromMs / recipe.workMs);
-  const requirements = requirementsOf(recipe);
-  if (requirements.length > 0 && useSpace !== undefined) {
-    const uncapped = Math.min(byTime, firmRecipeUnitsInStock(recipe, stock, useSpace));
-    const units = maxUnits === undefined ? uncapped : Math.min(uncapped, Math.max(0, maxUnits));
-    if (!(units > 0)) return undefined;
-    const allocation = allocateFor(requirements, stock, units, useSpace);
-    if (!allocation.ok) return undefined;
-    return {
-      recipeId: recipe.id,
-      units,
-      consumed: Object.fromEntries(
-        Object.entries(allocation.goods).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-      ),
-      produced: scaled(recipe.outputs, units),
-    };
-  }
-  const uncapped = Math.min(byTime, legacyUnitsInStock(recipe, stock));
-  const units = maxUnits === undefined ? uncapped : Math.min(uncapped, Math.max(0, maxUnits));
-  if (!(units > 0)) return undefined;
-  return {
-    recipeId: recipe.id,
-    units,
-    consumed: scaled(recipe.inputs, units, stock),
-    produced: scaled(recipe.outputs, units),
-  };
-}
-
 /** The firm's stock after what a settlement made. */
 export function applyFirmProductionMade(stock: Inventory, made: FirmProductionMade): Inventory {
   let next = stock;

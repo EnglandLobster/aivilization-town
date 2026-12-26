@@ -20,7 +20,6 @@ export * from './inventory';
 export * from './inventoryRequest';
 export * from './liquidity';
 export * from './priceIndex';
-export * from './production';
 export * from './twap';
 export * from './definitionTransfers';
 

@@ -2,23 +2,22 @@
  * passers-by-v1 (`gen2.passersBy`) and `market-calendar-v1` (`gen2.marketCalendar`) application
  * cadence: outside visits come from the one generic `outsiderFlowVisits` schedule (road meal
  * passers-by, seasonal visitors, market-day crowd and festival-window shoppers are its presets).
- * Each visit's buyers take what is on sale where they come by, from a counter or a stall alike
- * (`goodsOnSaleHere`): half pick the cheapest, half take the first their road passes; one that is
- * empty, overpriced or not open gets none of them. Outside money enters the seller's account and
+ * Each visit's buyers take a piece each of what is on sale where they come by, from a counter or a
+ * stall alike, and pick the shop as everybody from outside does (`goShopping`). Outside money enters the seller's account and
  * the goods leave the shelf or the seller's stock; the world's time advance stops at every visit instant, so replay serves
  * the same buyers from the same counters.
  */
-import type { Offer } from '@aivilization/commerce';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import {
-  goodsLeftOnSale,
+  goShopping,
   marketCalendarScheduleOf,
   outsiderFlowVisits,
   servingOf,
-  type MarketCalendarGood,
   type OutsiderFlowVisit,
+  type PassersByServedPayload,
   type TownDefinition,
   type WorldEvent,
+  withoutSold,
 } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
@@ -56,29 +55,6 @@ export function nextPassersByBoundary(
   return visitsIn(definition, state, now, now + 40 * dayMs, dayMs)[0]?.at;
 }
 
-type CounterCandidate = {
-  readonly offer: Offer;
-  readonly cap: number;
-};
-
-function offerCounters(
-  commerce: NonNullable<OpenSocietyState['world']['residentCommerce']>,
-  goods: readonly MarketCalendarGood[],
-  places?: readonly string[],
-): CounterCandidate[] {
-  const caps = new Map(goods.map((good) => [good.commodity, good.maxUnitPriceCents]));
-  return Object.values(commerce.offers)
-    .filter(
-      (offer) =>
-        offer.active &&
-        caps.has(offer.commodity) &&
-        offer.unitPrice <= caps.get(offer.commodity)! &&
-        (places === undefined || (offer.placeId !== undefined && places.includes(offer.placeId))),
-    )
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((offer) => ({ offer, cap: caps.get(offer.commodity)! }));
-}
-
 /**
  * The servings of every outside visit since the last one served, up to now: one `PassersByServed`
  * world fact per visit (empty servings when nobody found a counter, the visit time still recorded
@@ -98,39 +74,32 @@ export function passersByEffects(input: {
   const from = commerce.passersByServedAt ?? -1;
   const visits = visitsIn(input.definition, input.state, Math.max(from, now - dayMs), now, dayMs);
   if (visits.length === 0) return {};
-  const { left, takeOne } = goodsLeftOnSale(input.state.world);
   const worldEvents: WorldEvent[] = [];
   for (const visit of visits) {
     const dayIndex = visit.dayIndex;
-    const sell = (
-      candidates: readonly CounterCandidate[],
-      buyers: number,
-      buyerOffset: number,
-    ): Map<string, number> => {
-      const bought = new Map<string, number>();
-      for (let buyer = 0; buyer < buyers; buyer += 1) {
-        const open = candidates.filter((candidate) => left(candidate.offer) >= 1);
-        if (open.length === 0) break;
-        const chosen =
-          buyer % 2 === 0
-            ? open.reduce((best, candidate) =>
-                candidate.offer.unitPrice / candidate.cap < best.offer.unitPrice / best.cap
-                  ? candidate
-                  : best,
-              )
-            : open[(buyerOffset + buyer) % open.length]!;
-        takeOne(chosen.offer);
-        bought.set(chosen.offer.id, (bought.get(chosen.offer.id) ?? 0) + 1);
-      }
-      return bought;
-    };
-    const bought = new Map<string, number>();
-    for (const [demandIndex, demand] of visit.demands.entries()) {
-      const candidates = offerCounters(commerce, demand.wants, visit.placeIds);
-      const demandBought = sell(candidates, demand.buyers, dayIndex * 7 + demandIndex * 13);
-      for (const [offerId, quantity] of demandBought)
-        bought.set(offerId, (bought.get(offerId) ?? 0) + quantity);
-    }
+    let { world } = input.state;
+    for (const { payload } of worldEvents)
+      world = withoutSold(world, (payload as PassersByServedPayload).servings);
+    const { bought, pulls } = goShopping({
+      world,
+      random: createSeededRandom(`${input.simulationId}:${visit.id}`),
+      most: (commodity) =>
+        Math.max(
+          0,
+          ...visit.demands.flatMap(({ wants }) =>
+            wants.flatMap((want) => (want.commodity === commodity ? [want.maxUnitPriceCents] : [])),
+          ),
+        ),
+      ...(visit.placeIds === undefined ? {} : { places: visit.placeIds }),
+      errands: visit.demands.flatMap(({ buyers, wants }) => {
+        const wanted = new Set(wants.map(({ commodity }) => commodity));
+        return Array.from({ length: buyers }, () => ({
+          cents: Infinity,
+          units: 1,
+          wants: (commodity: string) => wanted.has(commodity),
+        }));
+      }),
+    });
     const id = `${input.requestId}:passers-by:${visit.id}`;
     const servings = [...bought].map(([offerId, quantity]) =>
       servingOf(commerce.offers[offerId]!, quantity, id),
@@ -160,7 +129,12 @@ export function passersByEffects(input: {
         type: 'PassersByServed',
         sequence: input.state.worldSequence + 1 + worldEvents.length,
         occurredAt: now,
-        payload: { at: visit.at, servings, ...fields },
+        payload: {
+          at: visit.at,
+          servings,
+          ...(pulls.length === 0 ? {} : { pulls }),
+          ...fields,
+        },
       }),
     );
   }

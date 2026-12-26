@@ -18,17 +18,22 @@ import {
   commoditySatietyRecovery,
   decideRoad,
   freightOf,
+  goShopping,
   graphOf,
   metresBetween,
   trafficOf,
   type DayInput,
+  type Errand,
   homesLet,
   HOUSEHOLDS_OUTSIDE,
   industryStateOf,
   landOf,
+  leavingHalf,
   nominalConstructionMaterials,
   openSites,
+  ordinaryShopsPull,
   publicServiceBalance,
+  residentShopsPull,
   servingOf,
   homeRentCents,
   landPricesOf,
@@ -45,6 +50,7 @@ import {
   type Side,
   type TownDefinition,
   type TownSettlementTerms,
+  withoutSold,
   type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
@@ -55,10 +61,10 @@ import { mergeStepEffects } from '../agreements/settlement';
 import { homesTakenBack } from '../housing/ordinaryHomes';
 import { applyOpenSocietyEffects } from '../state';
 import { homesWithRoom } from '../newcomers/townOpenings';
-import { outsidePortOf, shopRound, type Errand } from '../outside';
+import { outsidePortOf } from '../outside';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { nightCentsAt } from './inn';
-import { residentShops, shopsSelling } from './shops';
+import { residentShops } from './shops';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -388,13 +394,14 @@ function materials(due: At): Make[] {
   for (const [houseId, site] of Object.entries(sites).sort(([a], [b]) => (a < b ? -1 : 1))) {
     let purse = site.goodsCents;
     const servings = [];
-    const taken = new Map<string, number>();
     for (const [good, needed] of Object.entries(site.needs).sort(([a], [b]) => (a < b ? -1 : 1))) {
       const port = priceOf(good);
       if (port === undefined) continue;
-      const bought = shopRound({
+      const { bought } = goShopping({
         world,
         random,
+        everywhere: true,
+        share: (_offer, onSale) => leavingHalf(onSale),
         most: (commodity) => (commodity === good ? port : 0),
         // One errand for each unit: its money buys one, and what it saves is not spent.
         errands: Array.from({ length: Math.ceil(needed) }, () => ({
@@ -414,34 +421,19 @@ function materials(due: At): Make[] {
         });
         purse -= serving.amount;
         servings.push(serving);
-        taken.set(offerId, n);
       }
     }
     if (servings.length === 0) continue;
-    world = withoutSold(world, taken);
+    world = withoutSold(world, servings);
     out.push(
       fact(due, 'PassersByServed', `site:${houseId}`, { at: now, forHouse: houseId, servings }),
     );
   }
   return out;
 }
-/** What is left on sale for the next one, within one commit. */
-function withoutSold(world: WorldProjection, taken: ReadonlyMap<string, number>): WorldProjection {
-  const commerce = world.residentCommerce!;
-  const offers = { ...commerce.offers };
-  for (const [id, n] of taken) {
-    const offer = offers[id]!;
-    offers[id] =
-      offer.counter === true
-        ? { ...offer, shelf: (offer.shelf ?? 0) - n }
-        : { ...offer, maxQuantity: offer.maxQuantity - n };
-  }
-  return { ...world, residentCommerce: { ...commerce, offers } };
-}
-
 /**
- * Households spread over all the shops in town: those of residents get what falls to so many shops,
- * as far as the tap is open.
+ * Households spread over all the shops in town, each drawing them as its street does: those of
+ * residents get what falls to them, as far as the tap is open.
  */
 function round(due: At): Make[] {
   const { state, terms, policies, requestId, now } = due;
@@ -449,16 +441,12 @@ function round(due: At): Make[] {
   const { town } = settlementOf(world)!;
   const { atMinutes, spending, mostOverPort } = terms.trade.households;
   const random = createSeededRandom(`${town.seed}:households:${now}`);
-  const selling = shopsSelling(world);
-  let ordinary = 0;
-  let households = 0;
-  for (const house of Object.values(town.houses)) {
-    households += house.households;
-    if (house.use === 'shop' && house.state === 'open') ordinary += 1;
-  }
+  const households = Object.values(town.houses).reduce((sum, one) => sum + one.households, 0);
+  const here = residentShopsPull(world);
+  if (here === 0) return [];
+  const ordinary = ordinaryShopsPull(world);
   const out = Math.floor(
-    (households * town.tap * selling) / Math.max(1, ordinary + selling) / atMinutes.length +
-      random.nextFloat(),
+    (households * town.tap * here) / (ordinary + here) / atMinutes.length + random.nextFloat(),
   );
   const { goods } = industryStateOf(world);
   const madeFood = (commodity: string) =>
@@ -475,20 +463,23 @@ function round(due: At): Make[] {
       menu.map((dish) => [dish.commodity, dish.maxUnitPrice] as const),
     ),
   );
-  const bought = shopRound({
+  const { bought, pulls } = goShopping({
     world,
     random,
+    elsewhere: ordinary / here,
+    share: (_offer, onSale) => leavingHalf(onSale),
     most: (commodity) => {
       const port = priceOf(commodity);
       return port === undefined ? (local.get(commodity) ?? Infinity) : port * (1 + mostOverPort);
     },
     errands: Array.from({ length: out }).flatMap(() => errandsOf(spending, random, madeFood)),
   });
-  if (bought.size === 0) return [];
+  if (bought.size === 0 && pulls.length === 0) return [];
   return [
     fact(due, 'PassersByServed', 'households', {
       at: now,
       households: true,
+      ...(pulls.length === 0 ? {} : { pulls }),
       servings: [...bought].map(([offerId, quantity]) =>
         servingOf(world.residentCommerce!.offers[offerId]!, quantity, `${requestId}:households`, {
           accountId: HOUSEHOLDS_OUTSIDE,

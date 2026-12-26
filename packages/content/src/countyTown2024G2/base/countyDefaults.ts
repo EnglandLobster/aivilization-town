@@ -11,7 +11,6 @@ import {
   aivilizationHealthcarePolicyDefaults,
   aivilizationJobApplicationPolicyDefaults,
   aivilizationLifestylePolicyDefaults,
-  aivilizationProductionPolicyDefaults,
   aivilizationResidentialAssignmentPolicyDefaults,
   aivilizationResidentialPhysiologyCaps,
   aivilizationScenarioDefaults,
@@ -33,7 +32,6 @@ export type CountyBaseDefaults = Pick<
 export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
   economy: {
     goods: V0_GOODS,
-    productionEfficiency: aivilizationProductionPolicyDefaults.productionEfficiency,
     externalTrade: aivilizationExternalTradePolicyDefaults,
     externalMarket: {
       policyVersion: 'external-market-liquidity-v1',

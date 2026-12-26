@@ -1,3 +1,4 @@
+import type { OfferPull } from './customBook';
 import { type StatedRefusal } from '@aivilization/sim-core';
 import type {
   ResidentOutworkArrivedHomePayload,
@@ -457,6 +458,8 @@ export type PassersByServedPayload = {
     /** The money, from outside into the account of whoever sold: in every book that reads one. */
     readonly transaction: AccountingTransaction;
   }[];
+  /** What the shops drew when they chose, and what each missed by it; those like any other are left out. */
+  readonly pulls?: readonly OfferPull[];
   /** market-calendar-v1: a market-day or festival outside-buyer event (absent: a meal time). */
   readonly channel?: MarketCrowdRecord['channel'];
   /** Town day index of the event (required when `channel` is present). */

@@ -406,5 +406,5 @@ export function shopRentLine(state: OpenSocietyState, enterpriseId: string): str
     .sort((a, b) => a.dueAt - b.dueAt);
   const pays = first.agreement.legs.find((leg) => leg.kind === 'pay');
   const rentCents = pays?.kind === 'pay' ? pays.amountCents : 0;
-  return `铺面：${world.enterprises[enterpriseId]?.name}用的${nameOf(world, first.placeId)}（${first.placeId}）是向镇上租的，每月 ${yuan(rentCents)}，每 30 天从店里账上自动付一次，下次 ${day(rents[0]?.dueAt ?? first.right.to)}；租到 ${day(first.right.to)}，不退就按当时行情续 3 个月；约定 ${first.agreement.id}`;
+  return `「${world.enterprises[enterpriseId]?.name}」向镇上租的铺面（${first.placeId}）：每月 ${yuan(rentCents)}，下次 ${day(rents[0]?.dueAt ?? first.right.to)} 自动从店里付；租到 ${day(first.right.to)}，不退就按行情续；约定 ${first.agreement.id}`;
 }

@@ -14,7 +14,9 @@ import {
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import {
   commoditySatietyRecovery,
+  goShopping,
   industryStateOf,
+  leavingHalf,
   servingOf,
   supportAfterDay,
   type WorldCommandPolicies,
@@ -23,7 +25,6 @@ import {
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { tradeDrainOn } from './balance';
 import { outsidePortOf } from './port';
-import { shopRound } from './shopRound';
 
 type Due = {
   readonly state: OpenSocietyState;
@@ -106,10 +107,10 @@ function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | un
       commodity,
       input.policies.useSpace,
     ) ?? 0) > 0;
-  const bought = shopRound({
+  const { bought, pulls } = goShopping({
     world,
     most,
-    share: (commodity) => supportOf(book, commodity),
+    share: ({ commodity }, onSale) => supportOf(book, commodity) * leavingHalf(onSale),
     random: createSeededRandom(`${seed}:outside-rescue:${at}`),
     errands: Array.from({ length: rescue.visitors }).flatMap(() =>
       rescue.spending.map((one) => ({
@@ -130,6 +131,7 @@ function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | un
     payload: {
       at,
       rescue: true as const,
+      ...(pulls.length === 0 ? {} : { pulls }),
       servings: [...bought].map(([offerId, quantity]) =>
         servingOf(commerce.offers[offerId]!, quantity, id),
       ),

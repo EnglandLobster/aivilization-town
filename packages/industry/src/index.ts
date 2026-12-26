@@ -6,4 +6,5 @@ export * from './audit';
 export * from './productDefinition';
 export * from './productRegistry';
 export * from './recipe';
+export * from './workTime';
 export type * from './refusals';

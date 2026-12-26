@@ -3,7 +3,12 @@ import type { Obligation } from '@aivilization/agreements';
 import { PAYMENT_PURPOSE_LABELS, type InterTownOrder } from '@aivilization/commerce';
 import { officeTitle } from './publicOfficesView';
 import type { PublicOfficeElection } from '@aivilization/governance';
-import { formatTownClock, type PaidBy, type TownMailPayload } from '@aivilization/society';
+import {
+  formatTownClock,
+  publicEmploymentAtCycle,
+  type PaidBy,
+  type TownMailPayload,
+} from '@aivilization/society';
 import {
   affairsElsewhereOf,
   civTownText,
@@ -12,6 +17,7 @@ import {
   readInterTownTradeState,
   type RecipeMakingEndedPayload,
   type WorldEvent,
+  type WorldProjection,
 } from '@aivilization/world';
 import { personOfParty } from './agreements/agreementPolicy';
 import { recurringText } from './agreements/regularCharges';
@@ -23,6 +29,37 @@ import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTow
 import { labelOfGood } from './industry/goodNames';
 import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
+
+type Behind =
+  | { readonly by: 'knowledge' | 'housing'; readonly own: number; readonly last: number }
+  | { readonly by: 'submitted' };
+/** The first thing the town ranks by in which they came after everybody it took. */
+function behindLast(
+  world: WorldProjection,
+  agentId: string,
+  taken: readonly string[],
+  cycle: number,
+): { readonly behind?: Behind } {
+  const rules = world.publicEmployment;
+  const me = world.agents[agentId];
+  const others = taken.flatMap((id) => world.agents[id] ?? []);
+  const terms = rules === undefined ? undefined : publicEmploymentAtCycle(rules, cycle)?.terms;
+  if (terms === undefined || me === undefined || others.length === 0) return {};
+  for (const by of terms.ranking) {
+    if (by === 'submitted') return { behind: { by } };
+    const of = (one: typeof me) => (by === 'knowledge' ? one.educationScore : one.residentialTier);
+    const last = Math.min(...others.map(of));
+    if (of(me) < last) return { behind: { by, own: of(me), last } };
+    if (of(me) > last) return {};
+  }
+  return {};
+}
+const behindText = (behind: Behind | undefined): string =>
+  behind === undefined
+    ? ''
+    : behind.by === 'submitted'
+      ? '；别的一样，先申请的在前'
+      : `；按${behind.by === 'knowledge' ? '教育分' : '住房等级'}排，你 ${Math.round(behind.own)}，录上的最低 ${Math.round(behind.last)}`;
 
 /**
  * What came of something a resident set going, told to them once: in the first wake they read
@@ -46,6 +83,8 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly employed: boolean;
       /** Who got it instead. */
       readonly taken: readonly string[];
+      /** What put them behind the last one taken, as the town's rules ranked them. */
+      readonly behind?: Behind;
     }
   /** The count of an election they stood in, or whose seat they held. */
   | { readonly kind: 'election'; readonly count: PublicOfficeElection; readonly seatsAt: number }
@@ -343,7 +382,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           },
         ];
       case 'JobApplicationResolved': {
-        const { agentId, occupationName: post, status, reason } = event.payload;
+        const { agentId, occupationName: post, status, reason, cycleNumber } = event.payload;
         const taken = events.flatMap((other) =>
           other.type === 'JobApplicationResolved' &&
           other.payload.occupationName === post &&
@@ -363,6 +402,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               accepted,
               employed: reason === 'agent-matched-elsewhere',
               taken: accepted ? [] : taken,
+              ...(accepted ? {} : behindLast(state.world, String(agentId), taken, cycleNumber)),
             },
           },
         ];
@@ -816,7 +856,7 @@ export function resultText(
           ? '录上了'
           : result.employed
             ? '没录上：放榜时你已经有工作了，一个人只能有一份'
-            : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}`
+            : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}${behindText(result.behind)}`
       }`;
     case 'from-firm': {
       const got = [

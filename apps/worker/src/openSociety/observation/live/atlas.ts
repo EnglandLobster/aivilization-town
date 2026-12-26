@@ -28,7 +28,24 @@ import {
   w3PropertyStateOf,
 } from '@aivilization/world';
 import type { StreetEvent } from './atlasFacts';
-import type { OpenSocietyState } from '../../types';
+import { firmWhy } from '../../enterprise/firmWhy';
+import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
+
+/** What the firm's owner reads of it, with made goods called what people call them. */
+function whyOf(
+  town: Parameters<typeof firmWhy>[0],
+  firm: Parameters<typeof firmWhy>[1],
+): Pick<AtlasFirm, 'why'> {
+  const why = firmWhy(town, firm);
+  if (why === undefined) return {};
+  const plain = (text: string) => text.replace(/#[0-9a-f]{8}/gu, '');
+  return {
+    why: {
+      text: plain(why.text),
+      factors: why.factors.map((one) => ({ ...one, text: plain(one.text) })),
+    },
+  };
+}
 
 /** Reserve addresses in first-commit order. Keyframes may skip an entire building's lifetime. */
 export class AtlasAddresses {
@@ -66,7 +83,12 @@ export class AtlasAddresses {
     if (!this.slots.has(id)) this.slots.set(id, this.slots.size);
   }
 
-  sites(state: OpenSocietyState, frames: readonly AtlasMoment[] = [], map?: AtlasMap): AtlasSite[] {
+  sites(
+    state: OpenSocietyState,
+    frames: readonly AtlasMoment[] = [],
+    map?: AtlasMap,
+    manifest: Pick<OpenSocietyManifest, 'townDefinition'> = {},
+  ): AtlasSite[] {
     const sites: AtlasSite[] = [];
     const sessions = new Map<string, { workers: string[]; completed: number }>();
     const lineKey = (firm: string, line: string) => JSON.stringify([firm, line]);
@@ -123,6 +145,7 @@ export class AtlasAddresses {
         sales: firm.cumulativeSales,
         purchases: firm.cumulativePurchases,
         foundedAt: firm.foundedAt,
+        ...whyOf({ state, manifest }, firm),
       };
       if (this.foundingTenants.has(info.id) && firm.placeId) {
         const row = tenants.get(firm.placeId) ?? [];

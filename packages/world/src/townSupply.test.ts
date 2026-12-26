@@ -49,7 +49,8 @@ test('flour in the storeroom of a noodle shop does not hide that the mill has no
     firmBooks: {
       mill: {
         ...book,
-        yesterday: { opened: { 面粉: 0 }, made: {}, spoiled: {}, left: { 面粉: 0 }, closedAt: DAY },
+        makes: ['面粉'],
+        closed: [{ opened: { 面粉: 0 }, made: {}, spoiled: {}, left: { 面粉: 0 }, closedAt: DAY }],
       },
     },
   } as unknown as WorldProjection;

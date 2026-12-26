@@ -2,7 +2,8 @@ import { houseDoor, soldAt, trafficOf, withLoad } from '../traffic';
 import { withFreight } from '../freight';
 import { BUILDERS_FUND, settlementOf, withSettlementTrade, withSiteSupplied } from '../settlement';
 import { movePublicServiceBalance } from '../publicServices';
-import { withFirmDaysClosed } from '../firmBooks';
+import { withCustom } from '../customBook';
+import { withFirmDaysClosed, withGoodsBought } from '../firmBooks';
 import {
   applyCommerceEvent,
   commerceEscrowBalance,
@@ -12,6 +13,7 @@ import {
   type CommercePorts,
   type CommerceState,
   type Offer,
+  type Order,
 } from '@aivilization/commerce';
 import { cowRecord } from '../projectionDraft';
 import {
@@ -399,6 +401,16 @@ export function applyResidentCommerceProjection(
     ...(treasuryChanged ? { treasury } : {}),
     residentCommerce: state,
   };
+  // What a firm paid a piece, once it has the goods; a refund takes the lot back.
+  const bought = e.payload.events.reduce((world, event) => {
+    if (event.type !== 'OrderChanged' || event.order.buyerAccount === undefined) return world;
+    const { id, buyerAccount, commodity, quantity, status, kind, total } = event.order;
+    const paidBefore = hasGoods(w.residentCommerce?.orders[id]?.status);
+    const sign = Number(hasGoods(status)) - Number(paidBefore);
+    return kind !== 'goods' || sign === 0
+      ? world
+      : withGoodsBought(world, buyerAccount.id, commodity, sign * quantity, sign * total);
+  }, projected);
   return e.payload.stockTransfers.reduce(
     (world, one, index) =>
       one.drivenFrom === undefined
@@ -494,6 +506,9 @@ export function soldToOutsiders(
     : movePublicServiceBalance(sold, fund, -total);
 }
 
+const hasGoods = (status: Order['status'] | undefined): boolean =>
+  status === 'delivered' || status === 'completed' || status === 'settled';
+
 /** passers-by-v1: whoever came by at one meal time, market day or festival. */
 function applyPassersByServed(
   w: WorldProjection,
@@ -561,7 +576,7 @@ function applyPassersByServed(
           sold,
         );
   let projected: WorldProjection = {
-    ...driven,
+    ...withCustom(driven, p),
     residentCommerce: {
       ...sold.residentCommerce!,
       passersByServedAt: p.at,

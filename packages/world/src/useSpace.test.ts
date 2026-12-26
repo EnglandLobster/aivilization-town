@@ -7,7 +7,7 @@ import {
   useSpaceRequirementMatches,
   useSpaceSatietyRecovery,
 } from './useSpace';
-import { firmProductionMade, firmRecipeUnitsInStock } from './firmProduction';
+import { firmRecipeUnitsInStock } from './firmProduction';
 import type { FirmRecipe } from './residentLaborModel';
 import {
   applyWorldEvent,
@@ -104,19 +104,6 @@ describe('use-space matching and derived effects', () => {
       workMs: 1_000,
     };
     expect(firmRecipeUnitsInStock(recipe, { 'strong-brick': 4 }, USE_SPACE)).toBe(2);
-    const made = firmProductionMade(recipe, { 'strong-brick': 4 }, 0, 2_000, undefined, USE_SPACE);
-    expect(made).toEqual({
-      recipeId: 'make-block',
-      units: 2,
-      consumed: { 'strong-brick': 4 },
-      produced: { block: 2 },
-    });
-    expect(firmProductionMade(recipe, { brick: 2 }, 0, 1_000)).toEqual({
-      recipeId: 'make-block',
-      units: 1,
-      consumed: { brick: 2 },
-      produced: { block: 1 },
-    });
   });
 
   test('eating and putting into use follow the use-space profile, not legacy tables', () => {

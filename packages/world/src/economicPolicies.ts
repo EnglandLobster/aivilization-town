@@ -2,8 +2,6 @@ import type {
   ExternalMarketLiquidityPolicy,
   ExternalTradePolicy,
   GoodsCatalog,
-  ProductionEfficiencyPolicy,
-  ProductionRecipeOverride,
 } from '@aivilization/economy';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import type { IndustryFactoryPolicy } from './industryFactoryModel';
@@ -26,10 +24,6 @@ export type WorldEconomicPolicies = {
   readonly useSpace?: UseSpaceConfig;
   /** factory-lines-v1 (g2): the town's industry methods, depth policy and capacity facilities. */
   readonly industryFactory?: IndustryFactoryPolicy;
-  readonly production?: {
-    readonly recipeOverrides?: readonly ProductionRecipeOverride[];
-    readonly efficiency?: ProductionEfficiencyPolicy;
-  };
   readonly tradeActivity?: {
     readonly durationSeconds: number;
   };

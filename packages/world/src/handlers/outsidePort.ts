@@ -7,6 +7,7 @@
  * `projection.ts` dispatch line is the integration seam (RFC §7: the projection core belongs to
  * Track S); this file owns the rule and the effect so the line is one call.
  */
+import { withGoodsBought } from '../firmBooks';
 import { resolveEnterpriseTradingPlaceId } from '../townFacilities';
 import { withFreight } from '../freight';
 import { trafficOf, withLoad } from '../traffic';
@@ -316,7 +317,16 @@ export function applyPortTradeSettled(
         inventory: stockAfter(enterprise.inventory),
       }),
     };
-    if (payload.direction === 'import') return onTheWay(settled);
+    if (payload.direction === 'import')
+      return onTheWay(
+        withGoodsBought(
+          settled,
+          payload.asEnterpriseId,
+          payload.commodity,
+          payload.quantity,
+          payload.total,
+        ),
+      );
     const place = resolveEnterpriseTradingPlaceId(projection, enterprise);
     return withLoad(settled, {
       ...(gate === undefined || place === undefined ? {} : { from: place, to: gate }),

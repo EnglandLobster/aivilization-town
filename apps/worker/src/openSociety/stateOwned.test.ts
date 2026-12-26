@@ -15,7 +15,7 @@ import {
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
 import { publicParameterRevision } from '@aivilization/governance';
-import { applyWorldEvent, readStateOwnedState } from '@aivilization/world';
+import { applyWorldEvent, readStateOwnedState, superiorAdvanceOf } from '@aivilization/world';
 import { domesticMoney } from './townAudit';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import { createTownManifest, townLifeFeatures } from './runProfile';
@@ -573,6 +573,14 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
           (sum, { account, amount }) => sum + (account.sector === 'treasury' ? amount : 0),
           0,
         );
+      // So do whoever govern, for whose day there is money again.
+      const salaries = t.runtime.journal.commits
+        .slice(drainedAt)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .flatMap((event) =>
+          event.type === 'PublicOfficesSettled' ? event.payload.settlement.salaries : [],
+        )
+        .reduce((sum, { paid }) => sum + paid, 0);
       const dailyGrants = t.runtime.journal.commits
         .flatMap((commit) => commit.worldEvents ?? [])
         .filter(
@@ -587,12 +595,15 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         );
       expect(dailyGrants).toBeGreaterThan(0);
 
-      // All it had is gone; what is there now the level above has lent for the days to come.
+      // All it had is gone; what is there now is left of what the level above has lent.
       const { owedCents } = superiorAdvanceOf(t.runtime.state.world);
       expect(owedCents).toBeGreaterThan(0);
-      expect(t.runtime.state.world.treasury).toBe(owedCents);
+      const treasury = t.runtime.state.world.treasury!;
+      expect(treasury).toBeLessThanOrEqual(owedCents);
       const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
-      expect(rec.cumulativeSubsidyCents).toBe(50_000 + dailyGrants + buses);
+      expect(rec.cumulativeSubsidyCents + treasury).toBe(
+        50_000 + dailyGrants + buses - salaries + owedCents,
+      );
       expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
 
       // State-owned shortfall is recorded accurately on the utility ledger.

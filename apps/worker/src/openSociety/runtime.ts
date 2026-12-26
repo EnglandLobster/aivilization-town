@@ -568,7 +568,7 @@ export class OpenSocietyRuntime {
             { worldEvents: [home.event] },
             { placeId: home.placeId },
           );
-        return home?.placeId;
+        return home === undefined ? undefined : { placeId: home.placeId, state: this.state };
       },
       onBuildersSign: ({ agreementId, requestId }) => {
         try {

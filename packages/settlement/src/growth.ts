@@ -39,7 +39,9 @@ const LEAVE = 0.0015;
 const GIVE_UP = 0.08;
 const USUAL_IDLE = 0.06;
 /** Fewer free homes than this share, and homes are built. */
-const FREE_HOMES = 0.05;
+const FREE_HOMES = 0.07;
+/** Who comes looks about first: of the free homes only so many are taken in a day. */
+const TAKEN_A_DAY = 0.4;
 /** One gang of builders for so many houses, and one more. */
 const HOUSES_A_GANG = 45;
 /** A full house is rebuilt after so many days; a half-empty one closes after so many. */
@@ -171,28 +173,34 @@ class Day {
     );
     this.came = Math.min(
       this.villages,
-      n.room,
+      Math.ceil(n.room * TAKEN_A_DAY),
       this.whole(this.villages * COME * jobs * (0.4 + 0.6 * shops)),
     );
     this.villages += this.left - this.came;
     this.moveIn(this.came);
     this.moveOut(this.left);
   }
-  /** The best kept house with room first, and a few in each. */
+  /** What stands empty first, then the best kept with room; a large house fills over some days. */
   moveIn(households: number): void {
+    let rest = households;
     const open = [...this.houses.values()]
       .filter((one) => one.state === 'open' && this.roomIn(one) > 0)
-      .sort((a, b) => b.care - a.care || a.since - b.since || order(a, b));
-    for (let rest = households, i = 0; rest > 0 && open.length > 0; i += 1) {
-      const house = this.houses.get(open[i % open.length]!.houseId)!;
-      const n = Math.min(rest, this.roomIn(house), 3);
-      if (n <= 0) {
-        if (open.every(({ houseId }) => this.roomIn(this.houses.get(houseId)!) <= 0)) break;
-        continue;
-      }
+      .sort(
+        (a, b) =>
+          Number(b.households === 0) - Number(a.households === 0) ||
+          b.care - a.care ||
+          a.since - b.since ||
+          order(a, b),
+      );
+    for (const house of open) {
+      if (rest <= 0) break;
+      const n = Math.min(rest, this.roomIn(house), Math.ceil(house.homes / 4));
       this.put(this.moved(house, n));
       rest -= n;
     }
+    // Whoever found nothing goes back.
+    this.came -= rest;
+    this.villages += rest;
   }
   /** The house after some households came, or left it. */
   private moved(house: House, by: number): House {
@@ -543,8 +551,9 @@ function rebuilt(house: House, better: HouseModel): House {
 export function settlementDay(state: SettlementState, input: DayInput): SettlementDay {
   const rng = createSeededRandom(`${state.seed}:settlement:${input.day}`);
   const day = new Day(state, input, rng);
-  day.finishSites();
+  // A house finished today is dark tonight: people come to see it tomorrow.
   day.comeAndGo();
+  day.finishSites();
   if (input.zones?.length !== 0) {
     for (let gangs = day.gangsFree(); gangs > 0; ) {
       const before = gangs;

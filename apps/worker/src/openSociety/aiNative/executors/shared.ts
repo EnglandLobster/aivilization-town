@@ -70,7 +70,7 @@ export type AiNativeHooks = {
   readonly onOrdinaryHome: (input: {
     readonly actorId: string;
     readonly requestId: string;
-  }) => string | undefined;
+  }) => { readonly placeId: string; readonly state: OpenSocietyState } | undefined;
   /** Whoever built the ordinary houses signs what a resident offered them. */
   readonly onBuildersSign: (input: {
     readonly agreementId: string;

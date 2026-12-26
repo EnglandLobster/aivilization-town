@@ -33,6 +33,7 @@ import {
   siteOnParcel,
   travelSecondsFrom,
   serviceStateOf,
+  settlementOf,
   vacantShopfronts,
 } from '@aivilization/world';
 import { layoutResidentBrief } from './brainInput/residentBrief';
@@ -1224,6 +1225,88 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(nurse, 'work_shift', { action: 'start', hours: 4 });
       ctx.advance(5 * HOUR_MS);
       if (ctx.balanceOf(nurse) <= before) throw new Error('a shift at a public post paid nothing');
+    },
+  },
+  {
+    id: 'ordinary-people',
+    domain: 'employment-business',
+    description:
+      'Rent a home among ordinary people and give it back, work a day at their building sites for their money, sell to them; the mayor stops their building',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const [tenant, hand] = buildersIn(runtime.manifest) as [string, string];
+      const table = await ctx.mustOk(tenant, 'query_table', { topic: 'property' });
+      const month = Number(
+        /ordinary_homes_to_rent: free=\d+ sleeps=\d+ monthly_rent_yuan=([\d.]+)/u.exec(
+          table.content,
+        )?.[1],
+      );
+      need(month > 0, 'no home among ordinary people to rent');
+      const rent = (yuan: number) => ({
+        template: 'rent',
+        my_side: 'pay',
+        to_person: '开发商',
+        place_id: '普通楼',
+        text: '租一套空房',
+        amount_yuan: yuan,
+        every_days: 30,
+        due_time: '1 小时后',
+        until_time: '40 天后',
+      });
+      const cheap = await ctx.call(tenant, 'propose_agreement', rent(1));
+      need(cheap.content.includes('rent:below-asking'), `let for one yuan: ${cheap.content}`);
+      const [cash, supply] = [ctx.balanceOf(tenant), world().moneySupply];
+      const signed = await ctx.mustOk(tenant, 'propose_agreement', rent(month));
+      const home = /destination="(flat-[\w-]+)"/u.exec(signed.content)?.[1];
+      need(home !== undefined, `signed, and not told where it is: ${signed.content}`);
+      need(ctx.balanceOf(tenant) === cash - month * 100, 'the first month is not what it says');
+      need(world().moneySupply === supply - month * 100, 'the rent did not leave the town');
+      ctx.advance(HOUR_MS);
+      await ctx.goToAndArrive(tenant, home);
+      await ctx.mustOk(tenant, 'manage_property', { action: 'home_move', place_id: home });
+      need(world().agents[tenant]!.residenceLocationId === home, 'paid for, and not moved in');
+
+      // The next morning their sites take hands on, whom their builders pay and not the town.
+      const dawn = (Math.floor(world().clock.now / DAY_MS) + 1) * DAY_MS + 7 * HOUR_MS;
+      ctx.advance(dawn - world().clock.now);
+      await ctx.mustOk(hand, 'job_employment', { action: 'apply', public_post: '建筑工' });
+      await ctx.goToAndArrive(hand, 'county-gate');
+      const [before, treasury] = [ctx.balanceOf(hand), world().treasury!];
+      await ctx.mustOk(hand, 'work_shift', { action: 'start', hours: 2 });
+      need(world().treasury! >= treasury, 'the town paid for a building site of others');
+      ctx.advance(3 * HOUR_MS);
+      need(ctx.balanceOf(hand) > before, 'a day at the building sites paid nothing');
+
+      const { trade, town } = settlementOf(world())!;
+      need(trade.reduce((sum, day) => sum + day.households, 0) > 0, 'they bought of nobody');
+      need(town.days.length > 0, 'no day of theirs passed');
+
+      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+        ({ officeId, holder }) =>
+          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
+      )[0]!;
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'growth.zones',
+        policy_value: 'none',
+        text: '先停一停，把老街理顺。',
+      });
+      ctx.advance(DAY_MS + 6 * HOUR_MS);
+      need(
+        settlementOf(world())!.town.days.at(-1)!.started.length === 0,
+        'the mayor stopped their building and they went on',
+      );
+
+      const over = await ctx.mustOk(tenant, 'propose_agreement', {
+        template: 'end_rent',
+        to_person: '开发商',
+        text: '不租了',
+      });
+      need(over.content.includes('当场签了'), `the lease is not over: ${over.content}`);
     },
   },
   {

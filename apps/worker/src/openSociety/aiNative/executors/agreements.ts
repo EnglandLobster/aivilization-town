@@ -126,14 +126,17 @@ function offerToBuilders(
     if (offeredCents < askedCents)
       return explained(refusal('rent:below-asking', { askedCents, offeredCents }), dayMs);
   }
-  const placeId = input.hooks.onOrdinaryHome({
+  const home = input.hooks.onOrdinaryHome({
     actorId: input.actorId,
     requestId: `${input.requestId}:home`,
   });
-  if (placeId === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
+  if (home === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
+  const { placeId } = home;
   const { quantity: _beds, ...rest } = args;
   void _beds;
-  const done = signed(offerToRent({ ...input, args: { ...rest, place_id: placeId } }, call, to));
+  const done = signed(
+    offerToRent({ ...input, state: home.state, args: { ...rest, place_id: placeId } }, call, to),
+  );
   return done.ok
     ? {
         ...done,

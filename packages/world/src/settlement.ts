@@ -19,6 +19,7 @@ import {
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
+import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
 import {
   applySettlementDay,
   assertSettlementTerms,
@@ -367,11 +368,7 @@ function applySettlementEvent(w: WorldProjection, event: WorldEvent): WorldProje
         ...w,
         enterprises: {
           ...w.enterprises,
-          [enterpriseId]: {
-            ...firm,
-            balance: firm.balance + amount,
-            cumulativeSales: firm.cumulativeSales + amount,
-          },
+          [enterpriseId]: applyEnterpriseCommerceCash(firm, amount, 'sale'),
         },
         moneySupply: w.moneySupply + amount,
       },

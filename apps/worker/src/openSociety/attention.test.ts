@@ -34,7 +34,12 @@ function town() {
     call(actor, name, args);
     r.finishTurn(actor, { summary: 'test' });
   };
-  const advance = (ms: number) => expect(r.advanceTime(ms, `t${++n}`).ok).toBe(true);
+  // An advance ends at whatever falls due in the town on the way.
+  const advance = (ms: number) => {
+    const until = r.state.world.clock.now + ms;
+    while (r.state.world.clock.now < until)
+      expect(r.advanceTime(until - r.state.world.clock.now, `t${++n}`).ok).toBe(true);
+  };
   return { root, r, a, b, call, turn, advance, wake: (id: string) => r.state.residents[id]! };
 }
 

@@ -345,7 +345,8 @@ function replayCopy(sourceDir: string, expectedDigest: string, expectedSnapshot:
 
 test('habit-v3 price rise stops, names the exception, wakes the resident, and a raised cap buys next day', () => {
   const t = makeTown('habit-v3-price');
-  t.publishGoods(8, 8);
+  // Enough that ordinary households, who buy there too, leave some for the next day.
+  t.publishGoods(40, 8);
   const heldBefore = t.runtime.state.world.agents[t.buyer]!.inventory[GOOD] ?? 0;
   const set = t.setBuyHabit({ supplier: t.owner, maxPrice: 10 });
   expect(set.ok, set.error).toBe(true);

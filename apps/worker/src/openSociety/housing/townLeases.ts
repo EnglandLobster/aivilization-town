@@ -184,10 +184,19 @@ export function townShopLet(
     },
     now,
   );
-  // A firm that closed left its right behind.
+  // What a firm that was here before had, and let on to its guests, is over.
   const stale = Object.values(serviceStateOf(world).useRights).filter(
-    ({ status, asset, to }) =>
-      status === 'active' && asset.kind === 'space' && asset.id === shop.placeId && to > now,
+    ({ status, locationId, to }) => status === 'active' && locationId === shop.placeId && to > now,
+  );
+  const over = stale.flatMap(({ agreementId }) =>
+    agreements.agreements[agreementId]?.status === 'accepted'
+      ? endedEarly(agreements, {
+          agreementId,
+          at: now,
+          by: 'party-gone',
+          graceMs: manifest.townDefinition!.gen2!.agreements!.defaultGraceHours * 3_600_000,
+        })
+      : [],
   );
   const facts = envelopes(input, [
     ...stale.map(({ grantId }) => ({
@@ -212,7 +221,7 @@ export function townShopLet(
         availableCents: world.enterprises[enterpriseId]?.balance ?? 0,
       }),
     );
-  return { worldEvents: [...facts, paid.event], agreementEvents: events };
+  return { worldEvents: [...facts, paid.event], agreementEvents: [...over, ...events] };
 }
 
 const nameOf = (world: WorldProjection, placeId: string) =>

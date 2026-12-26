@@ -11,6 +11,7 @@ import {
   serviceStateOf,
   type TownDefinition,
   TOWN_PARTY,
+  parseEnterprisePartyId,
 } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 
@@ -55,7 +56,13 @@ export function homeBedsOf(
   }
   const leases = new Map<string, ServiceUseRightGrant[]>();
   for (const right of Object.values(serviceStateOf(world).useRights))
-    if (right.status === 'active' && right.to > now && right.locationId !== undefined)
+    if (
+      right.status === 'active' &&
+      right.to > now &&
+      right.locationId !== undefined &&
+      // A firm sleeps nowhere: the inn it rents has its beds to let.
+      parseEnterprisePartyId(right.customerId) === undefined
+    )
       leases.set(right.locationId, [...(leases.get(right.locationId) ?? []), right]);
   const terms = definition?.society.housing.assignment.permit;
   const holders = new Map<string, string[]>();

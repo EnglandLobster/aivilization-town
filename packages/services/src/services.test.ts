@@ -31,6 +31,14 @@ describe('the right to use a place', () => {
     expect(conflictingUseRight([right({ status: 'expired' })], right())).toBeUndefined();
   });
 
+  test('who has a place may let beds in it on, and keep the place while they are let', () => {
+    const inn = right({ grantId: 'inn', customerId: 'innkeeper', providerId: 'town' });
+    const guest = right({ customerId: 'guest', providerId: 'innkeeper', capacityUnits: 1 });
+    expect(conflictingUseRight([inn], guest)).toBeUndefined();
+    expect(conflictingUseRight([guest], inn)).toBeUndefined();
+    expect(conflictingUseRight([inn], { ...guest, providerId: 'somebody' })?.grantId).toBe('inn');
+  });
+
   test('it is in force inside its time and while it stands', () => {
     expect(useRightIsLive(right(), 100)).toBe(true);
     expect(useRightIsLive(right(), 200)).toBe(false);

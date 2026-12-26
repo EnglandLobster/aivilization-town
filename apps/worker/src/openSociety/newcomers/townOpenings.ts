@@ -14,6 +14,7 @@ import {
   serviceStateOf,
   type TownDefinition,
   type WorldProjection,
+  parseEnterprisePartyId,
 } from '@aivilization/world';
 import { personOfParty } from '../agreements/agreementPolicy';
 import { homeBedsOf } from '../housing/homeBeds';
@@ -127,7 +128,11 @@ function homeRents(world: WorldProjection) {
       what: '一户',
     })),
     ...Object.values(serviceStateOf(world).useRights)
-      .filter(({ locationId }) => world.locations[locationId ?? '']?.kind === 'residence')
+      .filter(
+        ({ locationId, customerId }) =>
+          world.locations[locationId ?? '']?.kind === 'residence' &&
+          parseEnterprisePartyId(customerId) === undefined,
+      )
       .map((right) => ({
         placeId: right.locationId!,
         at: right.grantedAt,

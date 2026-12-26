@@ -52,8 +52,6 @@ export const NEVER_OFFLINE = [
       'DepositForfeited',
       'EarnedWageLeftOwing',
       'EnterpriseEarnedWageWrittenOff',
-      'LeaseBreached',
-      'LeaseTransferred',
       'LoanDefaulted',
       'LoanWrittenOff',
       'SecurityChanged',

@@ -231,7 +231,7 @@ export function rentPlace(context: FeatureOperationContext): FeatureOperationOut
           .filter((right) => right.locationId === locationId)
           .map((right) => ({ ...right, asset }))
       : let_,
-    wanted,
+    { ...wanted, providerId: holderId },
   );
   if (taken !== undefined)
     return refuse(

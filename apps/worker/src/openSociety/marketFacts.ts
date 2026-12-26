@@ -22,6 +22,7 @@ import {
   type TownDefinition,
   type WorldProjection,
   trafficOf,
+  parseEnterprisePartyId,
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { yuanText } from './units/humanUnits';
@@ -175,7 +176,11 @@ function collectMarketFacts(
       continue;
     const areaM2 = areaOfPlace(world, definition, placeId);
     out.push({
-      category: world.locations[placeId]?.kind === 'residence' ? 'housing-rent' : 'shop-rent',
+      category:
+        world.locations[placeId]?.kind === 'residence' &&
+        parseEnterprisePartyId(right.customerId) === undefined
+          ? 'housing-rent'
+          : 'shop-rent',
       kind: 'transaction',
       at: right.grantedAt,
       districtId,

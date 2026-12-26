@@ -35,15 +35,18 @@ export const isLetByNumber = (right: { readonly capacityUnits?: number }): boole
 /**
  * The right in force that already takes the asset in the wanted time, if any. Beds let by number
  * stand beside each other: whether there are that many is for whoever lets them to decide, who
- * knows how many people live there.
+ * knows how many people live there. Who has a place may let it on, or beds in it: an innkeeper does.
  */
 export function conflictingUseRight(
   grants: readonly ServiceUseRightGrant[],
-  wanted: Pick<ServiceUseRightGrant, 'asset' | 'from' | 'to' | 'capacityUnits'>,
+  wanted: Pick<ServiceUseRightGrant, 'asset' | 'from' | 'to' | 'capacityUnits'> &
+    Partial<Pick<ServiceUseRightGrant, 'customerId' | 'providerId'>>,
 ): ServiceUseRightGrant | undefined {
   return grants.find(
     (grant) =>
       grant.status === 'active' &&
+      grant.customerId !== wanted.providerId &&
+      grant.providerId !== wanted.customerId &&
       !(isLetByNumber(grant) && isLetByNumber(wanted)) &&
       grant.asset.kind === wanted.asset.kind &&
       grant.asset.id === wanted.asset.id &&

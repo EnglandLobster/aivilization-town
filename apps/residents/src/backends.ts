@@ -35,6 +35,8 @@ import {
  *   included: nothing had come of it. Where there is none the run ends.
  * - One that limits the rate rests a while, and one with a line of tokens a minute is asked no
  *   faster than that (`runGuard.ts`): its residents wait where they are, off their wakes' time.
+ * - One that says to come back only hours later is closed until then: its residents think elsewhere
+ *   meanwhile, and are home again when it opens.
  * - One that cannot be reached is waited for in the same way: its residents stay with it, the others
  *   go on, and the town waits where its clock needs them.
  * - What refused or answered as another model stays stopped in later runs too, until `stopped` is
@@ -215,10 +217,12 @@ export function openBackends(input: {
   );
   const full = new Set<string>();
   const guards = new Map<string, RunGuard>();
-  /** It has not ended its use, whether or not it rests now. */
-  const open = (name: string) => !stopped.has(name) && !full.has(name);
+  const isClosed = (name: string) => guards.get(name)?.isClosed() === true;
+  /** It has not ended its use, whether or not it rests now or is closed for today. */
+  const lasts = (name: string) => !stopped.has(name) && !full.has(name);
+  const open = (name: string) => lasts(name) && !isClosed(name);
   /** Who may take the residents of one that ended its use. */
-  const heirs = (name: string) => plans.filter((one) => one.name !== name && open(one.name));
+  const heirs = (name: string) => plans.filter((one) => one.name !== name && lasts(one.name));
   const rests = (name: string) => guards.get(name)?.restsUntil();
   const backends = plans.map((plan): Backend => {
     const { name, concurrency, share, maxTotalTokens, tokensPerMinute, servedModel } = plan;
@@ -296,10 +300,8 @@ export function openBackends(input: {
     return among.reduce((best, one) => (load(one) < load(best) ? one : best));
   };
   const byName = (name: string | undefined) => backends.find((one) => one.name === name);
-  const heirsOf = ({ name }: Backend) => {
-    const names = new Set(heirs(name).map((one) => one.name));
-    return backends.filter((one) => names.has(one.name));
-  };
+  const heirsOf = ({ name }: Backend) =>
+    backends.filter((one) => one.name !== name && open(one.name));
   const settle = (residentId: string): Backend => {
     const able = backends.filter((one) => open(one.name));
     const home = least(able.length === 0 ? backends : able, Object.values(kept.homes));
@@ -332,7 +334,7 @@ export function openBackends(input: {
       compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
       hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
     });
-    /** Who takes this request from a backend that was stopped; undefined: nobody. */
+    /** Who takes this request from a backend that was stopped or is closed; undefined: nobody. */
     const instead = (request: ChatCompletionRequest) => {
       const size = estimateRequestTokens(request.messages, request.tools);
       const others = heirsOf(at);
@@ -355,7 +357,7 @@ export function openBackends(input: {
       url: began.config.client.url,
       complete: async (request) => {
         for (;;) {
-          if (stopped.has(at.name)) at = instead(request) ?? at;
+          if (stopped.has(at.name) || isClosed(at.name)) at = instead(request) ?? at;
           const wait = async (until: number | Promise<void>) => {
             request.admission?.waiting?.(true);
             try {

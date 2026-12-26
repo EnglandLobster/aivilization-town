@@ -58,6 +58,7 @@ export type ProviderRefusal = {
 /** How a server has limited the rate: until when it rests; when it last did, and the line since. */
 export type RateLimits = {
   readonly restUntil: number;
+  readonly closedUntil?: number;
   readonly line?: { readonly at: number; readonly to: number };
 };
 export const NO_LIMITS: RateLimits = { restUntil: 0 };
@@ -116,6 +117,8 @@ export type RunGuard = {
   readonly halt: (reason: string) => Error;
   /** Until when it is not asked, having limited the rate; undefined: it is asked. */
   readonly restsUntil: () => number | undefined;
+  /** It said to come back only much later (a day's quota is used up): until then it is closed. */
+  readonly isClosed: () => boolean;
   /**
    * Waits for a request of about so many tokens to fit under the line, and holds its place. The
    * answer is told what it took: nothing when it was refused, unknown when it is not said.
@@ -318,7 +321,11 @@ export function createRunGuard(input: {
       limits = { ...limits, line: { at: now(), to } };
       if (isNewSpell) input.onLowered?.(to);
     }
-    limits = { ...limits, restUntil: Math.max(limits.restUntil, now() + (stated ?? rest)) };
+    limits = {
+      ...limits,
+      restUntil: Math.max(limits.restUntil, now() + (stated ?? rest)),
+      ...(stated !== undefined && stated > LONGEST_REST_MS ? { closedUntil: now() + stated } : {}),
+    };
     input.keepLimits?.(limits);
   };
   save({});
@@ -328,6 +335,7 @@ export function createRunGuard(input: {
     usage: () => usage,
     halt,
     restsUntil,
+    isClosed: () => (limits.closedUntil ?? 0) > now(),
     admit: async (estimate, wait) => {
       const { tokensPerMinute: listed } = input;
       if (listed === undefined) return () => {};

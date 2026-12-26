@@ -207,6 +207,17 @@ test('a limited one is waited for where one is; only one that ended its use is l
   await say(client, 'busy');
   expect(seen).toEqual(['cloud busy', 'waits 5000', 'cloud busy']);
 
+  // Its day's quota is used up, it says when to come back: elsewhere until then, then home again.
+  seen.length = 0;
+  const hours = { status: 429, headers: { 'retry-after': '21600' } };
+  refuses.set('cloud', new Response('Rate limit exceeded', hours));
+  expect((await say(both.configOf('a').client, 'closed')).model).toBe('own');
+  expect(seen).toEqual(['cloud closed', 'own closed']);
+  expect([both.of('a').name, both.any().model]).toEqual(['own', 'own']);
+  at += 21_600_000;
+  expect(both.of('a').name).toBe('cloud');
+  expect((await say(both.configOf('a').client, 'open')).model).toBe('cloud');
+
   // No quota is left: the very request goes to the other one, and so do all after it.
   seen.length = 0;
   refuses.set('cloud', new Response('quota has been exhausted', { status: 429 }));

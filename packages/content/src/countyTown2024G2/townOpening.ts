@@ -37,7 +37,14 @@ import {
   type TownEndowment,
 } from './endowments';
 import { withoutFakeServiceOpening } from './fakeServices';
-import { g2Population, shuffled, type TownPerson, type TownPopulation } from './households';
+import {
+  g2Population,
+  shuffled,
+  type TownHousehold,
+  type TownPerson,
+  type TownPopulation,
+} from './households';
+import { givenNames, type NameShare } from './peopleNames';
 import { firmGroundSqm, geographyOf, STREET_TOWN, type TownId } from './townMap';
 import { applyG2OpeningTierCash } from './opening';
 import { shopNames } from './shopNames';
@@ -78,6 +85,34 @@ export type StaffedEmployer = {
   readonly staff: readonly { readonly id: string; readonly occupation: string }[];
 };
 
+/** Who of a family works far away and sends money home, by the household they send it to. */
+function familyAway({
+  seed,
+  town,
+  population,
+  monthlyRemittance,
+  names = { share: 0, of: 1 },
+}: Parameters<typeof writeOpening>[0]) {
+  const rng = createSeededRandom(`family-away:${town?.idPrefix ?? ''}:${seed}`);
+  const taken = new Set(population.people.map(({ displayName }) => displayName.slice(1)));
+  const free = {
+    male: shuffled(givenNames('male', names), rng).filter((name) => !taken.has(name)),
+    female: shuffled(givenNames('female', names), rng).filter((name) => !taken.has(name)),
+  };
+  return ({ headId, surname, memberIds }: TownHousehold): Pick<CountyV2Household, 'away'> => {
+    const monthlyCents = monthlyRemittance(memberIds.length);
+    if (monthlyCents <= 0) return {};
+    const head = population.people.find(({ id }) => id === headId)!;
+    const gender = rng.nextFloat() < 0.6 ? 'male' : 'female';
+    const isParent = head.ageDays >= 45 * 365;
+    const kin = isParent
+      ? { male: '儿子', female: '女儿' }[gender]
+      : { male: '哥哥', female: '姐姐' }[gender];
+    const name = `${isParent ? surname : head.displayName.slice(0, 1)}${free[gender].pop()!}`;
+    return { away: { name, kin, toId: headId, monthlyCents } };
+  };
+}
+
 /** Writes the opening transcript of a town whose people have their places. */
 export function writeOpening(town: {
   readonly n: number;
@@ -91,6 +126,8 @@ export function writeOpening(town: {
   readonly publicWage: (occupation: string) => number;
   readonly cashOf: (person: TownPerson) => number;
   readonly monthlyRemittance: (members: number) => number;
+  /** Which names are the town's own; absent: all of them. */
+  readonly names?: NameShare;
   readonly standingCrops: readonly CountyV2StandingCrop[];
   readonly pregnancies: readonly CountyV2Pregnancy[];
   readonly visitors: readonly CountyV2Visitor[];
@@ -216,6 +253,7 @@ export function writeOpening(town: {
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
+  const awayOf = familyAway(town);
   // Family edges: everyone in a household with its head; and who is whose parent.
   const relationships: CountyV2Relationship[] = [];
   const households = population.households
@@ -231,7 +269,7 @@ export function writeOpening(town: {
         memberIds: household.memberIds,
         relationships: own,
         ...(household.partnerIds === undefined ? {} : { partnerIds: household.partnerIds }),
-        monthlyRemittance: town.monthlyRemittance(household.memberIds.length),
+        ...awayOf(household),
       };
     })
     .sort((a, b) => a.householdId.localeCompare(b.householdId));
@@ -616,6 +654,7 @@ export function endowedTownOpening(terms: EndowedTown): CountyOpening {
     publicWage: countyV2OccupationWage,
     cashOf: () => 0, // set by station below, once everybody has their place
     monthlyRemittance: (members) => (members > 3 ? 60_000 : 0),
+    ...(terms.namesShare === undefined ? {} : { names: terms.namesShare }),
     standingCrops: firms.some(({ template }) => template.id === 'farm-coop')
       ? cropsAt(n, townEndowment(endowmentId))
       : [],

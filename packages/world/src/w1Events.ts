@@ -1,4 +1,4 @@
-import type { AccountingTransaction, GoodSupport } from '@aivilization/economy';
+import type { AccountingTransaction, GoodSupport, RemittanceSender } from '@aivilization/economy';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
 /** A sector-tax assessment collected into the treasury (`sector-tax`). */
@@ -64,6 +64,8 @@ export type DefinitionTransferPostedPayload = {
   readonly amount: number;
   readonly accountId: string;
   readonly householdId?: string;
+  /** Who sent a remittance. */
+  readonly sender?: RemittanceSender;
   readonly at: number;
   /** The balanced transfer of cash from outside into the town account; the BoP classifier reads it. */
   readonly transaction?: AccountingTransaction;

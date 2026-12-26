@@ -576,17 +576,9 @@ export function countyV2InventoryValue(
 export function countyV2RemittanceRules(
   opening: CountyOpening,
 ): ReturnType<typeof countyV2RemittanceRule>[] {
-  const rules: ReturnType<typeof countyV2RemittanceRule>[] = [];
-  for (const household of opening.households)
-    if (household.monthlyRemittance > 0)
-      rules.push(
-        countyV2RemittanceRule(
-          household.householdId,
-          household.memberIds[0]!,
-          household.monthlyRemittance,
-        ),
-      );
-  return rules;
+  return opening.households.flatMap(({ householdId, away }) =>
+    away === undefined ? [] : [countyV2RemittanceRule(householdId, away)],
+  );
 }
 
 export { COUNTY_WHOLESALE_PRICES };

@@ -41,7 +41,11 @@ export type DefinitionTransferRule = {
    * remittance credits the household's common account, which the town must have founded.
    */
   readonly recipientResidentId?: string;
+  /** Who of the household sends a remittance, and what they are to its recipient. */
+  readonly sender?: RemittanceSender;
 };
+
+export type RemittanceSender = { readonly name: string; readonly kin: string };
 
 export type DefinitionTransferSchedule = {
   readonly version: DefinitionTransferVersion;

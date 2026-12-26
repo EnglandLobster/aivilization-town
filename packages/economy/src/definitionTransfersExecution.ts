@@ -14,6 +14,7 @@ import {
   definitionTransferAmount,
   type DefinitionTransferRule,
   type DefinitionTransferSchedule,
+  type RemittanceSender,
   type TransferCadence,
 } from './definitionTransfers';
 
@@ -72,6 +73,7 @@ export type DefinitionTransferPosting = {
   readonly amount: number;
   readonly accountId: string;
   readonly householdId?: string;
+  readonly sender?: RemittanceSender;
   readonly at: number;
   readonly transaction: AccountingTransaction;
 };
@@ -156,6 +158,7 @@ export function postDefinitionTransfers(input: {
       amount,
       accountId: definitionTransferAccountId(rule),
       ...(rule.householdId === undefined ? {} : { householdId: rule.householdId }),
+      ...(rule.sender === undefined ? {} : { sender: rule.sender }),
       at: input.at,
       transaction,
     });

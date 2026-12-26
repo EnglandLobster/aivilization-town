@@ -92,7 +92,14 @@ export type CountyV2Household = {
    * is the couple, so the registration is written down here rather than guessed by a reader.
    */
   readonly partnerIds?: readonly [string, string];
-  readonly monthlyRemittance: number;
+  /** One of the family who works far away and sends money home every month. */
+  readonly away?: {
+    readonly name: string;
+    /** What they are to whoever gets the money. */
+    readonly kin: string;
+    readonly toId: string;
+    readonly monthlyCents: number;
+  };
   /** The household's contracted weekly rent in yuan; paid to the landlord account. */
 };
 

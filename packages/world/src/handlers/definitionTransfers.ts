@@ -114,6 +114,7 @@ export function planDefinitionTransferEvents(
         amount: posting.amount,
         accountId: posting.accountId,
         ...(posting.householdId === undefined ? {} : { householdId: posting.householdId }),
+        ...(posting.sender === undefined ? {} : { sender: posting.sender }),
         at: posting.at,
         transaction: posting.transaction,
       },

@@ -11,6 +11,7 @@
 import type { SectorTaxSchedule, DefinitionTransferSchedule } from '@aivilization/economy';
 import type { OccupationCatalog } from '@aivilization/society';
 import { deepFreeze } from '../../deepFreeze';
+import type { CountyV2Household } from './types';
 
 const source = 'county-town-2024-v2 calibration (2024 county wage, tax and public-budget data)';
 
@@ -354,8 +355,7 @@ export const COUNTY_SUPERIOR_GRANT = deepFreeze({
 /** One household's remittance from a member working outside the county. */
 export function countyV2RemittanceRule(
   householdId: string,
-  recipientResidentId: string,
-  fixedAmount: number,
+  { toId, monthlyCents, name, kin }: NonNullable<CountyV2Household['away']>,
 ): {
   readonly ruleId: string;
   readonly kind: 'remittance';
@@ -363,13 +363,15 @@ export function countyV2RemittanceRule(
   readonly householdId: string;
   readonly recipientResidentId: string;
   readonly fixedAmount: number;
+  readonly sender: { readonly name: string; readonly kin: string };
 } {
   return {
     ruleId: `remittance-${householdId}`,
     kind: 'remittance',
     cadence: 'monthly',
     householdId,
-    recipientResidentId,
-    fixedAmount,
+    recipientResidentId: toId,
+    fixedAmount: monthlyCents,
+    sender: { name, kin },
   };
 }

@@ -15,6 +15,7 @@ import {
   PAYMENT_PURPOSES,
   type PaymentPurpose,
 } from '@aivilization/commerce';
+import type { RemittanceSender } from '@aivilization/economy';
 import type { WorldEvent } from '@aivilization/world';
 import type { TracedTransaction } from '../moneyTrace';
 
@@ -215,12 +216,42 @@ function extractEventFacts(payload: unknown): ExtractedFacts {
   return { receipts, transactions };
 }
 
+/** Money somebody of the family sends home, by who sends it. */
+export const remittanceText = (sender: RemittanceSender | undefined): string =>
+  sender === undefined
+    ? '在外地的家人寄回来的钱'
+    : `在外地打工的${sender.kin}${sender.name}寄回来的钱`;
+
+/** What a transaction says it was, where its purpose alone would not say it. */
+const NAMED: readonly (readonly [RegExp, string])[] = [
+  [/^pension-|retirement-pension/u, '养老金'],
+  [/^public-office-salary$/u, '公职薪水'],
+  [/^piecework-bonus:/u, '计件奖金'],
+  [/^outwork-wage$/u, '外出打工的工钱'],
+  [/^agreement-deposit$/u, '押金'],
+  [/^agreement-case$/u, '判决的赔付'],
+  [/upkeep/u, '住处的维护费'],
+  [/^sector-subsidy$/u, '行业补贴'],
+  [/^definition-transfer-superior-grant$/u, '上级拨款'],
+  [/tax/u, '税'],
+];
+
+/** The same in words; undefined: its purpose says enough. */
+export function paymentWords(reason: string, event: WorldEvent): string | undefined {
+  if (event.type === 'DefinitionTransferPosted' && event.payload.kind === 'remittance')
+    return remittanceText(event.payload.sender);
+  const [, bill] = /^utility-bill:(.+)$/u.exec(reason) ?? [];
+  if (bill !== undefined) return `${bill}费`;
+  return NAMED.find(([pattern]) => pattern.test(reason))?.[1];
+}
+
 /** What a payment was for, from what its transaction says of itself. */
 export function purposeOfReason(reason: string, eventType: string): PaymentPurpose {
   if (eventType === 'ResidentialUpkeepCharged') return 'rent';
   if (eventType === 'EnterprisePieceBonusPaid') return 'wages';
   const r = reason.toLowerCase();
   if (r.includes('payments.transfer')) return 'other';
+  if (r === 'definition-transfer-remittance') return 'remittance';
   if (r.includes('care') || r.includes('family')) return 'family';
   if (/wage|labor|salary/u.test(r)) return 'wages';
   if (r.includes('tax') || r.includes('filing') || r.includes('fee')) return 'fee';
@@ -328,6 +359,12 @@ export function foldLedgerWorldEvents(
         (PAYMENT_PURPOSES as readonly string[]).includes(receipt.purpose)
           ? (receipt.purpose as PaymentPurpose)
           : purposeOfReason(tx.reason, event.type);
+      // Where nobody wrote what it was and its purpose does not say, the town does.
+      const note =
+        receipt?.note ??
+        (purpose === 'other' || purpose === 'remittance'
+          ? paymentWords(tx.reason, event)
+          : undefined);
       // What an agreement, an obligation or a case moved says which one it was.
       const ref =
         receipt?.ref ??
@@ -339,7 +376,7 @@ export function foldLedgerWorldEvents(
         eventType: event.type,
         reason: tx.reason,
         purpose,
-        ...(receipt?.note === undefined ? {} : { note: receipt.note }),
+        ...(note === undefined ? {} : { note }),
         ...(ref === undefined ? {} : { ref }),
         ...(receipt?.actorId === undefined ? {} : { actorId: receipt.actorId }),
         entries: tx.entries.map((entry) => ({

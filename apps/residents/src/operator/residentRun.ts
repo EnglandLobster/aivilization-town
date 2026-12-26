@@ -18,9 +18,8 @@ import {
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   residentDriverFactory,
-  runResidentOpportunities,
+  residentOpportunities,
   type OpportunityEvent,
-  type OpportunityRunnerOptions,
   MAX_RESIDENT_CONCURRENCY,
 } from '../opportunityRunner';
 import { askOutsiders, modelAsks, populationLimitOf } from '../outsiders';
@@ -292,35 +291,35 @@ export async function openRunTown(run: ResidentRun, root: string, town?: string)
     });
     if (outsiders.length > 0) print({ ...(town === undefined ? {} : { town }), outsiders });
   };
+  const wakes = residentOpportunities({
+    runtime,
+    endpoint: server.url,
+    token: (actorId) => credentials.issue(actorId),
+    directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
+    createDriver: (input) => residentDriverFactory(pool.configOf(input.actorId))(input),
+    placeOf: pool.of,
+    concurrency,
+    timeoutMs: integer(values.timeout, 1000, 600_000),
+    failure: { kind: 'hand-back', outage: DEFAULT_PROVIDER_OUTAGE_POLICY },
+    ...(locality === undefined ? {} : { wakeLocalityScheduler: locality }),
+    ...(autopilot === undefined ? {} : { calmHabitAutopilotTracker: autopilot }),
+    signal,
+    drain: run.drain,
+    ...(config.kind === 'agent' ? { onTimePassed: askWhoeverIsOutside } : {}),
+    onEvent: (event) =>
+      printOpportunityEvent(event, {
+        model: config.model,
+        concurrency,
+        ...(town === undefined ? {} : { town }),
+      }),
+  });
   return {
     runtime,
-    /** Every wake that is due, to the bound given. */
-    live: (options: Pick<OpportunityRunnerOptions, 'untilMs' | 'limit'>) =>
-      runResidentOpportunities({
-        runtime,
-        endpoint: server.url,
-        token: (actorId) => credentials.issue(actorId),
-        directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-        createDriver: (input) => residentDriverFactory(pool.configOf(input.actorId))(input),
-        placeOf: pool.of,
-        concurrency,
-        timeoutMs: integer(values.timeout, 1000, 600_000),
-        failure: { kind: 'hand-back', outage: DEFAULT_PROVIDER_OUTAGE_POLICY },
-        ...(locality === undefined ? {} : { wakeLocalityScheduler: locality }),
-        ...(autopilot === undefined ? {} : { calmHabitAutopilotTracker: autopilot }),
-        signal,
-        drain: run.drain,
-        ...(config.kind === 'agent' ? { onTimePassed: askWhoeverIsOutside } : {}),
-        onEvent: (event) =>
-          printOpportunityEvent(event, {
-            model: config.model,
-            concurrency,
-            ...(town === undefined ? {} : { town }),
-          }),
-        ...options,
-      }),
+    /** Every wake that is due before the instant given; `keepRunning`: wakes may outlast it. */
+    live: wakes.run,
     close: async () => {
       try {
+        await wakes.settled();
         await server.close();
         // A stopped run aborts background consolidations through the same signal; wait for them
         // to settle before the runtime closes.

@@ -15,7 +15,7 @@ import {
   OpenSocietyRuntime,
   COUNTY_TOWN_2024_G2_DEFINITION,
 } from '@aivilization/worker';
-import { runResidentOpportunities } from './opportunityRunner';
+import { residentOpportunities, runResidentOpportunities } from './opportunityRunner';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -140,3 +140,58 @@ test('the clock moves under running wakes within the window; a place keeps time 
     replayed.close();
   }
 });
+
+test('a stretch may end on its instant while wakes run on into the next; replay is exact', async () => {
+  const { root, runtime } = town(150);
+  const opening = runtime.state.world.clock.now;
+  let running = 0;
+  let draw = 3;
+  const wakes = residentOpportunities({
+    runtime,
+    endpoint: 'http://127.0.0.1:1',
+    token: () => 'unused',
+    directory: (actorId) => join(root, 'driver', actorId),
+    concurrency: 60,
+    timeoutMs: 60_000,
+    failure: { kind: 'stop' },
+    createDriver: ({ actorId }) => ({
+      id: 'scripted-latency',
+      async run({ invoke, turnId }) {
+        running++;
+        const startedAt = runtime.state.world.clock.now;
+        draw = (draw * 1_103_515_245 + 12_345) % 2 ** 31;
+        await new Promise((resolve) => setTimeout(resolve, 2 + (draw % 25)));
+        const { now } = runtime.state.world.clock;
+        expect(now - startedAt).toBeLessThanOrEqual(LOOKAHEAD);
+        const until = now + (20 + (draw % 70)) * MINUTE;
+        const result = await invoke({
+          name: 'schedule.wait',
+          arguments: { until, summary: 'later' },
+          requestId: `wait-${actorId}-${turnId}`,
+        });
+        running--;
+        if (!result.ok) throw new Error(result.error);
+        return { status: 'completed', summary: '' };
+      },
+    }),
+  });
+  let outlasted = 0;
+  const hours = 6;
+  for (let hour = 1; hour <= hours; hour++) {
+    const untilMs = opening + hour * 60 * MINUTE;
+    const { status } = await wakes.run({ untilMs, keepRunning: hour < hours });
+    expect(status).toBe('until-reached');
+    expect(runtime.state.world.clock.now).toBe(untilMs);
+    if (running > 0) outlasted++;
+  }
+  expect(outlasted).toBeGreaterThan(0);
+  expect(running).toBe(0);
+  const live = digest(runtime.state);
+  runtime.close();
+  const replayed = new OpenSocietyRuntime(root);
+  try {
+    expect(digest(replayed.state)).toBe(live);
+  } finally {
+    replayed.close();
+  }
+}, 60_000);

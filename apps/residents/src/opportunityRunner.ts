@@ -4,8 +4,10 @@ import {
   postRoundAdvanceMs,
   residentSessionId,
   wakeClassOf,
+  windowHorizon,
 } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
+import { isResidentPresent } from '@aivilization/world';
 import { isLocalFault } from './durableFile';
 import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
 import {
@@ -254,14 +256,6 @@ export type OpportunityRunnerOptions = {
   readonly placeOf?: (actorId: string) => { readonly name: string; readonly concurrency: number };
   /** Wakes running at once (at least 1). */
   readonly concurrency: number;
-  /** Turns to begin, or opportunities in which someone acts; absent runs until idle or stopped. */
-  readonly limit?: { readonly turns: number } | { readonly acted: number };
-  /**
-   * Continuous mode: run every wake that falls due before this simulated instant (scheduled wakes,
-   * messages and reply wakes alike), moving the clock only between them, and stop when the clock
-   * reaches it. The clock never moves past it.
-   */
-  readonly untilMs?: number;
   readonly timeoutMs: number;
   readonly failure: OpportunityFailurePolicy;
   /** A task given to the resident's driver for this wake (verification modes only). */
@@ -297,6 +291,18 @@ export type OpportunityRunnerOptions = {
   readonly calmHabitAutopilot?: CalmHabitAutopilotConfig;
   /** Reuse one tracker across successive runs of a town (for example `civ run` epochs). */
   readonly calmHabitAutopilotTracker?: CalmHabitAutopilotTracker;
+};
+
+/** How far one stretch of a run goes; without a bound until idle or stopped. */
+export type OpportunityBound = {
+  /** Turns to begin, or opportunities in which someone acts. */
+  readonly limit?: { readonly turns: number } | { readonly acted: number };
+  /**
+   * Continuous mode: run every wake that falls due before this simulated instant (scheduled wakes,
+   * messages and reply wakes alike), moving the clock only between them, and stop when the clock
+   * reaches it. The clock never moves past it.
+   */
+  readonly untilMs?: number;
 };
 
 const MAX_ADVANCE_MS = 86_400_000;
@@ -340,9 +346,24 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
  * handed back as usual, no new wake starts, and the run ends as `provider-rejected` with the
  * provider's answer.
  */
-export async function runResidentOpportunities(
-  options: OpportunityRunnerOptions,
-): Promise<OpportunityRunResult> {
+export async function runResidentOpportunities({
+  untilMs,
+  limit,
+  ...options
+}: OpportunityRunnerOptions & OpportunityBound): Promise<OpportunityRunResult> {
+  return residentOpportunities(options).run({
+    ...(untilMs === undefined ? {} : { untilMs }),
+    ...(limit === undefined ? {} : { limit }),
+  });
+}
+
+/**
+ * The same pool, lived in stretches: `run` takes the clock to `untilMs` and, with `keepRunning`,
+ * returns there while wakes still run; they go on, bounded by the wake window as ever, and the next
+ * stretch counts them. Whoever left the town is waited for: their files travel after them. Who ends
+ * after such a stretch waits for the rest with `settled`.
+ */
+export function residentOpportunities(options: OpportunityRunnerOptions) {
   const { runtime, failure, signal } = options;
   if (
     !Number.isSafeInteger(options.concurrency) ||
@@ -373,6 +394,9 @@ export async function runResidentOpportunities(
     (options.calmHabitAutopilot?.mode === 'on'
       ? new CalmHabitAutopilotTracker(options.calmHabitAutopilot)
       : undefined);
+  /** What bounds the stretch being run. */
+  let untilMs: number | undefined;
+  let limit: OpportunityBound['limit'];
   let started = 0;
   let acted = 0;
   let paused = false;
@@ -392,12 +416,10 @@ export async function runResidentOpportunities(
   });
   const slots = () => {
     let free = options.concurrency - inFlight.size;
-    if (options.limit !== undefined)
+    if (limit !== undefined)
       free = Math.min(
         free,
-        'turns' in options.limit
-          ? options.limit.turns - started
-          : options.limit.acted - acted - inFlight.size,
+        'turns' in limit ? limit.turns - started : limit.acted - acted - inFlight.size,
       );
     return free;
   };
@@ -433,8 +455,14 @@ export async function runResidentOpportunities(
   };
   const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
   let lastDay = dayOf(runtime.state.world.clock.now);
-  const untilMs = options.untilMs;
   const untilReached = () => untilMs !== undefined && runtime.state.world.clock.now >= untilMs;
+  /** Whether the wake window lets the clock go to `at` over the wakes that are running. */
+  const mayMoveTo = (at: number) => {
+    const { wakeWindow } = runtime.manifest.policy;
+    const horizon =
+      wakeWindow && windowHorizon(runtime.state, wakeWindow, new Set(inFlight.keys()));
+    return horizon !== undefined && at <= horizon;
+  };
   const advance = async (deltaMs: number) => {
     const bounded =
       untilMs === undefined ? deltaMs : Math.min(deltaMs, untilMs - runtime.state.world.clock.now);
@@ -610,9 +638,18 @@ export async function runResidentOpportunities(
     inFlight.set(actorId, wake);
   };
 
-  try {
+  /** The clock is where the stretch ends and nobody who left the town is still awake in it. */
+  const mayLeaveRunning = () =>
+    untilReached() &&
+    !stopped() &&
+    !providerError &&
+    rejected === undefined &&
+    [...inFlight.keys()].every((actorId) => isResidentPresent(runtime.state.world, actorId));
+
+  const live = async (keepRunning: boolean): Promise<OpportunityRunResult> => {
     for (;;) {
       if (fatal !== undefined) throw fatal.error;
+      if (keepRunning && mayLeaveRunning()) return result('until-reached');
       if (inFlight.size === 0) {
         // Nobody is running: the only point where a round's cadence or the clock may move.
         if (finishedSinceDrain && !stopped() && !providerError && rejected === undefined) {
@@ -676,14 +713,30 @@ export async function runResidentOpportunities(
           } else if (plan.kind === 'idle') {
             emit({ kind: 'idle', simulationTime: runtime.state.world.clock.now });
             return result('idle');
+          } else if (untilMs !== undefined && mayMoveTo(untilMs)) {
+            // Nobody is due before the end of the stretch, and the window reaches it.
+            await advance(untilMs - runtime.state.world.clock.now);
+            continue;
           }
         }
       }
       if (inFlight.size > 0) await Promise.race(inFlight.values());
     }
-  } catch (error) {
-    failed.abort('runner-failed');
+  };
+  const settled = async () => {
     await Promise.allSettled(inFlight.values());
-    throw error;
-  }
+  };
+  return {
+    run: async (bound: OpportunityBound & { readonly keepRunning?: boolean }) => {
+      ({ untilMs, limit } = bound);
+      try {
+        return await live(bound.keepRunning === true);
+      } catch (error) {
+        failed.abort('runner-failed');
+        await settled();
+        throw error;
+      }
+    },
+    settled,
+  };
 }

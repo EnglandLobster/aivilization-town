@@ -59,7 +59,8 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
           townId,
           runtime,
           drive: async (_runtime, untilMs) => {
-            const { status } = await town.live({ untilMs });
+            // Towns wait for each other's clocks, not for each other's wakes: only the run's end does.
+            const { status } = await town.live({ untilMs, keepRunning: untilMs < until });
             if (status !== 'until-reached' && status !== 'idle') throw new NotLivedThrough(status);
           },
           // A person this town admitted brings their driver directory along (migrationHandoff.ts).

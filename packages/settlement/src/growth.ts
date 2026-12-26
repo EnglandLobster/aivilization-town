@@ -216,16 +216,7 @@ class Day {
     const households = house.households + by;
     const key = by > 0 ? 'movedIn' : 'movedOut';
     const today = house[key]?.day === day ? house[key].households : 0;
-    const isNew = house.openedOn !== undefined && house.openedOn > 0;
-    return {
-      ...house,
-      households,
-      [key]: { day, households: today + Math.abs(by) },
-      ...(isNew && by > 0 && house.firstLivedOn === undefined ? { firstLivedOn: day } : {}),
-      ...(isNew && households >= house.homes && house.firstFullOn === undefined
-        ? { firstFullOn: day }
-        : {}),
-    };
+    return { ...house, households, [key]: { day, households: today + Math.abs(by) } };
   }
   private moveOut(households: number): void {
     const lived = [...this.houses.values()]
@@ -427,24 +418,38 @@ class Day {
       }
       if (house.state === 'site') continue;
       const let_ = this.input.let?.[house.houseId] ?? 0;
-      const share = house.homes === 0 ? 1 : (house.households + let_) / house.homes;
+      const lived = house.households + let_;
+      const share = house.homes === 0 ? 1 : lived / house.homes;
       const step = failing.has(house.houseId) ? -1 : share >= 0.85 ? 1 : share < 0.5 ? -1 : 0;
       // Where a resident rents a home the house is not given up.
       const care = Math.max(
         let_ > 0 ? 1 - CLOSED_AFTER : -CLOSED_AFTER,
         Math.min(RAISED_AFTER, house.care + step),
       );
-      if (care !== house.care) this.put({ ...house, care });
+      // Of a new house: the day somebody first lived in it, and the day it was first full.
+      const isNew = house.homes > 0 && (house.openedOn ?? 0) > 0;
+      const seen: House = {
+        ...house,
+        care,
+        ...(isNew && lived > 0 && house.firstLivedOn === undefined ? { firstLivedOn: day } : {}),
+        ...(isNew && share >= 1 && house.firstFullOn === undefined ? { firstFullOn: day } : {}),
+      };
+      if (
+        care !== house.care ||
+        seen.firstLivedOn !== house.firstLivedOn ||
+        seen.firstFullOn !== house.firstFullOn
+      )
+        this.put(seen);
       if (care === -CLOSED_AFTER) {
         this.villages += house.households;
         this.left += house.households;
-        this.put({ ...house, care, households: 0, state: 'empty', since: day });
+        this.put({ ...seen, households: 0, state: 'empty', since: day });
         this.closed.push(house.houseId);
       } else if (care === RAISED_AFTER && rebuilding > 0) {
-        const better = this.betterFor(house);
+        const better = this.betterFor(seen);
         if (better === undefined) continue;
         rebuilding -= 1;
-        this.renew(house, better);
+        this.renew(seen, better);
       }
     }
   }

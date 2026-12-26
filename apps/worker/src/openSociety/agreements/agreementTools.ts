@@ -697,6 +697,9 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             citesUnpaidWages(state, subject, filerId),
         }),
       );
+      // The town's court has no hold on somebody outside the town; its leases end when asked.
+      if (d.case.respondentId === BUILDERS_PARTY)
+        throw new ToolRefusal(refusal('case:outside-the-town'));
       const effects: OpenSocietyEffects = { agreementEvents: d.events };
       const { fee } = d.case;
       const data = {

@@ -14,6 +14,7 @@ import {
   builtPlaces,
   factorySessionsOf,
   resolveFactoryLine,
+  settlementOf,
   streetFootfallAt,
   stateOwnedRecordOf,
   w3PropertyStateOf,
@@ -317,6 +318,8 @@ export function atlasMoment(
       if (
         !before.locations[place.locationId] &&
         !isSite(world, place.locationId) &&
+        // A home let in an ordinary house is nothing new that stands there.
+        settlementOf(world)?.flats[place.locationId] === undefined &&
         !changes.some((c) => c.locationId === place.locationId)
       )
         changes.push({

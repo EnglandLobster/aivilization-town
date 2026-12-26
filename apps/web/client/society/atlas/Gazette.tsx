@@ -88,12 +88,12 @@ export function Gazette({
           回到本日快报
         </button>
       )}
-      {daily && <CountyNotes data={data} />}
       {daily && ordinary && (
         <p>
           <b>普通住户</b> {ordinary}
         </p>
       )}
+      {daily && <CountyNotes data={data} />}
       {mode === '新房' && <p>含已竣工的住宅、商用楼等新建筑。</p>}
       {mode === '新来' && <p>统计新加入的居民。出生另计，入籍前的经历见「务工」。</p>}
       {mode === '镇务' &&

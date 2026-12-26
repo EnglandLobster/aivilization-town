@@ -226,7 +226,7 @@ export function handleAgentApplyJobCommand(input: {
   const payload = payloadResult.payload;
   const byTheDay = isDayWork(input.projection, payload.occupationName);
   if (byTheDay && publicPostVacancies(input.projection, payload.occupationName) === 0)
-    return refuse(refusal('no-building-site-hires'));
+    return rejectCommand(input, 'AgentApplyJob', refusal('no-building-site-hires'));
   if (
     input.recruitmentCycle !== undefined &&
     made.some((application) => application.occupationName === payload.occupationName)

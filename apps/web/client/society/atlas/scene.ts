@@ -435,12 +435,13 @@ export function winterScene(
     if (person) return { s: { kind: 'person', id: person } };
     const lot = stage.hit(x, y);
     if (lot) {
+      const house = houses.get(lot.id);
+      if (house) return { scenery: { house } };
       const plot = plots.find((p) => p.lot === lot);
       if (plot) return { s: { kind: 'site', id: plot.site.id } };
       if (lot.id.startsWith('parcel:') && (granted(lot) || !standing(lot).building))
         return { s: { kind: 'site', id: lot.id } };
-      const house = houses.get(lot.id);
-      return { scenery: house ? { house } : '楼' };
+      return { scenery: '楼' };
     }
     const floor = stage.floor(x, y);
     if (stage.traffic.cars.some((c) => Math.hypot(c.x - floor.x, c.z - floor.z) < c.length * 0.45))

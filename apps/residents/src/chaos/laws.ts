@@ -7,6 +7,7 @@
 import type { OpenToolResult } from '@aivilization/agent-runtime';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 import {
+  BUILDERS_PARTY,
   industryStateOf,
   isAlive,
   isAgentOnOutwork,
@@ -233,6 +234,8 @@ export function withoutASide({
   residents,
 }: State): readonly { readonly what: string; readonly id: string; readonly gone: string }[] {
   const isThere = (id: string) => {
+    // Whoever built the ordinary houses is outside the town, and stays there.
+    if (id === BUILDERS_PARTY) return true;
     const firm = world.enterprises[id.replace(/^enterprise:/u, '')];
     return id === 'public' || isAlive(world, id) || (firm && firm.status !== 'closed');
   };

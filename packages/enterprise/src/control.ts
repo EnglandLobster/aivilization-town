@@ -25,14 +25,14 @@ export const enterpriseDelegatedAuthority = (
   DELEGATED_MANAGER_OPERATIONS.has(operation) &&
   isDelegatedManager(e, actorId);
 
-/** The owner and the people of the firm; a manager only in the daily business left to them. */
+/**
+ * Whose money, goods and word a firm's are to give: its owner's, and in its daily business whoever
+ * the owner put in charge. Staff do their work and sell over the counter at the prices they find.
+ */
 export function enterpriseMayOperate(
   e: EnterpriseState,
   actorId: string,
   operation: EnterpriseManagementOperation,
 ): boolean {
-  if (nobodyActsAlone(e)) return false;
-  if (enterpriseDelegatedAuthority(e, actorId, operation)) return true;
-  if (isDelegatedManager(e, actorId) && !DELEGATED_MANAGER_OPERATIONS.has(operation)) return false;
-  return e.ownerAgentId === actorId || e.employeeAgentIds.some((id) => id === actorId);
+  return ownsAlone(e, actorId) || enterpriseDelegatedAuthority(e, actorId, operation);
 }

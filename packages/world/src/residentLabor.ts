@@ -9,7 +9,11 @@ import {
   calculateLaborPay,
   type ResidentLaborEvent,
 } from '@aivilization/society';
-import { decideEnableEarnedPayroll, isEnterpriseOperational } from '@aivilization/enterprise';
+import {
+  decideEnableEarnedPayroll,
+  enterpriseMayOperate,
+  isEnterpriseOperational,
+} from '@aivilization/enterprise';
 import {
   createEventEnvelope,
   type CommandEnvelope,
@@ -443,6 +447,14 @@ export function handleResidentLabor(input: {
             enterprise,
             ...(p.recipeId === undefined ? {} : { recipeId: p.recipeId }),
           });
+        // What a firm makes of its materials is for whoever runs it to say.
+        if (
+          p.recipeId !== undefined &&
+          factoryLine !== undefined &&
+          !enterpriseMayOperate(enterprise, actor.agentId, 'produce') &&
+          factoryLine.lineId !== resolveFactoryLine({ projection: w, enterprise })?.lineId
+        )
+          throw new RefusedError(refusal('firm-line-is-not-yours-to-choose'));
         recipe = standingCropRecipe;
         if (
           p.recipeId !== undefined &&

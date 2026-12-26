@@ -1215,8 +1215,12 @@ const WORDS: Dictionary = {
     next: '开着的店见 query_table(topic="business", scope="open")。',
   },
   'enterprise-not-yours-to-trade': {
-    message: '你不能以这家企业的名义做买卖。',
-    next: '你能代表的企业见 query_table(topic="business", scope="mine")。',
+    message: '店里的钱和货只有老板和老板委派的店长能动，在店里上班不算。',
+    next: '有事跟老板说，或请老板委派你当店长。你管的店见 query_table(topic="business", scope="mine")。',
+  },
+  'firm-line-is-not-yours-to-choose': {
+    message: '店里做什么由老板或店长定，用的是店里的料；没有开工。',
+    next: '去掉 recipe_id，就照店里定的做；想做别的，跟老板商量。',
   },
   'offer-not-yours': {
     message: '这不是你挂的货，改不了也撤不了。',

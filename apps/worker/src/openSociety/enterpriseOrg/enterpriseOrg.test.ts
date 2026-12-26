@@ -172,6 +172,13 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
     expect(enterpriseMayOperate(firmAfterAppoint, candidate, 'post-job')).toBe(true);
     expect(enterpriseMayOperate(firmAfterAppoint, candidate, 'close')).toBe(false);
     expect(enterpriseMayOperate(firmAfterAppoint, candidate, 'layoff')).toBe(false);
+    // Who only works there gives away neither its money nor its goods.
+    const staff = {
+      ...firmAfterAppoint,
+      employeeAgentIds: [...firmAfterAppoint.employeeAgentIds, asAgentId('staff')],
+    };
+    for (const act of ['trade', 'import', 'export', 'produce', 'post-job', 'close'] as const)
+      expect(enterpriseMayOperate(staff, 'staff', act)).toBe(false);
 
     // Delegated manager sees the managed enterprise in query(business, scope:"mine") with myRole="manager".
     withTurn(runtime, candidate, () => {

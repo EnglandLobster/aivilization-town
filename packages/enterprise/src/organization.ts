@@ -8,6 +8,8 @@ import { nobodyActsAlone, type EnterpriseState } from './model';
  */
 export const DELEGATED_MANAGER_OPERATIONS: ReadonlySet<EnterpriseManagementOperation> = new Set([
   'trade',
+  'import',
+  'export',
   'produce',
   'post-job',
 ]);

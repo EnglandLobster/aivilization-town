@@ -184,6 +184,8 @@ declare module '@aivilization/sim-core' {
       readonly quotedCents: number;
     };
     'factory:use-right-expired': null;
+    /** Staff named another recipe than the one the firm makes. */
+    'firm-line-is-not-yours-to-choose': null;
     'study-physical-unavailable': null;
     'study-fixed-unit-funding-unavailable': null;
     'a-holder-is-not-in-town': null;

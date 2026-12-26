@@ -378,6 +378,8 @@ export function openBackends(input: {
             answered(0);
             continue;
           }
+          const { admission } = request;
+          const usedMs = admission?.usedMs?.();
           try {
             const result = await at.config.client.complete({ ...request, model: at.config.model });
             answered(result.usage && result.usage.promptTokens + result.usage.completionTokens);
@@ -386,8 +388,11 @@ export function openBackends(input: {
             const refused = error instanceof ChatCompletionError && error.status === 429;
             answered(refused ? 0 : undefined);
             if (request.signal?.aborted) throw error;
-            // Limited: asked again here once it has rested.
-            if (refused) continue;
+            // Limited, or lost on the way: asked again here once it has rested, off the wake's time.
+            if (refused) {
+              if (usedMs !== undefined) admission?.giveBack?.(admission.usedMs!() - usedMs);
+              continue;
+            }
             // Its own failure, or nobody is left to ask.
             if (!stopped.has(at.name) || heirsOf(at).length === 0) throw error;
           }

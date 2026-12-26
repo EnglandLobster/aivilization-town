@@ -33,6 +33,10 @@ export type ModelAdmission = {
   readonly priority: GatewayPriority;
   /** Told `true` when it starts waiting for a slot and `false` once it has one or gave up. */
   waiting?(waiting: boolean): void;
+  /** How much of its time the asker has used, where it is counted. */
+  usedMs?(): number;
+  /** So much of it was not the asker's to spend: a request that was lost on its way. */
+  giveBack?(ms: number): void;
 };
 
 export type ModelGatewayConfig = {

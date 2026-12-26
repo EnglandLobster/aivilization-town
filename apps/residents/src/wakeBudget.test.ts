@@ -17,6 +17,10 @@ test('time waiting for a model slot does not count against a wake; its first req
     expect(budget.softDeadlineAt()).toBe(now + 100);
     now += 100;
     expect(budget.softPassed()).toBe(true);
+    // Of that, half a second went to a request that was lost: it is the wake's again.
+    budget.giveBack(500);
+    expect(budget.usedMs()).toBe(300);
+    expect(budget.softPassed()).toBe(false);
     expect(budget.signal.aborted).toBe(false);
   } finally {
     budget.close();

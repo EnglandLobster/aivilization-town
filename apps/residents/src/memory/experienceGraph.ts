@@ -1696,26 +1696,27 @@ function finalizeGraph(
   // Record supersession metadata is projected through source validity at query time; keep sorted
   // deterministic projections.
   const supersededMap = new Map(superseded);
-  const sortedNodes = [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id));
-  const sortedEdges = [...edges].sort((a, b) => a.id.localeCompare(b.id));
-  const sortedTerms = [...terms]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([term, keys]) => [term, [...keys].sort()] as const);
-  const sortedAliases = [...aliases]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, ids]) => [name, [...ids].sort()] as const);
-  const data: ExperienceGraphData = {
-    version: EXPERIENCE_GRAPH_VERSION,
-    townId: snapshot.townId,
-    residentId: snapshot.residentId,
-    policyVersion: snapshot.policyVersion,
-    snapshot,
-    nodes: sortedNodes,
-    edges: sortedEdges,
-    terms: sortedTerms,
-    aliases: sortedAliases,
-  };
-  return new ExperienceGraphProjection(data, rawRecords, finalRecords, supersededMap);
+  const sorted = <T>(entries: Iterable<readonly [string, ReadonlySet<T>]>) =>
+    [...entries]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, items]) => [name, [...items].sort()] as const);
+  return new ExperienceGraphProjection(
+    { snapshot, terms, aliases, edges },
+    () => ({
+      version: EXPERIENCE_GRAPH_VERSION,
+      townId: snapshot.townId,
+      residentId: snapshot.residentId,
+      policyVersion: snapshot.policyVersion,
+      snapshot,
+      nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      edges: [...edges].sort((a, b) => a.id.localeCompare(b.id)),
+      terms: sorted(terms),
+      aliases: sorted(aliases),
+    }),
+    rawRecords,
+    finalRecords,
+    supersededMap,
+  );
 }
 
 function recordMatchesFilters(
@@ -2097,7 +2098,7 @@ function sourceTypeOrder(sourceType: MemorySourceType): number {
 }
 
 export class ExperienceGraphProjection implements MemoryGraph {
-  readonly data: ExperienceGraphData;
+  private written: ExperienceGraphData | undefined;
   /** Raw source fragments keyed by the stable idempotency key (used for incremental updates). */
   readonly sourceRecords: ReadonlyMap<string, RawGraphRecord>;
   private readonly finalRecords: ReadonlyMap<string, FinalRecord>;
@@ -2106,17 +2107,27 @@ export class ExperienceGraphProjection implements MemoryGraph {
   private readonly aliasLookup: ReadonlyMap<string, ReadonlySet<string>>;
 
   constructor(
-    data: ExperienceGraphData,
+    private readonly parts: {
+      readonly snapshot: MemoryWakeSnapshot;
+      readonly terms: ReadonlyMap<string, ReadonlySet<string>>;
+      readonly aliases: ReadonlyMap<string, ReadonlySet<string>>;
+      readonly edges: readonly ExperienceGraphEdge[];
+    },
+    /** The graph in its written order: sorted only for whoever reads it whole. */
+    private readonly write: () => ExperienceGraphData,
     sourceRecords: ReadonlyMap<string, RawGraphRecord>,
     finalRecords: ReadonlyMap<string, FinalRecord>,
     superseded: ReadonlyMap<string, string>,
   ) {
-    this.data = data;
     this.sourceRecords = sourceRecords;
     this.finalRecords = finalRecords;
     this.superseded = superseded;
-    this.termIndex = new Map(data.terms.map(([term, keys]) => [term, new Set(keys)]));
-    this.aliasLookup = new Map(data.aliases.map(([name, ids]) => [name, new Set(ids)]));
+    this.termIndex = parts.terms;
+    this.aliasLookup = parts.aliases;
+  }
+
+  get data(): ExperienceGraphData {
+    return (this.written ??= this.write());
   }
 
   toJSON(): ExperienceGraphData {
@@ -2125,7 +2136,8 @@ export class ExperienceGraphProjection implements MemoryGraph {
 
   query(request: MemoryGraphQuery): MemoryGraphQueryResult {
     const snapshot = request.snapshot;
-    if (snapshot.townId !== this.data.townId || snapshot.residentId !== this.data.residentId)
+    const { townId, residentId } = this.parts.snapshot;
+    if (snapshot.townId !== townId || snapshot.residentId !== residentId)
       return emptyResultFor(request);
 
     const includeHistorical =
@@ -2152,7 +2164,7 @@ export class ExperienceGraphProjection implements MemoryGraph {
                 GRAPH_CORRECTION_TEXT.test(final.raw.searchText),
             )
             .map((final) => final.raw.key),
-          ...this.data.edges
+          ...this.parts.edges
             .filter((edge) => edge.type === 'revises')
             .flatMap((edge) => [
               edge.from.replace(/^source:/u, ''),

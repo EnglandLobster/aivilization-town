@@ -67,6 +67,13 @@ export class WakeBudget implements ModelAdmission {
       this.arm();
     }
   }
+  /** Time spent on a request that was lost: the wake has it again. */
+  giveBack(ms: number): void {
+    this.pausedTotal += ms;
+    if (this.pausedSince !== undefined) return;
+    clearTimeout(this.timer);
+    this.arm();
+  }
   /** Milliseconds of the budget used so far. */
   usedMs(): number {
     const paused = this.pausedSince === undefined ? 0 : this.now() - this.pausedSince;

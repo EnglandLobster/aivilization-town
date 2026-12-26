@@ -2,11 +2,11 @@ import { describe, expect, test } from 'vitest';
 import {
   assertSpatialTerms,
   extendRoads,
-  joinedLot,
-  openLand,
+  LAND_DEPTH_M,
   roadHeads,
   roadsAndWater,
   roadTravelSeconds,
+  townLand,
   type RoadNetworkGround,
   type RoadNetworkSpatial,
 } from '@aivilization/world';
@@ -83,7 +83,10 @@ describe('a map for every town', () => {
       const opened = mapOf({ endowment, idPrefix: 'g-' });
       const roads = ({ roadSegments }: RoadNetworkSpatial) => roadSegments.length;
       const room = (map: RoadNetworkSpatial) =>
-        openLand(map).reduce((sum, { columns }) => sum + columns.length, 0);
+        townLand(map).frontages.reduce(
+          (sum, { depth }) => sum + depth.filter((metres) => metres >= 12).length,
+          0,
+        );
       expect(room(opened)).toBeGreaterThan(0);
       let map = opened;
       for (let next = roadHeads(map)[0]; next !== undefined; next = roadHeads(map)[0]) {
@@ -93,21 +96,7 @@ describe('a map for every town', () => {
       expect(map.growth!.roadSegments).toEqual([]);
       expect(roads(map)).toBe(roads(opened) + opened.growth!.roadSegments.length);
       expect(room(map)).toBeGreaterThan(room(opened));
-      // Whatever lot is joined from the open cells stands clear of all there is.
-      const covered = roadsAndWater(map);
-      for (const place of map.places) covered.cover(inside(place.ground!));
-      for (const parcel of map.parcels) covered.cover(inside(lotOf(parcel)));
-      let lots = 0;
-      for (const strip of openLand(map))
-        for (let from = 0; from + 3 <= strip.columns.length; from += 3) {
-          const lot = joinedLot(strip, from, 3, 4)!;
-          if (lot.depthM < 15) continue;
-          lots += 1;
-          const room_ = { ...lot, widthM: lot.widthM - 1.5, depthM: lot.depthM - 1.5 };
-          expect(covered.free(room_), strip.street).toBe(true);
-          covered.cover(room_);
-        }
-      expect(lots).toBeGreaterThan(100);
+      expect(Math.max(...townLand(map).frontages.flatMap(({ depth }) => depth))).toBe(LAND_DEPTH_M);
     }
   }, 60_000);
 });

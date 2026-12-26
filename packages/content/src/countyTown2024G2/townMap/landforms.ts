@@ -2,7 +2,7 @@
  * How a town lies on its land. Each landform draws the streets, the water and the outlying ground of
  * one town from a stream of random numbers, in metres round (0, 0), with the town's gate to the
  * east; `layoutOf` then faces it the way the town's road leaves. Roads are as wide and as far apart
- * as the houses between them need (`LAND_DEPTH_CELLS` of land from either side).
+ * as the houses between them need (`LAND_DEPTH_M` of land from either side).
  *
  * - `plain`: a county seat on level ground. A grid of blocks, the square on the main street, the
  *   station and the workshops on the road that leaves, a river along one side.
@@ -101,7 +101,7 @@ function plain(rng: Random): Layout {
   };
   // How far the town reaches when it opens: some blocks of the grid, two beyond them left open.
   const wide = whole(4, 5);
-  const deep = whole(3, 4);
+  const deep = 3;
   const [w0, n0] = [2, 2];
   const ys = blocks(deep + n0 + 1, 82, 94);
   const [w, e] = [w0, w0 + wide];

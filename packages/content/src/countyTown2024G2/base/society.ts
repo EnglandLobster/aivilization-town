@@ -296,6 +296,16 @@ export const COUNTY_OCCUPATIONS: OccupationCatalog = deepFreeze({
       wageRegime: 'static',
       source,
     },
+    {
+      name: '建筑工',
+      jobTier: 2,
+      minResidentialTier: 1,
+      educationFloor: 0,
+      eligibilityShare: 1,
+      baseWage: 16_800,
+      wageRegime: 'static',
+      source,
+    },
   ],
 });
 

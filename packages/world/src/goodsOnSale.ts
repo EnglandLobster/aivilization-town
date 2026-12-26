@@ -2,7 +2,12 @@ import type { Offer } from '@aivilization/commerce';
 import type { WorldProjection } from './projection';
 import type { PassersByServedPayload } from './events';
 import { OUTSIDER_FLOW_ACCOUNT } from './outsiderFlow';
-import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
+import {
+  createMoneyTransfer,
+  economicAccount,
+  roundCents,
+  type EconomicAccount,
+} from '@aivilization/economy';
 
 /** Whose stock a stall's goods come out of. */
 const holderOf = (w: WorldProjection, offer: Offer) =>
@@ -28,7 +33,10 @@ export function servingOf(
   offer: Offer,
   quantity: number,
   eventId: string,
-  from: { readonly accountId: string; readonly reason: string } = {
+  from: Pick<EconomicAccount, 'accountId'> & {
+    readonly reason: string;
+    readonly sector?: 'external' | 'public-service';
+  } = {
     accountId: OUTSIDER_FLOW_ACCOUNT,
     reason: 'passers-by-purchase',
   },
@@ -44,7 +52,7 @@ export function servingOf(
     transaction: createMoneyTransfer({
       transactionId: `${eventId}:${offer.id}`,
       reason: from.reason,
-      from: { accountId: from.accountId, sector: 'external' },
+      from: { accountId: from.accountId, sector: from.sector ?? 'external' },
       to:
         offer.sellerAccount === undefined
           ? economicAccount('agent', offer.sellerId)

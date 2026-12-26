@@ -8,7 +8,6 @@ import { createSeededRandom } from '@aivilization/sim-core';
 import {
   besideRoad,
   CoveredGround,
-  LAND_CELL_M,
   type MapPoint,
   type RoadNetworkGround,
   type RoadNetworkMap,
@@ -67,6 +66,8 @@ const OLD_TOWN_RADIUS_M = 125;
 const MARGIN_M = 40;
 /** Fronts and corners closer together than this along a street are one point. */
 const NODE_GAP_M = 2;
+/** Lots of places and granted land are looked for in steps of so many metres. */
+const STEP_M = 5;
 const ZONES: Readonly<Record<Way['quarter'], RoadNetworkSegment['zone']>> = {
   high: 'shop',
   water: 'shop',
@@ -205,7 +206,7 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
     list
       .flatMap((way) => {
         const out: (Site & { readonly cost: number })[] = [];
-        for (let s = widthM / 2; s <= way.track.length - widthM / 2; s += LAND_CELL_M)
+        for (let s = widthM / 2; s <= way.track.length - widthM / 2; s += STEP_M)
           for (const side of [1, -1] as const)
             for (const back of backs) {
               const ground = besideRoad(way.track, s, side, widths[way.kind], {
@@ -584,7 +585,7 @@ function drawGeography(endowment: string, idPrefix: string): Geography {
       return (locationId: string, areaSqm: number): Plot => {
         const site = sites.get(locationId);
         if (site === undefined) throw new Error(`town-map-unknown-place:${locationId}`);
-        const widthM = LAND_CELL_M * Math.max(2, Math.ceil(areaSqm / 20 / LAND_CELL_M));
+        const widthM = STEP_M * Math.max(2, Math.ceil(areaSqm / 20 / STEP_M));
         // A field or a pit reaches further back than a yard in town.
         const size: [number, number] =
           widthM > 40 ? [60, areaSqm / 60] : [widthM, cm(areaSqm / widthM)];

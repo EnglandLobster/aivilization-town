@@ -14,7 +14,6 @@ import {
 import { createEventEnvelope, createSeededRandom } from '@aivilization/sim-core';
 import {
   commoditySatietyRecovery,
-  goodsLeftOnSale,
   industryStateOf,
   servingOf,
   supportAfterDay,
@@ -24,6 +23,7 @@ import {
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { tradeDrainOn } from './balance';
 import { outsidePortOf } from './port';
+import { shopRound } from './shopRound';
 
 type Due = {
   readonly state: OpenSocietyState;
@@ -98,45 +98,27 @@ function rescueEvent(input: Due, port: OutsidePort, at: number): WorldEvent | un
       ? Number.POSITIVE_INFINITY
       : portReferencePriceAt(good, seed, portDayOf(at)) * (1 + rescue.mostOverReference);
   };
-  const { left, takeOne } = goodsLeftOnSale(world);
-  const counters = Object.values(commerce.offers)
-    .filter((offer) => offer.unitPrice > 0 && offer.unitPrice <= most(offer.commodity))
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((offer) => {
-      const onSale = left(offer);
-      const share = supportOf(book, offer.commodity) * (onSale >= 2 ? 0.5 : 1);
-      return { offer, quota: onSale * share };
-    });
-  const bought = new Map<string, number>();
-  const random = createSeededRandom(`${seed}:outside-rescue:${at}`);
-  for (let visitor = 0; visitor < rescue.visitors; visitor += 1)
-    for (const { cents, commodities, madeFood } of rescue.spending) {
-      let purse = cents;
-      const wants = (commodity: string) =>
-        commodities.includes(commodity) ||
-        (madeFood === true &&
-          goods[commodity] !== undefined &&
-          (commoditySatietyRecovery(
-            world,
-            input.policies.satietyRecoveryByCommodity,
-            commodity,
-            input.policies.useSpace,
-          ) ?? 0) > 0);
-      const theirs = counters.filter(({ offer }) => wants(offer.commodity));
-      for (;;) {
-        const open = theirs.filter(
-          ({ offer, quota }) =>
-            offer.unitPrice <= purse &&
-            left(offer) >= 1 &&
-            (bought.get(offer.id) ?? 0) + 1 <= quota,
-        );
-        if (open.length === 0) break;
-        const { offer } = open[Math.floor(random.nextFloat() * open.length)]!;
-        takeOne(offer);
-        purse -= offer.unitPrice;
-        bought.set(offer.id, (bought.get(offer.id) ?? 0) + 1);
-      }
-    }
+  const madeFood = (commodity: string) =>
+    goods[commodity] !== undefined &&
+    (commoditySatietyRecovery(
+      world,
+      input.policies.satietyRecoveryByCommodity,
+      commodity,
+      input.policies.useSpace,
+    ) ?? 0) > 0;
+  const bought = shopRound({
+    world,
+    most,
+    share: (commodity) => supportOf(book, commodity),
+    random: createSeededRandom(`${seed}:outside-rescue:${at}`),
+    errands: Array.from({ length: rescue.visitors }).flatMap(() =>
+      rescue.spending.map((one) => ({
+        cents: one.cents,
+        wants: (commodity: string) =>
+          one.commodities.includes(commodity) || (one.madeFood === true && madeFood(commodity)),
+      })),
+    ),
+  });
   if (bought.size === 0) return undefined;
   const id = `${input.requestId}:outside-rescue:${at}`;
   return createEventEnvelope({

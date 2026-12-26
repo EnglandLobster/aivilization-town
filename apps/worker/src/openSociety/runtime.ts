@@ -46,6 +46,7 @@ import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreeme
 import { referCase } from '@aivilization/agreements';
 import { nextPublicRentBoundary, publicRentEffects } from './housing/publicRent';
 import { nextPassersByBoundary, passersByEffects } from './passersBy';
+import { nextSettlementBoundary, settlementEffects } from './settlement';
 import { onlineSalesEffects } from './onlineTradeCadence';
 import { nextSpoilageBoundary, spoilageEffects } from './perishables';
 import { nextOutsideBoundary, outsideEffects, outsidePortOf } from './outside';
@@ -2435,6 +2436,7 @@ export class OpenSocietyRuntime {
     this.settleOutside();
     this.settleDepreciation();
     this.servePassersBy();
+    this.settleSettlement();
     this.settleOnlineSales();
     this.settleMortgages();
     this.settleAgreements();
@@ -2482,6 +2484,8 @@ export class OpenSocietyRuntime {
       nextDepreciationBoundary(working, this.townDefinition?.gen2?.equipment) ?? requested,
       // The outside looks at the day that closed, or its visitors come to the rescue.
       nextOutsideBoundary(working, this.manifest) ?? requested,
+      // Ordinary households: their town's day, and their rounds of the shops.
+      nextSettlementBoundary(working, this.townDefinition) ?? requested,
       // passers-by-v1: a meal time, when people on the road stop at the town's counters.
       nextPassersByBoundary(working, this.townDefinition, this.dayLengthMs()) ?? requested,
       // online-trade-v1: the daily instant outside buyers settle online listings.
@@ -2758,6 +2762,7 @@ export class OpenSocietyRuntime {
     this.settleOutside();
     this.settleDepreciation();
     this.servePassersBy();
+    this.settleSettlement();
     this.settleOnlineSales();
     this.settleMortgages();
     this.settleAgreements();
@@ -3802,6 +3807,19 @@ export class OpenSocietyRuntime {
     this.systemCommit('system', requestId, 'system.passers-by', effects, {
       at: this.state.world.clock.now,
     });
+  }
+  /** What ordinary households do now: a day of their town, or a round of the residents' shops. */
+  private settleSettlement(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `settlement-${now}-${this.state.revision}`;
+    const effects = settlementEffects({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
+    if (effects === undefined) return;
+    this.systemCommit('system', requestId, 'system.settlement', effects, { at: now });
   }
   /** online-trade-v1: settle the daily online sale instant due now, one system commit. */
   private settleOnlineSales(): void {

@@ -133,7 +133,12 @@ function addFlowToBucket(
     ) {
       return { ...bucket, exportInflowCents: bucket.exportInflowCents + cents };
     }
-    if (r === 'passers-by-purchase' || acc === 'external:passers-by' || r.includes('visitor')) {
+    if (
+      r.startsWith('ordinary-household') ||
+      r === 'passers-by-purchase' ||
+      acc === 'external:passers-by' ||
+      r.includes('visitor')
+    ) {
       return { ...bucket, visitorSpendInflowCents: bucket.visitorSpendInflowCents + cents };
     }
     if (

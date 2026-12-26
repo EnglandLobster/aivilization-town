@@ -92,6 +92,7 @@ declare module '@aivilization/sim-core' {
     /** As many are there, or on the way there, as it has room for. */
     'place-full': { readonly placeId: string; readonly room: number };
     /** Away from town: at work there, or on the way until the given instant. */
+    'no-building-site-hires': null;
     'outwork-away': {
       readonly working: boolean;
       readonly until: number | undefined;

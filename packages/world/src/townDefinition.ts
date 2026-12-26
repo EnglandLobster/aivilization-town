@@ -39,6 +39,7 @@
  * Domain code never reads a definition: the application layer (policy assembly) turns its parts
  * into the policies and catalogs decisions take as arguments. Event appliers never need it.
  */
+import { assertTownSettlementTerms } from './settlement';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { assertCreditTerms, type CreditTerms } from '@aivilization/credit';
 import {
@@ -250,6 +251,13 @@ export function assertTownDefinition(definition: TownDefinition): void {
     part('gen2', () => assertGen2Terms(gen2));
     if (gen2.units !== undefined && definition.currencyUnit === undefined)
       fail('gen2:units-needs-currency-unit');
+    if (gen2.settlement !== undefined) {
+      const { settlement } = gen2;
+      part('gen2', () => assertTownSettlementTerms(settlement));
+      if (!('roadNodes' in definition.spatial)) fail('gen2:settlement-needs-roads');
+      if (gen2.townRules?.rules.some(({ key }) => key === 'growth.zones') !== true)
+        fail('gen2:settlement-needs-town-rules');
+    }
     if (gen2.outwork !== undefined && definition.spatial.layout === 'explicit-areas') {
       const locIds = new Set(definition.spatial.places.map((p) => p.locationId));
       if (!locIds.has(gen2.outwork.gatewayLocationId))

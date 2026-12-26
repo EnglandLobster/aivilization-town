@@ -21,7 +21,7 @@ export * from './policyReadViews';
 export * from './regionalMarkets';
 export * from './spatial';
 export { countAgentsAtLocation, countTransitReservations } from './locationOccupancy';
-export * from './roadLand';
+export * from '@aivilization/settlement';
 export * from './townRoadNetwork';
 export * from './streetFootfall';
 export * from './townPulse';
@@ -201,6 +201,7 @@ export * from './onlineTrade';
 export * from './logistics';
 export * from './marketCalendar';
 export * from './outsiderFlow';
+export * from './settlement';
 export * from './stateOwned';
 export * from './publicAppointments';
 

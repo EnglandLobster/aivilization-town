@@ -23,6 +23,7 @@ import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
 import { requireOccupationCatalog } from './townCatalogs';
+import { buildersHands, buildersWages } from './settlement';
 import type { PublicLaborConfiguration } from './publicLaborModel';
 import { publicLaborTransactions } from './publicLaborAccounting';
 import { publicLaborQuotedWage, publicServiceBalance } from './publicServices';
@@ -133,6 +134,8 @@ export function enablePublicLaborEvent(
       readonly occupation: string;
       readonly placeIds: readonly string[];
       readonly seats?: number;
+      /** The account of the town its wages come out of; absent: the treasury. */
+      readonly paidFrom?: string;
     }[];
   },
 ): WorldEvent {
@@ -190,6 +193,15 @@ export function enablePublicLaborEvent(
     ),
     ...(occupationPlaces ? { occupationPlaces } : {}),
     ...(occupationSeats ? { occupationSeats } : {}),
+    ...(input.posts?.some(({ paidFrom }) => paidFrom !== undefined) === true
+      ? {
+          occupationFunds: Object.fromEntries(
+            input.posts.flatMap(({ occupation, paidFrom }) =>
+              paidFrom === undefined ? [] : [[occupation, paidFrom] as const],
+            ),
+          ),
+        }
+      : {}),
     ...(input.excludeEnterpriseOwners === true || occupationPlaces
       ? { enterpriseOwnersExcluded: true as const }
       : {}),
@@ -321,7 +333,12 @@ export function publicLaborCommit(
       events: input.events,
       ...(input.body ? { body: input.body } : {}),
       ...(input.physiologyEventEmitted ? { physiologyEventEmitted: true as const } : {}),
-      transactions: publicLaborTransactions(input.projection.publicLabor.process, input.events, id),
+      transactions: publicLaborTransactions(
+        input.projection.publicLabor.process,
+        input.events,
+        id,
+        input.projection.publicLabor.configuration.occupationFunds,
+      ),
     },
   });
 }
@@ -366,6 +383,8 @@ export function handlePublicLabor(input: {
       )
         throw Error(refusal('public-worker-physically-unavailable'));
       const quotedWage = publicLaborQuotedWage(w, p.occupationName)!;
+      const isFunded = c.occupationFunds?.[p.occupationName] !== undefined;
+      if (isFunded && buildersHands(w) === 0) throw Error(refusal('no-building-site-hires'));
       const d = startPublicLabor({
         state: state.process,
         id: `public-work-${input.nextSequence}`,
@@ -373,7 +392,7 @@ export function handlePublicLabor(input: {
         locationId: a.locationId,
         at: w.clock.now,
         durationMs: p.laborSeconds * 1000,
-        availableTreasuryCents: Math.floor(w.treasury ?? 0),
+        availableTreasuryCents: Math.floor(isFunded ? buildersWages(w) : (w.treasury ?? 0)),
         terms: {
           ...quoteEarnedLaborCompensation({
             quotedWage,
@@ -546,8 +565,14 @@ export function stopUnavailablePublicLabor(input: Context & { at: number }): Wor
  * Undefined: the post names no seats (recruitment is not capped by them).
  */
 export function publicPostVacancies(w: WorldProjection, occupation: string): number | undefined {
-  const seats = w.publicLabor?.configuration.occupationSeats?.[occupation];
-  if (seats === undefined) return undefined;
+  const configuration = w.publicLabor?.configuration;
+  const seated = configuration?.occupationSeats?.[occupation];
+  if (seated === undefined) return undefined;
+  // Builders take on as many as their sites need, and nobody when none goes up.
+  const seats =
+    configuration?.occupationFunds?.[occupation] === undefined
+      ? seated
+      : Math.min(seated, buildersHands(w));
   // A firm's people (its hands and its owner) hold a trade, never a public seat.
   const employed = new Set(
     Object.values(w.enterprises)

@@ -27,6 +27,8 @@ export type PublicLaborConfiguration = {
    * most. Public recruitment admits only into a vacant seat. Absent: no cap (every older town).
    */
   readonly occupationSeats?: Readonly<Record<string, number>>;
+  /** Posts whose wages the town does not pay itself: the account of the town they come out of. */
+  readonly occupationFunds?: Readonly<Record<string, string>>;
   /**
    * W4.F (W3 soak P2-3), chosen at founding: a resident who owns an active private enterprise is
    * not on the initial public payroll, so `world.work` refuses them (`public-labor-enterprise-owner`)

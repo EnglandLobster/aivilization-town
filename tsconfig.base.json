@@ -35,6 +35,7 @@
       "@aivilization/materials": ["packages/materials/src/index.ts"],
       "@aivilization/industry": ["packages/industry/src/index.ts"],
       "@aivilization/services": ["packages/services/src/index.ts"],
+      "@aivilization/settlement": ["packages/settlement/src/index.ts"],
       "@aivilization/premises": ["packages/premises/src/index.ts"],
       "@aivilization/governance": ["packages/governance/src/index.ts"]
     },

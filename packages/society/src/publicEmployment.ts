@@ -35,6 +35,8 @@ export type PublicPostTerms = {
    * a vacant seat. Absent: as many as the recruitment cycle admits, every cycle.
    */
   readonly seats?: number;
+  /** The account of the town its wages come out of; absent: the treasury. */
+  readonly paidFrom?: string;
 };
 export type PublicEmploymentFoundingTerms = {
   readonly recruitmentCapacity: 'per-settlement' | 'town-wide';
@@ -68,9 +70,11 @@ function validPosts(posts: unknown, ids: (v: unknown) => boolean): boolean {
       (post) =>
         post !== null &&
         typeof post === 'object' &&
-        ['occupation,placeIds', 'occupation,placeIds,seats'].includes(
-          Object.keys(post).sort().join(','),
-        ) &&
+        [
+          'occupation,placeIds',
+          'occupation,placeIds,seats',
+          'occupation,paidFrom,placeIds,seats',
+        ].includes(Object.keys(post).sort().join(',')) &&
         ids((post as PublicPostTerms).placeIds) &&
         ((post as PublicPostTerms).seats === undefined ||
           (Number.isSafeInteger((post as PublicPostTerms).seats) &&

@@ -162,6 +162,9 @@ export function classifyBoundaryAccount(input: {
   if (reason.includes('online-')) return 'goods';
   // People passing through, who eat, sleep and shop here.
   if (reason === 'passers-by-purchase') return 'services';
+  // Ordinary households buying of residents, and what their builders pay in to spend here.
+  if (reason.startsWith('ordinary-household') || reason.startsWith('house-builders'))
+    return 'services';
   // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).
   if (reason === 'inter-town-goods') return 'goods';
   if (reason === 'inter-town-freight' || reason === 'inter-town-fare') return 'services';

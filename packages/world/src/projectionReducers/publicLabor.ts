@@ -16,6 +16,7 @@ import {
   publicLaborAvailability,
 } from '../publicLabor';
 import { publicLaborTransactions } from '../publicLaborAccounting';
+import { withSettlementTrade } from '../settlement';
 import {
   movePublicServiceBalance,
   publicLaborQuotedWage,
@@ -161,7 +162,12 @@ export function applyPublicLaborProjection(
     )
       throw Error('public-labor-stop-source-mismatch');
   }
-  const expectedTransactions = publicLaborTransactions(state.process, p.events, event.id);
+  const expectedTransactions = publicLaborTransactions(
+    state.process,
+    p.events,
+    event.id,
+    c.occupationFunds,
+  );
   if (
     p.transactions.length !== expectedTransactions.length ||
     p.transactions.some((t, i) => {
@@ -184,11 +190,17 @@ export function applyPublicLaborProjection(
   let process = state.process,
     balance = a?.balance ?? 0,
     treasury = w.treasury;
+  const fund = c.occupationFunds?.[first.terms.occupation];
+  let funded = fund === undefined ? 0 : publicServiceBalance(w, fund);
+  let wages = 0;
   for (const e of p.events) {
     const fx = publicLaborEffects(process, e);
-    if (fx.reservedCents > Math.floor(treasury))
+    if (fx.reservedCents > Math.floor(fund === undefined ? treasury : funded))
       throw Error('public-labor-original-funding-required');
-    treasury += fx.withheldCents + fx.refundedCents - fx.reservedCents;
+    treasury += fx.withheldCents;
+    if (fund === undefined) treasury += fx.refundedCents - fx.reservedCents;
+    else funded += fx.refundedCents - fx.reservedCents;
+    wages += fx.paidCents;
     balance += fx.paidCents - fx.withheldCents;
     process = applyPublicLaborEvent(process, e);
   }
@@ -213,8 +225,16 @@ export function applyPublicLaborProjection(
       availableAt: last.settledAt,
       durationSeconds: (last.settledAt - last.startedAt) / 1000,
     };
+  const paid =
+    fund === undefined
+      ? w
+      : withSettlementTrade(
+          movePublicServiceBalance(w, fund, funded - publicServiceBalance(w, fund)),
+          event.occurredAt,
+          { wages },
+        );
   return {
-    ...w,
+    ...paid,
     treasury,
     agents: a
       ? cowSet('agents', w.agents, a.agentId, {

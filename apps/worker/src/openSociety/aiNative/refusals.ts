@@ -840,6 +840,10 @@ const WORDS: Dictionary = {
     message: '你没有这份公职。',
     next: '想应聘就 job_employment(action="apply", public_post="<岗位>")；空着的见 query_table(topic="jobs")。',
   },
+  'no-building-site-hires': {
+    message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
+    next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',
+  },
   'public-labor-enterprise-owner': { message: '名下有在营企业的人不能领公职工资。' },
   'public-worker-physically-unavailable': {
     message: '你现在精力或健康太低，上不了公职的班。',

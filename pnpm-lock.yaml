@@ -302,6 +302,12 @@ importers:
 
   packages/services: {}
 
+  packages/settlement:
+    dependencies:
+      '@aivilization/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
+
   packages/sim-core: {}
 
   packages/society:
@@ -348,6 +354,9 @@ importers:
       '@aivilization/services':
         specifier: workspace:*
         version: link:../services
+      '@aivilization/settlement':
+        specifier: workspace:*
+        version: link:../settlement
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core

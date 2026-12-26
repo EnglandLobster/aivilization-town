@@ -17,7 +17,9 @@
  *   of the same tier, one public opening, and a public purse that can run out.
  */
 import type { PortGoodTerms } from '@aivilization/economy';
+import type { PublicPostTerms } from '@aivilization/society';
 import {
+  BUILDERS_FUND,
   COUNTY_OPENING_VERSION,
   type CountyOpeningTerms,
   type EquipmentTerms,
@@ -64,6 +66,7 @@ import { COUNTY_G2_OUTWORK } from './outwork';
 import { COUNTY_G2_ONLINE_TRADE } from './onlineTrade';
 import { COUNTY_G2_MARKET_CALENDAR } from './marketCalendar';
 import { COUNTY_G2_TOWN_RULES } from './townRules';
+import { BUILDER_POST, townSettlement } from './settlement';
 import { withG2StandingCrops } from './standingCrops';
 import {
   COUNTY_G2_POWER_ENTERPRISE_ID,
@@ -290,7 +293,10 @@ function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
  * those posts (live run 4: every occupation was a public one anywhere, so a firm's owner drew public
  * pay). A post admits into a vacant seat; who fills it, and how fast, is the town's recruitment.
  */
-function publicEmploymentAtSize(base: TownDefinition, opening: CountyOpening) {
+function publicEmploymentAtSize(
+  base: TownDefinition,
+  opening: CountyOpening,
+): { readonly posts: readonly PublicPostTerms[]; readonly society: TownDefinition['society'] } {
   const posts = openingPublicPosts(opening, {}, opening.n / 150);
   const occupations = new Set(posts.map(({ occupation }) => occupation));
   const application = base.society.jobApplication;
@@ -605,6 +611,42 @@ function withOwnNewcomers(definition: TownDefinition, idPrefix: string): TownDef
   };
 }
 
+/**
+ * With the post of the hands the building sites of ordinary people take on: one for every ten
+ * residents at most. They meet at the gate, and are paid out of what the builders have paid in.
+ */
+function withBuilderPost(
+  { society, posts }: ReturnType<typeof publicEmploymentAtSize>,
+  residents: number,
+): ReturnType<typeof publicEmploymentAtSize> {
+  const seats = Math.ceil(residents / 10);
+  const { recruitmentCycle } = society.jobApplication;
+  return {
+    posts: [
+      ...posts,
+      {
+        occupation: BUILDER_POST,
+        placeIds: ['county-gate'],
+        seats,
+        paidFrom: BUILDERS_FUND,
+      },
+    ],
+    society: {
+      ...society,
+      jobApplication: {
+        ...society.jobApplication,
+        recruitmentCycle: {
+          ...recruitmentCycle,
+          occupationCapacityOverrides: {
+            ...recruitmentCycle.occupationCapacityOverrides,
+            [BUILDER_POST]: seats,
+          },
+        },
+      },
+    },
+  };
+}
+
 /** What only the street has: its circumstances, its one tenancy, and its road. */
 function streetOf(seed: string) {
   const { opening, idOfRole } = countyFishbowlOpening(seed);
@@ -663,7 +705,7 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
       calibratedLandRent(month),
     ]),
   );
-  const { society, posts } = employment(v3);
+  const { society, posts } = withBuilderPost(employment(v3), opening.n);
   const { w3 } = base;
   const builds = (street ? undefined : townEndowment(terms.endowment).builds) ?? 'eu';
   const w2b = g2W2b(base.w2b);
@@ -702,6 +744,7 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           passersBy,
           marketCalendar: COUNTY_G2_MARKET_CALENDAR,
           townRules: COUNTY_G2_TOWN_RULES,
+          settlement: townSettlement(town.endowment),
           needs: G2_LIVING_NEEDS,
           equipment: g2Equipment(opening),
           outwork: COUNTY_G2_OUTWORK,

@@ -1,3 +1,5 @@
+import { BUILDERS_FUND, withSettlementTrade, withSiteSupplied } from '../settlement';
+import { movePublicServiceBalance } from '../publicServices';
 import { withFirmDaysClosed } from '../firmBooks';
 import {
   applyCommerceEvent,
@@ -404,6 +406,8 @@ export function applyResidentCommerceProjection(
 export function soldToOutsiders(
   w: WorldProjection,
   servings: Extract<WorldEvent, { type: 'PassersByServed' }>['payload']['servings'],
+  /** An account of the town that pays, in place of somebody outside. */
+  fund?: string,
 ): WorldProjection {
   const state = w.residentCommerce;
   if (state === undefined) throw new Error('passers-by-without-commerce');
@@ -426,9 +430,14 @@ export function soldToOutsiders(
     )
       throw new Error('passers-by-serving-mismatch');
     const [paidBy, paidTo] = s.transaction.entries;
-    assertMoneySupplyDelta({ transaction: s.transaction, moneySupplyDelta: s.amount });
+    assertMoneySupplyDelta({
+      transaction: s.transaction,
+      moneySupplyDelta: fund === undefined ? s.amount : 0,
+    });
     if (
-      paidBy?.account.sector !== 'external' ||
+      (fund === undefined
+        ? paidBy?.account.sector !== 'external'
+        : paidBy?.account.accountId !== `public-service:${fund}`) ||
       paidTo?.account.accountId !==
         (offer.sellerAccount?.kind === 'enterprise'
           ? `enterprise:${offer.sellerAccount.id}`
@@ -461,13 +470,10 @@ export function soldToOutsiders(
     }
     total += s.amount;
   }
-  return {
-    ...w,
-    agents,
-    enterprises,
-    moneySupply: w.moneySupply + total,
-    residentCommerce: { ...state, offers },
-  };
+  const sold = { ...w, agents, enterprises, residentCommerce: { ...state, offers } };
+  return fund === undefined
+    ? { ...sold, moneySupply: w.moneySupply + total }
+    : movePublicServiceBalance(sold, fund, -total);
 }
 
 /** passers-by-v1: whoever came by at one meal time, market day or festival. */
@@ -507,7 +513,17 @@ function applyPassersByServed(
   ) {
     throw new Error('passers-by-market-fields-without-channel');
   }
-  const sold = soldToOutsiders(w, p.servings);
+  const paid = p.servings.reduce((sum, serving) => sum + serving.amount, 0);
+  const sold =
+    p.forHouse === undefined
+      ? p.households === true
+        ? withSettlementTrade(soldToOutsiders(w, p.servings), p.at, { households: paid })
+        : soldToOutsiders(w, p.servings)
+      : withSettlementTrade(
+          withSiteSupplied(soldToOutsiders(w, p.servings, BUILDERS_FUND), p.forHouse, p.servings),
+          p.at,
+          { builders: paid },
+        );
   let projected: WorldProjection = {
     ...sold,
     residentCommerce: {

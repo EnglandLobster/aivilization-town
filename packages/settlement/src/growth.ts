@@ -1,0 +1,604 @@
+/**
+ * How a town of ordinary people grows, one day at a time:
+ *
+ * 1. People come from the villages while there is a free home, work and enough shops; some always
+ *    leave, more of them without work. Fewer are left to come with every household that came.
+ * 2. Too few free homes, too few shops for the people, or no work left to fill: somebody builds, on
+ *    the best lot there is, as long as there is a gang of builders free.
+ * 3. When hardly a lot is free along the streets, the next stretch of road is opened.
+ * 4. A house that is full is kept up and one day rebuilt better; one that stands half empty runs
+ *    down, closes, and is pulled down.
+ *
+ * Pure: state, land and terms in, the day's final values out. The town a day opens with is the same
+ * rules played from one empty street until the houses there are to be stand.
+ */
+import { createSeededRandom, type SeededRandom } from '@aivilization/sim-core';
+import { extendRoads, roadHeads, type LandMap, type TownLand } from './land';
+import { Lots, type Spot } from './lots';
+import {
+  SETTLEMENT_VERSION,
+  type House,
+  type HouseModel,
+  type SettlementDay,
+  type SettlementState,
+  type SettlementTerms,
+  type Side,
+  type Zone,
+} from './model';
+
+/** People of working age in a household. */
+const WORKERS = 1.4;
+/** Households one shop lives by; those of the villages come to town to buy now and then. */
+const HOUSEHOLDS_A_SHOP = 9;
+const VILLAGERS_BUY = 0.25;
+/** Of the villages' households, how many come on a day when all is well, and of the town's, how
+ *  many leave on any day. The town's clock runs fast here as it does for a child to be born. */
+const COME = 0.014;
+const LEAVE = 0.0015;
+/** Of those without work beyond what is usual, how many give up in a day. */
+const GIVE_UP = 0.08;
+const USUAL_IDLE = 0.06;
+/** Fewer free homes than this share, and homes are built. */
+const FREE_HOMES = 0.05;
+/** One gang of builders for so many houses, and one more. */
+const HOUSES_A_GANG = 45;
+/** A full house is rebuilt after so many days; a half-empty one closes after so many. */
+const RAISED_AFTER = 14;
+const CLOSED_AFTER = 10;
+const PULLED_DOWN_AFTER = 4;
+/** Less of the frontage free than this, and the roads go on; not two days running. */
+const FULL_STREETS = 0.1;
+/** … while the town as a whole has hardly more than this to spare. */
+const ROOM_ELSEWHERE = 0.2;
+const ROAD_EVERY = 2;
+/** Nobody lives within so many metres of a kiln or a pit if they can help it. */
+const DUST_M = 140;
+const LOTS_LOOKED_AT = 5;
+
+const buildDays = (areaSqm: number) => Math.min(6, 2 + Math.round(areaSqm / 400));
+const clamp = (value: number, from = 0, to = 1) => Math.max(from, Math.min(to, value));
+
+export type DayInput = {
+  readonly day: number;
+  readonly terms: SettlementTerms;
+  /** The map with the roads opened so far, and the land along them. */
+  readonly map: LandMap;
+  readonly land: (map: LandMap) => TownLand;
+  /** Shops residents trade in or are about to open. */
+  readonly residentShops: number;
+  /** What the town lets be built on, and which way it wants its roads to go; absent: any. */
+  readonly zones?: readonly Zone[];
+  readonly towards?: Side;
+};
+
+/** A town's day in the making. */
+class Day {
+  readonly houses: Map<string, House>;
+  readonly changed = new Set<string>();
+  readonly gone: string[] = [];
+  villages: number;
+  nextHouse: number;
+  map: LandMap;
+  /** Stretches opened, in order. */
+  readonly roads: { readonly stretchId: string; readonly street: string }[] = [];
+  readonly started: string[] = [];
+  readonly finished: string[] = [];
+  readonly renewed: string[] = [];
+  readonly closed: string[] = [];
+  came = 0;
+  left = 0;
+  private lots: Lots;
+  private readonly narrowestM: number;
+
+  constructor(
+    private readonly state: SettlementState,
+    private readonly input: DayInput,
+    private readonly rng: SeededRandom,
+  ) {
+    this.houses = new Map(Object.entries(state.houses));
+    this.villages = state.villages;
+    this.nextHouse = state.nextHouse;
+    this.map = input.map;
+    this.narrowestM = Math.min(...input.terms.models.map((one) => one.widthM));
+    this.lots = this.newLots();
+  }
+  private newLots(): Lots {
+    return new Lots(this.input.land(this.map), [...this.houses.values()], this.narrowestM);
+  }
+  put(house: House): void {
+    this.houses.set(house.houseId, house);
+    this.changed.add(house.houseId);
+  }
+  /** A whole number that is `value` on average. */
+  private whole(value: number): number {
+    return Math.floor(value + this.rng.nextFloat());
+  }
+
+  count() {
+    const n = {
+      households: 0,
+      homes: 0,
+      homesToCome: 0,
+      jobs: this.state.otherJobs,
+      jobsToCome: 0,
+      shops: 0,
+      shopsToCome: 0,
+      sites: 0,
+    };
+    for (const house of this.houses.values()) {
+      if (house.state === 'empty') continue;
+      n.households += house.households;
+      const isNew = house.state === 'site' && house.openedOn === undefined;
+      if (house.state === 'site') n.sites += 1;
+      n.homes += isNew ? 0 : house.homes;
+      n.jobs += isNew ? 0 : house.jobs;
+      n.homesToCome += isNew ? house.homes : 0;
+      n.jobsToCome += isNew ? house.jobs : 0;
+      if (house.use === 'shop') n[isNew ? 'shopsToCome' : 'shops'] += 1;
+    }
+    const workers = Math.round(n.households * WORKERS);
+    const customers = n.households + VILLAGERS_BUY * this.villages;
+    return { ...n, workers, shopsWanted: Math.round(customers / HOUSEHOLDS_A_SHOP) };
+  }
+
+  finishSites(): void {
+    const { day } = this.input;
+    for (const house of this.houses.values()) {
+      if (house.state !== 'site' || house.doneOn! > day) continue;
+      const { doneOn: _done, ...rest } = house;
+      void _done;
+      const isNew = house.openedOn === undefined;
+      this.put({ ...rest, state: 'open', since: day, openedOn: house.openedOn ?? day });
+      (isNew ? this.finished : this.renewed).push(house.houseId);
+    }
+  }
+
+  comeAndGo(): void {
+    const n = this.count();
+    const idle = clamp(1 - n.jobs / Math.max(1, n.workers));
+    const jobs = clamp((n.jobs / Math.max(1, n.workers) - 0.85) / 0.12);
+    const shops = clamp((n.shops + this.input.residentShops) / Math.max(1, n.shopsWanted));
+    this.left = Math.min(
+      n.households,
+      this.whole(n.households * (LEAVE + GIVE_UP * Math.max(0, idle - USUAL_IDLE))),
+    );
+    this.came = Math.min(
+      this.villages,
+      Math.max(0, n.homes - n.households),
+      this.whole(this.villages * COME * jobs * (0.4 + 0.6 * shops)),
+    );
+    this.villages += this.left - this.came;
+    this.moveIn(this.came);
+    this.moveOut(this.left);
+  }
+  /** The best kept house with room first, and a few in each. */
+  moveIn(households: number): void {
+    const open = [...this.houses.values()]
+      .filter((one) => one.state === 'open' && one.households < one.homes)
+      .sort((a, b) => b.care - a.care || a.since - b.since || order(a, b));
+    for (let rest = households, i = 0; rest > 0 && open.length > 0; i += 1) {
+      const house = this.houses.get(open[i % open.length]!.houseId)!;
+      const n = Math.min(rest, house.homes - house.households, 3);
+      if (n <= 0) {
+        if (open.every(({ houseId }) => full(this.houses.get(houseId)!))) break;
+        continue;
+      }
+      this.put({ ...house, households: house.households + n });
+      rest -= n;
+    }
+  }
+  private moveOut(households: number): void {
+    const lived = [...this.houses.values()]
+      .filter((one) => one.households > 0)
+      .sort((a, b) => a.care - b.care || order(a, b));
+    for (let rest = households, i = 0; rest > 0 && lived.length > 0; i += 1) {
+      const house = this.houses.get(lived[i % lived.length]!.houseId)!;
+      if (house.households === 0) continue;
+      this.put({ ...house, households: house.households - 1 });
+      rest -= 1;
+    }
+  }
+
+  /** What is wanting, the most urgent first. */
+  wanted(): readonly HouseModel['use'][] {
+    const { terms, residentShops } = this.input;
+    const n = this.count();
+    const shops = n.shops + n.shopsToCome + residentShops;
+    const civic = terms.models.some((one) => this.isDue(one, n.households));
+    return [
+      ...(shops < n.shopsWanted ? (['shop'] as const) : []),
+      ...(n.homes + n.homesToCome - n.households < Math.max(3, FREE_HOMES * n.homes)
+        ? (['home'] as const)
+        : []),
+      ...(n.jobs + n.jobsToCome < n.workers * 1.02 ? (['work'] as const) : []),
+      ...(civic ? (['civic'] as const) : []),
+    ];
+  }
+  private isDue(one: HouseModel, households: number): boolean {
+    return (
+      one.use === 'civic' &&
+      households >= (one.from ?? 0) &&
+      ![...this.houses.values()].some((house) => house.modelId === one.modelId)
+    );
+  }
+  gangsFree(): number {
+    return 1 + Math.floor(this.houses.size / HOUSES_A_GANG) - this.count().sites;
+  }
+
+  /** The best lot in town for a new house of a kind, and the house that suits it. */
+  private choice(use: HouseModel['use']) {
+    const { terms, zones } = this.input;
+    const { square } = this.map;
+    const households = use === 'civic' ? this.count().households : 0;
+    const models = terms.models.filter((one) =>
+      use === 'civic' ? this.isDue(one, households) : one.use === use && one.grade === 1,
+    );
+    const looked = shuffled(models, this.rng).slice(0, use === 'civic' ? 1 : LOTS_LOOKED_AT);
+    const corner = models.filter((one) => one.corner === true && !looked.includes(one));
+    if (corner.length > 0 && use !== 'civic')
+      looked.push(corner[Math.floor(this.rng.nextFloat() * corner.length)]!);
+    const work = [...this.houses.values()].filter((one) => one.use === 'work');
+    const shops = [...this.houses.values()].filter((one) => one.use === 'shop');
+    const dust = this.map.landUses.filter(({ kind }) => /kiln|pit/u.test(kind));
+    const value = (model: HouseModel, spot: Spot): number => {
+      const { ground, frontage, corner: atCorner, lost, behind } = spot;
+      const { zone } = frontage;
+      const out = square === undefined ? 0 : far(square, ground);
+      // The dearer the ground, the more floor is put on every metre of the street.
+      const { inside, outside, fadesM } = terms.floorPerM;
+      const floor = outside + (inside - outside) * Math.exp(-((out / fadesM) ** 2));
+      const suits = Math.abs(Math.log(model.areaSqm / model.widthM / floor));
+      let worth = -out / 100 - lost * 0.12 - (use === 'civic' ? 0 : 0.45 * suits);
+      // Behind other houses one builds where ground is dear, along a country road last of all.
+      if (behind) worth -= 0.3 + out / 150;
+      if (frontage.country) worth -= 0.8;
+      if (model.corner === true) worth += atCorner ? 0.7 : -0.9;
+      if (use === 'work') worth += zone === 'work' ? 1.5 : -1.2;
+      else if (zone === 'work') worth -= 2.5;
+      else if (use === 'shop') worth += zone === 'shop' ? 0.5 : atCorner ? 0 : -0.35;
+      else if (use === 'home' && zone === 'shop') worth -= 0.35;
+      if (use === 'home') {
+        const near = (all: readonly House[], within: number) =>
+          all.reduce((best, one) => Math.min(best, far(one.ground, ground)), within) / within;
+        worth -= 0.3 * near(shops, 120) + 0.15 * near(work, 300);
+        if (work.some((one) => far(one.ground, ground) < 30)) worth -= 0.4;
+      }
+      if (use !== 'work')
+        for (const { x, y, widthM, heightM } of dust) {
+          const off = far({ x: x + widthM / 2, y: y + heightM / 2 }, ground) - widthM / 2;
+          worth -= 1.5 * clamp(1 - off / DUST_M);
+        }
+      return worth;
+    };
+    return looked
+      .flatMap((model) => {
+        const whim = this.rng.nextFloat() * 0.12;
+        return this.lots
+          .spots(model)
+          .filter(({ frontage }) => zones === undefined || zones.includes(frontage.zone))
+          .map((spot) => ({ model, spot, worth: value(model, spot) + whim }));
+      })
+      .sort((a, b) => b.worth - a.worth);
+  }
+
+  build(use: HouseModel['use']): House | undefined {
+    const { day } = this.input;
+    for (const { model, spot } of this.choice(use)) {
+      const ground = this.lots.fitted(spot);
+      if (ground === undefined) continue;
+      const house: House = {
+        houseId: `h${this.nextHouse}`,
+        ...built(model),
+        street: spot.frontage.street,
+        ground,
+        households: 0,
+        state: 'site',
+        since: day,
+        doneOn: day + buildDays(model.areaSqm),
+        care: 0,
+      };
+      this.nextHouse += 1;
+      this.put(house);
+      this.lots.take(house);
+      this.started.push(house.houseId);
+      return house;
+    }
+    return undefined;
+  }
+
+  /** Whether lots of a kind are running out, among the streets that may be built on. */
+  isFull(use: HouseModel['use']): boolean {
+    const { zones } = this.input;
+    const zone = use === 'civic' ? 'home' : use;
+    if (zones !== undefined && !zones.includes(zone)) return false;
+    return this.lots.freeShare(zone) < FULL_STREETS && this.lots.freeShare() < ROOM_ELSEWHERE;
+  }
+  /** Whether much of the frontage of the town is still open. */
+  hasGaps(): boolean {
+    return this.lots.freeShare() >= FULL_STREETS;
+  }
+  /** Opens the stretch of road nearest to the middle, or to the side the town wants to go. */
+  openRoad(use: HouseModel['use']): boolean {
+    const { square, growth } = this.map;
+    const { towards } = this.input;
+    if (square === undefined || growth === undefined) return false;
+    const at = new Map(
+      [...growth.roadNodes, ...this.map.roadNodes].map((node) => [node.nodeId, node]),
+    );
+    const ways = roadHeads(this.map).map(({ stretchId, nodeIds }) => {
+      const segments = growth.roadSegments.filter((one) => one.stretchId === stretchId);
+      const middle = segments[Math.floor(segments.length / 2)]!;
+      const [a, b] = [at.get(middle.fromNodeId)!, at.get(middle.toNodeId)!];
+      const p = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const zone = use === 'civic' ? 'home' : use;
+      return {
+        stretchId,
+        street: middle.name ?? '',
+        cost:
+          far(square, p) +
+          (middle.zone === zone ? 0 : 150) -
+          // One that joins two streets comes before one that ends in the fields.
+          (nodeIds.length > 1 ? 120 : 0) -
+          (towards === undefined ? 0 : 1.5 * along(towards, square, p)),
+      };
+    });
+    const next = ways.sort((a, b) => a.cost - b.cost || (a.stretchId < b.stretchId ? -1 : 1))[0];
+    if (next === undefined) return false;
+    this.map = extendRoads(this.map, next.stretchId);
+    this.roads.push(next);
+    this.lots = this.newLots();
+    return true;
+  }
+
+  /** How each house fared today, and what follows from it. */
+  age(): void {
+    const { day, residentShops } = this.input;
+    const n = this.count();
+    const tooMany = n.shops + residentShops - n.shopsWanted > Math.max(2, 0.12 * n.shopsWanted);
+    const idleWork = n.jobs > n.workers * 1.15;
+    /** The worst kept, and of those the last to come. */
+    const weakest = (use: Zone): string | undefined =>
+      [...this.houses.values()]
+        .filter((one) => one.use === use && one.state === 'open')
+        .sort((a, b) => a.care - b.care || b.since - a.since || order(b, a))[0]?.houseId;
+    const failing = new Set([
+      tooMany ? weakest('shop') : undefined,
+      idleWork ? weakest('work') : undefined,
+    ]);
+    let rebuilding = this.gangsFree();
+    for (const house of [...this.houses.values()]) {
+      if (house.state === 'empty') {
+        if (day - house.since < PULLED_DOWN_AFTER) continue;
+        this.houses.delete(house.houseId);
+        this.changed.delete(house.houseId);
+        this.gone.push(house.houseId);
+        continue;
+      }
+      if (house.state === 'site') continue;
+      const share = house.homes === 0 ? 1 : house.households / house.homes;
+      const step = failing.has(house.houseId) ? -1 : share >= 0.85 ? 1 : share < 0.5 ? -1 : 0;
+      const care = Math.max(-CLOSED_AFTER, Math.min(RAISED_AFTER, house.care + step));
+      if (care !== house.care) this.put({ ...house, care });
+      if (care === -CLOSED_AFTER) {
+        this.villages += house.households;
+        this.left += house.households;
+        this.put({ ...house, care, households: 0, state: 'empty', since: day });
+        this.closed.push(house.houseId);
+      } else if (care === RAISED_AFTER && rebuilding > 0) {
+        const better = this.betterFor(house);
+        if (better === undefined) continue;
+        rebuilding -= 1;
+        this.renew(house, better);
+      }
+    }
+  }
+  /** Begins a better house where this one stands, those who live there staying. */
+  private renew(house: House, better: HouseModel): void {
+    const { day } = this.input;
+    this.put({ ...rebuilt(house, better), care: 0, state: 'site', since: day, doneOn: day + 2 });
+  }
+  /** A house one grade better that finds room on the same lot. */
+  betterFor(house: House): HouseModel | undefined {
+    const { widthM, depthM } = house.ground;
+    const fits = this.input.terms.models.filter(
+      (one) =>
+        one.use === house.use &&
+        one.grade === house.grade + 1 &&
+        one.homes >= house.homes &&
+        one.widthM <= widthM + 0.01 &&
+        one.widthM >= widthM - 1.5 &&
+        (one.depthM <= depthM + 0.01 || this.lots.freeBehind(house.ground, one.depthM - depthM)),
+    );
+    return fits[Math.floor(this.rng.nextFloat() * fits.length)];
+  }
+
+  result(): SettlementDay {
+    const { day, residentShops } = this.input;
+    const n = this.count();
+    const [road] = this.roads;
+    return {
+      houses: [...this.changed].map((id) => this.houses.get(id)!),
+      gone: this.gone,
+      ...(road === undefined ? {} : { road: road.stretchId }),
+      villages: this.villages,
+      nextHouse: this.nextHouse,
+      figures: {
+        day,
+        houses: this.houses.size,
+        households: n.households,
+        homes: n.homes,
+        villages: this.villages,
+        jobs: n.jobs,
+        workers: n.workers,
+        shops: n.shops,
+        residentShops,
+        shopsWanted: n.shopsWanted,
+        came: this.came,
+        left: this.left,
+        started: this.started,
+        finished: this.finished,
+        renewed: this.renewed,
+        closed: this.closed,
+        gone: this.gone,
+        ...(road === undefined ? {} : { road: road.street }),
+      },
+    };
+  }
+}
+
+const order = (a: House, b: House) => Number(a.houseId.slice(1)) - Number(b.houseId.slice(1));
+const full = (house: House) => house.households >= house.homes;
+const far = (
+  a: { readonly x: number; readonly y: number },
+  b: { readonly x: number; readonly y: number },
+) => Math.hypot(a.x - b.x, a.y - b.y);
+/** How far `p` lies from the middle towards a side of the map, whose north is up. */
+const along = (
+  side: Side,
+  middle: { readonly x: number; readonly y: number },
+  p: { readonly x: number; readonly y: number },
+) =>
+  side === 'east'
+    ? p.x - middle.x
+    : side === 'west'
+      ? middle.x - p.x
+      : side === 'south'
+        ? p.y - middle.y
+        : middle.y - p.y;
+const built = (model: HouseModel) => ({
+  modelId: model.modelId,
+  use: model.use,
+  floors: model.floors,
+  areaSqm: model.areaSqm,
+  homes: model.homes,
+  jobs: model.jobs,
+  grade: model.grade,
+});
+function shuffled<T>(list: readonly T[], rng: SeededRandom): T[] {
+  const out = [...list];
+  for (let last = out.length - 1; last > 0; last -= 1) {
+    const other = Math.floor(rng.nextFloat() * (last + 1));
+    [out[last], out[other]] = [out[other]!, out[last]!];
+  }
+  return out;
+}
+/** The better house in the place of the old; its front stays where the front was. */
+function rebuilt(house: House, better: HouseModel): House {
+  const { widthM, depthM } = better;
+  const { ground } = house;
+  const back = (depthM - ground.depthM) / 2;
+  const cm = (value: number) => Math.round(value * 100) / 100;
+  return {
+    ...house,
+    ...built(better),
+    ground: {
+      ...ground,
+      x: cm(ground.x - Math.sin(ground.facing) * back),
+      y: cm(ground.y - Math.cos(ground.facing) * back),
+      widthM,
+      depthM,
+    },
+    households: Math.min(house.households, better.homes),
+  };
+}
+
+/** What one day brings. */
+export function settlementDay(state: SettlementState, input: DayInput): SettlementDay {
+  const rng = createSeededRandom(`${state.seed}:settlement:${input.day}`);
+  const day = new Day(state, input, rng);
+  day.finishSites();
+  day.comeAndGo();
+  if (input.zones?.length !== 0) {
+    for (let gangs = day.gangsFree(); gangs > 0; ) {
+      const before = gangs;
+      for (const use of day.wanted()) {
+        if (gangs <= 0) break;
+        const rested = input.day - state.lastRoadOn >= ROAD_EVERY;
+        const roadDue = () => rested && day.roads.length === 0;
+        if (roadDue() && day.isFull(use)) day.openRoad(use);
+        if (day.build(use) !== undefined) gangs -= 1;
+        else if (roadDue()) day.openRoad(use);
+      }
+      if (gangs === before) break;
+    }
+  }
+  day.age();
+  return day.result();
+}
+
+/**
+ * The town before its first day: from the main street alone, the same rules until the houses there
+ * are to be stand, each finished before the next is begun and people for it at hand.
+ */
+export function foundSettlement(input: {
+  readonly seed: string;
+  readonly terms: SettlementTerms;
+  readonly map: LandMap;
+  readonly land: (map: LandMap) => TownLand;
+  readonly residentShops: number;
+}): { readonly state: SettlementState; readonly map: LandMap } {
+  const { seed, terms, residentShops, land } = input;
+  let { map } = input;
+  let state: SettlementState = {
+    version: SETTLEMENT_VERSION,
+    seed,
+    tap: terms.tap,
+    houses: {},
+    nextHouse: 1,
+    villages: 0,
+    otherJobs: 0,
+    roads: [],
+    lastRoadOn: 0,
+    days: [],
+  };
+  const rng = createSeededRandom(`${seed}:settlement:opening`);
+  const day = new Day(state, { day: 0, terms, map, land, residentShops }, rng);
+  // As many as the town is to have, and on until its streets have no more great gaps.
+  for (let n = 0; n < terms.opening || (n < 2 * terms.opening && day.hasGaps()); ) {
+    const { shops, jobs, workers, shopsWanted } = day.count();
+    const wanted = day.wanted().find((use) => use === 'civic');
+    const use: HouseModel['use'] =
+      wanted ??
+      (shops + residentShops < shopsWanted ? 'shop' : jobs < 0.45 * workers ? 'work' : 'home');
+    if (n < terms.opening && !day.hasGaps()) day.openRoad(use);
+    const house = day.build(use) ?? (use === 'home' ? undefined : day.build('home'));
+    if (house === undefined) {
+      if (n < terms.opening && day.openRoad(use)) continue;
+      break;
+    }
+    n += 1;
+    const { doneOn: _done, ...rest } = house;
+    void _done;
+    day.put({ ...rest, state: 'open', openedOn: 0, households: rest.homes });
+    // The middle is the oldest and best kept part.
+    const old = [...day.houses.values()][n - 1 - Math.floor(terms.opening / 3)];
+    const better = old === undefined || rng.nextFloat() > 0.5 ? undefined : day.betterFor(old);
+    if (better !== undefined) day.put({ ...rebuilt(old!, better), households: better.homes });
+  }
+  const { houses, nextHouse } = day.result();
+  // Some homes are free on any day, and who works elsewhere had that work before.
+  const lived = houses.map((house) =>
+    house.homes === 0
+      ? { ...house, care: Math.floor(rng.nextFloat() * RAISED_AFTER) }
+      : {
+          ...house,
+          households: Math.max(
+            Math.ceil(house.homes / 2),
+            house.homes - Math.floor(rng.nextFloat() * (0.12 * house.homes + 0.6)),
+          ),
+          care: Math.floor(rng.nextFloat() * RAISED_AFTER),
+        },
+  );
+  const households = lived.reduce((sum, house) => sum + house.households, 0);
+  const jobs = lived.reduce((sum, house) => sum + house.jobs, 0);
+  ({ map } = day);
+  state = {
+    ...state,
+    houses: Object.fromEntries(lived.map((house) => [house.houseId, house])),
+    nextHouse,
+    villages: Math.round(households * terms.villages),
+    otherJobs: Math.max(0, Math.round(households * WORKERS * 0.98) - jobs),
+    roads: day.roads.map(({ stretchId }) => stretchId),
+  };
+  return { state, map };
+}

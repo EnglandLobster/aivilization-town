@@ -25,6 +25,8 @@ const WORKSPACE_LAYERS = {
   'packages/enterprise': ['sim-core', 'authority', 'economy'],
   'packages/industry': ['sim-core'],
   'packages/services': [],
+  // Who lives in town without a name of their own: their houses, the lots and the roads.
+  'packages/settlement': ['sim-core'],
   'packages/commerce': ['sim-core', 'economy'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a leaf above the foundation.
   'packages/agreements': ['sim-core'],
@@ -49,6 +51,7 @@ const WORKSPACE_LAYERS = {
     'memory',
     'industry',
     'services',
+    'settlement',
   ],
   // Data above the domains: the v0 definition and its tables (type imports from the domains).
   'packages/content': ['sim-core', 'economy', 'enterprise', 'society', 'world', 'industry'],

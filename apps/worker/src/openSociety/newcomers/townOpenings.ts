@@ -63,7 +63,9 @@ function postAsks(world: WorldProjection, post: string): { readonly asks?: strin
 export function openPositions(world: WorldProjection): readonly OpenPosition[] {
   const labor = world.publicLabor?.configuration;
   const posts = Object.entries(labor?.occupationWages ?? {}).flatMap(([post, wage]) => {
-    const open = publicPostVacancies(world, post) ?? 0;
+    // Day work on the building sites comes and goes: nobody moves here for it.
+    const open =
+      labor?.occupationFunds?.[post] === undefined ? (publicPostVacancies(world, post) ?? 0) : 0;
     const placeId = publicPostPlaces(labor!, post)[0];
     return open <= 0
       ? []

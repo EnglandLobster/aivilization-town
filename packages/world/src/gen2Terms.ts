@@ -2,6 +2,7 @@ import { assertRequirement, type Requirement } from '@aivilization/industry';
 import { assertOutworkTerms, type OutworkTerms } from './outwork';
 import { assertOnlineTradeTerms, type OnlineTradeTerms } from './onlineTrade';
 import { assertStandingCropsTerms, type StandingCropsTerms } from './standingCrops';
+import type { TownSettlementTerms } from './settlement';
 import { assertStateOwnedTerms, type StateOwnedTerms } from './stateOwned';
 import { assertGatheringTerms, type GatheringTerms } from '@aivilization/society';
 import {
@@ -644,6 +645,8 @@ export type Gen2Terms = {
   readonly circumstances?: OpeningCircumstancesTerms;
   readonly tenure?: OpeningTenureTerms;
   readonly passersBy?: PassersByTerms;
+  /** Ordinary households: their houses, and what they buy of residents (`settlement.ts`). */
+  readonly settlement?: TownSettlementTerms;
   /** market-calendar-v1: lunar dates, market days, temporary stalls and festival demand facts. */
   readonly marketCalendar?: MarketCalendarTerms;
   /** town-rules-v1: generic town rule entries (market days, stall fee, later limits). */
@@ -729,6 +732,7 @@ export const GEN2_TERM_CLAUSES = [
   'equipment',
   'ebikes',
   'outwork',
+  'settlement',
   'onlineTrade',
   'stakes',
   'mood',

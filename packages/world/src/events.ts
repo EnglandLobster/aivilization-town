@@ -79,6 +79,7 @@ import type {
   PublicBudgetPolicy,
   TaxPolicy,
 } from '@aivilization/society';
+import type { SettlementEventPayloadByType } from './settlement';
 import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
@@ -439,6 +440,10 @@ export type PassersByServedPayload = {
   readonly at: number;
   /** They came because the town's trade had drained it (absent: whoever comes by anyway). */
   readonly rescue?: true;
+  /** Ordinary households of the town on their round (absent: people from outside it). */
+  readonly households?: true;
+  /** Materials for the house of this id, paid out of what its builders paid in. */
+  readonly forHouse?: string;
   readonly servings: readonly {
     readonly offerId: string;
     readonly offerRevision: number;
@@ -1256,7 +1261,8 @@ export type WorldEventPayloadByType = {
   IndustryEventPayloadByType &
   ServiceEventPayloadByType &
   FactoryEventPayloadByType &
-  OnlineTradeEventPayloadByType;
+  OnlineTradeEventPayloadByType &
+  SettlementEventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

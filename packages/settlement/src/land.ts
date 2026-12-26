@@ -1,24 +1,45 @@
 /**
- * Land as the streets cut it, for a map drawn one to one (`town-road-network-v1` with `streets` of a
- * known width). Along both sides of every street that may be built on, the ground is laid out in
- * cells of one size, a few deep. What a road, water, the square or somebody's lot already covers is
- * not there; cells side by side join into a lot of any width. Nothing of this is stored: it follows
- * from the roads, the water and the lots of the map, so it is right again after each of them changes.
+ * Land as the streets cut it, for a map drawn one to one. Along both sides of every street that may
+ * be built on, it is known by the metre how far back the ground is free of roads, water, the square
+ * and everybody's lots. Nothing of this is stored: it follows from the map, so it is right again
+ * after each of them changes.
  *
  * A street that can go on ends in a road head. `extendRoads` opens the next stretch the land allows
  * (`growth`, drawn with the town), whose ground is then cut like any other.
  */
 import type {
   RoadNetworkGround,
-  RoadNetworkMap,
+  RoadNetworkGrowth,
   RoadNetworkNode,
   RoadNetworkSegment,
-} from './townRoadNetwork';
+  RoadNetworkWater,
+} from './roads';
 
-/** The side of a cell, metres. */
-export const LAND_CELL_M = 5;
-/** How far from the street land is laid out. */
-export const LAND_DEPTH_CELLS = 6;
+/** How far from the street land is laid out, metres. */
+export const LAND_DEPTH_M = 44;
+/** What of a town's map says where one can build. */
+export type LandMap = {
+  readonly roadNodes: readonly RoadNetworkNode[];
+  readonly roadSegments: readonly RoadNetworkSegment[];
+  readonly growth?: RoadNetworkGrowth;
+  readonly waters?: readonly RoadNetworkWater[];
+  readonly square?: RoadNetworkGround;
+  readonly places: readonly { readonly ground?: RoadNetworkGround }[];
+  readonly parcels: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly widthM: number;
+    readonly heightM: number;
+    readonly facing?: number;
+  }[];
+  readonly landUses: readonly {
+    readonly kind: string;
+    readonly x: number;
+    readonly y: number;
+    readonly widthM: number;
+    readonly heightM: number;
+  }[];
+};
 
 export type MapPoint = { readonly x: number; readonly y: number };
 
@@ -148,6 +169,7 @@ export type RoadStretch = {
   readonly name: string;
   readonly widthM: number;
   readonly zone: NonNullable<RoadNetworkSegment['zone']>;
+  readonly country: boolean;
   readonly track: Track;
   /** Whether another street meets it there. */
   readonly corner: readonly [boolean, boolean];
@@ -188,6 +210,7 @@ export function roadStretches(
         name: first.name ?? '',
         widthM: first.widthM,
         zone: first.zone,
+        country: first.kind === 'rural',
         track: new Track(points),
         corner: [arms.get(start)!.length > 1, arms.get(id)!.length > 1],
       });
@@ -198,7 +221,7 @@ export function roadStretches(
 
 /** The ground no lot can be laid on: every road there is or is to come, the water and the square. */
 export function roadsAndWater(
-  map: Pick<RoadNetworkMap, 'roadNodes' | 'roadSegments' | 'growth' | 'waters' | 'square'>,
+  map: Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth' | 'waters' | 'square'>,
 ): CoveredGround {
   const covered = new CoveredGround();
   const at = new Map(
@@ -207,32 +230,36 @@ export function roadsAndWater(
   for (const segment of [...map.roadSegments, ...(map.growth?.roadSegments ?? [])])
     covered.coverLine(
       [at.get(segment.fromNodeId)!, at.get(segment.toNodeId)!],
-      segment.widthM ?? LAND_CELL_M,
+      segment.widthM ?? 5,
     );
   for (const water of map.waters ?? []) covered.coverLine(water.points, water.widthM + 2);
   if (map.square !== undefined) covered.cover(map.square);
   return covered;
 }
 
-/** Ground side by side along one side of a street, on which nothing is laid out yet. */
-export type LandStrip = {
+/** One side of a street, by the metre. */
+export type Frontage = {
   readonly street: string;
   /** What may be built there: homes, shops with homes over them, or workshops. */
   readonly zone: RoadStretch['zone'];
-  /** Whether the first or the last of the cells lies on a corner. */
+  readonly roadM: number;
+  /** A road out of town. */
+  readonly country: boolean;
+  readonly track: Track;
+  readonly side: 1 | -1;
+  /** Whether another street meets it at its first and its last metre. */
   readonly corner: readonly [boolean, boolean];
-  /** One for each cell of the frontage, in order; `depthCells` reach back from the street. */
-  readonly columns: readonly {
-    /** The middle of its front, at the edge of the street. */
-    readonly x: number;
-    readonly y: number;
-    readonly facing: number;
-    readonly depthCells: number;
-  }[];
+  /** For each metre along it, how far back from the street nothing is in the way. */
+  readonly depth: readonly number[];
+};
+/** What a town has to build on, along the roads that are open, before anybody is counted who does. */
+export type TownLand = {
+  readonly frontages: readonly Frontage[];
+  readonly covered: CoveredGround;
 };
 
-/** What a map still has to build on, along the roads that are open. */
-export function openLand(map: RoadNetworkMap): readonly LandStrip[] {
+const ROW_M = 4;
+export function townLand(map: LandMap): TownLand {
   const covered = roadsAndWater(map);
   for (const place of map.places) if (place.ground !== undefined) covered.cover(place.ground);
   for (const parcel of map.parcels)
@@ -243,89 +270,35 @@ export function openLand(map: RoadNetworkMap): readonly LandStrip[] {
       depthM: parcel.heightM,
       facing: parcel.facing ?? 0,
     });
-  const sides = roadStretches(map.roadNodes, map.roadSegments).flatMap((road) =>
-    ([1, -1] as const).map((side) => ({
-      road,
-      side,
-      depth: Array.from({ length: Math.floor(road.track.length / LAND_CELL_M) }, () => 0),
-    })),
-  );
-  // Row by row from the street, so that what lies between two streets goes to the nearer one.
-  for (let row = 0; row < LAND_DEPTH_CELLS; row += 1)
-    for (const { road, side, depth } of sides)
-      depth.forEach((reached, i) => {
-        if (reached !== row) return;
-        const cell = besideRoad(road.track, (i + 0.5) * LAND_CELL_M, side, road.widthM, {
-          widthM: LAND_CELL_M - 0.6,
-          depthM: LAND_CELL_M - 0.6,
-          back: row * LAND_CELL_M + 0.3,
-        });
-        if (!covered.free(cell)) return;
-        covered.cover(cell);
-        depth[i] = row + 1;
-      });
-  const strips: LandStrip[] = [];
-  for (const { road, side, depth } of sides) {
-    const first = depth.findIndex((cells) => cells > 0);
-    const last = depth.reduce((found, cells, i) => (cells > 0 ? i : found), -1);
-    for (let i = 0; i < depth.length; i += 1) {
-      if (depth[i] === 0) continue;
-      let end = i;
-      while (end < depth.length && depth[end]! > 0) end += 1;
-      strips.push({
+  const depthAt = (road: RoadStretch, side: 1 | -1, s: number): number => {
+    for (let back = 0; back < LAND_DEPTH_M; back += ROW_M) {
+      const cell = { widthM: 0.8, depthM: ROW_M - 0.4, back: back + 0.3 };
+      if (!covered.free(besideRoad(road.track, s, side, road.widthM, cell))) return back;
+    }
+    return LAND_DEPTH_M;
+  };
+  return {
+    covered,
+    frontages: roadStretches(map.roadNodes, map.roadSegments).flatMap((road) =>
+      ([1, -1] as const).map((side) => ({
         street: road.name,
         zone: road.zone,
-        // Within three cells of the crossing: nearer than that is the other street's own width.
-        corner: [
-          road.corner[0] && i === first && i <= 3,
-          road.corner[1] && end - 1 === last && depth.length - end <= 3,
-        ],
-        columns: depth.slice(i, end).map((depthCells, k) => {
-          const front = besideRoad(road.track, (i + k + 0.5) * LAND_CELL_M, side, road.widthM, {
-            widthM: 0,
-            depthM: 0,
-          });
-          return { x: front.x, y: front.y, facing: front.facing, depthCells };
-        }),
-      });
-      i = end;
-    }
-  }
-  return strips;
-}
-
-/** Some cells of a strip side by side, joined into one lot as deep as the shallowest of them. */
-export function joinedLot(
-  strip: LandStrip,
-  from: number,
-  cells: number,
-  mostCells: number = LAND_DEPTH_CELLS,
-): RoadNetworkGround | undefined {
-  const columns = strip.columns.slice(from, from + cells);
-  if (cells < 1 || columns.length < cells) return undefined;
-  const depthM = LAND_CELL_M * Math.min(mostCells, ...columns.map((one) => one.depthCells));
-  const [a, b] = [columns[0]!, columns.at(-1)!];
-  const middle = columns[Math.floor(cells / 2)]!;
-  const facing =
-    cells < 2
-      ? middle.facing
-      : (() => {
-          // Square to the line from its first cell to its last, on the side they face.
-          const across = Math.atan2(b.x - a.x, b.y - a.y) + Math.PI / 2;
-          return Math.cos(across - middle.facing) > 0 ? across : across + Math.PI;
-        })();
-  return {
-    x: (a.x + b.x) / 2 - (Math.sin(facing) * depthM) / 2,
-    y: (a.y + b.y) / 2 - (Math.cos(facing) * depthM) / 2,
-    widthM: cells * LAND_CELL_M,
-    depthM,
-    facing,
+        roadM: road.widthM,
+        country: road.country,
+        track: road.track,
+        side,
+        corner: road.corner,
+        depth: Array.from({ length: Math.floor(road.track.length) }, (_, i) =>
+          depthAt(road, side, i + 0.5),
+        ),
+      })),
+    ),
   };
 }
 
 /** The stretches that can be opened now, each with the road heads it goes on from. */
 export function roadHeads(
-  map: Pick<RoadNetworkMap, 'roadNodes' | 'growth'>,
+  map: Pick<LandMap, 'roadNodes' | 'growth'>,
 ): readonly { readonly stretchId: string; readonly nodeIds: readonly string[] }[] {
   const open = new Set(map.roadNodes.map((node) => node.nodeId));
   const heads = new Map<string, Set<string>>();
@@ -336,9 +309,10 @@ export function roadHeads(
 }
 
 /** The map with one more stretch of road, joined to the streets it goes on from. */
-export function extendRoads<
-  T extends Pick<RoadNetworkMap, 'roadNodes' | 'roadSegments' | 'growth'>,
->(map: T, stretchId: string): T {
+export function extendRoads<T extends Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth'>>(
+  map: T,
+  stretchId: string,
+): T {
   const { growth } = map;
   if (growth === undefined || !roadHeads(map).some((head) => head.stretchId === stretchId))
     throw new Error(`road-not-open-there:${stretchId}`);
@@ -366,9 +340,10 @@ export function extendRoads<
 }
 
 /** The map with a stretch opened wherever it lies, and those that lead to it. */
-export function extendRoadsTo<
-  T extends Pick<RoadNetworkMap, 'roadNodes' | 'roadSegments' | 'growth'>,
->(map: T, stretchId: string): T {
+export function extendRoadsTo<T extends Pick<LandMap, 'roadNodes' | 'roadSegments' | 'growth'>>(
+  map: T,
+  stretchId: string,
+): T {
   // Each stretch that can be opened, by the ones opened before it, until the wanted one is reached.
   let ways: { readonly map: T; readonly last: string }[] = [{ map, last: '' }];
   const seen = new Set<string>();

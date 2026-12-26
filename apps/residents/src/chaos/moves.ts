@@ -14,7 +14,9 @@ import {
 import {
   isAgentOnOutwork,
   isResidentPresent,
+  BUILDERS_PARTY,
   readCivMigration,
+  serviceStateOf,
   propertyRegistryOf,
   readInterTownTradeState,
   countersNextDoor,
@@ -493,6 +495,54 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
       ? []
       : [[writer, { name: 'talk', args: { to_person: away, text: '你在外面还好吗？' } }]];
   },
+  // Lets a home among ordinary people, for a few days, moves in, or is out of it again.
+  'ordinary home': ({ runtime: { state }, me, rng }) => {
+    const { world } = state;
+    const flat = Object.values(serviceStateOf(world).useRights).find(
+      ({ status, customerId, providerId }) =>
+        status === 'active' && customerId === me && providerId === BUILDERS_PARTY,
+    )?.locationId;
+    const over = {
+      name: 'propose_agreement',
+      args: { template: 'end_rent', to_person: '开发商', text: '不租了' },
+    };
+    if (flat !== undefined)
+      return [
+        [
+          me,
+          rng.pick([
+            over,
+            { name: 'go_to', args: { destination: flat } },
+            { name: 'manage_property', args: { action: 'home_move', place_id: flat } },
+          ])!,
+        ],
+      ];
+    const every = rng.int(1, 3);
+    return [
+      [
+        me,
+        {
+          name: 'propose_agreement',
+          args: {
+            template: 'rent',
+            my_side: 'pay',
+            to_person: '开发商',
+            place_id: '普通楼',
+            text: '租一套空房',
+            // More than anybody asks for so few days.
+            amount_yuan: 400 * every,
+            every_days: every,
+            due_time: '1 小时后',
+            until_time: `${every * rng.int(1, 4)} 天后`,
+          },
+        },
+      ],
+    ];
+  },
+  'building site': ({ me }) => [
+    [me, { name: 'job_employment', args: { action: 'apply', public_post: '建筑工' } }],
+    [me, { name: 'go_to', args: { destination: 'county-gate' } }],
+  ],
   'gone for good': (scene) => [[scene.me, callOf('leave_town', 'migrate', scene)]],
 };
 const BETWEEN_TOWNS = new Set(['to another town', 'home again', 'missed at home', 'gone for good']);

@@ -38,8 +38,10 @@ const LEAVE = 0.0015;
 /** Of those without work beyond what is usual, how many give up in a day. */
 const GIVE_UP = 0.08;
 const USUAL_IDLE = 0.06;
-/** Fewer free homes than this share, and homes are built. */
-const FREE_HOMES = 0.07;
+/** So many homes stand free in a town that is not short of them; with fewer, homes are built and
+ *  fewer people find one. While a house goes up, some days' people come. */
+const FREE_HOMES = 0.06;
+const DAYS_AHEAD = 3;
 /** Who comes looks about first: of the free homes only so many are taken in a day. */
 const TAKEN_A_DAY = 0.4;
 /** One gang of builders for so many houses, and one more. */
@@ -174,7 +176,13 @@ class Day {
     this.came = Math.min(
       this.villages,
       Math.ceil(n.room * TAKEN_A_DAY),
-      this.whole(this.villages * COME * jobs * (0.4 + 0.6 * shops)),
+      this.whole(
+        this.villages *
+          COME *
+          jobs *
+          (0.4 + 0.6 * shops) *
+          clamp(n.room / Math.max(1, FREE_HOMES * n.homes)),
+      ),
     );
     this.villages += this.left - this.came;
     this.moveIn(this.came);
@@ -239,7 +247,9 @@ class Day {
     const civic = terms.models.some((one) => this.isDue(one, n.households));
     return [
       ...(shops < n.shopsWanted ? (['shop'] as const) : []),
-      ...(n.room + n.homesToCome < Math.max(3, FREE_HOMES * n.homes) ? (['home'] as const) : []),
+      ...(n.room + n.homesToCome < FREE_HOMES * n.homes + DAYS_AHEAD * COME * this.villages
+        ? (['home'] as const)
+        : []),
       ...(n.jobs + n.jobsToCome < n.workers * 1.02 ? (['work'] as const) : []),
       ...(civic ? (['civic'] as const) : []),
     ];
@@ -628,9 +638,11 @@ export function foundSettlement(input: {
       ? { ...house, care: Math.floor(rng.nextFloat() * RAISED_AFTER) }
       : {
           ...house,
+          // As many stand free, over all of them, as in a town that is not short of homes.
           households: Math.max(
-            Math.ceil(house.homes / 2),
-            house.homes - Math.floor(rng.nextFloat() * (0.12 * house.homes + 0.6)),
+            0,
+            house.homes -
+              Math.floor(house.homes * FREE_HOMES * 2 * rng.nextFloat() + rng.nextFloat()),
           ),
           care: Math.floor(rng.nextFloat() * RAISED_AFTER),
         },

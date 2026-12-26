@@ -476,6 +476,8 @@ export function playerOf(
     // What the resident filled in is theirs; that the call takes the argument is the town's word.
     if (because.filled && !/argument|unknown-tool/u.test(code)) return;
     if (because.written.holes.includes('') && code === 'missing-argument') return;
+    // Shown first what is between them; asked once more, it is done (`highRiskGate.ts`).
+    if (code === 'necessary-facts') return;
     const changed =
       told.now !== now() ||
       told.foreign !== runtime.state.revision - mine.ownCommits ||

@@ -136,6 +136,7 @@ function offerJob(
   side: 'provide' | 'pay',
 ): AiToolResult {
   const { args } = input;
+  if (workplaceOf(input, firm) === undefined) return nowhereToWork(firm);
   const posted = firm.jobPosting?.wageOffer ?? 0;
   const wage = args.daily_wage_yuan ?? (posted > 0 ? centsToYuan(posted) : undefined);
   if (wage === undefined)
@@ -167,21 +168,33 @@ const given = (values: Readonly<Record<string, unknown>>): Readonly<Record<strin
 const rest = (args: ToolInput<'job_employment'>['args']) =>
   given({ payEvery: args.payday_days, until: args.until_time });
 
-const hoursAgreed = ({ args, state }: ToolInput<'job_employment'>, firm: Firm) =>
+const workplaceOf = ({ state }: ToolInput<'job_employment'>, firm: Firm): string | undefined =>
+  firm.placeId ?? unplacedStartupFallbackPlace(state.world, firm.enterpriseId);
+
+/** No shop, and whoever owns it has no home to work in either. */
+const nowhereToWork = (firm: Firm): AiToolResult =>
+  aiErr(
+    'no-workplace',
+    `「${firm.name}」没有铺面，老板也没有住处，没有上班的地方，现在雇不了人。`,
+    `空铺和租金见 query_table(topic="property")；有了铺面再谈。`,
+  );
+
+const hoursAgreed = (input: ToolInput<'job_employment'>, firm: Firm) =>
   given({
-    place: firm.placeId ?? unplacedStartupFallbackPlace(state.world, firm.enterpriseId),
-    leaveAt: args.work_from,
-    workUntil: args.work_until,
+    place: workplaceOf(input, firm),
+    leaveAt: input.args.work_from,
+    workUntil: input.args.work_until,
   });
 
 /** The hours they keep at the firm, where the call says no others. */
 function hoursNow(
-  { args, state }: ToolInput<'job_employment'>,
+  input: ToolInput<'job_employment'>,
   firm: Firm,
   { id }: Person,
 ): { readonly work_from?: string; readonly work_until?: string } {
+  const { args, state } = input;
   if (args.work_from !== undefined || args.work_until !== undefined) return {};
-  const place = firm.placeId ?? unplacedStartupFallbackPlace(state.world, firm.enterpriseId);
+  const place = workplaceOf(input, firm);
   const spec = state.residents[id]?.routines?.find(
     (one) =>
       one.status === 'active' && one.spec.kind === 'commute-work' && one.spec.placeId === place,
@@ -224,6 +237,7 @@ function hire(
       `${person.name} 已经是「${firm.name}」的人，要说改什么：日薪，还是上班的钟点。`,
       '改日薪填 daily_wage_yuan，改钟点填 work_from 和 work_until；本人答应才算。',
     );
+  if (workplaceOf(input, firm) === undefined) return nowhereToWork(firm);
   const text = args.text ?? `以后 ${args.work_from} 到 ${args.work_until} 上班`;
   return offerAndTell(input, call, [person], text, () =>
     proposeTemplate(input, call, person, {

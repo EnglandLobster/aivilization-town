@@ -73,6 +73,8 @@ const SLICES = new Set([
   'residentLabor',
   'publicLabor',
   'enterprises',
+  // What became of the hours people were at work (`firmBooks.ts`).
+  'firmBooks',
   'activityTimeByAgent',
   'treasury',
   'moneySupply',

@@ -81,6 +81,12 @@ test('two at the stove share one number, stop at it, go on when some is gone, an
   );
   expect(claim?.earnedCents ?? 0).toBeGreaterThan(0);
 
+  // Hours at work are written down as they end and not by the minute, idle or not.
+  const written = runtime.journal.commits.flatMap(({ worldEvents }) =>
+    (worldEvents ?? []).filter(({ type }) => type === 'ResidentLaborCommitted'),
+  );
+  expect(written.length).toBeLessThan(20);
+
   // The day closed at midnight: had + made = went + spoiled + left.
   wait(24 * HOUR - (runtime.state.world.clock.now % (24 * HOUR)) + 60_000, 'midnight');
   const day = lastClosedDay(firmBookOf(runtime.state.world, 'noodle-shop'))!;

@@ -102,7 +102,7 @@ function costsOf(
   outside: (good: string) => number | undefined,
 ) {
   const paid: Record<string, number> = { ...book.costBefore };
-  for (const day of [...book.closed, book.today]) Object.assign(paid, unitCosts(day));
+  for (const day of book.closed) Object.assign(paid, unitCosts(day));
   const line = resolveFactoryLine({ projection: w, enterprise: firm });
   const recipe = line?.kind === 'recipe' ? line.recipe : undefined;
   // What is left over in the making cost nothing of its own: it is worth something once it is sold.

@@ -1264,7 +1264,14 @@ export const TOOL_ACTIONS: ActionTable = {
       claim_wage: { optional: ['firm_id'] },
       post_job: {
         required: ['open_slots'],
-        optional: ['firm_id', 'daily_wage_yuan', 'occupation_name'],
+        optional: [
+          'firm_id',
+          'daily_wage_yuan',
+          'occupation_name',
+          'work_from',
+          'work_until',
+          'text',
+        ],
       },
       hire: { required: ['employee_id'], optional: ['firm_id', ...JOB_TERMS] },
       layoff: { required: ['employee_id'], optional: ['firm_id', 'text'] },
@@ -1302,19 +1309,19 @@ export const TOOL_ACTIONS: ActionTable = {
       payment: { required: ['amount_yuan'], optional: ['due_time', ...AGAIN, ...OFFER] },
       sale: {
         required: ['commodity', 'quantity', 'unit_price_yuan'],
-        optional: ['due_time', ...OFFER],
+        optional: ['due_time', 'amount_yuan', ...OFFER],
       },
       supply: {
         required: ['my_side', 'commodity', 'quantity', 'unit_price_yuan', 'due_time'],
-        optional: [...AGAIN, 'as_enterprise_id', 'their_enterprise_id', ...OFFER],
+        optional: ['amount_yuan', ...AGAIN, 'as_enterprise_id', 'their_enterprise_id', ...OFFER],
       },
       paid_task: {
         required: ['my_side', 'amount_yuan'],
         optional: ['task', 'due_time', ...AGAIN, 'place_id', ...OFFER],
       },
       rent: {
-        required: ['my_side', 'place_id', 'amount_yuan', 'due_time', 'until_time'],
-        optional: ['quantity', 'every_days', 'deposit_yuan'],
+        required: ['my_side', 'place_id', 'amount_yuan', 'due_time'],
+        optional: ['quantity', 'deposit_yuan', ...AGAIN],
       },
       end_rent: { optional: ['place_id', 'deposit_yuan'] },
       meet: { required: ['task', 'due_time'], optional: OFFER },
@@ -1371,9 +1378,9 @@ export const TOOL_ACTIONS: ActionTable = {
   bank_account: {
     by: 'action',
     actions: {
-      deposit: { required: ['amount_yuan'] },
+      deposit: { required: ['amount_yuan'], optional: ['purpose'] },
       withdraw: { required: ['amount_yuan'] },
-      borrow: { required: ['amount_yuan'], optional: ['collateral_id'] },
+      borrow: { required: ['amount_yuan'], optional: ['collateral_id', 'purpose'] },
       repay: { required: ['amount_yuan'], optional: ['loan_id'] },
       escrow_lock: { required: ['amount_yuan', 'to_person'], optional: ['purpose'] },
       escrow_release: { required: ['escrow_id'] },

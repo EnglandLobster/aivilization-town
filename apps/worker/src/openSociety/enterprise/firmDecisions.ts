@@ -27,7 +27,7 @@ import {
   enterprisePartyId,
   type WorldEvent,
   shopRentCents,
-  tenancyAt,
+  mayUseBuilding,
 } from '@aivilization/world';
 import { townShopGivenBack, townShopLet } from '../housing/townLeases';
 import { ToolRefusal } from '../arguments';
@@ -156,9 +156,13 @@ class Steps {
   }
 }
 
-/** The shop of the town's a firm just opened in, with its rent; undefined: the place is somebody's. */
-function townShopAt({ state, context }: Steps, placeId: string | undefined) {
-  if (placeId === undefined || tenancyAt(state.world, placeId, state.world.clock.now) !== undefined)
+/** The shop of the town's a firm just opened in, with its rent; undefined: it is there on a right it has. */
+function townShopAt({ state, context }: Steps, enterpriseId: string, placeId: string | undefined) {
+  const { world } = state;
+  if (
+    placeId === undefined ||
+    mayUseBuilding(world, world.enterprises[enterpriseId]!, placeId, world.clock.now) !== undefined
+  )
     return undefined;
   const shop = context.policies.shopfronts?.find((one) => one.placeId === placeId);
   return shop === undefined ? undefined : { ...shop, rentCents: shopRentCents(state.world, shop) };
@@ -196,7 +200,7 @@ const ACTS: Acts = {
             },
           }),
     });
-    const shop = townShopAt(steps, placeId);
+    const shop = townShopAt(steps, enterpriseId, placeId);
     if (shop !== undefined) steps.add(townShopLet({ ...steps.input(), enterpriseId, shop }));
     return {};
   },

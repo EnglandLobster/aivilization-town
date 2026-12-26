@@ -348,3 +348,69 @@ test('a case against the judge is heard by somebody else the county names', () =
   expect(cash(hand) - had).toBe(7_000);
   expect(receipt).toBeDefined();
 });
+
+test("a place rented from tomorrow is the firm's to open in today, on that one lease", () => {
+  const { sellerId: mayor, hand } = people();
+  expect(town.appointByCounty('mayor', mayor).ok).toBe(true);
+  setCash(hand, 5_000_000);
+  const { world, agreements } = town.state;
+  const shop = town.manifest.townDefinition!.w1!.land.shopfronts!.find(
+    ({ placeId }) => !Object.values(world.enterprises).some((one) => one.placeId === placeId),
+  )!.placeId;
+  const before = new Set(Object.keys(agreements!.agreements));
+  put(mayor, shop);
+  put(hand, shop);
+  done(hand, 'propose_agreement', {
+    to_person: '镇上',
+    template: 'rent',
+    text: '租这间铺子开张。',
+    my_side: 'pay',
+    place_id: shop,
+    amount_yuan: 100,
+    due_time: '第 2 天 09:00',
+    every_days: 30,
+    times: 3,
+  });
+  const lease = last();
+  done(mayor, 'respond_agreement', { ref_id: lease, answer: 'accept' });
+  done(hand, 'manage_enterprise', {
+    action: 'found',
+    firm_name: '试试面铺',
+    industry_tag: 'catering',
+    place_id: shop,
+    amount_yuan: 10_000,
+  });
+  expect(Object.keys(town.state.agreements!.agreements).filter((id) => !before.has(id))).toEqual([
+    lease,
+  ]);
+  expect(town.state.agreements!.agreements[lease]!.status).toBe('accepted');
+  // What is missing now is what to make it of, not a right to be there.
+  const work = act(hand, 'work_shift', { action: 'start', hours: 1 }) as unknown as AiToolErr;
+  expect(work.error).not.toBe('factory:use-right-expired');
+});
+
+test('a grown-up cannot sign for paid work a child of theirs is to do; at home a child may help', () => {
+  const { buyerId: boss } = people();
+  const { households, residents } = town.state;
+  const nameOf = (id: string) => town.manifest.residents.find((one) => one.id === id)!.displayName!;
+  const [child, parent] = Object.keys(residents)
+    .filter((id) => legalCapacityOf(town.state, id) === 'everyday')
+    .flatMap((id) =>
+      (households?.lineage?.[id]?.parentIds ?? [])
+        .filter((one) => one !== boss && residents[one] !== undefined)
+        .map((one) => [id, one] as const),
+    )[0]!;
+  put(parent, firm(people().buyer.enterpriseId).placeId!);
+  const offer = {
+    template: 'paid_task',
+    text: '按当面说的走这份约，工钱我当面付你。',
+    task: `${nameOf(child)}到店里当学徒帮工，和面、看炉子`,
+    my_side: 'pay',
+    amount_yuan: 60,
+    due_time: '5 小时后',
+  };
+  expect(refused(boss, 'propose_agreement', { ...offer, to_person: parent })).toBe(
+    'agreement:work-of-a-minor',
+  );
+  done(boss, 'propose_agreement', { ...offer, to_person: parent, task: '和面、看炉子' });
+});

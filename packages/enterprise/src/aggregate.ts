@@ -24,9 +24,11 @@ import {
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
+  postingSays,
   type EnterpriseOperatingPolicy,
   type EnterpriseOwnership,
   type EnterpriseState,
+  type JobPostingWords,
 } from './model';
 
 export type EnterpriseDomainEvent =
@@ -91,6 +93,7 @@ export type EnterpriseDomainEvent =
       readonly wageOffer: number;
       readonly openSlots: number;
       readonly occupationName?: string;
+      readonly says?: JobPostingWords;
     }
   | { readonly type: 'EnterpriseEmployeeLeft'; readonly agentId: AgentId }
   | {
@@ -518,6 +521,7 @@ export function applyEnterpriseDomainEvent(
           wageOffer: event.wageOffer,
           openSlots: event.openSlots,
           ...(event.occupationName === undefined ? {} : { occupationName: event.occupationName }),
+          ...postingSays(event),
         },
       });
     case 'EnterpriseProductionLineSet':

@@ -31,7 +31,7 @@ import {
   type Obligation,
 } from '@aivilization/agreements';
 import {
-  enterpriseMayOperate,
+  isEnterpriseOwnerOrManager,
   isStateOwnedEnterprise,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
@@ -43,11 +43,12 @@ import {
   TOWN_PARTY,
 } from '@aivilization/world';
 import { stringArrayArg, ToolRefusal } from '../arguments';
-import { acceptRefusal } from '../lifeCourse/legalCapacity';
+import { acceptRefusal, workOfAMinorRefusal } from '../lifeCourse/legalCapacity';
 import { validateRoutineSpec } from '../routines/routineTools';
 import { givenBack, leasesBetween } from '../housing/renting';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
+import { residentIdentity } from '../residentIdentity';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { readCents, readQuantity, readTime } from '../units/humanUnits';
@@ -124,7 +125,7 @@ function partyActorFor(
   const enterprise = state.world.enterprises[enterpriseId];
   return enterprise !== undefined &&
     enterprise.status === 'active' &&
-    enterpriseMayOperate(enterprise, actorId, 'trade')
+    isEnterpriseOwnerOrManager(enterprise, actorId)
     ? partyId
     : undefined;
 }
@@ -438,6 +439,13 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             { ...cannotSign.data },
           );
       }
+      const childs = workOfAMinorRefusal(
+        state,
+        str(args, 'text'),
+        legs,
+        (id) => residentIdentity(state, manifest, id)?.displayName ?? id,
+      );
+      if (childs !== undefined) throw new ToolRefusal(childs);
       // The same offer to the same people still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
       const waiting = agreements.openAgreements

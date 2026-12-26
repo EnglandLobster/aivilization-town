@@ -1,5 +1,5 @@
 import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   isAgentOnOutwork,
   isResidentPresent,
@@ -116,7 +116,7 @@ export function partyIdsFor(state: OpenSocietyState, actorId: string): string[] 
   const enterprises = Object.values(state.world.enterprises)
     .filter(
       (enterprise) =>
-        enterprise.status === 'active' && enterpriseMayOperate(enterprise, actorId, 'trade'),
+        enterprise.status === 'active' && isEnterpriseOwnerOrManager(enterprise, actorId),
     )
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
   for (const enterprise of enterprises) ids.push(`enterprise:${enterprise.enterpriseId}`);

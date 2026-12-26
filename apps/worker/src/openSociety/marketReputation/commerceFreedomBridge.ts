@@ -266,7 +266,19 @@ export function planOpenCustomVenue(input: {
     input.spec.venueId ?? customVenueIdFor(input.enterpriseId, input.spec.serviceLabel);
   const existing = commerceFreedomStateOf(input.workingWorld)?.venues.venues[venueId];
   if (existing !== undefined) {
-    return { status: 'accepted', events: [], venue: existing };
+    const { priceCents: unitPrice } = input.spec;
+    if (unitPrice === existing.unitPrice)
+      return { status: 'accepted', events: [], venue: existing };
+    const repriced = createEventEnvelope({
+      id: `${input.requestId}:CustomVenueRepriced`,
+      simulationId: input.manifest.simulationId,
+      commandId: input.requestId,
+      type: 'CustomVenueRepriced' as const,
+      sequence: input.nextSequence,
+      occurredAt: input.workingWorld.clock.now,
+      payload: { venueId, unitPrice },
+    }) as unknown as WorldEvent;
+    return { status: 'accepted', events: [repriced], venue: { ...existing, unitPrice } };
   }
   const handled = handleOpenCustomVenue({
     command: {

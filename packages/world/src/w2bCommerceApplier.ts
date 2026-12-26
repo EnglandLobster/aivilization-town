@@ -138,6 +138,19 @@ export function applyW2bCommerceEvent(
         venuePayees: { ...state.venuePayees, [venue.venueId]: { ...event.payload.payee } },
       });
     }
+    case 'CustomVenueRepriced': {
+      const { venueId, unitPrice } = event.payload;
+      const state = commerceFreedomStateOf(projection);
+      const venue = state?.venues.venues[venueId];
+      if (venue === undefined) throw new Error(`custom-venue-unknown:${venueId}`);
+      return withCommerce(projection, {
+        ...state!,
+        venues: {
+          ...state!.venues,
+          venues: { ...state!.venues.venues, [venueId]: { ...venue, unitPrice } },
+        },
+      });
+    }
     case 'CustomVenueSessionBooked': {
       const state = commerceFreedomStateOf(projection);
       const booking = event.payload.booking;

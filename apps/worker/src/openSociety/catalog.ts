@@ -320,6 +320,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
       wageOffer: number('Wage'),
       openSlots: integer('Open positions', 1000),
       occupationName: text('What the job is', 100),
+      says: { type: 'object', description: 'What else it says: workFrom, workUntil, words' },
     },
     ['enterpriseId', 'wageOffer', 'openSlots'],
   ),

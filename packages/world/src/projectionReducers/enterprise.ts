@@ -10,6 +10,7 @@ import {
 import {
   applyEnterpriseDomainEvent,
   enterpriseCapitalDistributions,
+  postingSays,
 } from '@aivilization/enterprise';
 import type { AgentId } from '@aivilization/sim-core';
 import type { WorldEnterpriseState } from '../enterprise';
@@ -97,6 +98,7 @@ export function applyEnterpriseProjectionEvent(
           ...(event.payload.occupationName === undefined
             ? {}
             : { occupationName: event.payload.occupationName }),
+          ...postingSays(event.payload),
         }),
       );
     case 'EnterpriseProductionLineSet':

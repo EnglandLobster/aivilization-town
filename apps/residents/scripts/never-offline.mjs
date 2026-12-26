@@ -148,6 +148,7 @@ export const NEVER_OFFLINE = [
       'CommodityConsumed',
       'ConstructionStarted',
       'CustomVenueOpened',
+      'CustomVenueRepriced',
       'CustomVenueSessionBooked',
       'DepositChanged',
       'DevelopmentPermitApplied',

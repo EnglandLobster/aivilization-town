@@ -9,7 +9,6 @@
  * dining reservations). The applier in `industryFactoryApplier.ts` re-checks and applies the facts.
  */
 import type { Inventory } from '@aivilization/economy';
-import { useRightCoversInstant, type ServiceUseRightGrant } from '@aivilization/services';
 import {
   evaluateTransformation,
   matchesRequirement,
@@ -31,6 +30,7 @@ import type { ProcessRecipe } from '@aivilization/materials';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
 import { batchesToKept } from './keptStock';
+import { mayUseBuilding } from './shopfronts';
 import { goodsMadeBy, industryStateOf, mayMakeRecipe } from './industryProjection';
 import { stockProfiles, stockTools, type StockHolder } from './industryStock';
 import { serviceStateOf } from './serviceProjection';
@@ -721,38 +721,6 @@ function planDefinitionSession(input: FactoryStartPlanInput): FactoryStartPlanRe
   return { status: 'planned', session };
 }
 
-/**
- * S6: a line whose site is rented may start
- * only while that right is active and covers the booked interval. An own site needs no grant; once a
- * grant for the site exists, an expired or not-yet-live one refuses the start
- * (`factory:use-right-expired`) rather than silently treating the site as owned.
- */
-export function factoryUseRightRefusal(input: {
-  readonly projection: WorldProjection;
-  readonly enterpriseId: string;
-  readonly ownerAgentId: string;
-  readonly workerId: string;
-  readonly sitePlaceId: string;
-  readonly at: number;
-  readonly through: number;
-}): string | undefined {
-  const parties = new Set([input.enterpriseId, input.ownerAgentId, input.workerId]);
-  const grants = Object.values(serviceStateOf(input.projection).useRights).filter(
-    (grant) => parties.has(grant.customerId) && !parties.has(grant.providerId),
-  );
-  if (grants.length === 0) return undefined;
-  const live = (grant: ServiceUseRightGrant) =>
-    grant.status === 'active' &&
-    useRightCoversInstant(grant, input.at) &&
-    useRightCoversInstant(grant, input.through);
-  const spaceGrants = grants.filter(
-    (grant) => grant.asset.id === input.sitePlaceId || grant.locationId === input.sitePlaceId,
-  );
-  if (spaceGrants.length > 0 && !spaceGrants.some(live))
-    return refusal('factory:use-right-expired');
-  return undefined;
-}
-
 /** Plan one batch session for a worker's shift on a resolved line. */
 export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlanResult {
   // A firm whose power or water is cut off makes nothing.
@@ -765,33 +733,17 @@ export function planFactoryStart(input: FactoryStartPlanInput): FactoryStartPlan
       reason: `utility-capacity-exhausted:${cut.carrier}`,
     };
   const enterprise = input.projection.enterprises[input.enterpriseId];
-  const sitePlaceId = input.line.sitePlaceId || enterprise?.placeId || '';
-  if (enterprise !== undefined && sitePlaceId !== '') {
-    const refusal = factoryUseRightRefusal({
-      projection: input.projection,
-      enterpriseId: enterprise.enterpriseId,
-      ownerAgentId: enterprise.ownerAgentId,
-      workerId: input.workerId,
-      sitePlaceId,
-      at: input.at,
-      through: input.at,
-    });
-    if (refusal !== undefined) return barred(refusal);
-  }
+  /** Whose place it is to work in is asked of the one rule for where a firm may be. */
+  const isOutOf = (placeId: string, at: number) =>
+    enterprise !== undefined &&
+    placeId !== '' &&
+    mayUseBuilding(input.projection, enterprise, placeId, at) === false;
+  if (isOutOf(input.line.sitePlaceId || enterprise?.placeId || '', input.at))
+    return barred(refusal('factory:use-right-expired'));
   const result =
     input.line.kind === 'recipe' ? planRecipeSession(input) : planDefinitionSession(input);
-  if (result.status === 'planned' && enterprise !== undefined && result.session.stationId !== '') {
-    const refusal = factoryUseRightRefusal({
-      projection: input.projection,
-      enterpriseId: enterprise.enterpriseId,
-      ownerAgentId: enterprise.ownerAgentId,
-      workerId: input.workerId,
-      sitePlaceId: result.session.stationId,
-      at: input.at,
-      through: result.session.endsAt,
-    });
-    if (refusal !== undefined) return barred(refusal);
-  }
+  if (result.status === 'planned' && isOutOf(result.session.stationId, result.session.endsAt))
+    return barred(refusal('factory:use-right-expired'));
   return result;
 }
 

@@ -10,13 +10,15 @@ export function execBankAccount(
 ): AiToolResult {
   const { args } = input;
   const amount = args.amount_yuan;
+  // The bank asks for no reason: it is the resident's own note, and stands in what they are told.
+  const why = args.purpose === undefined ? '' : `；你说的用途：${args.purpose}（银行不看用途）`;
   switch (args.action) {
     case 'deposit':
-      return wrapResult(call('world.deposit', { amount }), `存入 ${amount} 元`);
+      return wrapResult(call('world.deposit', { amount }), `存入 ${amount} 元${why}`);
     case 'withdraw':
       return withdrawSavings(input, call);
     case 'borrow':
-      return borrow(input, call);
+      return borrow(input, call, why);
     case 'repay': {
       return input.hooks.onMortgageRepay({
         actorId: input.actorId,
@@ -80,7 +82,7 @@ function withdrawSavings(input: ToolInput<'bank_account'>, call: AiNativeCallFn)
   );
 }
 
-function borrow(input: ToolInput<'bank_account'>, call: AiNativeCallFn): AiToolResult {
+function borrow(input: ToolInput<'bank_account'>, call: AiNativeCallFn, why: string): AiToolResult {
   const { amount_yuan: amount, collateral_id: collateralRef } = input.args;
   if (collateralRef !== undefined)
     return input.hooks.onMortgageBorrow({
@@ -91,6 +93,6 @@ function borrow(input: ToolInput<'bank_account'>, call: AiNativeCallFn): AiToolR
     });
   return (
     buildCreditRefusalForUnsecuredLoan(input.state, input.actorId) ??
-    wrapResult(call('world.borrow', { amount }), `向镇银行信用借款 ${amount} 元（无抵押）`)
+    wrapResult(call('world.borrow', { amount }), `向镇银行信用借款 ${amount} 元（无抵押）${why}`)
   );
 }

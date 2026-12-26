@@ -18,7 +18,11 @@ import type { FreightArrivedPayload } from './freight';
 import type { PublicInfraOrderedPayload, PublicInfraUpgradedPayload } from './publicInfra';
 import type { MarketStallOpenedPayload, MarketCrowdRecord } from './marketCalendar';
 import type { PublicOfficeAppointedPayload } from './publicAppointments';
-import type { EnterpriseOwnership, EnterprisePartnersChanged } from '@aivilization/enterprise';
+import type {
+  EnterpriseOwnership,
+  EnterprisePartnersChanged,
+  JobPostingWords,
+} from '@aivilization/enterprise';
 import type { PublicBankChanged } from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
@@ -433,6 +437,7 @@ export type EnterpriseJobPostingUpdatedPayload = {
   readonly wageOffer: number;
   readonly openSlots: number;
   readonly occupationName?: string;
+  readonly says?: JobPostingWords;
 };
 
 /**

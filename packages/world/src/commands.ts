@@ -1,5 +1,5 @@
 import { asAgentId, asLocationId, type AgentId, type LocationId } from '@aivilization/sim-core';
-import type { decideChangePartners } from '@aivilization/enterprise';
+import type { decideChangePartners, JobPostingWords } from '@aivilization/enterprise';
 
 export type AgentEatPayload = {
   readonly commodityName: string;
@@ -88,6 +88,7 @@ export type AgentSetEnterpriseJobPostingPayload = {
   readonly openSlots: number;
   /** What the job is; absent: the firm's own trade. */
   readonly occupationName?: string;
+  readonly says?: JobPostingWords;
 };
 
 export type AgentLeaveEnterprisePayload = {
@@ -427,11 +428,24 @@ export function assertAgentSetEnterpriseJobPostingPayload(
   const occupationName = payload['occupationName'];
   if (occupationName !== undefined)
     assertBoundedNonEmptyString(occupationName, 'AgentSetEnterpriseJobPosting occupationName', 100);
+  const given = isRecord(payload['says']) ? payload['says'] : {};
+  const says: Record<string, string> = {};
+  for (const [name, most] of [
+    ['workFrom', 5],
+    ['workUntil', 5],
+    ['words', 400],
+  ] as const) {
+    const said = given[name];
+    if (said === undefined) continue;
+    assertBoundedNonEmptyString(said, `AgentSetEnterpriseJobPosting ${name}`, most);
+    says[name] = said.trim();
+  }
   return {
     enterpriseId: enterpriseId.trim(),
     wageOffer,
     openSlots,
     ...(occupationName === undefined ? {} : { occupationName: occupationName.trim() }),
+    ...(Object.keys(says).length === 0 ? {} : { says }),
   };
 }
 

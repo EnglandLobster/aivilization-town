@@ -137,6 +137,16 @@ const WORDS: Dictionary = {
           message: `${personId} 还没到能自己签约的年龄；没有提出。`,
           next: '找对方家里的大人谈，由大人来签。',
         },
+  'agreement:work-of-a-minor': ({ personId, name, mayBeHired }) =>
+    mayBeHired
+      ? {
+          message: `这份活写的是 ${name}（${personId}）来干，${name} 还没成年。大人替签和直接雇是一回事：只能做轻活，每天有钟点的限制；没有提出。`,
+          next: `到了能受雇的年龄，由本人签：job_employment(action="hire", employee_id="${personId}")。`,
+        }
+      : {
+          message: `这份活写的是 ${name}（${personId}）来干，${name} 还没到能受雇的年龄。大人替签和直接雇是一回事，家里答应也不行；没有提出。`,
+          next: '活由大人来干，就写大人来干。孩子在自己家里搭把手、收点零花钱不用签约：transfer_pay。',
+        },
   'obligation:wages-are-settled-on-payday': {
     message: '工资在发薪日由企业发，不用单独付。',
     next: '店里的钱够发就行，到了发薪日镇上从店里的钱里发；不够就先往店里放钱。',

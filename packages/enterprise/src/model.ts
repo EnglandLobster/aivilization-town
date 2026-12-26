@@ -26,7 +26,17 @@ export type EnterpriseJobPosting = {
   readonly openSlots: number;
   /** The job as the posting names it; absent: the firm's own trade (`hiredAs`). */
   readonly occupationName?: string;
+  /** What else it says to whoever reads it; it binds nobody. */
+  readonly says?: JobPostingWords;
 };
+export type JobPostingWords = {
+  readonly workFrom?: string;
+  readonly workUntil?: string;
+  readonly words?: string;
+};
+/** A posting's words, or nothing where it has none. */
+export const postingSays = ({ says }: { readonly says?: JobPostingWords }) =>
+  says === undefined ? {} : { says };
 
 export const ENTERPRISE_OPERATING_POLICY_VERSION = 'enterprise-policy-v1' as const;
 

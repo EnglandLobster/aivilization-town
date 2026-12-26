@@ -141,6 +141,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         openSlots,
         job: hiredAs(firm),
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
+        ...posting?.says,
         employeeCount: firm.employeeAgentIds.length,
         workplaceHolds: enterpriseWorkRoom(w, firm) ?? null,
         eligible: isMine ? true : eligibility.eligible,

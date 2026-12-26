@@ -4,7 +4,9 @@
 import {
   hiredAs,
   isDelegatedManager,
+  type JobPostingWords,
   netOpenJobSlots,
+  postingSays,
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
@@ -47,6 +49,17 @@ import {
 } from './shared';
 import type { Person } from './talk';
 
+/** What an advertisement says besides the job and its wage. */
+const postingText = ({ workFrom, workUntil, words }: JobPostingWords = {}): string =>
+  [
+    ...(workFrom === undefined && workUntil === undefined
+      ? []
+      : [`招工牌上写的钟点：${workFrom ?? '08:00'} 到 ${workUntil ?? '16:00'}`]),
+    ...(words === undefined ? [] : [`招工牌上写着「${words}」`]),
+  ]
+    .map((one) => `；${one}`)
+    .join('');
+
 function postJob(
   input: ToolInput<'job_employment'>,
   call: AiNativeCallFn,
@@ -72,17 +85,21 @@ function postJob(
       `「${firm.name}」的地方最多装得下 ${holds} 个人做工，已经有 ${staff} 人了。`,
       '换个大些的地方：盖楼，或租空铺（query_table(topic="property")），再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。',
     );
+  const { work_from: workFrom, work_until: workUntil, text: words } = input.args;
+  // What is said again replaces what it said; what is not said stays.
+  const says = { ...firm.jobPosting?.says, ...given({ workFrom, workUntil, words }) };
   const result = call('world.post_job', {
     enterpriseId: firm.enterpriseId,
     openSlots: headcount,
     wageOffer: wage,
     ...(job === undefined ? {} : { occupationName: job }),
+    ...(headcount === 0 ? {} : postingSays({ says })),
   });
   const open = Math.max(0, headcount - staff);
   const summary =
     headcount === 0
       ? '停止招聘'
-      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）`;
+      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）${postingText(says)}`;
   if (result.ok && isDelegatedManager(firm, input.actorId))
     input.hooks.onRecordDelegatedAction({
       actorId: input.actorId,
@@ -349,7 +366,7 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
   if (owner.ok && (letGo || netOpenJobSlots(firm) <= 0 || ownTerms(input)))
     return offerJob(input, call, firm, owner, 'provide');
   const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  return wrapResult(result, `加入「${firm.name}」`);
+  return wrapResult(result, `加入「${firm.name}」${postingText(firm.jobPosting?.says)}`);
 }
 
 /** Whether an applicant asks for anything but the job as it is advertised. */

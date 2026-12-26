@@ -14,6 +14,7 @@ import {
   normalizeEnterpriseOperatingPolicy,
   normalizeEnterpriseState,
   ownershipPayments,
+  postingSays,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
   type EnterpriseState,
@@ -547,6 +548,7 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       wageOffer: payload.wageOffer,
       openSlots: payload.openSlots,
       ...(payload.occupationName === undefined ? {} : { occupationName: payload.occupationName }),
+      ...postingSays(payload),
     }),
     makeMemoryEvent(input, 1, {
       summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${actualVacancies} open vacancies (headcount cap ${payload.openSlots}).`,

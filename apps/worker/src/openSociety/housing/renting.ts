@@ -16,7 +16,7 @@ import {
   type ServiceAssetRef,
   type ServiceUseRightGrant,
 } from '@aivilization/services';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   BUILDERS_PARTY,
   builtPlaces,
@@ -74,7 +74,7 @@ function holdingOf(
     const firm = world.enterprises[holderId];
     return firm !== undefined &&
       firm.status === 'active' &&
-      (firm.ownerAgentId === landlordId || enterpriseMayOperate(firm, landlordId, 'trade'))
+      isEnterpriseOwnerOrManager(firm, landlordId)
       ? enterprisePartyId(firm.enterpriseId)
       : undefined;
   };

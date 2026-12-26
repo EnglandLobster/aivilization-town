@@ -69,8 +69,15 @@ export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { args } = input;
-  const several = args.template === 'joint';
+  const several = input.args.template === 'joint';
+  const same = saidTwice(input);
+  if (same !== undefined) return same;
+  // The town's places are let by whoever acts for it.
+  const mayor = townRepresentativeOf(input.state.world);
+  const args =
+    input.args.template === 'rent' && isTheTown(input.args.to_person) && mayor !== undefined
+      ? { ...input.args, to_person: mayor }
+      : input.args;
   if (isBuilders(args.to_person)) return offerToBuilders(input, call);
   if (args.template === 'end_rent' && isTheTown(args.to_person)) return giveBackTownShop(input);
   const found = peopleNamed(input, args.to_person);
@@ -91,8 +98,38 @@ export function execProposeAgreement(
       first === undefined ? '在 to_person 写上对方。' : '几个人一起签用 template="joint"。',
     );
   return offerAndTell(input, call, found.people, args.text, () =>
-    several ? offerToSeveral(input, call, found.people) : offerTo(input, call, first),
+    several ? offerToSeveral(input, call, found.people) : offerTo({ ...input, args }, call, first),
   );
+}
+
+/** A total beside a price and a quantity is the same thing said twice, and has to agree. */
+function saidTwice({ args }: ToolInput<'propose_agreement'>): AiToolResult | undefined {
+  const { template, amount_yuan: total, quantity, unit_price_yuan: each } = args;
+  if ((template !== 'sale' && template !== 'supply') || total === undefined) return undefined;
+  const comesTo = Math.round(quantity! * each! * 100) / 100;
+  return Math.abs(comesTo - total) < 0.01
+    ? undefined
+    : aiErr(
+        'invalid-argument',
+        `${quantity} 份、每份 ${each} 元，一次是 ${comesTo} 元，和 amount_yuan 写的 ${total} 元对不上；没有提出。`,
+        '改对其中一个；amount_yuan 是一次的总价，也可以不写。',
+      );
+}
+
+/** The end of a lease: the day it names, or so many times its rent is paid. */
+function leaseEnd(
+  { every_days: every, times, until_time: until }: ToolInput<'propose_agreement'>['args'],
+  from: number | undefined,
+  now: number,
+  dayMs: number,
+): number | undefined {
+  const named = readTime(until, now, dayMs);
+  if (times === undefined || every === undefined || from === undefined) return named;
+  const counted = from + Math.round(times * every * dayMs);
+  // Said both ways, they have to be the same payments.
+  if (named !== undefined && Math.ceil((named - from) / (every * dayMs)) !== times)
+    return undefined;
+  return named ?? counted;
 }
 
 const isTheTown = (ref: string): boolean =>
@@ -164,7 +201,7 @@ function offerToBuilders(
   const dayMs = dayLengthOf(input);
   const now = state.world.clock.now;
   const from = readTime(args.due_time, now, dayMs);
-  const until = readTime(args.until_time, now, dayMs);
+  const until = leaseEnd(args, from, now, dayMs);
   const houseId = houseNamed(args.place_id ?? '');
   const home = input.hooks.onOrdinaryHome({
     actorId: input.actorId,
@@ -440,12 +477,12 @@ function offerToRent(
   const dayMs = dayLengthOf(input);
   const now = state.world.clock.now;
   const from = readTime(args.due_time, now, dayMs);
-  const until = readTime(args.until_time, now, dayMs);
+  const until = leaseEnd(args, from, now, dayMs);
   if (from === undefined || until === undefined || until <= from)
     return aiErr(
       'invalid-argument',
-      `租期「${args.due_time}」到「${args.until_time}」读不懂，或结束不晚于开始。`,
-      '例如 due_time="明天 08:00", until_time="第 30 天 08:00"。',
+      `租期读不懂：从「${args.due_time}」起，到「${args.until_time ?? '没写'}」${args.times === undefined ? '' : `，付 ${args.times} 次，每 ${args.every_days ?? '（没写）'} 天一次`}。`,
+      '写清哪天止，例如 due_time="明天 08:00", until_time="第 30 天 08:00"；或写 every_days 和 times。两样都写就要对得上。',
     );
   const { quantity: beds, every_days: everyDays } = args;
   const { deposit_yuan: deposit = 0 } = args;

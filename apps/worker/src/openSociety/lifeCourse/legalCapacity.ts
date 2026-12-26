@@ -28,6 +28,7 @@ import {
   type CivilCapacity,
 } from '@aivilization/society';
 import type { AgreementLeg } from '@aivilization/agreements';
+import { familyOf } from '../household/family';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import type { OpenSocietyState } from '../types';
 import { residentMoneyArguments } from '../units/residentMoney';
@@ -434,6 +435,37 @@ export function acceptRefusal(
   legs: readonly AgreementLeg[],
 ): ReturnType<typeof capacityRefusal> {
   return capacityRefusal(state, actorId, 'agreements.respond', true, { answer: 'accept', legs });
+}
+
+/**
+ * Paid work these legs would have a child of the signer's family do, whoever signs for them: it is
+ * the child's work all the same, and falls under the rule for theirs. What a family has its own
+ * child do at home is no hire. An agreement says who does the work in its words alone.
+ */
+export function workOfAMinorRefusal(
+  state: OpenSocietyState,
+  text: string,
+  legs: readonly AgreementLeg[],
+  nameOf: (id: string) => string,
+): StatedRefusal<'agreement:work-of-a-minor'> | undefined {
+  for (const leg of legs) {
+    if (leg.kind !== 'deed' || (leg.priceCents ?? 0) === 0) continue;
+    const words = `${text}\n${leg.text}`;
+    for (const { id } of familyOf(state, leg.from)) {
+      const capacity = legalCapacityOf(state, id);
+      const name = nameOf(id);
+      // By the whole name, or as people call them.
+      const isNamed = words.includes(name) || (name.length > 2 && words.includes(name.slice(1)));
+      if (capacity === 'full' || !isNamed) continue;
+      if (familyOf(state, leg.to).some((one) => one.id === id)) continue;
+      return refusal('agreement:work-of-a-minor', {
+        personId: id,
+        name,
+        mayBeHired: capacity === 'everyday-and-work',
+      });
+    }
+  }
+  return undefined;
 }
 
 /**

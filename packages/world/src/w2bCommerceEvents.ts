@@ -83,6 +83,7 @@ export type PrepaidCardExpiredPayload = {
 
 export type W2BCommerceEventPayloadByType = {
   readonly CustomVenueOpened: CustomVenueOpenedPayload;
+  readonly CustomVenueRepriced: { readonly venueId: string; readonly unitPrice: number };
   readonly CustomVenueSessionBooked: CustomVenueSessionBookedPayload;
   readonly BundlePublished: BundlePublishedPayload;
   readonly BundleSold: BundleSoldPayload;

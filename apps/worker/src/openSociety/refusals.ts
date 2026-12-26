@@ -11,6 +11,12 @@ declare module '@aivilization/sim-core' {
     'agreement:apply-at-a-firm-they-run': null;
     /** `forWork`: it would have them work for pay. */
     'agreement:counterparty-cannot-sign': { readonly personId: string; readonly forWork: boolean };
+    /** Paid work a grown-up would sign for that a child of their family is to do. */
+    'agreement:work-of-a-minor': {
+      readonly personId: string;
+      readonly name: string;
+      readonly mayBeHired: boolean;
+    };
     'agreement:employ-at-a-firm-you-run': null;
     'agreement:expires-unreadable': null;
     'agreement:unknown-arbitrator': null;

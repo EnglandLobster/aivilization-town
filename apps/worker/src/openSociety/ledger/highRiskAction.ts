@@ -22,7 +22,7 @@ import { TOWN_PARTY } from '@aivilization/world';
  * configuration gap and guards nothing. The town treasury's share rules are not used.
  */
 import { agreementParties } from '@aivilization/agreements';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
   HIGH_RISK_ACTION_CHECK_VERSION,
@@ -126,7 +126,7 @@ function actsForParty(state: OpenSocietyState, actorId: string, partyId: string)
     : partyId;
   const firm = state.world.enterprises[enterpriseId];
   return (
-    firm !== undefined && firm.status === 'active' && enterpriseMayOperate(firm, actorId, 'trade')
+    firm !== undefined && firm.status === 'active' && isEnterpriseOwnerOrManager(firm, actorId)
   );
 }
 

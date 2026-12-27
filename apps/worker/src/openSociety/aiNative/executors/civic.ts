@@ -3,11 +3,12 @@
  */
 import { officeTitle } from '../../publicOfficesView';
 import { officeRefusal } from '../../gen2/townVoice';
-import type {
-  PublicAction,
-  PublicOfficeBallot,
-  PublicPaymentRecipient,
-  PublicVote,
+import {
+  onStandingTerms,
+  type PublicAction,
+  type PublicOfficeBallot,
+  type PublicPaymentRecipient,
+  type PublicVote,
 } from '@aivilization/governance';
 import { householdVoting } from '../../gen2/townVoice';
 import { mayVote, parsePublicInfraTarget } from '@aivilization/world';
@@ -209,7 +210,17 @@ function takesEffectAt(input: ToolContext, acted: ReturnType<AiNativeCallFn>): s
 /** What a change of relief costs the town, said when it is made. */
 function costOf(input: ToolContext, action: PublicAction): string {
   if (action.kind !== 'set-relief') return '';
-  const { axis, below, amount } = action.terms;
+  // With what is announced and on its way already: two decrees of one morning are one relief.
+  const acts = input.state.world.publicGovernance?.authority.offices?.acts ?? {};
+  const inAll = Object.values(acts)
+    .filter((act) => act.status === 'pending-notice' && act.action.kind === 'set-relief')
+    .reduce<PublicAction>(
+      (whole, act) => onStandingTerms(act.action, { revision: 0, action: whole }),
+      { ...action, change: undefined } as PublicAction,
+    );
+  const whole = onStandingTerms(action, { revision: 0, action: inAll });
+  if (whole.kind !== 'set-relief') return '';
+  const { axis, below, amount } = whole.terms;
   const terms = { axis, below, amount: yuanToCents(amount, { allowZero: true })! };
   return `（${reliefTermsText(input.state, terms)}）`;
 }

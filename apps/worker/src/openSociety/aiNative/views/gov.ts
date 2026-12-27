@@ -27,6 +27,19 @@ import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../sel
 import { streetsOfLate } from './streets';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
 
+/** What an office may pay today, and what becomes of a payment there is no room for yet. */
+function payRoomText(
+  { share, capCents, paidCents, next }: NonNullable<ReturnType<typeof publicMoneyToday>>,
+  dayMs: number,
+): string {
+  const now = centsToYuan(Math.max(0, capCents - paidCents));
+  const again =
+    next === undefined
+      ? ''
+      : `（${formatTownTime(next.at, dayMs)} 起空出 ${centsToYuan(next.cents)} 元）`;
+  return `过去 24 小时最多拨镇库的 ${Math.round(share * 100)}%，公共工程也算；马上能付 ${now} 元。超出的现在就可以批，不用等：镇上排着队，一有空额自动付${again}`;
+}
+
 /** What became of an act of an office, in words. */
 const ACT_STATUS = {
   'pending-notice': '已公布，还没生效',
@@ -164,15 +177,9 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
           ...(today === undefined
             ? {}
             : {
-                dailyPayShare: today.share,
                 capPer24hYuan: centsToYuan(today.capCents),
                 paidInLast24hYuan: centsToYuan(today.paidCents),
-                mayPayNowYuan: centsToYuan(Math.max(0, today.capCents - today.paidCents)),
-                ...(today.next === undefined
-                  ? {}
-                  : {
-                      mayPayMoreFrom: `${formatTownTime(today.next.at, dayMs)} 起又能拨 ${centsToYuan(today.next.cents)} 元`,
-                    }),
+                room: payRoomText(today, dayMs),
               }),
           ...(holdsPayOffice(state, actorId)
             ? {

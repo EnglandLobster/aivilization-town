@@ -134,6 +134,7 @@ describe('public life', () => {
     expect(amount.ok, JSON.stringify(amount)).toBe(true);
     const below = act({ action: 'decree', policy_key: 'relief.below', policy_value: '70' });
     expect(below.ok, JSON.stringify(below)).toBe(true);
+    expect(JSON.stringify(below)).toContain('每人 15 元');
     const again = act({ action: 'decree', policy_key: 'relief.below', policy_value: '80' });
     expect((again as AiToolErr).error).toBe('office-change-pending');
     const gov = JSON.stringify(callTool(runtime, mayorId, 'query_table', { topic: 'gov' }));

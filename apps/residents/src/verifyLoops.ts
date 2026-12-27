@@ -1775,13 +1775,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // afar is for the grown-ups.
       const pay = { to_account: adult, amount_yuan: 20, purpose: '补课费' };
       const away = await ctx.call(pupil, 'transfer_pay', pay);
-      if (!away.content.includes('no-legal-capacity'))
+      if (!away.content.includes('minor-pays-in-hand'))
         throw new Error(`a pupil paid somebody who is not there: ${away.content}`);
       await ctx.goToAndArrive(pupil, school);
       await ctx.mustOk(adult, 'transfer_pay', { to_account: pupil, amount_yuan: 400 });
       const [pocket, purse] = [ctx.balanceOf(pupil), ctx.balanceOf(adult)];
       const large = await ctx.call(pupil, 'transfer_pay', { ...pay, amount_yuan: 390 });
-      if (!large.content.includes('no-legal-capacity'))
+      if (!large.content.includes('minor-pays-in-hand'))
         throw new Error(`a pupil made a large payment: ${large.content}`);
       await ctx.mustOk(pupil, 'transfer_pay', pay);
       if (ctx.balanceOf(pupil) !== pocket - 2_000 || ctx.balanceOf(adult) !== purse + 2_000)

@@ -69,7 +69,7 @@ export function enrichResidentialTierView(
     ...base,
     tierLabel: residentialTierLabel(current),
     whose:
-      '是这个家的：一个人出钱升一次，住在一起的家人都算这一档；每月维护费一家只交一份，由出钱升档的人交',
+      '是这个家的：一个人出钱升一次，住在一起的家人都算这一档；每月维护费一家只交一份，由出钱升档的人交；它是修缮的花费，付给镇外，不是镇上收的，镇长免不了，只能拿镇库的钱补',
     upkeepPaidBy: keeper === undefined ? '你' : residentNameOf(input.state, keeper, input.manifest),
     ...(nextTier === null ? {} : { nextTierLabel: residentialTierLabel(nextTier) }),
     currentBenefits: {

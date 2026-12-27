@@ -99,8 +99,9 @@ function isAgentBlocked(state: OpenSocietyState, actorId: string): boolean {
   if (state.world.transitByAgent?.[actorId] !== undefined) return true;
   if (isAgentOnOutwork(state.world, actorId)) return true;
   if (!isResidentPresent(state.world, actorId)) return true;
+  // Whoever is at work has a bite on the job: the shift goes on.
   const activity = state.world.activityTimeByAgent[actorId];
-  return activity !== undefined && activity.availableAt > now;
+  return activity !== undefined && activity.availableAt > now && activity.activity !== 'labor';
 }
 
 /**

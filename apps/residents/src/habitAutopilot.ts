@@ -372,6 +372,7 @@ export function openBallotIdsFor(
 
 type ParsedWindow = {
   readonly inWindow: boolean;
+  readonly startAtMs?: number;
   readonly endAtMs: number;
 };
 
@@ -410,6 +411,7 @@ function evaluateClockWindow(
     const endAt = dayStart + offsetEnd;
     return {
       inWindow: now >= startAt - graceBeforeMs && now < endAt,
+      startAtMs: startAt - graceBeforeMs,
       endAtMs: endAt,
     };
   }
@@ -1114,6 +1116,12 @@ export function evaluateCalmHabitAutopilot(
       config.commuteGraceBeforeMs,
     );
     if (window === undefined || !window.inWindow) continue;
+    // They have been at work in it and are somewhere else: where they went since is their own choice.
+    const { startAtMs = 0 } = window;
+    const hasWorked = (state.world.moodByAgent?.[actorId]?.laborBuckets ?? []).some(
+      ({ at, laborMs }) => laborMs > 0 && at + HOUR_MS > startAtMs,
+    );
+    if (hasWorked && agent.locationId !== habit.spec.placeId) continue;
     if (habit.spec.enterpriseId !== undefined) {
       const ent = state.world.enterprises[habit.spec.enterpriseId];
       if (ent === undefined || ent.status === 'closed') {

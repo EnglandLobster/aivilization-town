@@ -97,6 +97,7 @@ function makeState(
     readonly job?: string | null;
     readonly balance?: number;
     readonly locationId?: string;
+    readonly workedAt?: number;
     readonly residenceLocationId?: string;
     readonly inventory?: Record<string, number>;
     readonly satiety?: number;
@@ -147,6 +148,13 @@ function makeState(
       },
     },
     world: {
+      ...(overrides.workedAt === undefined
+        ? {}
+        : {
+            moodByAgent: {
+              [actorId]: { laborBuckets: [{ at: overrides.workedAt, laborMs: 3_600_000 }] },
+            },
+          }),
       clock: { now },
       agents: {
         [actorId]: {
@@ -289,6 +297,16 @@ describe('autonomy invariant and calm zero-LLM habit execution', () => {
       ],
       waitUntilMs: at(2, 16, 0),
     });
+
+    // Whoever has been at work today and went elsewhere since is not sent back.
+    const been = evaluateCalmHabitAutopilot({
+      state: makeState({ now: at(2, 13, 25), ...work, workedAt: at(2, 9) }),
+      actorId: 'r1',
+      now: at(2, 13, 25),
+      lastLlmWakeAt: at(2, 6, 0),
+      config,
+    });
+    expect(been).toMatchObject({ kind: 'wake-llm', reasons: ['no-habit-due'] });
 
     const shop = { inventory: { 大米: 1 }, offers: riceOnTheShelf, routines: [defaultBuyHabit()] };
     expect(decide(at(2, 17, 0), shop).actions).toEqual([

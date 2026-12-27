@@ -20,11 +20,13 @@ export type GoodsGone = {
 type HomeStock = {
   readonly left: Readonly<Record<string, { readonly placeId: string; readonly goods: Goods }>>;
   readonly gone: Readonly<Record<string, Readonly<Record<string, GoodsGone>>>>;
+  /** What each had when the day began: what they have beyond it came to them today. */
+  readonly atDawn: Readonly<Record<string, Goods>>;
 };
 type WithHomeStock = WorldProjection & { readonly homeStock?: HomeStock };
 
 const DAY_MS = 86_400_000;
-const EMPTY: HomeStock = { left: {}, gone: {} };
+const EMPTY: HomeStock = { left: {}, gone: {}, atDawn: {} };
 const stockOf = (w: WorldProjection): HomeStock => (w as WithHomeStock).homeStock ?? EMPTY;
 
 const homeOf = (w: WorldProjection, id: string): string | null => {
@@ -43,6 +45,17 @@ export function goodsKeptAt(w: WorldProjection, id: string, placeId: string): Go
     Object.entries(left.goods).flatMap(([good, quantity]) => {
       const still = Math.min(quantity, agent.inventory[good] ?? 0);
       return still > 0 ? [[good, still]] : [];
+    }),
+  );
+}
+
+/** What somebody has had since the day began: food bought this evening is still good tonight. */
+export function keptSinceDawn(w: WorldProjection, id: string): Goods {
+  const dawn = stockOf(w).atDawn[id] ?? {};
+  return Object.fromEntries(
+    Object.entries(w.agents[id]?.inventory ?? {}).flatMap(([good, held]) => {
+      const kept = Math.min(held, dawn[good] ?? 0);
+      return kept > 0 ? [[good, kept]] : [];
     }),
   );
 }
@@ -112,7 +125,16 @@ export function recordHomeStock(w: WorldProjection, event: WorldEvent): WorldPro
         ]),
       );
       return withGone(
-        { ...w, homeStock: { left: Object.fromEntries(known(stock.left)), gone } } as WithHomeStock,
+        {
+          ...w,
+          homeStock: {
+            left: Object.fromEntries(known(stock.left)),
+            gone,
+            atDawn: Object.fromEntries(
+              Object.values(w.agents).map(({ agentId, inventory }) => [agentId, inventory]),
+            ),
+          },
+        } as WithHomeStock,
         event.payload.items.flatMap(({ holder, id, commodity: good, quantity }) =>
           holder === 'agent' && quantity >= 0.05
             ? [{ id, good, at, how: 'spoiled' as const, quantity }]

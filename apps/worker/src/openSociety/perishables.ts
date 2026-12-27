@@ -1,13 +1,13 @@
 /**
  * perishable-loss-v1 (`gen2.perishables`): goods that spoil lose a share of what is held every day,
  * by kind of good (owner decision 2026-12-13, by ROI: a daily loss rate, not lots). At each town
- * midnight the town takes that share out of every holder's stock: a resident's goods, a firm's
- * stock and a counter shelf (whole portions). The time advance stops at midnight, so a replay
+ * midnight the town takes that share out of every holder's stock: a resident's goods (what they have
+ * had since the day began), a firm's stock and a counter shelf (whole portions). The time advance stops at midnight, so a replay
  * spoils the same quantities at the same instants. A thing made in town keeps no better than the
  * least lasting of what went into it.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { industryStateOf, type PerishableLossTerms } from '@aivilization/world';
+import { industryStateOf, keptSinceDawn, type PerishableLossTerms } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 const DAY_MS = 86_400_000;
@@ -61,7 +61,7 @@ export function spoilageEffects(input: {
       if (quantity > EPSILON) items.push({ holder, id, commodity: good, quantity });
     }
   };
-  for (const id of Object.keys(world.agents).sort()) lose('agent', id, world.agents[id]!.inventory);
+  for (const id of Object.keys(world.agents).sort()) lose('agent', id, keptSinceDawn(world, id));
   for (const id of Object.keys(world.enterprises).sort())
     lose('enterprise', id, world.enterprises[id]!.inventory);
   for (const offer of Object.values(world.residentCommerce?.offers ?? {}).sort((a, b) =>

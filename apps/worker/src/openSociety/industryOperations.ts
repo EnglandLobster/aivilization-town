@@ -15,7 +15,7 @@ import {
   type RefusalReason,
   type StatedRefusal,
 } from '@aivilization/sim-core';
-import { goodsOfTheHome } from './household/homeTable';
+import { takenAtHome } from './household/homeTable';
 import { applyOpenSocietyEffects } from './state';
 import {
   goodCoordinates,
@@ -184,23 +184,18 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
   while (handled.status === 'rejected') {
     const { reason } = handled;
     if (typeof reason === 'string' || reason.code !== 'goods-short') break;
-    const { commodity, required, available } = (reason as StatedRefusal<'goods-short'>).facts;
-    const has = goodsOfTheHome(state, context.actorId).find((one) => one.commodity === commodity);
-    if (has === undefined) break;
+    const { commodity, required } = (reason as StatedRefusal<'goods-short'>).facts;
+    const short = takenAtHome(
+      { state, policies: context.policies },
+      context.actorId,
+      commodity,
+      required,
+      'cook',
+    );
+    if (short.length === 0) break;
     const events = envelopes(
       { ...context, state, requestId: `${context.requestId}:home:${taken.length}` },
-      [
-        {
-          type: 'ResourceTransferred',
-          payload: {
-            sourceAgentId: has.holderId,
-            targetAgentId: context.actorId,
-            commodityName: commodity,
-            quantity: Math.min(has.quantity, Math.round((required - available) * 1e6) / 1e6),
-            toCookAtHome: true,
-          },
-        },
-      ],
+      short,
     );
     taken.push(...events);
     state = applyOpenSocietyEffects(state, { worldEvents: events });

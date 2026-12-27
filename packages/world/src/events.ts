@@ -157,8 +157,6 @@ export type InventoryChangedPayload = {
   readonly itemName: string;
   readonly delta: number;
   readonly reason: string;
-  /** At home one of the family ate it: who. */
-  readonly eatenById?: AgentId;
 };
 
 export type CommodityConsumedPayload = {
@@ -795,8 +793,8 @@ export type ResourceTransferredPayload = {
   readonly commodityName: string;
   readonly quantity: number;
   readonly note?: string;
-  /** Taken from the family's goods at home by whoever cooks there. */
-  readonly toCookAtHome?: true;
+  /** Taken from the family's goods at home by whoever eats or cooks there. */
+  readonly atHome?: 'eat' | 'cook';
 };
 
 export type ExternalMarketRebalancedPayload = {

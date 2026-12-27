@@ -91,6 +91,7 @@ import type {
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
+import { recordHomeStock } from './homeStock';
 import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
 import { withTravelStarted, type AgentTravelStartedPayload } from './traffic';
 import type { MarketDayState } from './marketCalendar';
@@ -736,7 +737,10 @@ export function applyWorldEvent(
   if (safeguards) return safeguards;
   const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);
   if (autoConfirmed) return autoConfirmed;
-  return recordStreetFootfall(applyWorldEventUnobserved(sourceProjection, event), event);
+  return recordHomeStock(
+    recordStreetFootfall(applyWorldEventUnobserved(sourceProjection, event), event),
+    event,
+  );
 }
 function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,

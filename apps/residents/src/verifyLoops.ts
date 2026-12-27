@@ -2061,7 +2061,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const stranger = Object.keys(world().agents).find(
         (id) => isGrown(id) && home(id) !== home(cook),
       )!;
-      await ctx.fromPort(cook, { 大米: 4 });
+      await ctx.fromPort(cook, { 大米: 5 });
       await ctx.goToAndArrive(cook, home(cook));
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'try',
@@ -2084,6 +2084,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (pot()?.[1] !== cooked - 1) throw new Error('the meal did not come out of the pot');
       if (!ctx.brief(cook).includes('在家吃了你的锅里的饭 ×1'))
         throw new Error('the cook does not read who ate it');
+      // The rice she had not cooked stayed in the kitchen too: she did not take it to market.
+      await ctx.mustOk(child, 'eat_or_use', { item: '大米' });
+      const gone = await ctx.call(child, 'eat_or_use', { item: '大米', quantity: 1 });
+      if (gone.ok || !gone.content.includes('你自己吃了'))
+        throw new Error(`where the rice went is not said: ${gone.content}`);
       await ctx.goToAndArrive(stranger, home(cook));
       if ((await ctx.call(stranger, 'eat_or_use', { item: '锅里的饭', quantity: 1 })).ok)
         throw new Error('somebody who is not of the family ate from their pot');

@@ -39,11 +39,25 @@ export function commoditySatietyRecovery(
   // What a unit holds is the food fact, for a good of the town's table and for one somebody made; a
   // good with a profile and no nutrition is not food, even if an old table names it.
   if (useSpace !== undefined) {
+    if (useSpace.policy.notEatenAlone?.includes(commodityName) === true) return undefined;
     const coordinates = goodCoordinates(projection, useSpace.terms, commodityName);
     if (coordinates !== undefined) return satietyOf(useSpace.policy, coordinates);
   }
   return satietyRecoveryByCommodity[commodityName];
 }
+
+/** Whether it is food or goes into food. */
+export const isFoodstuff = (
+  projection: WorldProjection,
+  policies: {
+    readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
+    readonly useSpace?: UseSpaceConfig;
+  },
+  commodityName: string,
+): boolean =>
+  (goodCoordinates(projection, policies.useSpace?.terms, commodityName)?.['nutrition'] ??
+    policies.satietyRecoveryByCommodity[commodityName] ??
+    0) > 0;
 
 export function handleAgentEatCommand(input: {
   readonly command: CommandEnvelope<'AgentEat', unknown>;
@@ -63,15 +77,7 @@ export function handleAgentEatCommand(input: {
   }
 
   const payload = payloadResult.payload;
-  const { fromAgentId } = payload;
-  const holder = fromAgentId === undefined ? agent : input.projection.agents[fromAgentId];
-  const homeOf = (one: WorldAgentState) => resolveAgentResidenceLocationId(input.projection, one);
-  if (
-    holder === undefined ||
-    (holder !== agent && (homeOf(agent) !== agent.locationId || homeOf(holder) !== homeOf(agent)))
-  )
-    return rejectCommand(input, 'AgentEat', 'meal-not-of-this-home');
-  const available = getInventoryQuantity(holder.inventory, payload.commodityName);
+  const available = getInventoryQuantity(agent.inventory, payload.commodityName);
   const resolved = resolveInventoryRequest(available, payload.quantity);
   if (!resolved) {
     return rejectCommand(
@@ -117,12 +123,11 @@ export function handleAgentEatCommand(input: {
 
   return [
     makeEvent(input, 0, 'InventoryChanged', {
-      agentId: holder.agentId,
+      agentId: agent.agentId,
       itemName: payload.commodityName,
       delta: -resolved.quantity,
       ...(resolved.quantityResolution ? { quantityResolution: resolved.quantityResolution } : {}),
       reason: 'eat',
-      ...(holder === agent ? {} : { eatenById: agent.agentId }),
     }),
     makeEvent(input, 1, 'PhysiologyChanged', {
       agentId: agent.agentId,
@@ -131,7 +136,7 @@ export function handleAgentEatCommand(input: {
       reason: 'eat',
     }),
     makeMemoryEvent(input, 2, {
-      summary: `Ate ${resolved.quantity} ${payload.commodityName}${holder === agent ? '' : ` of ${holder.agentId}'s at home`}.`,
+      summary: `Ate ${resolved.quantity} ${payload.commodityName}.`,
       status: 'succeeded',
       tags: ['eat', payload.commodityName],
     }),

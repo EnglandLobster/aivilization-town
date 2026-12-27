@@ -312,43 +312,26 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           },
         ];
       case 'InventoryChanged': {
-        const { agentId, eatenById, itemName, delta } = event.payload;
-        const eaterId = eatenById ?? agentId;
-        const meal: readonly Told[] =
-          commit.capability === 'body.daily-meal' && event.payload.reason === 'eat'
-            ? [
-                {
-                  residentId: eaterId,
-                  result: {
-                    ...of,
-                    id: `${event.id}:ate`,
-                    kind: 'ate',
-                    since: of.at,
-                    goods: { [itemName]: -delta },
-                    cents: spentBy(events, eaterId),
-                  },
-                },
-              ]
-            : [];
-        return eatenById === undefined
-          ? meal
-          : [
-              ...meal,
+        const { agentId, itemName, delta, reason } = event.payload;
+        return commit.capability === 'body.daily-meal' && reason === 'eat'
+          ? [
               {
                 residentId: agentId,
                 result: {
                   ...of,
-                  kind: 'eaten',
-                  byId: eatenById,
-                  commodity: itemName,
-                  quantity: -delta,
+                  id: `${event.id}:ate`,
+                  kind: 'ate',
+                  since: of.at,
+                  goods: { [itemName]: -delta },
+                  cents: spentBy(events, agentId),
                 },
               },
-            ];
+            ]
+          : [];
       }
       case 'ResourceTransferred': {
         const { sourceAgentId, targetAgentId, commodityName, quantity } = event.payload;
-        return event.payload.toCookAtHome === undefined
+        return event.payload.atHome === undefined
           ? []
           : [
               {
@@ -357,7 +340,7 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
                   ...of,
                   kind: 'eaten',
                   byId: targetAgentId,
-                  cooked: true,
+                  ...(event.payload.atHome === 'cook' ? { cooked: true as const } : {}),
                   commodity: commodityName,
                   quantity,
                 },

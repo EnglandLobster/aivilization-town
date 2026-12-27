@@ -1,11 +1,15 @@
-import { mealFromFamily } from './household/homeTable';
+import { takenAtHome } from './household/homeTable';
 import { homeBedsOf } from './housing/homeBeds';
 import { residencePermitPort } from './housing/residencePermit';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext } from './laborContext';
 import { experiencePeople } from './experiencePeople';
 import { ownRestContext } from './restContext';
-import { createCommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
+import {
+  createCommandEnvelope,
+  createEventEnvelope,
+  type CoreCommandType,
+} from '@aivilization/sim-core';
 import type { ResidentMoodSocialInputs } from '@aivilization/society';
 import {
   commoditySatietyRecovery,
@@ -83,17 +87,35 @@ export function dispatchOpenWorldCommand(input: {
     nextSequence: input.state.worldSequence + 1 + events.length,
   });
 }
-/** A meal somebody has not the food for themselves is, at home, the family's. */
-function eatenAtHome(input: {
+/** Eating, at home of what the family has there too: what somebody is short of is taken first. */
+export function eatWithinReach(input: {
   readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
   readonly policies: WorldCommandPolicies;
   readonly actorId: string;
-  readonly args: Readonly<Record<string, unknown>>;
-}): { readonly fromAgentId?: string } {
-  const { commodityName, quantity } = input.args;
-  if (typeof commodityName !== 'string' || typeof quantity !== 'number') return {};
-  const food = mealFromFamily(input, input.actorId, commodityName, quantity);
-  return food === undefined ? {} : { fromAgentId: food.holderId };
+  readonly requestId: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}): readonly WorldEvent[] {
+  const { state, actorId, requestId, payload } = input;
+  const { commodityName, quantity } = payload;
+  const eat = (from: OpenSocietyState) =>
+    dispatchOpenWorldCommand({ ...input, state: from, commandType: 'AgentEat' });
+  const taken =
+    typeof commodityName !== 'string' || typeof quantity !== 'number'
+      ? []
+      : takenAtHome(input, actorId, commodityName, quantity, 'eat').map(
+          (one, index) =>
+            createEventEnvelope({
+              ...one,
+              id: `open-${digest([actorId, requestId]).slice(0, 32)}:home:${index}`,
+              simulationId: input.manifest.simulationId,
+              sequence: state.worldSequence + 1 + index,
+              occurredAt: state.world.clock.now,
+            }) as WorldEvent,
+        );
+  if (taken.length === 0) return eat(state);
+  const meal = eat(applyOpenSocietyEffects(state, { worldEvents: taken }));
+  return meal.some(({ type }) => type === 'ActionRejected') ? eat(state) : [...taken, ...meal];
 }
 export function executeOpenWorldTool(input: {
   state: OpenSocietyState;
@@ -108,16 +130,14 @@ export function executeOpenWorldTool(input: {
   if (definition === undefined) throw new ToolRefusal('unknown-world-capability');
   const payload = {
     ...input.args,
-    ...(definition.commandType === 'AgentEat' ? eatenAtHome(input) : {}),
     ...(definition.commandType === 'AgentStudy'
       ? { educationRatePerSecond: CANONICAL_EDUCATION_RATE_PER_SECOND }
       : {}),
   };
-  let events = dispatchOpenWorldCommand({
-    ...input,
-    commandType: definition.commandType,
-    payload,
-  });
+  let events =
+    definition.commandType === 'AgentEat'
+      ? eatWithinReach({ ...input, payload })
+      : dispatchOpenWorldCommand({ ...input, commandType: definition.commandType, payload });
   const rejected = events.find((event) => event.type === 'ActionRejected');
   let next = applyOpenSocietyEffects(input.state, { worldEvents: events });
   // childhood-v1: handing edible food to a ward without a simulated mind immediately feeds them

@@ -9,6 +9,7 @@ import type { TravelRule } from '../../body/bodyTypes';
 import { labelOfGood } from '../../industry/goodNames';
 import { habitsOf, habitText, KIND_WORDS } from '../../routines/habitWords';
 import type { ResidentRoutine } from '../../routines/routineTypes';
+import { legalCapacityOf, lightWorkHours } from '../../lifeCourse/legalCapacity';
 import { residentMoneyArguments } from '../../units/residentMoney';
 import {
   aiErr,
@@ -32,6 +33,14 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
+
+/** When a shift that begins then is over, where they do not say: eight hours, less for a minor. */
+function endOfShift({ state, actorId }: ToolContext, from: string): string {
+  const most = legalCapacityOf(state, actorId) === 'full' ? 8 : lightWorkHours(state);
+  const [hour = 8, minute = 0] = from.split(':').map(Number);
+  const end = Math.min(24 * 60 - 1, (hour + most) * 60 + minute);
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+}
 
 /** The habits of a kind somebody may mean: of what they keep buying, the one of that good. */
 function habitsMeant({ state, actorId, args }: ToolInput<'manage_habit'>) {
@@ -149,7 +158,7 @@ export function execManageHabit(
           kind: 'commute-work',
           ...revFields,
           leaveAt: at ?? '08:00',
-          workUntil: until ?? '16:00',
+          workUntil: until ?? endOfShift(input, at ?? '08:00'),
           occupationName,
           placeId,
           ...(firm === undefined ? {} : { enterpriseId: firm.enterpriseId }),

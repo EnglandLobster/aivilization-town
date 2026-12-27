@@ -120,11 +120,9 @@ export function executeNearbyTool(
   const content = stringArg(args, 'content');
   if (content.trim().length === 0) throw new ToolRefusal(refusal('empty-statement'));
   if (content.length > policy.maxSpokenChars)
-    throw new ToolRefusal('statement-too-long', {
-      currentChars: content.length,
-      maxSpokenChars: policy.maxSpokenChars,
-      overBy: content.length - policy.maxSpokenChars,
-    });
+    throw new ToolRefusal(
+      refusal('statement-too-long', { chars: content.length, most: policy.maxSpokenChars }),
+    );
   // Everyone named is checked alike: the ones beyond the cap must be here to hear it too.
   for (const recipientId of [...recipientIds, ...alsoNamed]) {
     if (recipientId === actorId) throw new ToolRefusal(refusal('cannot-speak-to-self'));

@@ -341,6 +341,10 @@ const WORDS: Dictionary = {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
   },
+  'statement-too-long': ({ chars, most }) => ({
+    message: `当面一口气最多说 ${most} 字，你写了 ${chars} 字；没有说出去。`,
+    next: '分成几句说。',
+  }),
   'minor-pays-in-hand': ({ belowCents }, { yuan }) => ({
     message: `你还没成年，付钱要当面给，一次不到 ${yuan(belowCents)}。`,
     next: '走到对方跟前再付；多的请家里的大人付。',
@@ -1348,7 +1352,7 @@ const WORDS: Dictionary = {
   'payee-not-found': { message: '没有这个收款人。', next: PEOPLE },
   'light-work-only': ({ maxHoursPerDay, heavy }) => ({
     message: `未成年人只能做轻活：一天最多 ${maxHoursPerDay} 小时，不能做 ${heavy.join('、')}。`,
-    next: '把 hours 改短，或换一份轻活；岗位见 query_table(topic="jobs", scope="open")。',
+    next: '把一天做的时间改短（习惯就把 at_time 到 until_time 缩短），或换一份轻活；岗位见 query_table(topic="jobs", scope="open")。',
   }),
   'land-grant:below-ask': ({ askCents }, { yuan }) => ({
     message: `这块地至少要 ${yuan(askCents)}。`,

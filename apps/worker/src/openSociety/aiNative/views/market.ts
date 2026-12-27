@@ -7,6 +7,7 @@ import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   civTownText,
   countersNextDoor,
+  hasActiveMarketStall,
   publicInfraAddedCapacityOf,
   readInterTownTradeState,
   sellerOf,
@@ -66,14 +67,23 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     void _same;
     return said;
   };
+  const sellerNameOf = (offer: Offer): string =>
+    offer.sellerAccount?.kind === 'enterprise'
+      ? (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id)
+      : residentNameOf(state, offer.sellerId, input.manifest);
+  // A good by its name or its offer; where there is none of that name, whoever is called so.
+  const isAskedFor = (offer: Offer) =>
+    args.filter === undefined ||
+    matchesText(offer.commodity, args.filter) ||
+    offer.id === args.filter;
+  const isOfSeller = (offer: Offer) =>
+    matchesText(
+      `${sellerNameOf(offer)} ${offer.sellerId} ${offer.sellerAccount?.id ?? ''}`,
+      args.filter,
+    );
+  const asked = offers.some((offer) => offer.active && isAskedFor(offer)) ? isAskedFor : isOfSeller;
   for (const offer of offers) {
-    if (!offer.active) continue;
-    if (
-      args.filter !== undefined &&
-      !matchesText(offer.commodity, args.filter) &&
-      offer.id !== args.filter
-    )
-      continue;
+    if (!offer.active || !asked(offer)) continue;
     if (!matchesPlace(state, offer.placeId, args.place_id)) continue;
     const isMine =
       offer.sellerId === actorId ||
@@ -87,17 +97,16 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
     const channel =
       offer.counter === true
         ? 'counter'
-        : offer.sellerAccount?.kind === 'enterprise'
+        : offer.placeId !== undefined &&
+            (offer.sellerAccount?.kind === 'enterprise' ||
+              hasActiveMarketStall(w, offer.sellerId, offer.placeId, now))
           ? 'stall'
           : 'secondhand';
     const sellerId =
       offer.sellerAccount?.kind === 'enterprise'
         ? `enterprise:${offer.sellerAccount.id}`
         : offer.sellerId;
-    const sellerName =
-      offer.sellerAccount?.kind === 'enterprise'
-        ? (w.enterprises[offer.sellerAccount.id]?.name ?? offer.sellerAccount.id)
-        : residentNameOf(state, offer.sellerId, input.manifest);
+    const sellerName = sellerNameOf(offer);
     const available = liveOfferAvailable(state, offer);
     // Hide empty/unbacked shelves & secondhand offers from buyers so query(topic="market") only
     // advertises genuinely buyable stock. Owners inspecting scope="mine" still see zero-stock offers.

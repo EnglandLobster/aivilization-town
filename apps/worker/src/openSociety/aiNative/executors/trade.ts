@@ -1056,7 +1056,11 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       ...(placeId === undefined ? {} : { placeId }),
       ...asFirm(effectiveEnterpriseId),
     }),
-    `${sellingFirm === undefined ? '' : `以「${sellingFirm.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）`,
+    `${sellingFirm === undefined ? '' : `以「${sellingFirm.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）${
+      sellerStock >= maxQuantity
+        ? ''
+        : `；现在只有 ${Math.floor(sellerStock)} 份现货，没有货的部分表上看不到、别人也买不到`
+    }`,
   );
 }
 

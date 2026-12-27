@@ -7,6 +7,7 @@ declare module '@aivilization/sim-core' {
     /** The county's hard conditions of an office. */
     'public-office-hard-condition': { readonly why: string };
     /** childhood-v1: more hours or a heavier trade than a minor of working age may do. */
+    'statement-too-long': { readonly chars: number; readonly most: number };
     'minor-pays-in-hand': { readonly belowCents: number };
     'light-work-only': { readonly maxHoursPerDay: number; readonly heavy: readonly string[] };
     'agreement:apply-at-a-firm-they-run': null;

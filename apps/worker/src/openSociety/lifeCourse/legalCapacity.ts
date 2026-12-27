@@ -172,6 +172,10 @@ export function lightWorkDone(state: OpenSocietyState, actorId: string): number 
     : undefined;
 }
 
+/** The most a minor works in a day. */
+export const lightWorkHours = (state: OpenSocietyState): number =>
+  state.childhood?.work.lightWorkMaxHoursPerDay ?? 8;
+
 const lightWorkOnly = (state: OpenSocietyState): RefusalReason =>
   refusal('light-work-only', {
     maxHoursPerDay: state.childhood?.work.lightWorkMaxHoursPerDay ?? 0,

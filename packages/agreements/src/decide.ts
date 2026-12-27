@@ -320,7 +320,8 @@ function replacedBy(
  * Both signed that something else, or nothing, is in the place of a deal in force: all it still had
  * them do is off. What fell due and was not done stays owed, for somebody may have had the other
  * side of it, but for goods against their price: those change hands together, so nobody has had
- * anything. One time of a deal is off whatever its state, and the rest goes on.
+ * anything. One time of a deal is off whatever its state, and the rest goes on. The same thing done
+ * over on other terms from a later day leaves what comes before that day as it was.
  */
 export function calledOff(
   state: AgreementsState,
@@ -332,6 +333,18 @@ export function calledOff(
   if ('refused' in replaced || replaced.kind === 'offer') return [];
   if (replaced.kind === 'time') return [dischargedByBoth(replaced.time, at)];
   const { deal } = replaced;
+  const until = untilTheNewBegins(deal, agreement.legs, at);
+  if (until !== undefined)
+    return [
+      { type: 'AgreementChanged', change: 'shortened', agreement: until.deal },
+      ...state.openObligations.flatMap((id): AgreementEvent[] => {
+        const one = state.obligations[id]!;
+        const { source, dueAt } = one;
+        return source.kind === 'agreement' && source.id === deal.id && dueAt >= until.begins
+          ? [dischargedByBoth(one, at)]
+          : [];
+      }),
+    ];
   const swaps = (one: Obligation) =>
     one.content.kind === 'goods' && one.priceCents !== undefined && one.dueAt <= at;
   return [
@@ -348,6 +361,27 @@ export function calledOff(
         : [];
     }),
   ];
+}
+
+/** A deal of many times with only those that come before another of many begins; none come: nothing. */
+function untilTheNewBegins(
+  deal: Agreement,
+  legs: readonly AgreementLeg[],
+  at: number,
+): { readonly deal: Agreement; readonly begins: number } | undefined {
+  const begins = Math.min(
+    ...legs.map((leg) => ('repeat' in leg && leg.repeat !== undefined ? leg.due! : Infinity)),
+  );
+  if (begins === Infinity) return undefined;
+  const kept = deal.legs.flatMap((leg) => {
+    if (!('repeat' in leg) || leg.repeat === undefined) return [];
+    const { everyMs, count } = leg.repeat;
+    const left = Math.min(count, Math.ceil((begins - leg.due!) / everyMs));
+    return left > 0 && leg.due! + (left - 1) * everyMs > at
+      ? [{ ...leg, repeat: { everyMs, count: left } }]
+      : [];
+  });
+  return kept.length === deal.legs.length ? { deal: { ...deal, legs: kept }, begins } : undefined;
 }
 
 const dischargedByBoth = (one: Obligation, at: number): AgreementEvent => ({

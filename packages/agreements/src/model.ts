@@ -341,6 +341,8 @@ export type AgreementChange =
   | 'expired'
   /** Somebody took the place of one of its sides: a lease goes with the house. */
   | 'passed'
+  /** Both signed that from some day on something else is in its place: it runs until then. */
+  | 'shortened'
   | 'ended';
 export type ObligationChange =
   | 'created'

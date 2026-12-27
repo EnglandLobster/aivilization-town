@@ -239,10 +239,15 @@ function replacedText(
   const time = s.obligations[replaces];
   if (time !== undefined) return [`签成 ${one(time)}这一次就免了，这份约定别的照旧`];
   if (s.agreements[replaces]?.status !== 'accepted') return [`代替 ${replaces}`];
+  const events = calledOff(s, agreement, state.world.clock.now);
+  if (events.some((e) => e.type === 'AgreementChanged' && e.change === 'shortened')) {
+    const begins = Math.min(
+      ...agreement.legs.map((leg) => ('due' in leg ? (leg.due ?? Infinity) : Infinity)),
+    );
+    return [`${timeText(begins, day)} 以前的照 ${replaces} 办，从那时起换成这份，${replaces} 就停`];
+  }
   const off = new Set(
-    calledOff(s, agreement, state.world.clock.now).flatMap((e) =>
-      e.type === 'ObligationChanged' ? [e.obligation.id] : [],
-    ),
+    events.flatMap((e) => (e.type === 'ObligationChanged' ? [e.obligation.id] : [])),
   );
   const stays = s.openObligations
     .map((id) => s.obligations[id]!)

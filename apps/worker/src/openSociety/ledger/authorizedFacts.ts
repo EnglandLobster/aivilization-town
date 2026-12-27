@@ -455,7 +455,9 @@ function addHistoryFacts(
         ? '有人签了，还没签齐'
         : entry.change === 'passed'
           ? '房子换了主人，租约跟着过去，条件不变'
-          : agreementStatusText(entry);
+          : entry.change === 'shortened'
+            ? '两边签了新的来换，办到新的开始为止'
+            : agreementStatusText(entry);
     const who = (id: string) =>
       partyIsViewer(state, viewerId, id) ? '你' : displayNameOf(state, manifest, id);
     add({

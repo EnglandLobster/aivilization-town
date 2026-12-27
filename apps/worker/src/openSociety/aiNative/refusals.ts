@@ -549,7 +549,7 @@ const WORDS: Dictionary = {
   },
   'agreement:replaces-nothing-of-yours': {
     message: 'ref_id 要填你和对方之间的一份提议、一份在办的约定，或约定里的一次；没有提出。',
-    next: '编号见 query_table(topic="agreements", scope="open")。',
+    next: '从某天起改，填整份约定的编号，due_time 写从哪天起，那天以前的照旧。编号见 query_table(topic="agreements", scope="open")。',
   },
   'agreement:replaced-by-its-own-signers': ({ personIds }) => ({
     message: `这份约定是 ${personIds.join('、')} 签的，要改要停也得是同样这些人签。`,

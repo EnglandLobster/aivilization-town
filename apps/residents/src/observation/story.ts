@@ -70,6 +70,7 @@ const AGREEMENT_CHANGES: Record<string, string> = {
   withdrawn: '收回',
   expired: '过期没成',
   passed: '房子换了主人，租约跟着过去',
+  shortened: '两边说好换成新的，办到新的开始为止',
   ended: '结束',
 };
 const OBLIGATION_CHANGES: Record<string, string> = {

@@ -234,6 +234,19 @@ describe('agreements-v1 domain', () => {
       ),
     ).toBe(true);
 
+    // Less of it from a later day on: what comes before that day is as it was.
+    const later = sign(
+      fold(s, propose(s, 'a2', at, { replaces: 'a1', legs: [supply(15, 82 * HOUR)] })),
+      'a2',
+      at,
+    );
+    expect(later.agreements['a1']).toMatchObject({ status: 'accepted' });
+    expect(later.openObligations).toEqual(['a1.1.1', 'a1.1.2', 'a2.1.1']);
+    const dues = recurringObligationsToCreate(later, 400 * HOUR, RULES.graceMs);
+    expect(dues.filter(({ id }) => id.startsWith('a1.')).map(({ dueAt }) => dueAt)).toEqual([
+      58 * HOUR,
+    ]);
+
     // What was had already is still to be paid for.
     const late = applyAgreementEvents(s, [
       {

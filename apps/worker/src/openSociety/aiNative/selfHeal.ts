@@ -223,8 +223,15 @@ export function resolveResident(
       ),
     };
   }
-  const normalized = ref.startsWith('agent:') ? ref.slice('agent:'.length) : ref;
   const agents = state.world.agents;
+  // Said as the town writes people: 「name（id）」.
+  const introduced = /[（(]([^（）()]+)[）)]$/u.exec(ref)?.[1];
+  const normalized =
+    introduced !== undefined && agents[introduced] !== undefined
+      ? introduced
+      : ref.startsWith('agent:')
+        ? ref.slice('agent:'.length)
+        : ref;
   const callerId = options.preferColocatedFor;
   const alive = (id: string) =>
     options.excludeGone !== true ||

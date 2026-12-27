@@ -98,7 +98,13 @@ export function handleAgentEatCommand(input: {
     input.useSpace,
   );
   if (satietyRecovery === undefined) {
-    return rejectCommand(input, 'AgentEat', refusal('not-edible'));
+    const goesIntoDishes =
+      input.useSpace?.policy.notEatenAlone?.includes(payload.commodityName) === true;
+    return rejectCommand(
+      input,
+      'AgentEat',
+      refusal(goesIntoDishes ? 'not-eaten-alone' : 'not-edible'),
+    );
   }
   if (!Number.isFinite(satietyRecovery) || satietyRecovery < 0) {
     return rejectCommand(input, 'AgentEat', 'satiety recovery must be non-negative');

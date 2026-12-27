@@ -71,6 +71,7 @@ declare module '@aivilization/sim-core' {
     'not currently on home leave': null;
     'not-a-final-good': null;
     'not-edible': null;
+    'not-eaten-alone': null;
     'not-in-one-place': { readonly residentId: string };
     'online-order-not-ready': null;
     'online-order-not-returnable': null;

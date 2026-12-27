@@ -938,18 +938,6 @@ export function createResidentMemorySession(input: {
     // here with the wake clock's day length, so a town's calendar policy is not bypassed.
     const graphToMs = toAt === undefined ? undefined : Math.ceil(toAt) - 1;
 
-    /** A record may hold only somebody's ID, which the wake's own words put a name to. */
-    const asRemembered = (person: string): string => {
-      const { ids } = personTerms(person, roster);
-      const known = queryMemoryGraph(input.memoryGraph, {
-        snapshot: graphSnapshot,
-        lane: 'voluntary',
-        person,
-        limit: 1,
-      }).items;
-      return known.length === 0 && ids.length === 1 ? ids[0]! : person;
-    };
-
     // All active-recall semantics compile into one native graph query: multi-word OR terms,
     // raw legacy provenance grades, explicit correction/historical handling and the life-spine
     // toggle are graph-side features, so no full-set fetch/merge/post-filter happens here.
@@ -957,7 +945,7 @@ export function createResidentMemorySession(input: {
     const baseRequest: MemoryGraphQuery = {
       snapshot: graphSnapshot,
       lane: 'voluntary',
-      ...(personRaw === undefined ? {} : { person: asRemembered(personRaw) }),
+      ...(personRaw === undefined ? {} : { person: personRaw }),
       ...(placeRaw === undefined ? {} : { place: placeRaw }),
       ...(aboutQuery === undefined ? {} : { about: aboutQuery }),
       ...(goodsRaw === undefined ? {} : { goods: goodsRaw }),
@@ -1071,9 +1059,14 @@ export function createResidentMemorySession(input: {
     // Memories are drawn together between wakes: a page one was told of may not be there any more.
     // Whoever turns past the end reads what there is now from its beginning.
     const next = queryMemoryGraph(graph, { ...baseRequest, offset: asked, limit });
+    // A record may hold only somebody's ID, which the wake's own words put a name to.
+    const ids = personRaw === undefined ? [] : personTerms(personRaw, roster).ids;
+    const byId = next.items.length === 0 && ids.length === 1 && ids[0] !== personRaw;
+    const request = byId ? { ...baseRequest, person: ids[0]! } : baseRequest;
     const pastTheEnd = asked > 0 && next.items.length === 0;
     const offset = pastTheEnd ? 0 : asked;
-    const result = pastTheEnd ? queryMemoryGraph(graph, { ...baseRequest, offset, limit }) : next;
+    const result =
+      pastTheEnd || byId ? queryMemoryGraph(graph, { ...request, offset, limit }) : next;
     const pageCandidates = result.items;
     const remaining = Math.max(0, result.remaining);
     const total = offset + pageCandidates.length + remaining;

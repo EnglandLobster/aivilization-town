@@ -199,7 +199,7 @@ import { advanceDomainCadences, advanceEnterpriseRestockCadences } from './caden
 import { advanceEnterpriseOrgCadences, buildDelegatedActionEvent } from './enterpriseOrg';
 import {
   ENTERPRISE_OPERATING_POLICY_VERSION,
-  ownsAlone,
+  enterpriseMayOperate,
   isDelegatedManager,
   type EnterpriseOperatingPolicy,
   type EnterpriseSkuPolicy,
@@ -526,7 +526,7 @@ export class OpenSocietyRuntime {
           return aiErr(
             'goods-short',
             `你随身「${commodity}」不足（需要 ${quantity}，当前仅 ${available}）。`,
-            ownsAlone(ent, actorId)
+            enterpriseMayOperate(ent, actorId, 'trade')
               ? `不用经你手，直接给店里进货：${restockHint(this.queryContext(actorId), ent, commodity, quantity)}。`
               : '你手里有多少就先送多少。',
           );

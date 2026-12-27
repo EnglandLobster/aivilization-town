@@ -208,6 +208,19 @@ describe('Batch B2: enterprise organization (managers, piecework bonus, B2B supp
       });
       expect(reprice.ok, reprice.error).toBe(true);
 
+      // Manager buys what the shop needs at the port, out of the shop's cash.
+      const bought = runtime.invoke(candidate, {
+        name: 'port_trade',
+        arguments: {
+          action: 'import',
+          commodity: '大米',
+          quantity: 1,
+          as_enterprise_id: firm.enterpriseId,
+        },
+        requestId: 'mgr-import',
+      });
+      expect(bought.ok, bought.error).toBe(true);
+
       // Manager posts a job.
       const postJob = runtime.invoke(candidate, {
         name: 'job_employment',

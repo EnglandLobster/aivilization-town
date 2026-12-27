@@ -33,7 +33,7 @@ import {
 } from '@aivilization/sim-core';
 import type { W1EventOf } from '../w1Events';
 import { type LienPort } from '../ports';
-import { applyEnterpriseCommerceCash, ownsAlone } from '@aivilization/enterprise';
+import { applyEnterpriseCommerceCash, enterpriseMayOperate } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
@@ -114,7 +114,8 @@ function resolveActor(
     if (enterprise === undefined) return `unknown enterprise ${payload.asEnterpriseId}`;
     if (enterprise.status === 'closed') return `enterprise ${payload.asEnterpriseId} is closed`;
     // An open enterprise is not an account anyone may trade from.
-    if (!ownsAlone(enterprise, command.actorId)) return refusal('enterprise-not-yours-to-trade');
+    if (!enterpriseMayOperate(enterprise, command.actorId, 'trade'))
+      return refusal('enterprise-not-yours-to-trade');
     return {
       kind: 'enterprise',
       accountSector: 'enterprise',

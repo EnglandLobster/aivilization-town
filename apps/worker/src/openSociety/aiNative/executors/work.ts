@@ -2,7 +2,7 @@
  * Executor of `work_shift`: which work a resident means, how long they can do it, and the shift.
  */
 import { endTimeText } from '../../units/humanUnits';
-import { ownsAlone } from '@aivilization/enterprise';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   firmStockOf,
   goodsMissing,
@@ -449,7 +449,7 @@ function howToGetInput(
 ): string {
   const firm = enterpriseId === undefined ? undefined : input.state.world.enterprises[enterpriseId];
   if (firm === undefined || commodity === undefined) return '先补齐原料再开工。';
-  if (!ownsAlone(firm, input.actorId))
+  if (!enterpriseMayOperate(firm, input.actorId, 'trade'))
     return `进货归老板 ${residentNameOf(input.state, firm.ownerAgentId, input.manifest)}（${firm.ownerAgentId}）管：跟老板说一声缺${commodity}，补上了再来上工。`;
   const need = availableRecipesForFirm(input.policies, firm.industryTag).reduce(
     // Some batches' worth of the hungriest recipe, not one that is gone at once nor a month's stock.

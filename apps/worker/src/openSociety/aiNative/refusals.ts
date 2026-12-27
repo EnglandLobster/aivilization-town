@@ -1507,10 +1507,10 @@ const WORDS: Dictionary = {
     next: '先 post_public(action="delete", post_id="<帖子>") 删掉旧的。',
   },
   'logistics-unknown-tier': { message: '没有这种寄法。' },
-  'recipient-should-pickup-own-parcel': {
+  'recipient-should-pickup-own-parcel': ({ parcelId }) => ({
     message: '这是寄给你自己的包裹，不算跑腿。',
-    next: '去取件点 fulfill_order(action="collect_parcel")。',
-  },
+    next: `到取件点自己取：fulfill_order(action="collect_parcel", order_id="${parcelId}")。`,
+  }),
   'logistics-destination-unreachable': { message: '那边没有路，送不到。' },
   'housing-residence-not-registered': { message: '你现在没有登记的住处。' },
   'policy-unchanged': {

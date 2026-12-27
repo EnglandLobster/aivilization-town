@@ -482,8 +482,11 @@ export function playerOf(
       told.now !== now() ||
       told.foreign !== runtime.state.revision - mine.ownCommits ||
       told.acts !== mine.acts;
-    // They were told what they are busy with when it began.
-    if ((changed || code === 'agent-busy') && !/argument|unknown-tool/u.test(code)) {
+    // They were told what they are busy with when it began; whether a room is full is seen on going.
+    if (
+      (changed || code === 'agent-busy' || code === 'place-full') &&
+      !/argument|unknown-tool/u.test(code)
+    ) {
       const key = `${as}：${code}`;
       advice.overtaken[key] = (advice.overtaken[key] ?? 0) + 1;
       return;

@@ -38,7 +38,15 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
-import { BUILDERS_PARTY, isAgentOnOutwork, TOWN_PARTY } from '@aivilization/world';
+import {
+  affairsElsewhereOf,
+  BUILDERS_PARTY,
+  civTownText,
+  isAgentOnOutwork,
+  livesInTown,
+  readCivMigration,
+  TOWN_PARTY,
+} from '@aivilization/world';
 import { askedFor, BUILDERS_NAME, houseNamed, isBuilders } from '../../housing/ordinaryHomes';
 import { townShopLeases } from '../../housing/townLeases';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
@@ -270,7 +278,10 @@ export function offerAndTell(
   };
   if (already !== undefined) return offered;
   const ref = proposed ?? agreement;
-  const said = `${text}（我正式提了约定${ref === undefined ? '' : ` ${ref}`}，等你答复）`;
+  // Whoever reads it in another town answers it from there, by the name it has there.
+  const away = people.some(({ id }) => livesInTown(state.world, id) !== undefined);
+  const here = away ? readCivMigration(state.world)?.federation?.townId : undefined;
+  const said = `${text}（我正式提了约定${ref === undefined ? '' : ` ${here === undefined ? '' : `${here}/`}${ref}`}，等你答复）`;
   const told = execTalk(
     { ...input, args: { text: said, to_person: people.map(({ id }) => id).join('、') } },
     call,
@@ -585,11 +596,76 @@ function offerToEndLease(
   );
 }
 
+/** The deal of another town that a reference names: `hewan/A12`, or A12 where none here has it. */
+function affairMeant({ state, actorId }: ToolContext, ref: string) {
+  const { obligations = {}, agreements = {} } = state.agreements ?? {};
+  const mine = partyIdsFor(state, actorId);
+  const deal = agreements[obligations[ref]?.source.id ?? ref];
+  if (deal !== undefined && agreementParties(deal).some((id) => mine.includes(id)))
+    return undefined;
+  if (obligations[ref] !== undefined && deal === undefined) return undefined;
+  return affairsElsewhereOf(state.world, actorId).find(
+    ({ townId, affair }) => ref === affair.id || ref === `${townId}/${affair.id}`,
+  );
+}
+
+function answerElsewhere(
+  input: ToolInput<'respond_agreement'>,
+  call: AiNativeCallFn,
+  { townId, affair }: NonNullable<ReturnType<typeof affairMeant>>,
+): AiToolResult {
+  const { answer, due_time: due } = input.args;
+  const { world } = input.state;
+  const town = civTownText(world, townId);
+  if (answer === 'pay' && affair.kind === 'debt')
+    return wrapResult(
+      featureCall(call, 'affair.pay', { affairId: affair.id }),
+      `把 ${centsToYuan(affair.amountCents)} 元汇去${town}，到了这笔就结清`,
+    );
+  if (answer === 'pay' || answer === 'assign' || answer === 'enforce')
+    return aiErr(
+      'affair-not-from-here',
+      `${affair.id} 是在${town}签的，这件事要到那边办。`,
+      affair.kind === 'delivery'
+        ? '货到时候自动装车，不用另外交。'
+        : `go_to(destination="${townId}")，到了再办。`,
+    );
+  const dueAt = readTime(due, world.clock.now, dayLengthOf(input));
+  if (answer === 'extend' && dueAt === undefined)
+    return explained(refusal('obligation:due-unreadable'), dayLengthOfState(input.state));
+  const said = {
+    accept: '答应',
+    decline: '不答应',
+    withdraw: '撤回',
+    confirm: '确认做到了',
+    forgive: '免了',
+    extend: `延期到 ${due}`,
+  }[answer];
+  const pays =
+    affair.kind === 'offer' && answer === 'accept'
+      ? affair.paysCents
+      : affair.kind === 'deed' && answer === 'confirm'
+        ? affair.priceCents
+        : undefined;
+  return wrapResult(
+    featureCall(call, 'affair.answer', {
+      townId,
+      affairId: affair.id,
+      answer,
+      ...(dueAt === undefined ? {} : { dueAt }),
+    }),
+    `对${town}的 ${affair.id} 说「${said}」，话送过去约一小时，到了才算数${pays === undefined ? '' : `；要当场付的 ${centsToYuan(pays)} 元一起汇去`}；办成没有会告诉你`,
+  );
+}
+
 export function execRespondAgreement(
   input: ToolInput<'respond_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { ref_id: ref, answer, due_time: due, to_person: toRef } = input.args;
+  const { answer, due_time: due, to_person: toRef } = input.args;
+  const elsewhere = affairMeant(input, input.args.ref_id);
+  if (elsewhere !== undefined) return answerElsewhere(input, call, elsewhere);
+  const ref = input.args.ref_id;
   const order = input.state.world.residentCommerce?.orders[ref];
   if (order !== undefined) {
     if (answer !== 'confirm' && answer !== 'accept')

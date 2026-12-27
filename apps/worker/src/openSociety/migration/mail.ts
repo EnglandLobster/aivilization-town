@@ -7,6 +7,7 @@ import {
   canonicalJsonDigest,
   refusalCodeOf,
   reasonOfError,
+  refusal,
   type CivEnvelope,
 } from '@aivilization/sim-core';
 import type { ResidentDeathCause, TownMailKind, TownMailPayload } from '@aivilization/society';
@@ -24,7 +25,11 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
+import { performAgreedAct } from '../agreements/actPort';
 import { agreementRulesOf } from '../agreements/agreementPolicy';
+import { executeAgreementTool } from '../agreements/agreementTools';
+import { explainRefusal } from '../aiNative/refusals';
+import { dayLengthOfState } from '../aiNative/selfHeal';
 import {
   mergeStepEffects,
   performObligation,
@@ -37,7 +42,7 @@ import { deliveredMessages } from '../informationTools';
 import { applyOpenSocietyEffects } from '../state';
 import { townDefinitionOf } from '../townDefinition';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { affairsHereOf, paidByOf, peopleKnownEffects } from './people';
+import { affairsHereOf, isSignedThere, paidByOf, peopleKnownEffects } from './people';
 
 type Input = {
   readonly state: OpenSocietyState;
@@ -85,7 +90,10 @@ export function receiveTownMail(
   if (state.world.agents[personId] === undefined || (heardAlready && !wasHere(state, personId)))
     return { effects };
   // Money that came for them follows by itself, like any money of theirs here (`townMailDue`).
-  if (movedTo !== undefined && (kind === 'people.letter' || kind === 'people.affairs')) {
+  if (
+    movedTo !== undefined &&
+    (kind === 'people.letter' || kind === 'people.affairs' || kind === 'people.answered')
+  ) {
     add({
       worldEvents: [
         townMailSentEvent({
@@ -125,9 +133,10 @@ export function receiveTownMail(
       const before = new Set(
         (slice.people?.affairs[personId]?.[envelope.fromTown] ?? []).map((one) => one.id),
       );
-      // A claim against them, or a debt gone bad, is news worth waking for.
+      // An offer, a claim against them, or a debt gone bad, is news worth waking for.
       const news = affairs.some(
         (one) =>
+          (one.kind === 'offer' && one.mine !== true && !before.has(one.id)) ||
           (one.kind === 'case' && one.role === 'respondent' && !before.has(one.id)) ||
           (one.kind === 'debt' && one.anyPart === true && !before.has(one.id)),
       );
@@ -139,6 +148,31 @@ export function receiveTownMail(
         });
       break;
     }
+    case 'people.answer': {
+      const answered = answeredFromElsewhere(input, running, requestId);
+      if (!('refused' in answered)) add(answered.effects);
+      const { ref, answer } = envelope.payload as TownMailPayload['people.answer'];
+      const refused = 'refused' in answered;
+      add({
+        worldEvents: [
+          townMailSentEvent({
+            ...context(),
+            kind: 'people.answered',
+            toTown: movedTo ?? envelope.fromTown,
+            payload: {
+              personId,
+              ref,
+              answer,
+              words: refused ? answered.refused : answered.words,
+              ...(refused ? { refused } : {}),
+            },
+          }),
+        ],
+      });
+      break;
+    }
+    case 'people.answered':
+      break;
     case 'people.gone': {
       const { cause, heirs = [] } = envelope.payload as TownMailPayload['people.gone'];
       add(peopleKnownEffects(context(), heirs, federation.townId));
@@ -188,6 +222,53 @@ export function receiveTownMail(
     }
   }
   return { effects };
+}
+
+/** What somebody who lives elsewhere says to a deal here, done as if they said it here themselves. */
+function answeredFromElsewhere(
+  input: Input,
+  state: OpenSocietyState,
+  requestId: string,
+): { readonly effects: OpenSocietyEffects; readonly words: string } | { readonly refused: string } {
+  const { manifest, policies } = input;
+  const { personId, ref, answer, dueAt } = input.envelope
+    .payload as TownMailPayload['people.answer'];
+  const definition = townDefinitionOf(manifest);
+  const asked = state.agreements?.agreements[ref];
+  try {
+    if (answer === 'accept' && asked !== undefined && isSignedThere(asked))
+      throw new ToolRefusal(
+        refusal('affair:signed-there', {
+          townId: readCivMigration(state.world)!.federation!.townId,
+        }),
+      );
+    const { data, effects } = executeAgreementTool({
+      state,
+      manifest,
+      definition,
+      actorId: personId,
+      requestId: `${requestId}:answer`,
+      name:
+        answer === 'withdraw'
+          ? 'agreements.withdraw'
+          : answer === 'accept' || answer === 'decline'
+            ? 'agreements.respond'
+            : 'obligations.release',
+      args: { ref, answer, act: answer, ...(dueAt === undefined ? {} : { due: dueAt }) },
+      ports: {
+        policies,
+        performAct: (act) => performAgreedAct({ ...act, manifest, definition, policies }),
+      },
+    });
+    const { later = [], did } = (data ?? {}) as {
+      readonly later?: readonly string[];
+      readonly did?: string;
+    };
+    return { effects, words: [...(did === undefined ? [] : [did]), ...later].join('；') };
+  } catch (error) {
+    if (!(error instanceof ToolRefusal)) throw error;
+    return { refused: explainRefusal(error.refused, dayLengthOfState(state)).message };
+  }
 }
 
 /** Somebody left the county from another town: what they had here is closed, and the rest is theirs. */
@@ -274,7 +355,7 @@ export function townMailDueNow(input: {
     simulationId: manifest.simulationId,
     requestId: `${requestId}-town-mail`,
     nextSequence: state.worldSequence + 1,
-    affairsOf: (personId) => affairsHereOf({ state, manifest, credit: policies.credit }, personId),
+    affairsOf: (personId) => affairsHereOf({ state, manifest, policies }, personId),
     paidByOf: paidByOf({ state, manifest }),
   });
 }

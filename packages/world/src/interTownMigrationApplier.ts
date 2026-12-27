@@ -41,7 +41,7 @@ import {
 } from './civPresence';
 import { withGoodsFromElsewhere } from './industryProjection';
 import { withInterTownReceipt } from './handlers/federation';
-import { debtKey } from './handlers/townMail';
+import { answerKey, debtKey } from './handlers/townMail';
 import { practiceHoursOf, withPractice } from './workPractice';
 import {
   EMPTY_CIV_MIGRATION_SLICE,
@@ -298,6 +298,16 @@ export function applyInterTownMigrationEvent(
           },
         });
       }
+      if (envelope.kind === 'people.answer') {
+        const { ref, answer } = envelope.payload as TownMailPayload['people.answer'];
+        return writeCivMigration(paid, {
+          ...slice,
+          people: {
+            ...people,
+            answered: { ...people.answered, [answerKey(envelope.toTown, personId, ref)]: answer },
+          },
+        });
+      }
       if (envelope.kind !== 'people.money') return paid;
       return writeCivMigration(paid, {
         ...slice,
@@ -331,6 +341,12 @@ export function applyInterTownMigrationEvent(
             Object.entries(people.sent).filter(([key]) => open.has(key) || !theirs.includes(key)),
           ),
         };
+      }
+      if (kind === 'people.answered') {
+        const { ref } = mail as TownMailPayload['people.answered'];
+        const { [answerKey(fromTown, personId, ref)]: _heard, ...waiting } = people.answered;
+        void _heard;
+        people = { ...people, answered: waiting };
       }
       if (kind === 'people.money' && known) {
         const { affairId, amountCents } = mail as TownMailPayload['people.money'];

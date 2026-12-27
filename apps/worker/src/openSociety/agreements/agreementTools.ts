@@ -49,6 +49,7 @@ import { validateRoutineSpec } from '../routines/routineTools';
 import { givenBack, leasesBetween } from '../housing/renting';
 import { placesMeant } from '../body/bodyIntent';
 import { stableJson } from '../jsonCommitments';
+import { awayTownOf } from '../trade/deals';
 import { residentIdentity } from '../residentIdentity';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -447,6 +448,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
               forWork: cannotSign.reason === 'too-young-to-work',
             }),
             { ...cannotSign.data },
+          );
+      }
+      for (const leg of legs) {
+        if (leg.kind !== 'deliver' || leg.due !== undefined) continue;
+        // What is handed over at the signing is in hand now, and they are in one town.
+        if ([leg.from, leg.to].some((id) => awayTownOf(state, id) !== undefined))
+          throw new ToolRefusal(refusal('agreement:no-hand-over-between-towns'));
+        const held = state.world.agents[leg.from]?.inventory[leg.commodity] ?? 0;
+        if (leg.from === actorId && held + 1e-9 < leg.quantity)
+          throw new ToolRefusal(
+            refusal('agreement:goods-not-in-hand', { commodity: leg.commodity, held }),
           );
       }
       const childs = workOfAMinorRefusal(

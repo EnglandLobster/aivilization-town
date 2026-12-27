@@ -5,6 +5,7 @@
  * and the goods leave the town with them. Whoever still holds something nobody else can hold for
  * them (a firm, a home or land, an office, a child in their care) settles that first.
  */
+import { isUnderWay } from '@aivilization/commerce';
 import {
   asAgentId,
   createEventEnvelope,
@@ -68,7 +69,7 @@ function heldHereBlocker(input: {
       order.buyerId === id &&
       order.buyerEnterpriseId === undefined &&
       order.buyerWorksId === undefined &&
-      order.status === 'ordered',
+      isUnderWay(order),
   );
   const goods = underWay?.commodity ?? freightFor(w, { kind: 'agent', id })[0]?.goods;
   if (goods !== undefined) return refusal('leave-town:goods-on-the-way', { goods });

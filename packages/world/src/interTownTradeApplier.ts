@@ -13,6 +13,7 @@ import {
 } from '@aivilization/economy';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { agreementSettled } from './agreementSettlement';
 import { registerWorldEventApplier } from './applierRegistry';
 import { cowSet } from './projectionDraft';
 import {
@@ -159,12 +160,19 @@ export function applyInterTownTradeEvent(
             ...byId(p.counters, ({ offerId }) => offerId),
           },
           posts: { ...without(posts, p.postsGone), ...byId(p.posts, ({ postId }) => postId) },
+          roadUsedKg: p.roadUsedKg,
         },
       });
     }
     case 'TownPublicCame': {
       const p = raw as Payload<'TownPublicCame'>;
-      const next = received(state, p.envelopeId);
+      const next = (p.onLorry ?? []).reduce(
+        (after, { orderId, departsAt, arrivesAt }) => {
+          const sent = closed(after, orderId, 'sent');
+          return withOrder(sent, { ...sent.orders[orderId]!, departsAt, arrivesAt });
+        },
+        received(state, p.envelopeId),
+      );
       const { counters, posts } = next.elsewhere[p.fromTown] ?? NOTHING_HEARD;
       return writeInterTownTradeState(withGoodsFromElsewhere(projection, p.made), {
         ...next,
@@ -179,6 +187,7 @@ export function applyInterTownTradeEvent(
               ),
             },
             posts: { ...without(posts, p.postsGone), ...byId(p.posts, ({ postId }) => postId) },
+            roadUsedKg: p.roadUsedKg,
           },
         },
       });
@@ -203,7 +212,12 @@ export function applyInterTownTradeEvent(
       const heard = received(state, p.envelopeId);
       if (heard.orders[order.orderId] !== undefined) fail(`duplicate-order:${order.orderId}`);
       const [serving] = p.servings;
-      if (
+      if (p.settled !== undefined) {
+        const [goods] = p.settled.goods ?? [];
+        const paid = p.settled.transfers.reduce((sum, { amount }) => sum + amount, 0);
+        if (goods?.quantity !== order.quantity || paid !== order.goodsCents)
+          fail('settlement-mismatch');
+      } else if (
         p.servings.length !== 1 ||
         serving!.offerId !== order.offerId ||
         serving!.quantity !== order.quantity ||
@@ -212,7 +226,7 @@ export function applyInterTownTradeEvent(
         fail('serving-mismatch');
       const next = withFlows(
         {
-          ...withOrder(heard, { ...order, status: 'sent', side: 'seller' }),
+          ...withOrder(heard, { ...order, status: 'sent', side: 'seller', sentAt: p.at }),
           freightUsedKg: addQty(heard.freightUsedKg, p.capacityKey, p.weightKg),
         },
         order.buyerTown,
@@ -223,11 +237,16 @@ export function applyInterTownTradeEvent(
         }),
       );
       return writeInterTownTradeState(
-        withLoad(soldToOutsiders(projection, p.servings), {
-          ...soldAt(projection, order.offerId),
-          to: state.federation.freightStationId,
-          goods: order.commodity,
-        }),
+        withLoad(
+          p.settled === undefined
+            ? soldToOutsiders(projection, p.servings)
+            : agreementSettled(projection, p.settled),
+          {
+            ...(order.offerId === undefined ? {} : soldAt(projection, order.offerId)),
+            to: state.federation.freightStationId,
+            goods: order.commodity,
+          },
+        ),
         next,
       );
     }

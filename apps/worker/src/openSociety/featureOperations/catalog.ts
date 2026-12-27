@@ -17,6 +17,7 @@ export const MIGRATION_OPERATION_KEYS = {
   'bus.ride': 'inter-town-migration-v1',
   'migrate.depart': 'inter-town-migration-v1',
   'affair.pay': 'inter-town-migration-v1',
+  'affair.answer': 'inter-town-migration-v1',
 } as const satisfies Readonly<Record<string, string>>;
 export type MigrationOperationName = keyof typeof MIGRATION_OPERATION_KEYS;
 
@@ -35,6 +36,10 @@ const HELP: Readonly<Record<InterTownOperationName, readonly [string, string]>> 
   'migrate.depart': [
     'Move to another town for good from the passenger station, with all you have; what you owe here stands.',
     '{"toTown": text, "withChildren"?: boolean}',
+  ],
+  'affair.answer': [
+    'Answer an offer, or what was promised, in another town; what is to be paid at once goes along.',
+    '{"townId": text, "affairId": text, "answer": text, "dueAt"?: time}',
   ],
   'affair.pay': ['Send the money for a debt of yours in another town.', '{"affairId": text}'],
 };

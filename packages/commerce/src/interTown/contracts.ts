@@ -1,9 +1,17 @@
 /**
- * An order from one town at a counter of another. The buyer's town: ordered → arrived, or refunded
- * when the counter could not serve it. The seller's town knows an order only once it has sent it.
+ * An order from one town at a counter of another, or for goods two people agreed on. The buyer's
+ * town: ordered → sent, once it hears which lorry has it → arrived; or refunded when it could not be
+ * served. The seller's town knows an order only once it has sent it.
  */
 export const INTER_TOWN_ORDER_STATUSES = ['ordered', 'sent', 'arrived', 'refunded'] as const;
 export type InterTownOrderStatus = (typeof INTER_TOWN_ORDER_STATUSES)[number];
+
+/** Paid for by whoever ordered it and not there yet. */
+export const isUnderWay = ({ status }: { readonly status: InterTownOrderStatus }): boolean =>
+  status === 'ordered' || status === 'sent';
+
+/** One delivery of a deal: where the deal is written down, and which obligation it is there. */
+export type DealDelivery = { readonly townId: string; readonly ref: string };
 
 /** A counter of another town as that town last told of it. */
 export type CounterElsewhere = {
@@ -20,7 +28,9 @@ export type CounterElsewhere = {
 
 export type InterTownOrder = {
   readonly orderId: string;
-  readonly offerId: string;
+  /** The counter it is ordered at; absent: it is for a deal. */
+  readonly offerId?: string;
+  readonly deal?: DealDelivery;
   readonly sellerTown: string;
   readonly sellerId: string;
   readonly sellerEnterpriseId?: string;
@@ -36,6 +46,10 @@ export type InterTownOrder = {
   readonly goodsCents: number;
   readonly freightCents: number;
   readonly orderedAt: number;
+  /** When it is there: by the timetable when it was ordered, then by the lorry that has it. */
+  readonly arrivesAt: number;
+  /** When that lorry leaves, once one has it. */
+  readonly departsAt?: number;
   readonly status: InterTownOrderStatus;
 };
 

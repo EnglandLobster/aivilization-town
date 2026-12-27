@@ -128,6 +128,9 @@ declare module '@aivilization/sim-core' {
     'stop-public-work-first': null;
     'study-place-required': null;
     'trade:not-authorized': null;
+    /** Whoever agreed to give the goods of a deal has not got them. */
+    'trade:seller-has-none': null;
+    'trade:deal-over': null;
     'unknown-online-listing': null;
     'unknown-online-order': null;
     'unknown-outwork-destination': null;

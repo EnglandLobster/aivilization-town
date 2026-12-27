@@ -7,6 +7,7 @@ import type { PublicOfficeElection } from '@aivilization/governance';
 import {
   formatTownClock,
   publicEmploymentAtCycle,
+  type AnswerElsewhere,
   type PaidBy,
   type TownMailPayload,
 } from '@aivilization/society';
@@ -32,6 +33,15 @@ import { addedUp, paidWithoutTheirHand, type PaidTogether } from './paidByTheTow
 import { labelOfGood } from './industry/goodNames';
 import { makingEndText } from './industry/ownRecipes';
 import type { OpenSocietyCommit, OpenSocietyState, ResidentTurn } from './types';
+
+const ANSWER_WORDS: Readonly<Record<AnswerElsewhere, string>> = {
+  accept: '答应',
+  decline: '不答应',
+  withdraw: '撤回',
+  confirm: '确认做到了',
+  forgive: '免了',
+  extend: '延期',
+};
 
 type Behind =
   | { readonly by: 'knowledge' | 'housing'; readonly own: number; readonly last: number }
@@ -226,6 +236,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       /** It pays there what somebody owed whose heir they are. */
       readonly ofTheDead?: true;
       readonly paidBy?: readonly PaidBy[];
+    }
+  /** What they said to a deal in another town got there, and was done or could not be. */
+  | {
+      readonly kind: 'answered-elsewhere';
+      readonly town: string;
+      readonly ref: string;
+      readonly answer: AnswerElsewhere;
+      readonly words: string;
+      readonly refused?: true;
     }
 );
 export type ResultsToTell = Readonly<Record<string, readonly ToldResult[]>>;
@@ -515,6 +534,17 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         return withTown(state, orderOf(orderId), 'buyer', { ...of, came: 'refund', why });
       }
       case 'TownMailCame': {
+        if (event.payload.kind === 'people.answered') {
+          const { personId, ...answered } = event.payload
+            .mail as TownMailPayload['people.answered'];
+          const town = civTownText(state.world, event.payload.fromTown);
+          return [
+            {
+              residentId: personId,
+              result: { ...of, kind: 'answered-elsewhere', town, ...answered },
+            },
+          ];
+        }
         if (event.payload.kind !== 'people.money') return [];
         const mail = event.payload.mail as TownMailPayload['people.money'];
         // For a debt here it is not theirs to spend: their creditor is told of the payment.
@@ -551,9 +581,10 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             },
           ];
         if (settles === undefined) return [];
-        const debt = affairsElsewhereOf(state.world, mail.personId).find(
+        const owed = affairsElsewhereOf(state.world, mail.personId).find(
           ({ affair, townId }) => townId === envelope.toTown && affair.id === mail.affairId,
         )?.affair;
+        const debt = owed?.kind === 'debt' ? owed : undefined;
         return [
           {
             residentId: mail.personId,
@@ -887,7 +918,9 @@ const NOT_SENT: Readonly<Record<string, string>> = {
   'trade:counter-empty': '柜台上已经没有了',
   'trade:counter-short': '柜台上不够这么多了',
   'trade:price-went-up': '那边涨价了',
-  'trade:over-capacity': '那天的货车装满了',
+  'trade:over-capacity': '这几天的货车都装满了',
+  'trade:seller-has-none': '对方没有备足货',
+  'trade:deal-over': '这份约定已经不在办了',
 };
 
 export function resultText(
@@ -949,13 +982,20 @@ export function resultText(
       );
       return `${when} 从${result.town}汇来 ${money}，在你手里${from.length === 0 ? '' : `：${from.join('、')}`}`;
     }
+    case 'answered-elsewhere': {
+      const { town, ref, answer, words, refused } = result;
+      const said = `你对${town}的 ${ref} 说的「${ANSWER_WORDS[answer]}」`;
+      return refused
+        ? `${when} ${said}送到了，没有办成：${words}随信带去的钱会退回来`
+        : `${when} ${said}送到了，已经办好${words === '' ? '' : `：${words}`}`;
+    }
     case 'with-town': {
       const goods = `${result.commodity} ×${result.quantity}`;
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;
       const mine = result.firmName === undefined ? '你手里' : `「${result.firmName}」`;
       if (result.came === 'goods') return `${when} 从${result.town}买的 ${goods} 到了，在${mine}`;
       if (result.came === 'money')
-        return `${when} 卖给${result.town}的 ${goods} 从柜台发走了，货款 ${money} 进了${mine}`;
+        return `${when} 卖给${result.town}的 ${goods} 装车发走了，货款 ${money} 进了${mine}`;
       return `${when} 从${result.town}买的 ${goods} 没有发货${
         result.why === undefined ? '' : `（${NOT_SENT[result.why] ?? '对方办不了'}）`
       }，连运费 ${money} 退回${mine}`;

@@ -13,6 +13,7 @@ import {
 } from '@aivilization/sim-core';
 import {
   debtsToSend,
+  type AnswerElsewhere,
   type AffairElsewhere,
   type DebtElsewhere,
   type KnownPerson,
@@ -38,6 +39,10 @@ export type TownMailContext = {
 /** One debt elsewhere as it stood when money was sent for it: changed terms are another call. */
 export const debtKey = (townId: string, { id, amountCents, dueAt }: DebtElsewhere): string =>
   `${townId}|${id}|${amountCents}|${dueAt}`;
+
+/** Something elsewhere that somebody has answered. */
+export const answerKey = (townId: string, personId: string, ref: string): string =>
+  `${townId}|${personId}|${ref}`;
 
 /** When somebody who has left for another town is there; 0 for everybody else. */
 function arrivalOf(projection: WorldProjection, personId: string): number {
@@ -209,6 +214,9 @@ export function townMailDue(
   return events;
 }
 
+const given = (answered: AnswerElsewhere | undefined) =>
+  answered === undefined ? {} : { answered };
+
 /** The town somebody lives in who is here only for a while. */
 export const visitorsHomeOf = (projection: WorldProjection, personId: string): string | undefined =>
   readCivMigration(projection)?.sojourners[personId]?.homeTown;
@@ -227,6 +235,8 @@ export function affairsElsewhereOf(
   readonly townId: string;
   readonly affair: AffairElsewhere;
   readonly moneySent: boolean;
+  /** What they said to it, still on its way there. */
+  readonly answered?: AnswerElsewhere;
 }[] {
   const people = readCivMigration(projection)?.people;
   return Object.entries(people?.affairs[personId] ?? {})
@@ -236,6 +246,7 @@ export function affairsElsewhereOf(
         townId,
         affair,
         moneySent: affair.kind === 'debt' && people?.sent[debtKey(townId, affair)] === true,
+        ...given(people?.answered[answerKey(townId, personId, affair.id)]),
       })),
     );
 }

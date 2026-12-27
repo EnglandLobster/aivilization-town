@@ -27,6 +27,7 @@ import {
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isTownDebt, townDebtInstallment } from './townDebt';
+import { awayTownOf, deliveryAcrossTowns } from '../trade/deals';
 import { sweepForJudgments } from '../justiceCredit/enforcement';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -142,6 +143,23 @@ export function settleAgreementsNow(input: {
         effects = mergeStepEffects(effects, lapse);
         running = applyOpenSocietyEffects(running, lapse);
       }
+      continue;
+    }
+    // One of the two lives in another town: the goods go by the lorry (`trade/deals.ts`).
+    if (
+      o.content.kind === 'goods' &&
+      [o.debtorId, o.creditorId].some((id) => awayTownOf(running, id) !== undefined)
+    ) {
+      const step = deliveryAcrossTowns({
+        state: running,
+        manifest: input.manifest,
+        obligation: o,
+        lapsed: lapsedIds.has(o.id),
+        requestId: `${input.requestId}:${o.id}`,
+      });
+      if (step === undefined) continue;
+      effects = mergeStepEffects(effects, step);
+      running = applyOpenSocietyEffects(running, step);
       continue;
     }
     let step: OpenSocietyEffects | undefined;

@@ -9,6 +9,8 @@ import {
   migrationFareCents,
   type MigrationJourney,
   type MigrationMode,
+  ANSWERS_ELSEWHERE,
+  type AnswerElsewhere,
 } from '@aivilization/society';
 import {
   affairsElsewhereOf,
@@ -196,7 +198,7 @@ function depart(
       dependentIds: settles || returning ? [] : wardsLeftAlone(context),
       memorySummary: memorySummaryOf(state, id),
       person: {
-        ...migrantPersonOf({ state, manifest, credit, toTown }, id),
+        ...migrantPersonOf({ state, manifest, policies, toTown }, id),
         ...(mine ? {} : { guardianId: actorId }),
         ...(settles ? expectingOf(state, id) : {}),
         ...(settles || returning ? {} : { atHome: leftAtHome(state, manifest, actorId, policies) }),
@@ -304,6 +306,67 @@ function affairPay(context: FeatureOperationContext): FeatureOperationOutcome {
   };
 }
 
+/**
+ * A yes, a no or a word on something agreed in another town: it goes there by letter, with the
+ * money that is to be paid at once, and holds when it gets there and still can be done.
+ */
+function affairAnswer(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { state, manifest, actorId, requestId, payload } = context;
+  const { affairId, townId, answer, dueAt } = payload;
+  const federation = federationOf(context);
+  const found = affairsElsewhereOf(state.world, actorId).find(
+    (one) => one.affair.id === affairId && one.townId === townId,
+  );
+  if (federation === undefined || found === undefined || !isAnswer(answer))
+    return refuse(refusal('agreement:unknown'));
+  const { affair } = found;
+  if (found.answered !== undefined) return refuse(refusal('affair:answered', { ref: affair.id }));
+  if (affair.kind === 'offer' && answer === 'accept' && affair.signedThere === true)
+    return refuse(refusal('affair:signed-there', { townId: found.townId }));
+  const payCents =
+    affair.kind === 'offer' && answer === 'accept'
+      ? (affair.paysCents ?? 0)
+      : affair.kind === 'deed' && answer === 'confirm'
+        ? (affair.priceCents ?? 0)
+        : 0;
+  const availableCents = state.world.agents[actorId]?.balance ?? 0;
+  if (availableCents < payCents)
+    return refuse(refusal('balance-short', { requiredCents: payCents, availableCents }));
+  const mail = {
+    projection: state.world,
+    federation,
+    simulationId: manifest.simulationId,
+    requestId,
+    toTown: found.townId,
+  };
+  const sent = [
+    ...(payCents === 0
+      ? []
+      : [{ kind: 'people.money' as const, payload: { personId: actorId, amountCents: payCents } }]),
+    {
+      kind: 'people.answer' as const,
+      payload: {
+        personId: actorId,
+        ref: affair.id,
+        answer,
+        ...(typeof dueAt === 'number' ? { dueAt } : {}),
+      },
+    },
+  ];
+  return {
+    kind: 'commit',
+    capability: 'affair.answer',
+    effects: {
+      worldEvents: sent.map((one, index) =>
+        townMailSentEvent({ ...mail, ...one, nextSequence: state.worldSequence + 1 + index }),
+      ),
+    },
+    data: { townId: found.townId, payCents },
+  };
+}
+const isAnswer = (value: unknown): value is AnswerElsewhere =>
+  ANSWERS_ELSEWHERE.some((one) => one === value);
+
 /** The bus to another town, or home from the one they are visiting. */
 function busRide(context: FeatureOperationContext): FeatureOperationOutcome {
   const { toTown, cashCents } = context.payload;
@@ -336,6 +399,7 @@ const RUNNERS: Readonly<
   'bus.ride': busRide,
   'migrate.depart': migrateDepart,
   'affair.pay': affairPay,
+  'affair.answer': affairAnswer,
 };
 
 export const MIGRATION_FEATURE_OPERATIONS: Readonly<Record<string, RegisteredFeatureOperation>> =

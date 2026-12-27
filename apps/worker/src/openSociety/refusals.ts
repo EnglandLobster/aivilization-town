@@ -113,6 +113,12 @@ declare module '@aivilization/sim-core' {
     'rent:no-lease-between-you': null;
     /** A lease in force is not swapped for another deal: it ends by itself, with its deposit. */
     'rent:ends-by-itself': null;
+    'agreement:no-hand-over-between-towns': null;
+    'agreement:goods-not-in-hand': { readonly commodity: string; readonly held: number };
+    /** They have said what they say to it; it is on its way to that town. */
+    'affair:answered': { readonly ref: string };
+    /** A job, a place or what changes hands on the spot in another town. */
+    'affair:signed-there': { readonly townId: string };
     'rent:deposit-above-held': { readonly heldCents: number };
     /** Several families have homes in the yard: how many, and the beds free then. */
     'rent:yard-is-shared': { readonly homes: number; readonly free: number };

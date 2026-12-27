@@ -25,6 +25,7 @@ import {
   timetabledTrip,
   portableDigest,
   type AffairElsewhere,
+  type AnswerElsewhere,
   type AtHome,
   type MigrantNotebookPage,
   type MigrantPerson,
@@ -92,6 +93,8 @@ export type TownPeopleElsewhere = {
   /** When their purse here was last emptied to where they live. */
   readonly sentOnAt: Readonly<Record<string, number>>;
   readonly received: Readonly<Record<string, CivReceiptWatermark>>;
+  /** Offers and deals elsewhere (`<town>/<ref>`) that somebody here has answered and not heard of yet. */
+  readonly answered: Readonly<Record<string, AnswerElsewhere>>;
 };
 export const NOBODY_ELSEWHERE: TownPeopleElsewhere = {
   affairs: {},
@@ -100,6 +103,7 @@ export const NOBODY_ELSEWHERE: TownPeopleElsewhere = {
   held: {},
   sentOnAt: {},
   received: {},
+  answered: {},
 };
 
 export const EMPTY_CIV_MIGRATION_SLICE: CivMigrationSlice = {

@@ -63,6 +63,7 @@ import { landBeside, rentsBeside } from '../property/landWords';
 import { recurringOf } from './regularCharges';
 import { settleLegs } from './settlement';
 import { owesRent, shopRentNow } from '../housing/townLeases';
+import { carriageOf } from '../trade/deals';
 import { termOf } from './termsOver';
 import { performAgreedAct } from './actPort';
 import { townDefinitionOf } from '../townDefinition';
@@ -299,6 +300,27 @@ export function waitingForText(
   return `还差${unsignedIn(agreement).map(name).join('、')}没签；全部签了才生效，在那以前谁也不欠谁`;
 }
 
+/** How goods get from one town to another under a deal, and who pays for that; nothing in one town. */
+const byLorryText = (
+  town: Parameters<typeof carriageOf>[0],
+  leg: Parameters<typeof carriageOf>[1],
+  name: Names,
+): string => {
+  const carriage = carriageOf(town, leg);
+  return carriage === undefined
+    ? ''
+    : `（隔着镇，不用见面：到时装车发走，约 ${carriage.hours} 小时到；运费一次约 ${yuanText(carriage.freightCents)}，由${name(leg.to)}付）`;
+};
+
+const goodsByLorry = (
+  town: Parameters<typeof carriageOf>[0],
+  { content, debtorId, creditorId }: Obligation,
+  name: Names,
+): string =>
+  content.kind === 'goods'
+    ? byLorryText(town, { ...content, from: debtorId, to: creditorId }, name)
+    : '';
+
 /** Each leg as `viewer` reads it. */
 export function legTexts(
   state: OpenSocietyState,
@@ -310,6 +332,7 @@ export function legTexts(
   const name = namesOf(state, manifest, viewer);
   return legs.map((leg) => {
     const line = legLine(leg, name, dayLengthOf(policies), placeNames(state, manifest));
+    if (leg.kind === 'deliver') return `${line}${byLorryText({ state, manifest }, leg, name)}`;
     const trade =
       leg.kind === 'employ' ? state.world.enterprises[leg.enterpriseId]?.industryTag : undefined;
     return leg.kind !== 'employ' || trade === undefined
@@ -398,7 +421,7 @@ export function openedObligationLines(
     event.change === 'created' &&
     event.obligation !== undefined
       ? [
-          `${event.obligation.id}：${dueText(event.obligation, mine.has(event.obligation.debtorId), name, day, now)}`,
+          `${event.obligation.id}：${dueText(event.obligation, mine.has(event.obligation.debtorId), name, day, now)}${goodsByLorry({ state, manifest }, event.obligation, name)}`,
         ]
       : [],
   );
@@ -598,7 +621,7 @@ export function pendingRequestLines(
       );
     else if (owes && soon)
       lines.push(
-        `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}：${due}`,
+        `[${o.id}] ${name(o.debtorId)}欠${name(o.creditorId)} ${obligationWhat(o, name)}：${due}${goodsByLorry({ state, manifest }, o, name)}`,
       );
   }
   if (townRepresentativeOf(state.world) === actorId) lines.push(...owedToTown(s, name, day));

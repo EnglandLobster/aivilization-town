@@ -632,7 +632,9 @@ const WORDS: Dictionary = {
   'trade:route-unknown': { message: '还没有通往那个镇的货运线路。' },
   'trade:counter-empty': { message: '邻镇那个柜台现在没有货。', next: MARKET },
   'trade:price-went-up': { message: '邻镇那个柜台涨价了。', next: MARKET },
-  'trade:over-capacity': { message: '跨镇货运今天没有运力了，明天再试。' },
+  'trade:over-capacity': { message: '这几天的货车都装满了，过些天再订，或少订一些。' },
+  'trade:seller-has-none': { message: '对方手里没有这么多货。' },
+  'trade:deal-over': { message: '这份约定已经不在办了。' },
   'order-not-found': {
     message: '没有这张单，或它不是你的买卖。',
     next: '你的订单见 query_table(topic="market", scope="mine")。',
@@ -1322,6 +1324,22 @@ const WORDS: Dictionary = {
     message: '你们俩之间没有还在期内的租约，没有可退的。',
     next: '你签过的约定见 query_table(topic="agreements", scope="mine")。',
   },
+  'affair:answered': ({ ref }) => ({
+    message: `${ref} 你已经答复过了，话还在路上。`,
+    next: '那边办成没办成都会来信告诉你，先做别的。',
+  }),
+  'affair:signed-there': ({ townId }) => ({
+    message: '这份约要人在那边才签得了：去那边上班、住那边的房子，或者东西当面交。',
+    next: `想签就去一趟：go_to(destination="${townId}")，到了再 respond_agreement；不想签就 answer="decline"。`,
+  }),
+  'agreement:no-hand-over-between-towns': {
+    message: '你们不在一个镇，没法当场一手交货一手付钱；没有提出。',
+    next: '改用 template="supply"，写上 due_time（几点装车）：到时货车送过去，货款和运费自动付。',
+  },
+  'agreement:goods-not-in-hand': ({ commodity, held }) => ({
+    message: `你在这个镇手里只有 ${Math.round(held * 100) / 100} 份${commodity}，当场交不了；没有提出。`,
+    next: '说好以后交的，用 template="supply" 写上 due_time；放在别的镇的货要到那边才用得上。',
+  }),
   'rent:ends-by-itself': {
     message: '在期内的租约不能直接换成别的约，要先退租，押金在退租里说清；没有提出。',
     next: 'propose_agreement(template="end", to_person="<对方>", ref_id="<租约编号>", deposit_yuan=<退多少押金>, text="<为什么>")；对方签了再提新的。',

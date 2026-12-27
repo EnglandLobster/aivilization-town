@@ -170,6 +170,8 @@ export function classifyBoundaryAccount(input: {
     return 'services';
   // What crosses to and from a neighbour town (`interTownAccounting.ts` in the world package).
   if (reason === 'inter-town-goods') return 'goods';
+  // The same goods, where two people had agreed on them.
+  if (reason === 'agreement-price' && input.accountId.startsWith('external:town:')) return 'goods';
   if (reason === 'inter-town-freight' || reason === 'inter-town-fare') return 'services';
   // Power, wear and drivers of the town's buses (`packages/traffic`).
   if (reason === 'bus-running') return 'services';

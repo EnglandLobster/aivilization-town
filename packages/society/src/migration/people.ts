@@ -49,8 +49,65 @@ export type AffairElsewhere =
       readonly withName: string;
       readonly role: 'filer' | 'respondent';
       readonly claim: string;
+    }
+  | {
+      /** An offer that waits for an answer: theirs to give, or to one of their own. */
+      readonly kind: 'offer';
+      readonly id: string;
+      readonly withId?: string;
+      readonly withName: string;
+      /** What was said, and what the deal comes to, as they read it. */
+      readonly text: string;
+      readonly terms: string;
+      readonly expiresAt: number;
+      readonly mine?: true;
+      /** What saying yes takes out of their purse at once. */
+      readonly paysCents?: number;
+      /** A job or a place there: it is signed there. */
+      readonly signedThere?: true;
+    }
+  | {
+      /** Goods still to be handed over under a deal made there; the lorry takes them. */
+      readonly kind: 'delivery';
+      readonly id: string;
+      readonly withId?: string;
+      readonly withName: string;
+      readonly gives: boolean;
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly priceCents: number;
+      readonly dueAt: number;
+    }
+  | {
+      /** Something promised in words under a deal made there. */
+      readonly kind: 'deed';
+      readonly id: string;
+      readonly withId?: string;
+      readonly withName: string;
+      /** Whether it is theirs to do. */
+      readonly does: boolean;
+      readonly text: string;
+      readonly priceCents?: number;
+      readonly dueAt: number;
+    }
+  /** What of theirs lies in that town. */
+  | {
+      readonly kind: 'left-there';
+      readonly id: 'left-there';
+      readonly goods: Readonly<Record<string, number>>;
     };
 export type DebtElsewhere = Extract<AffairElsewhere, { readonly kind: 'debt' }>;
+
+/** What can be answered from another town: all that needs no more than somebody's word and money. */
+export const ANSWERS_ELSEWHERE = [
+  'accept',
+  'decline',
+  'withdraw',
+  'confirm',
+  'forgive',
+  'extend',
+] as const;
+export type AnswerElsewhere = (typeof ANSWERS_ELSEWHERE)[number];
 
 export type PaidBy = {
   readonly id: string;
@@ -84,6 +141,22 @@ export type TownMailPayload = {
   readonly 'people.affairs': {
     readonly personId: string;
     readonly affairs: readonly AffairElsewhere[];
+  };
+  /** What they say, from where they live, to an offer or a deal of the town it goes to. */
+  readonly 'people.answer': {
+    readonly personId: string;
+    readonly ref: string;
+    readonly answer: AnswerElsewhere;
+    readonly dueAt?: number;
+  };
+  /** What came of it. */
+  readonly 'people.answered': {
+    readonly personId: string;
+    readonly ref: string;
+    readonly answer: AnswerElsewhere;
+    readonly words: string;
+    /** It did not go through, and why. */
+    readonly refused?: true;
   };
   /** They died, or left the county for good. */
   readonly 'people.gone': {

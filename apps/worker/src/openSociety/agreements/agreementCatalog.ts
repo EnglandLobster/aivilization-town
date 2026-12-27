@@ -33,7 +33,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
       },
       expires: text('When the offer lapses (a town time); default one day', 40),
       arbitrator: text('A resident both accept as judge of disputes (ID)', 96),
-      counter: ref('The open agreement this takes the place of (A-id)'),
+      replaces: ref('The open agreement this takes the place of (A-id)'),
     },
     ['to', 'text'],
   ),

@@ -116,6 +116,13 @@ const refused = (reason: RefusalReason) => ({ refused: reason });
 const firmClosed = (firm: { readonly name: string }) =>
   refusal('settlement:firm-closed', { firmName: firm.name });
 
+/** Somebody in another town, as a side of what changes hands here. */
+const OTHER_TOWN = 'town:';
+export const otherTownParty = (townId: string): string => `${OTHER_TOWN}${townId}`;
+/** Whoever is outside the town: what they pay comes in, what they are given goes out. */
+const isOutsideTown = (partyId: string): boolean =>
+  partyId === BUILDERS_PARTY || partyId.startsWith(OTHER_TOWN);
+
 const isCounterOf = (offer: Offer, enterpriseId: string | undefined, commodity: string): boolean =>
   enterpriseId !== undefined &&
   offer.active &&
@@ -183,6 +190,7 @@ function settle(
     commodity: string,
     delta: number,
   ): RefusalReason | undefined => {
+    if (isOutsideTown(partyId)) return undefined;
     if (agents[partyId] !== undefined) {
       const from = agents[partyId];
       const rawNext = (from.inventory[commodity] ?? 0) + delta;
@@ -255,7 +263,7 @@ function settle(
         return refused(refusal('settlement:payer-short', { payerId: t.from }));
       if (t.to === undefined) return refused('settlement-unknown-payee');
       treasury -= t.amount;
-    } else if (t.from !== BUILDERS_PARTY) {
+    } else if (!isOutsideTown(t.from)) {
       const fromEnterprise = enterpriseIdFor(t.from);
       if (fromEnterprise !== undefined) {
         const current = (enterprises ?? w.enterprises)[fromEnterprise];
@@ -278,7 +286,7 @@ function settle(
       }
     }
     // Whoever is outside the town has no balance in it.
-    if (t.to === BUILDERS_PARTY) continue;
+    if (t.to !== undefined && isOutsideTown(t.to)) continue;
     const enterpriseId = enterpriseIdFor(t.to ?? '');
     if (t.to === undefined || t.to === TOWN_PARTY) {
       if (treasury === undefined) return refused('settlement-no-treasury');
@@ -312,6 +320,7 @@ function settle(
 function accountOf(partyId: string): EconomicAccount {
   if (partyId === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
   if (partyId === BUILDERS_PARTY) return { accountId: BUILDERS_OUTSIDE, sector: 'external' };
+  if (partyId.startsWith(OTHER_TOWN)) return economicAccount('external', partyId);
   const entId = parseEnterprisePartyId(partyId);
   return entId === undefined
     ? economicAccount('agent', partyId)
@@ -337,11 +346,36 @@ export function agreementSettlementEvent(input: {
 }):
   | { readonly accepted: true; readonly event: WorldEvent }
   | { readonly accepted: false; readonly reason: RefusalReason } {
+  const decided = agreementSettlement({ ...input, eventId: `${input.requestId}:settlement` });
+  if (!decided.accepted) return decided;
+  return {
+    accepted: true,
+    // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: the payload satisfies its declared type
+    event: createEventEnvelope({
+      id: `${input.requestId}:settlement`,
+      simulationId: input.simulationId,
+      type: 'ResidentAgreementSettled' as const,
+      sequence: input.nextSequence,
+      occurredAt: input.projection.clock.now,
+      payload: decided.payload,
+    }) as unknown as WorldEvent,
+  };
+}
+
+/** What a settlement moves, for its own event or for another fact to carry. */
+export function agreementSettlement(
+  input: Omit<
+    Parameters<typeof agreementSettlementEvent>[0],
+    'requestId' | 'simulationId' | 'nextSequence'
+  > & { readonly eventId: string },
+):
+  | { readonly accepted: true; readonly payload: AgreementSettlementPayload }
+  | { readonly accepted: false; readonly reason: RefusalReason } {
   const goods = (input.goods ?? []).map((one) => withCounters(input.projection, one));
   if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
   const outcome = settle(input.projection, input.reason, input.transfers, goods);
   if ('refused' in outcome) return no(outcome.refused);
-  const eventId = `${input.requestId}:settlement`;
+  const { eventId } = input;
   const transfers = input.transfers.map((t, index) => ({
     from: t.from,
     ...(t.to === undefined ? {} : { to: t.to }),
@@ -356,21 +390,13 @@ export function agreementSettlementEvent(input: {
   }));
   return {
     accepted: true,
-    // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: the payload satisfies its declared type
-    event: createEventEnvelope({
-      id: eventId,
-      simulationId: input.simulationId,
-      type: 'ResidentAgreementSettled' as const,
-      sequence: input.nextSequence,
-      occurredAt: input.projection.clock.now,
-      payload: {
-        policyVersion: AGREEMENT_SETTLEMENT_VERSION,
-        ref: input.ref,
-        reason: input.reason,
-        transfers,
-        ...(goods.length === 0 ? {} : { goods }),
-      } satisfies AgreementSettlementPayload,
-    }) as unknown as WorldEvent,
+    payload: {
+      policyVersion: AGREEMENT_SETTLEMENT_VERSION,
+      ref: input.ref,
+      reason: input.reason,
+      transfers,
+      ...(goods.length === 0 ? {} : { goods }),
+    },
   };
 }
 
@@ -380,14 +406,22 @@ export function applyAgreementSettlementProjection(
   e: WorldEvent,
 ): WorldProjection | undefined {
   if (e.type !== 'ResidentAgreementSettled') return undefined;
-  const p = e.payload;
-  if (p.policyVersion !== AGREEMENT_SETTLEMENT_VERSION || e.occurredAt !== w.clock.now)
-    throw Error('invalid-agreement-settlement');
+  if (e.occurredAt !== w.clock.now) throw Error('invalid-agreement-settlement');
+  return agreementSettled(w, e.payload);
+}
+
+/** The town after a settlement: its own event, or what another fact carries of one. */
+export function agreementSettled(
+  w: WorldProjection,
+  p: AgreementSettlementPayload,
+): WorldProjection {
+  if (p.policyVersion !== AGREEMENT_SETTLEMENT_VERSION) throw Error('invalid-agreement-settlement');
   // Money crosses the town's boundary only where one of the two is outside it.
   let moneySupply = w.moneySupply;
   for (const t of p.transfers) {
     const crossed =
-      (t.from === BUILDERS_PARTY ? t.amount : 0) - (t.to === BUILDERS_PARTY ? t.amount : 0);
+      (isOutsideTown(t.from) ? t.amount : 0) -
+      (t.to !== undefined && isOutsideTown(t.to) ? t.amount : 0);
     assertMoneySupplyDelta({ transaction: t.transaction, moneySupplyDelta: crossed });
     moneySupply += crossed;
     const [debit, credit] = t.transaction.entries;

@@ -130,7 +130,7 @@ export function committedWorldEventFlows(input: {
     const sales: unknown =
       event.type === 'OnlineSalesSettled'
         ? payload['sales']
-        : event.type === 'PassersByServed' || event.type === 'InterTownOrderSent'
+        : event.type === 'PassersByServed'
           ? payload['servings']
           : undefined;
     if (!Array.isArray(sales)) return undefined;
@@ -151,7 +151,7 @@ export function committedWorldEventFlows(input: {
   const commodity =
     event.type === 'PortTradeSettled'
       ? stringOf(payload, 'commodity')
-      : event.type === 'OnlineOrderPlaced' &&
+      : (event.type === 'OnlineOrderPlaced' || event.type === 'InterTownOrderSent') &&
           order !== null &&
           typeof order === 'object' &&
           !Array.isArray(order)

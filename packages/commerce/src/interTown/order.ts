@@ -4,8 +4,8 @@ import type { InterTownOrderStatus } from './contracts';
 export const INTER_TOWN_ORDER_TRANSITIONS: Readonly<
   Record<InterTownOrderStatus, readonly InterTownOrderStatus[]>
 > = {
-  ordered: ['arrived', 'refunded'],
-  sent: [],
+  ordered: ['sent', 'arrived', 'refunded'],
+  sent: ['arrived'],
   arrived: [],
   refunded: [],
 };

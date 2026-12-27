@@ -364,11 +364,9 @@ function resolvePayee(
   if (person.ok) return { ok: true, kind: 'resident', id: person.id, name: person.name };
   if (person.err.error === 'ambiguous-resident') return person;
   // Somebody they owe in another town need never have been in this one.
-  const owed = affairsElsewhereOf(input.state.world, input.actorId).find(
-    ({ affair }) => affair.kind === 'debt' && affair.withId === account,
-  );
-  if (owed !== undefined)
-    return { ok: true, kind: 'resident', id: account, name: owed.affair.withName };
+  for (const { affair } of affairsElsewhereOf(input.state.world, input.actorId))
+    if (affair.kind === 'debt' && affair.withId === account)
+      return { ok: true, kind: 'resident', id: account, name: affair.withName };
   const match = firm();
   return match.ok ? match : person;
 }

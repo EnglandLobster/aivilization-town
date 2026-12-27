@@ -16,6 +16,7 @@ import {
 } from '@aivilization/world';
 import type { TownDefinition } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import { deliveredAcrossTowns, giverOf } from './deals';
 
 export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenSocietyEffects> = {
   kinds: [...CIV_TRADE_ENVELOPE_KINDS],
@@ -41,8 +42,16 @@ export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenS
       projection: state.world,
       envelope,
       definition: definition as TownDefinition,
+      giverOf: (order) => giverOf(state, order),
     });
     if (result.status === 'rejected') return { refused: result.reason };
-    return { worldEvents: [...result.events] };
+    const [fact] = result.events;
+    const order =
+      fact?.type === 'InterTownOrderSent'
+        ? fact.payload.order
+        : fact?.type === 'InterTownOrderArrived'
+          ? sidecar.orders[fact.payload.orderId]
+          : undefined;
+    return { worldEvents: [...result.events], ...deliveredAcrossTowns(state, order) };
   },
 };

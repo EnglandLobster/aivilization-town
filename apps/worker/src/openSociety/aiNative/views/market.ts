@@ -7,11 +7,11 @@ import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
 import {
   civTownText,
   countersNextDoor,
-  publicInfraAddedCapacityOf,
   readInterTownTradeState,
+  roadLeftTodayKg,
   sellerOf,
 } from '@aivilization/world';
-import type { Offer } from '@aivilization/commerce';
+import { isUnderWay, type Offer } from '@aivilization/commerce';
 import { customOfLate, customRows } from '../../enterprise/firmWhy';
 import { madeGoodFacts } from '../../industry/ownRecipes';
 import { buildFreightSupplyView } from '../../logistics/view';
@@ -278,23 +278,20 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           })),
         ].slice(0, 12);
   const roads = elsewhere?.federation.routes.map((route) => {
-    const day = Math.floor(
-      (now - elsewhere.federation.startsAt) / elsewhere.federation.dayLengthMs,
-    );
-    const capKg = route.freight.dailyCapacityKg + publicInfraAddedCapacityOf(w, 'road');
-    const usedKg = elsewhere.freightUsedKg[`${route.routeId}:${day}`] ?? 0;
+    const { goingKg, comingKg } = roadLeftTodayKg(w, route);
     return {
       toTown: civTownText(w, route.towns.find((town) => town !== elsewhere.townId)!),
       distanceKm: route.distanceKm,
       freightYuanPerKg: Math.round(route.freight.feePerKgKm * route.distanceKm) / 100,
-      freightRemainingTodayKg: Math.round(Math.max(0, capKg - usedKg)),
+      canStillSendThereTodayKg: Math.round(goingKg),
+      canStillComeHereTodayKg: Math.round(comingKg),
     };
   });
   // Whose the order is: the resident's, or a firm's they run.
   const coming = [
     ...Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
       order.side === 'buyer' &&
-      order.status === 'ordered' &&
+      isUnderWay(order) &&
       order.buyerWorksId === undefined &&
       (order.buyerId === actorId ||
         (order.buyerEnterpriseId !== undefined &&
@@ -307,6 +304,9 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
               commodity: order.commodity,
               quantity: order.quantity,
               paidYuan: centsToYuan(order.goodsCents + order.freightCents),
+              stands:
+                order.status === 'sent' ? '已经装车' : '单子送过去了，等那边装车；办不了就全数退',
+              arrivesAbout: formatTownTime(order.arrivesAt, dayMs),
               ...(order.buyerEnterpriseId === undefined
                 ? {}
                 : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),

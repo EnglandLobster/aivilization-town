@@ -10,6 +10,7 @@ import type { CounterElsewhere, InterTownOrder } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { MadeGood } from './industryProjection';
 import type { InterTownParty } from './interTownAccounting';
+import type { AgreementSettlementPayload } from './agreementSettlement';
 import type { PassersByServedPayload } from './events';
 
 /** A post on one of a town's online boards, as it stood when that town told of it. */
@@ -30,6 +31,14 @@ export type TownPublicChange = {
   readonly countersGone: readonly string[];
   readonly posts: readonly PostElsewhere[];
   readonly postsGone: readonly string[];
+  /** Kilograms taken on its lorries, by `<routeId>:<service day>`, from today on. */
+  readonly roadUsedKg: Readonly<Record<string, number>>;
+};
+/** Which lorry has what somebody of the town written to ordered. */
+export type OrderOnLorry = {
+  readonly orderId: string;
+  readonly departsAt: number;
+  readonly arrivesAt: number;
 };
 
 export type TownPublicSentPayload = TownPublicChange & {
@@ -43,6 +52,7 @@ export type TownPublicCamePayload = TownPublicChange & {
   readonly saidAt: number;
   /** What the goods are, when somebody there made them: this town knows them from now on. */
   readonly made?: readonly MadeGood[];
+  readonly onLorry?: readonly OrderOnLorry[];
   readonly at: number;
 };
 /** Buyer's town: the price goes along with the order, the freight to the carrier. */
@@ -52,10 +62,12 @@ export type InterTownOrderPlacedPayload = {
   readonly envelope: CivEnvelope;
   readonly at: number;
 };
-/** Seller's town: served at the counter like anybody from outside, and sent with the next lorry. */
+/** Seller's town: served like anybody from outside, and sent with the next lorry that has room. */
 export type InterTownOrderSentPayload = {
   readonly order: InterTownOrder;
+  /** Over a counter; for a deal, out of the seller's stock (`settled`). */
   readonly servings: PassersByServedPayload['servings'];
+  readonly settled?: AgreementSettlementPayload;
   readonly weightKg: number;
   readonly routeId: string;
   readonly departsAt: number;
@@ -69,7 +81,6 @@ export type InterTownOrderSentPayload = {
 /** Seller's town: the counter could not serve it; the money goes back. */
 export type InterTownOrderRefusedPayload = {
   readonly orderId: string;
-  readonly offerId: string;
   readonly reason: string;
   readonly envelopeId: string;
   readonly envelope: CivEnvelope;

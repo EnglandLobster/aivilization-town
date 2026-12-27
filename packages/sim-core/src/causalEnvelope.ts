@@ -27,6 +27,9 @@ export const CIV_PEOPLE_ENVELOPE_KINDS = [
   'people.money',
   'people.letter',
   'people.affairs',
+  // What they say to an offer or a deal there, and what came of saying it.
+  'people.answer',
+  'people.answered',
   'people.gone',
 ] as const;
 export const CIV_ENVELOPE_KINDS = [

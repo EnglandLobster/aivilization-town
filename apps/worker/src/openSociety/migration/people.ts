@@ -3,7 +3,13 @@
  * elsewhere. Everything comes from the town's own registers: family, contacts, practice, agreements,
  * cases and the bank.
  */
-import type { Obligation } from '@aivilization/agreements';
+import {
+  agreementParties,
+  unsignedIn,
+  type Agreement,
+  type AgreementLeg,
+  type Obligation,
+} from '@aivilization/agreements';
 import { dueInstallment, outstandingLoanDebt } from '@aivilization/credit';
 import type {
   AffairElsewhere,
@@ -18,12 +24,14 @@ import {
   readCivMigration,
   strangersOf,
   tradesOf,
-  type CreditPolicy,
   type TownMailContext,
+  type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
+import { personOfParty } from '../agreements/agreementPolicy';
+import { termsText } from '../agreements/agreementViews';
 import { activePartnershipsOf, kinOf } from '../household/householdRegistry';
 import { familyOf, lineageOf } from '../household/family';
 import { ageDaysOf } from '../lifeCourse/legalCapacity';
@@ -33,6 +41,7 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
+type AffairPolicies = Pick<WorldCommandPolicies, 'credit' | 'calendar'>;
 type Town = { readonly state: OpenSocietyState; readonly manifest: OpenSocietyManifest };
 
 /** Whom somebody has in their contact book. */
@@ -65,7 +74,7 @@ export const introduced = (town: Town, id: string): KnownPerson =>
   knownPerson(town, id, readCivMigration(town.state.world)!.federation!.townId);
 
 export function migrantPersonOf(
-  town: Town & { readonly toTown: string; readonly credit: CreditPolicy | undefined },
+  town: Town & { readonly toTown: string; readonly policies: AffairPolicies },
   actorId: string,
 ): MigrantPerson {
   const { state, manifest, toTown } = town;
@@ -88,7 +97,7 @@ export function migrantPersonOf(
     ...new Set([
       ...familyOf(state, actorId).map((one) => one.id),
       ...contactIds,
-      ...here.flatMap((one) => (one.kind === 'debt' && one.withId ? [one.withId] : [])),
+      ...here.flatMap((one) => ('withId' in one && one.withId ? [one.withId] : [])),
     ]),
   ]
     .filter((id) => id !== actorId && world.agents[id] !== undefined)
@@ -142,12 +151,29 @@ export function expectingOf(
   return { expecting };
 }
 
-/** What somebody has not settled here: debts and claims in money, bank loans, open cases. */
+/**
+ * Whether an offer is signed where it was made: whoever takes a job, a place or what lies on the
+ * table there is there. What money and the lorry carry can be signed from anywhere.
+ */
+export const isSignedThere = ({ legs }: Pick<Agreement, 'legs'>): boolean =>
+  legs.some(
+    (leg) =>
+      ['act', 'employ', 'habit', 'pledge'].includes(leg.kind) ||
+      (leg.kind === 'deliver' && leg.due === undefined),
+  );
+const atOnce = (leg: AgreementLeg, personId: string): number =>
+  leg.kind === 'pay' && leg.due === undefined && leg.from === personId ? leg.amountCents : 0;
+
+/**
+ * What somebody has not settled here: offers waiting for an answer, debts and claims in money,
+ * goods and deeds still to come, bank loans, open cases, and what of theirs lies here.
+ */
 export function affairsHereOf(
-  town: Town & { readonly credit: CreditPolicy | undefined },
+  town: Town & { readonly policies: AffairPolicies },
   personId: string,
 ): readonly AffairElsewhere[] {
-  const { state, manifest, credit } = town;
+  const { state, manifest, policies } = town;
+  const { credit } = policies;
   const { world, agreements } = state;
   const now = world.clock.now;
   const nameOf = (partyId: string): string => {
@@ -159,9 +185,35 @@ export function affairsHereOf(
   };
   const withPerson = (partyId: string) =>
     world.agents[partyId] === undefined ? {} : { withId: partyId };
-  const inMoney = (one: Obligation): readonly AffairElsewhere[] => {
+  const owed = (one: Obligation): readonly AffairElsewhere[] => {
+    const { id, dueAt, debtorId, creditorId, content, priceCents } = one;
+    const other = debtorId === personId ? creditorId : debtorId;
+    if (debtorId !== personId && creditorId !== personId) return [];
+    const between = { id, ...withPerson(other), withName: nameOf(other), dueAt };
+    if (content.kind === 'goods')
+      return [
+        {
+          kind: 'delivery',
+          ...between,
+          // Of a firm, in the person of its owner.
+          withId: personOfParty(world, other),
+          gives: debtorId === personId,
+          commodity: content.commodity,
+          quantity: content.quantity,
+          priceCents: priceCents ?? 0,
+        },
+      ];
+    if (content.kind === 'deed')
+      return [
+        {
+          kind: 'deed',
+          ...between,
+          does: debtorId === personId,
+          text: content.text,
+          ...(priceCents === undefined ? {} : { priceCents }),
+        },
+      ];
     if (one.content.kind !== 'money') return [];
-    const { id, dueAt, debtorId, creditorId } = one;
     const { amountCents } = one.content;
     if (creditorId === personId)
       return [{ kind: 'claim', id, withName: nameOf(debtorId), amountCents, dueAt }];
@@ -181,8 +233,35 @@ export function affairsHereOf(
     ];
   };
   const obligations = (agreements?.openObligations ?? []).flatMap((id) =>
-    inMoney(agreements!.obligations[id]!),
+    owed(agreements!.obligations[id]!),
   );
+  const offers = (agreements?.openAgreements ?? []).flatMap((id): AffairElsewhere[] => {
+    const one = agreements!.agreements[id]!;
+    const mine = one.proposerId === personId;
+    if (!mine && !unsignedIn(one).includes(personId)) return [];
+    const others = agreementParties(one).filter((other) => other !== personId);
+    const [first] = others;
+    const paysCents = one.legs.reduce((sum, leg) => sum + atOnce(leg, personId), 0);
+    return [
+      {
+        kind: 'offer',
+        id,
+        ...(others.length === 1 ? withPerson(first!) : {}),
+        withName: others.map(nameOf).join('、'),
+        text: one.text,
+        terms: termsText(state, manifest, policies, one, personId),
+        expiresAt: one.expiresAt,
+        ...(mine ? { mine } : {}),
+        ...(paysCents === 0 ? {} : { paysCents }),
+        ...(isSignedThere(one) ? { signedThere: true } : {}),
+      },
+    ];
+  });
+  const goods = Object.fromEntries(
+    Object.entries(world.agents[personId]?.inventory ?? {}).filter(([, held]) => held >= 0.01),
+  );
+  const lying: readonly AffairElsewhere[] =
+    Object.keys(goods).length === 0 ? [] : [{ kind: 'left-there', id: 'left-there', goods }];
   const loans = Object.values(world.bank?.loans ?? {}).flatMap((loan): AffairElsewhere[] => {
     if (credit === undefined || loan.borrowerAgentId !== personId || loan.status !== 'active')
       return [];
@@ -212,7 +291,9 @@ export function affairsHereOf(
       },
     ];
   });
-  return [...obligations, ...loans, ...cases].sort((a, b) => (a.id < b.id ? -1 : 1));
+  return [...offers, ...obligations, ...loans, ...cases, ...lying].sort((a, b) =>
+    a.id < b.id ? -1 : 1,
+  );
 }
 
 /** Who paid somebody here after an instant, in their own words. */

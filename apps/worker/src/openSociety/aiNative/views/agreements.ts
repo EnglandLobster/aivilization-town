@@ -5,6 +5,7 @@ import { agreementParties, isBetweenSeveral } from '@aivilization/agreements';
 import { agreementStatusText } from '../../agreements/agreementStatus';
 import { partyIdsFor } from '../../agreements/agreementPolicy';
 import { attended, termsText, waitingForText } from '../../agreements/agreementViews';
+import { affairsElsewhereLines } from '../../migration/affairsElsewhere';
 import { computeActorCreditFacts } from '../../justiceCredit';
 import { centsToYuan, formatTownTime, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf } from './shared';
@@ -51,6 +52,7 @@ export function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
         to: a.counterpartyIds.join('、'),
         toName: a.counterpartyIds.map((id) => residentNameOf(state, id, input.manifest)).join('、'),
         text: a.text,
+        ...(a.replaces === undefined ? {} : { replaces: a.replaces }),
         terms: termsText(state, input.manifest, input.policies, a, actorId),
         ...(isBetweenSeveral(a) && a.status === 'open'
           ? { waitingFor: waitingForText(state, input.manifest, a, actorId) }
@@ -100,10 +102,14 @@ export function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
       dueAt: formatTownTime(o.dueAt, dayMs),
       ...attended(state, input.manifest, o, actorId, dayMs),
     }));
+  const elsewhere = affairsElsewhereLines(state, actorId, dayMs).filter(
+    (line) => args.filter === undefined || line.includes(args.filter),
+  );
   return {
     topic: 'agreements',
     asOf: formatTownTime(state.world.clock.now, dayMs),
     agreements,
     obligations,
+    ...(elsewhere.length === 0 ? {} : { inOtherTowns: elsewhere }),
   };
 }

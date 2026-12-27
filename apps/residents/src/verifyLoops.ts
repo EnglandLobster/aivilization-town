@@ -1374,6 +1374,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         as_enterprise_id: firmId,
       });
       need(!outsider.ok, 'a partner who does not run it trades for it');
+      // What is the firm's and lies with somebody else is fetched by whoever runs it, partners or not.
+      const lying = () => heldFor(world(), c, `enterprise:${firmId}`)['大米']?.held ?? 0;
+      await ctx.goToAndArrive(a, empty.placeId);
+      await ctx.goToAndArrive(c, empty.placeId);
+      const move = { commodity: '大米', quantity: 4 };
+      await ctx.mustOk(a, 'transfer_pay', {
+        ...move,
+        to_account: c,
+        as_enterprise_id: firmId,
+        stays_mine: true,
+      });
+      need(lying() === 4, 'the rice is not with whoever keeps it');
+      await ctx.mustOk(a, 'transfer_pay', { ...move, to_account: `enterprise:${firmId}` });
+      need(lying() === 0, 'the firm cannot have its rice back');
+      for (const id of [a, c]) await ctx.goToAndArrive(id, 'county-gate');
       before = cash();
       // It has made nothing yet: what is taken out is what they put in, and that takes them all.
       const treasury = ctx.runtime.state.world.treasury;

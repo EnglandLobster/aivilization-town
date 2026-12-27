@@ -472,7 +472,8 @@ const paidFor: Reckoning = async (trial) => {
     ...Object.values(commerce()?.deposits ?? {})
       .filter((one) => one.held > 0)
       .map(({ id, payerId }) => ({ id, who: payerId, what: '托管的钱' })),
-  ].filter(({ who }) => canAct(trial.state, who));
+    // Whoever is away for a month's work finds it when they are back.
+  ].filter(({ who }) => canAct(trial.state, who) && !isAgentOnOutwork(trial.state.world, who));
   if (waiting.length === 0) return [];
   const over = (state: State, id: string) => {
     const one =

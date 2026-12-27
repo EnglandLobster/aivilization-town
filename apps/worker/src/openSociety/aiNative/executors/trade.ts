@@ -241,7 +241,9 @@ function movesOwnGoods(input: ToolInput<'transfer_pay'>, payee: Payee): boolean 
   };
   const commodity = input.args.commodity!;
   const fromMe = giverAccount(input);
-  const isMine = to === actorId || (payee.kind === 'enterprise' && ownsAlone(payee.id));
+  const payeeFirm = payee.kind === 'enterprise' ? world.enterprises[payee.id] : undefined;
+  // Theirs to fetch back: their own, and what the firm they run gave, with partners or without.
+  const isMine = to === actorId || (payeeFirm !== undefined && runBy(actorId)(payeeFirm));
   const lots = entrustedLots(world).filter(
     (lot) => lot.commodity === commodity && lot.goods.held > 0 && lot.ownerId === to,
   );

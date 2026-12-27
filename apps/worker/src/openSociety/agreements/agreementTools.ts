@@ -97,6 +97,7 @@ import { mortgageAtStake } from '../mortgage/arrears';
 import { courtSaleOfCase } from '../mortgage/courtSale';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import { bondsBetween } from './bonds';
+import { FIRM_DECISION } from '../enterprise/firmDecision';
 import {
   enforcementEffects,
   mergeStepEffects,
@@ -511,6 +512,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         others.some((id) => leasesBetween(state, actorId, id).some((l) => l.leaseId === replaces))
       )
         throw new ToolRefusal(refusal('rent:ends-by-itself'));
+      // An offer to do something (found a firm, sell a house) is lost in one that only pays for it.
+      const offered = replaces === undefined ? undefined : agreements.agreements[replaces];
+      const deed = offered?.legs.find((leg) => leg.kind === 'act');
+      if (offered?.status === 'open' && deed !== undefined)
+        throw new ToolRefusal(
+          refusal('agreement:that-offer-does-more', {
+            id: offered.id,
+            what: deed.summary,
+            firm: deed.operation === FIRM_DECISION,
+          }),
+        );
       const d = decided(
         proposeAgreement({
           state: agreements,

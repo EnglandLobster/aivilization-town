@@ -1355,6 +1355,12 @@ const WORDS: Dictionary = {
     message: '你们不在一个镇，没法当场一手交货一手付钱；没有提出。',
     next: '改成到时装车发过去，货款和运费自动付：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="<货>", quantity=<几份>, unit_price_yuan=<单价>, due_time="<几点装车>", text="<要说的话>")。',
   },
+  'agreement:that-offer-does-more': ({ id, what, firm }) => ({
+    message: `${id} 签了要办的是「${what}」，换成这份就只剩付钱，那件事办不成了；没有提出。`,
+    next: firm
+      ? `要改条件，用 manage_enterprise 把改好的整份再提一遍（开店 action="found"，改份额 action="partners"），提了 ${id} 就作废。`
+      : `单说这件事就去掉 ref_id；不要 ${id} 了：respond_agreement(ref_id="${id}", answer="decline")，自己提的填 withdraw。`,
+  }),
   'agreement:goods-not-in-hand': ({ commodity, held }) => ({
     message: `你在这个镇手里只有 ${Math.round(held * 100) / 100} 份${commodity}，当场交不了；没有提出。`,
     next: `说好以后交的：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="${commodity}", quantity=<几份>, unit_price_yuan=<单价>, due_time="<哪天几点交>", text="<要说的话>")；放在别的镇的货要到那边才用得上。`,

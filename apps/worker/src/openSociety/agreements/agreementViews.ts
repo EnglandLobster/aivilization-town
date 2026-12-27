@@ -258,13 +258,24 @@ function replacedText(
   ];
 }
 
-/** What places and ground go for beside what is let or sold here. */
+/** What a job takes the place of, and what places and ground go for beside what is let or sold. */
 function goingBeside(
-  { world }: OpenSocietyState,
+  { world, agreements }: OpenSocietyState,
   { townDefinition }: Pick<OpenSocietyManifest, 'townDefinition'>,
   legs: readonly AgreementLeg[],
 ): readonly string[] {
   return legs.flatMap((leg) => {
+    // Signed again with one of the staff (`settlement.ts`): nobody has to give notice first.
+    if (leg.kind === 'employ')
+      return Object.values(agreements?.agreements ?? {}).flatMap((had) =>
+        had.status === 'accepted' &&
+        had.legs.some(
+          (one) =>
+            one.kind === 'employ' && one.enterpriseId === leg.enterpriseId && one.to === leg.to,
+        )
+          ? [`签成就换掉现在这份工作的约定 ${had.id}，不用先离职`]
+          : [],
+      );
     if (leg.kind !== 'act') return [];
     const record = (id: string) => propertyRegistryOf(world).records[id];
     const placeOf = (parcelId: string | undefined) =>

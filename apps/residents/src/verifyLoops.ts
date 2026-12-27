@@ -1310,14 +1310,34 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // Two put money together. One signature founds nothing and moves nothing.
       let before = cash();
-      await manage(a, {
-        action: 'found',
-        firm_name: '两人杂货',
-        industry_tag: 'retail',
-        amount_yuan: 3_000,
-        partners: [{ person: b, amount_yuan: 2_000 }],
+      const found = (theirs: number) =>
+        manage(a, {
+          action: 'found',
+          firm_name: '两人杂货',
+          industry_tag: 'retail',
+          amount_yuan: 3_000,
+          partners: [{ person: b, amount_yuan: theirs }],
+        });
+      await found(2_500);
+      const offered = last();
+      // Answered with a deal about the money alone, the founding would be gone from what they sign.
+      const moneyAlone = await ctx.call(b, 'propose_agreement', {
+        template: 'joint',
+        to_person: a,
+        ref_id: offered.id,
+        text: '我出两千，明天给你。',
+        payments: [{ from_person: b, to_person: a, amount_yuan: 2_000, due_time: '1 天后' }],
       });
+      need(
+        !moneyAlone.ok && moneyAlone.content.includes('manage_enterprise'),
+        `a payment took the place of a founding: ${moneyAlone.content}`,
+      );
+      await found(2_000);
       const founding = last();
+      need(
+        runtime.state.agreements!.agreements[offered.id]!.status === 'countered',
+        'the first offer to found it is still open beside the second',
+      );
       const mine = () => Object.values(world().enterprises).find((one) => one.name === '两人杂货');
       need(mine() === undefined, 'founded on one signature');
       moved(before, {});

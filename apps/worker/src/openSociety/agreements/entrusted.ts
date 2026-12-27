@@ -136,7 +136,7 @@ export function entrustedLines(
     const call = `transfer_pay(to_account="${ownerId}", commodity="${commodity}", quantity=${units(held)}`;
     return [
       `${name(holderId)}那里有${name(ownerId)}的 ${commodity} ${units(held)}（${account}）${
-        held <= 0
+        Number(units(held)) === 0
           ? ''
           : theirs
             ? `；要拿回来：${call})`

@@ -213,6 +213,17 @@ function actSummary(
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
 
+/** Which firm an offer is to found or to share out anew; nothing for any other act. */
+function heldTogether(
+  operation: string,
+  payload: FeatureOperationContext['payload'],
+): string | undefined {
+  if (operation !== FIRM_DECISION) return undefined;
+  const { act, name, enterpriseId } = payload;
+  if (act === 'found') return `found:${String(name)}`;
+  return act === 'partners' ? `partners:${String(enterpriseId)}` : undefined;
+}
+
 /**
  * The consent gate of an act that needs somebody else's yes (gen2, agreements-v1), one person's or
  * several people's. The first party's call does not perform the act: it proposes an agreement whose
@@ -278,6 +289,21 @@ export function consentGate(
       ready: false,
       outcome: read({ agreement: waiting.id, already: 'same-offer-waiting', counterpartyIds }),
     };
+  // Said again with other terms, an offer to hold a firm together is the offer as it is now.
+  const signers = [context.actorId, ...counterpartyIds].sort();
+  const holding = heldTogether(operation, context.payload);
+  const superseded =
+    holding === undefined
+      ? undefined
+      : agreements.openAgreements
+          .map((id) => agreements.agreements[id]!)
+          .find(
+            (one) =>
+              stableJson([one.proposerId, ...one.counterpartyIds].sort()) === stableJson(signers) &&
+              one.legs.some(
+                (leg) => leg.kind === 'act' && heldTogether(leg.operation, leg.payload) === holding,
+              ),
+          );
   // Try the act as if accepted now: what could not be carried out is refused, not offered.
   const trial = agreedActRunner?.({ context, operation, counterpartyIds });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
@@ -297,6 +323,7 @@ export function consentGate(
       { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
       ...extraLegs,
     ],
+    ...(superseded === undefined ? {} : { replaces: superseded.id }),
     ...townActor(context.state),
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
@@ -309,6 +336,7 @@ export function consentGate(
         status: 'proposed',
         agreement: decided.agreement.id,
         counterpartyIds,
+        ...(superseded === undefined ? {} : { replaces: superseded.id }),
         note:
           counterpartyIds.length === 1
             ? '对方会看到这份约定，答应了才算数。'

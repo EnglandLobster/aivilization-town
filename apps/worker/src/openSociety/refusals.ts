@@ -119,6 +119,12 @@ declare module '@aivilization/sim-core' {
     /** A lease in force is not swapped for another deal: it ends by itself, with its deposit. */
     'rent:ends-by-itself': null;
     'agreement:no-hand-over-between-towns': null;
+    /** What the offer would do when signed, that this one in its place would not. */
+    'agreement:that-offer-does-more': {
+      readonly id: string;
+      readonly what: string;
+      readonly firm: boolean;
+    };
     'agreement:goods-not-in-hand': { readonly commodity: string; readonly held: number };
     /** They have said what they say to it; it is on its way to that town. */
     'affair:answered': { readonly ref: string };

@@ -78,6 +78,8 @@ export type InfrastructureProjectView = {
   readonly ownShop?: string;
   /** The call that starts it, for whoever may. */
   readonly investCommand?: string;
+  /** Why whoever holds the purse cannot start it now. */
+  readonly waitsFor?: string;
 };
 
 function effectiveMaterialsForTown(
@@ -307,6 +309,8 @@ export function buildInfrastructureProjectsView(
   const infraState = readPublicInfraState(state.world);
   const mayPay = holdsPayOffice(state, actorId);
   const spenderId = townRepresentativeOf(state.world) ?? actorId;
+  const today = publicMoneyToday(state.world);
+  const roomCents = today === undefined ? Infinity : Math.max(0, today.capCents - today.paidCents);
   return PUBLIC_INFRA_TARGET_IDS.map((targetId) => {
     const spec = PUBLIC_INFRA_SPECS[targetId];
     const tier = publicInfraTierOf(state.world, targetId);
@@ -353,9 +357,11 @@ export function buildInfrastructureProjectsView(
         : {}),
       // Only whoever holds the purse can start it.
       ...(mayPay && quote.ok && tier < spec.maxTier && under === undefined
-        ? {
-            investCommand: `civic_governance(action="public_spend", to_account="${commandTarget}", amount_yuan=${estimatedCostYuan})`,
-          }
+        ? quote.totalSpendCents > roomCents
+          ? { waitsFor: `马上能拨 ${toYuan(roomCents)} 元，还不够开这一档` }
+          : {
+              investCommand: `civic_governance(action="public_spend", to_account="${commandTarget}", amount_yuan=${estimatedCostYuan})`,
+            }
         : {}),
     };
   });

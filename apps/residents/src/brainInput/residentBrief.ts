@@ -570,7 +570,7 @@ function sceneOptionalLines(input: ResidentBriefInput): BriefLine[] {
     }
     if (person.townRecords > 0)
       parts.push({
-        text: `镇上记着我和${person.name}的往来 ${person.townRecords} 笔（recall_memory(person="${person.name}") 可逐笔翻）`,
+        text: `镇上记着我和${person.name}的往来 ${person.townRecords} 笔（recall_memory(person="${person.id}") 可逐笔翻）`,
         key: `town-records:${person.id}`,
       });
     for (const part of parts) add(part.text, part.key);
@@ -681,10 +681,7 @@ const FULL_TEXT = '（全文见 ';
  * `recall_memory` call per exact record for up to eight, then one per counterparty and the exact
  * record of any item without one.
  */
-function necessaryNotice(
-  moved: readonly NecessaryFactItem[],
-  nameOf: (id: string) => string,
-): string {
+function necessaryNotice(moved: readonly NecessaryFactItem[]): string {
   const refs = [...new Set(moved.map((item) => item.details.ref))];
   const routes = refs.slice(0, 8).map(recallRecord);
   if (refs.length > 8) {
@@ -692,8 +689,7 @@ function necessaryNotice(
     const peers = [
       ...new Set(rest.flatMap((item) => (item.peerId === undefined ? [] : [item.peerId]))),
     ];
-    for (const id of peers)
-      routes.push(`recall_memory(person="${nameOf(id).replace(/（[^）]*）$/u, '')}")`);
+    for (const id of peers) routes.push(`recall_memory(person="${id}")`);
     for (const item of rest)
       if (item.peerId === undefined && !routes.includes(recallRecord(item.details.ref)))
         routes.push(recallRecord(item.details.ref));
@@ -841,7 +837,7 @@ export function layoutResidentBrief(input: ResidentBriefInput): ResidentBriefLay
 
   const columnText = (id: ResidentBriefColumnId): string => {
     const body = columns[id].map((line) => line.text);
-    if (id === 'facts' && moved.length > 0) body.push(necessaryNotice(moved, nameOf));
+    if (id === 'facts' && moved.length > 0) body.push(necessaryNotice(moved));
     if (id === 'scene')
       for (const [route, count] of movedActions) body.push(routeNotice(count, route));
     return body.length === 0 ? '' : [RESIDENT_BRIEF_TITLES[id], ...body].join('\n');

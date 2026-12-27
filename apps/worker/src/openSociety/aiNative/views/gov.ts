@@ -37,7 +37,7 @@ function payRoomText(
     next === undefined
       ? ''
       : `（${formatTownTime(next.at, dayMs)} 起空出 ${centsToYuan(next.cents)} 元）`;
-  return `过去 24 小时最多拨镇库的 ${Math.round(share * 100)}%，公共工程也算；马上能付 ${now} 元。超出的现在就可以批，不用等：镇上排着队，一有空额自动付${again}`;
+  return `过去 24 小时最多拨镇库的 ${Math.round(share * 100)}%，公共工程也算；马上能付 ${now} 元。公共工程要够整笔才能开；别的超出了现在也可以批，不用等：镇上排着队，一有空额自动付${again}`;
 }
 
 /** What became of an act of an office, in words. */

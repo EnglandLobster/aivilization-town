@@ -941,7 +941,6 @@ export function createResidentMemorySession(input: {
     // All active-recall semantics compile into one native graph query: multi-word OR terms,
     // raw legacy provenance grades, explicit correction/historical handling and the life-spine
     // toggle are graph-side features, so no full-set fetch/merge/post-filter happens here.
-    const graph = input.memoryGraph;
     const baseRequest: MemoryGraphQuery = {
       snapshot: graphSnapshot,
       lane: 'voluntary',
@@ -965,6 +964,7 @@ export function createResidentMemorySession(input: {
       ...(fromAt === undefined ? {} : { fromMs: fromAt }),
       ...(graphToMs === undefined ? {} : { toMs: graphToMs }),
     };
+    const graph = input.memoryGraph;
 
     const detailFor = (
       candidate: MemoryGraphCandidate,
@@ -1059,14 +1059,9 @@ export function createResidentMemorySession(input: {
     // Memories are drawn together between wakes: a page one was told of may not be there any more.
     // Whoever turns past the end reads what there is now from its beginning.
     const next = queryMemoryGraph(graph, { ...baseRequest, offset: asked, limit });
-    // A record may hold only somebody's ID, which the wake's own words put a name to.
-    const ids = personRaw === undefined ? [] : personTerms(personRaw, roster).ids;
-    const byId = next.items.length === 0 && ids.length === 1 && ids[0] !== personRaw;
-    const request = byId ? { ...baseRequest, person: ids[0]! } : baseRequest;
     const pastTheEnd = asked > 0 && next.items.length === 0;
     const offset = pastTheEnd ? 0 : asked;
-    const result =
-      pastTheEnd || byId ? queryMemoryGraph(graph, { ...request, offset, limit }) : next;
+    const result = pastTheEnd ? queryMemoryGraph(graph, { ...baseRequest, offset, limit }) : next;
     const pageCandidates = result.items;
     const remaining = Math.max(0, result.remaining);
     const total = offset + pageCandidates.length + remaining;

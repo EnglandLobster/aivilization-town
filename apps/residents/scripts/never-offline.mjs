@@ -195,4 +195,14 @@ export const NEVER_OFFLINE = [
     sometimes: true,
     what: ['SuperiorAdvanceSettled'],
   },
+  {
+    why: '要有人买了自办的课先留着，店主又把课停掉：排练里没人这样做；marketReputation.test.ts 走过买票、停课和退票',
+    sometimes: true,
+    what: ['CustomVenueTicketSold', 'CustomVenueClosed'],
+  },
+  {
+    why: '排着队的公款到了日子，当天的钱又先开了工程，才再往后排；publicLife.test.ts 走过',
+    sometimes: true,
+    what: ['PublicOfficePaymentPutOff'],
+  },
 ];

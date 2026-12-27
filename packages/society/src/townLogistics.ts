@@ -549,7 +549,8 @@ export function decideParcelGigDelivery(
   | Refusal {
   const p = Object.hasOwn(s.parcels, input.parcelId) ? s.parcels[input.parcelId] : undefined;
   if (!p) return no(refusal('parcel-not-found'));
-  if (p.recipientId === input.courierId) return no(refusal('recipient-should-pickup-own-parcel'));
+  if (p.recipientId === input.courierId)
+    return no(refusal('recipient-should-pickup-own-parcel', { parcelId: p.id }));
   const phase = parcelPhase(p, input.at);
   if (phase === 'collected') return no(refusal('parcel-already-collected'));
   if (phase === 'returning' || phase === 'returned')

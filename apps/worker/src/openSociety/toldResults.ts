@@ -1153,7 +1153,7 @@ export function jobOverText(
   };
   const owed =
     owedCents > 0
-      ? `还欠工钱 ${yuanForDisplay(owedCents)} 元，店里有钱会自动补上${mine ? '，也可以领 job_employment(action="claim_wage")' : ''}`
+      ? `还欠工钱 ${yuanForDisplay(owedCents)} 元，店里一有钱就自动补上`
       : '工钱已经付清';
   const next =
     mine || why === 'firm-closed' || why === 'party-gone' || why === 'retired'

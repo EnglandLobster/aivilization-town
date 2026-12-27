@@ -38,7 +38,7 @@ declare module '@aivilization/sim-core' {
     'parcel-arrives-at': { readonly arrivesAt: number };
     'parcel-waits-at': { readonly placeId: string };
     'logistics-unknown-tier': null;
-    'recipient-should-pickup-own-parcel': null;
+    'recipient-should-pickup-own-parcel': { readonly parcelId: string };
     'logistics-destination-unreachable': null;
     'housing-residence-not-registered': null;
     'policy-unchanged': null;

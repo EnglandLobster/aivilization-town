@@ -112,6 +112,18 @@ export function withGoodsBroughtHome(
     : { ...effects, worldEvents: [...effects.worldEvents, ...brought] };
 }
 
+/** How the owner agrees with a firm on what is made of their goods: a supply at the price of the work. */
+export function toHaveItMade(
+  { enterprises }: WorldProjection,
+  { ownerId, holderId }: { readonly ownerId: string; readonly holderId: string },
+): string | undefined {
+  const [maker, firm] = [holderId, ownerId].map(parseEnterprisePartyId);
+  const runs = (firmId: string) => String(enterprises[firmId]?.ownerAgentId);
+  if (maker === undefined || runs(maker) === (firm === undefined ? ownerId : runs(firm)))
+    return undefined;
+  return `propose_agreement(template="supply", my_side="pay", to_person="${runs(maker)}", their_enterprise_id="${maker}"${firm === undefined ? '' : `, as_enterprise_id="${firm}"`}, commodity="<做成什么>", quantity=<几份>, unit_price_yuan=<每份加工费>, due_time="<哪天几点>", text="<要说的话>")`;
+}
+
 /** What lies with others that is theirs, and with them that is others', each lot by its account. */
 export function entrustedLines(
   state: OpenSocietyState,
@@ -122,17 +134,25 @@ export function entrustedLines(
   const name = namesOf(state, manifest, actorId);
   // Never more than there is: what is written here can be asked for.
   const units = (one: number) => String(Math.floor(one * 100 + 1e-6) / 100);
+  const orders = firmOrdersOf(state.agreements);
   return entrustedLots(state.world).flatMap(({ holderId, ownerId, commodity, goods }) => {
     const [theirs, holds] = [mine.has(ownerId), mine.has(holderId)];
     if (!theirs && !holds) return [];
-    const { held, given, used, made, back, spoiled } = goods;
+    const { held, given, used, back, spoiled } = goods;
     const account = [
       ...(given > 0 ? [`交来 ${units(given)}`] : []),
       ...(used > 0 ? [`做活用掉 ${units(used)}`] : []),
-      ...(made > 0 ? [`用来料做成 ${units(made)}`] : []),
+      ...(goods.made > 0 ? [`用来料做成 ${units(goods.made)}`] : []),
       ...(back > 0 ? [`交还 ${units(back)}`] : []),
       ...(spoiled > 0 ? [`放坏 ${units(spoiled)}`] : []),
     ].join('，');
+    const ordered = (orders?.[parseEnterprisePartyId(holderId) ?? ''] ?? []).some(
+      ({ buyerId }) => buyerId === ownerId,
+    );
+    const toMake =
+      theirs || ordered || toHaveItMade(state.world, { ownerId, holderId }) === undefined
+        ? ''
+        : '；要做成东西交回去、收加工费，就约一份 supply，单价写加工费';
     const call = `transfer_pay(to_account="${ownerId}", commodity="${commodity}", quantity=${units(held)}`;
     return [
       `${name(holderId)}那里有${name(ownerId)}的 ${commodity} ${units(held)}（${account}）${
@@ -140,7 +160,7 @@ export function entrustedLines(
           ? ''
           : theirs
             ? `；要拿回来：${call})`
-            : `；不是店里的货，交还：${call}${parseEnterprisePartyId(holderId) === undefined ? '' : `, as_enterprise_id="${parseEnterprisePartyId(holderId)}"`})`
+            : `；不是店里的货，交还：${call}${parseEnterprisePartyId(holderId) === undefined ? '' : `, as_enterprise_id="${parseEnterprisePartyId(holderId)}"`})${toMake}`
       }`,
     ];
   });

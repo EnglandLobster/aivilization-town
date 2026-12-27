@@ -1166,13 +1166,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const ownWheat = () => world().enterprises['mill']!.inventory['小麦'] ?? 0;
       const own = ownWheat();
       for (const id of [customer, miller]) await ctx.goToAndArrive(id, place);
-      await ctx.mustOk(customer, 'transfer_pay', {
+      const handed = await ctx.mustOk(customer, 'transfer_pay', {
         to_account: 'enterprise:mill',
         commodity: '小麦',
         quantity: 40,
         stays_mine: true,
         purpose: '来料磨面粉',
       });
+      need(
+        handed.content.includes(`to_person="${miller}", their_enterprise_id="mill"`) &&
+          ctx.brief(miller).includes('收加工费'),
+        `neither reads how to agree on what is made of it: ${ctx.brief(miller)}`,
+      );
       need(wheat() === had - 40 && theirs('小麦') === 40, 'the wheat is not with the miller');
       need(ownWheat() === own, 'the wheat became the miller’s');
       const sold = await ctx.call(miller, 'port_trade', {

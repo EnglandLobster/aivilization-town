@@ -57,6 +57,7 @@ import {
   resolveResident,
   yuanToCents,
 } from '../selfHeal';
+import { toHaveItMade } from '../../agreements/entrusted';
 import { actingFirm, heldBy, notYours, runBy } from './enterprise';
 import { payFromFirm } from './firmHolders';
 import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
@@ -315,12 +316,13 @@ function moveOwnGoods(
     );
   const together = notTogether(input, from, to);
   if (together !== undefined) return together;
+  const made = stays ? toHaveItMade(world, { ownerId: from, holderId: to }) : undefined;
   return input.hooks.onMoveGoods({
     actorId,
     requestId: input.requestId,
     goods: { from, to, commodity, quantity, ...(stays ? { staysWith: from } : {}) },
     said: stays
-      ? `${commodity} ×${quantity} 交给${name(to)}，还是${name(from)}的；对方不能卖、不能当自己的用。约好了用它做东西交回来的，对方店里上工会先做这一份。要拿回来：transfer_pay(to_account="${from}", commodity="${commodity}", quantity=${quantity})`
+      ? `${commodity} ×${quantity} 交给${name(to)}，还是${name(from)}的；对方不能卖、不能当自己的用。${made === undefined ? '' : `要用它做成东西交回来：${made}，签了对方店里上工会先用你的料做这一份。`}要拿回来：transfer_pay(to_account="${from}", commodity="${commodity}", quantity=${quantity})`
       : `${commodity} ×${quantity} 从${name(from)}调到${name(to)}`,
   });
 }

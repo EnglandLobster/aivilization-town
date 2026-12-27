@@ -1676,6 +1676,25 @@ export class OpenSocietyRuntime {
     );
     return turn;
   }
+  /**
+   * Whether this waking has taken all its steps, asked before a tool begins: what is begun is done
+   * whole, so a word to thirty people reaches all thirty.
+   */
+  private outOfSteps(actorId: string): OpenToolResult | undefined {
+    const turn = this.state.turns[this.state.residents[actorId]?.activeTurnId ?? ''];
+    if (turn === undefined || turn.calls < this.wakeStepGuardrail) return undefined;
+    if (turn.status === 'running')
+      this.systemCommit(
+        actorId,
+        `${turn.id}-budget`,
+        'turn.budget-exhausted',
+        { turns: [{ ...turn, status: 'budget-exhausted' }] },
+        { status: 'budget-exhausted' },
+      );
+    return turn.status === 'running' || turn.status === 'budget-exhausted'
+      ? this.failure('turn-budget-exhausted')
+      : undefined;
+  }
   /** Ends the opportunity, and settles when they wake again. */
   finishTurn(
     actorId: string,
@@ -1996,7 +2015,7 @@ export class OpenSocietyRuntime {
      * `body`: a step of the resident's own body intent, likewise (the allowed set is the body
      * policy's).
      */
-    options: { readonly body?: true } = {},
+    options: { readonly body?: true; readonly withinTool?: true } = {},
   ): OpenToolResult {
     // scale-engine-v3 E3: the decision and the preview of its effects read overlays, not copies;
     // E4: declared resident-keyed events are applied narrowed there too.
@@ -2015,7 +2034,9 @@ export class OpenSocietyRuntime {
     if (isTownTool(request.name)) {
       const turnId = this.state.residents[actorId]!.activeTurnId;
       if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
-        return this.failure('no-active-turn');
+        return this.outOfSteps(actorId) ?? this.failure('no-active-turn');
+      const outOfSteps = options.body ? undefined : this.outOfSteps(actorId);
+      if (outOfSteps !== undefined) return outOfSteps;
       const { name, arguments: args } = request;
       this.asked = { requestId: request.requestId, digest: digest({ name, args }) };
       const answer = this.spendingAs(actorId, () =>
@@ -2023,7 +2044,7 @@ export class OpenSocietyRuntime {
           this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
           name,
           args,
-          (child) => this.invoke(actorId, child, options),
+          (child) => this.invoke(actorId, child, { ...options, withinTool: true }),
           () => this.state,
         ),
       );
@@ -2060,15 +2081,9 @@ export class OpenSocietyRuntime {
     const turn = unattended ? undefined : activeTurn;
     if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
-    if (turn !== undefined && turn.calls >= this.wakeStepGuardrail) {
-      this.systemCommit(
-        actorId,
-        `${turn.id}-budget`,
-        'turn.budget-exhausted',
-        { turns: [{ ...turn, status: 'budget-exhausted' }] },
-        { status: 'budget-exhausted' },
-      );
-      return this.failure('turn-budget-exhausted');
+    if (turn !== undefined && !options.withinTool) {
+      const outOfSteps = this.outOfSteps(actorId);
+      if (outOfSteps !== undefined) return outOfSteps;
     }
     let execution: ToolExecution = { data: null, effects: {} };
     let error: RefusalReason | undefined;

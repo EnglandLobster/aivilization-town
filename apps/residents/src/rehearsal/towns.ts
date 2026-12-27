@@ -22,6 +22,7 @@ import {
 } from '@aivilization/world';
 import { County, HOUR_MS } from '../county';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
+import { withBuildings } from './builders';
 import { isAt, type Deal, type Step } from './dealers';
 import type { FollowerState } from './follower';
 import {
@@ -59,7 +60,12 @@ export async function rehearseTowns(
   const { seed, towns, residents = 40, hours } = options;
   const county =
     options.at === undefined
-      ? County.found({ seed, towns, residents, opening: (manifest) => manifest })
+      ? County.found({
+          seed,
+          towns,
+          residents,
+          opening: (manifest) => (options.living === true ? manifest : withBuildings(manifest)),
+        })
       : County.open(options.at);
   const each = <T>(what: (runtime: OpenSocietyRuntime, town: string) => T): Record<string, T> =>
     Object.fromEntries(county.names.map((town) => [town, what(county.town(town), town)]));

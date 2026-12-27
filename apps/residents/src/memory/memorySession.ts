@@ -938,13 +938,26 @@ export function createResidentMemorySession(input: {
     // here with the wake clock's day length, so a town's calendar policy is not bypassed.
     const graphToMs = toAt === undefined ? undefined : Math.ceil(toAt) - 1;
 
+    /** A record may hold only somebody's ID, which the wake's own words put a name to. */
+    const asRemembered = (person: string): string => {
+      const { ids } = personTerms(person, roster);
+      const known = queryMemoryGraph(input.memoryGraph, {
+        snapshot: graphSnapshot,
+        lane: 'voluntary',
+        person,
+        limit: 1,
+      }).items;
+      return known.length === 0 && ids.length === 1 ? ids[0]! : person;
+    };
+
     // All active-recall semantics compile into one native graph query: multi-word OR terms,
     // raw legacy provenance grades, explicit correction/historical handling and the life-spine
     // toggle are graph-side features, so no full-set fetch/merge/post-filter happens here.
+    const graph = input.memoryGraph;
     const baseRequest: MemoryGraphQuery = {
       snapshot: graphSnapshot,
       lane: 'voluntary',
-      ...(personRaw === undefined ? {} : { person: personRaw }),
+      ...(personRaw === undefined ? {} : { person: asRemembered(personRaw) }),
       ...(placeRaw === undefined ? {} : { place: placeRaw }),
       ...(aboutQuery === undefined ? {} : { about: aboutQuery }),
       ...(goodsRaw === undefined ? {} : { goods: goodsRaw }),
@@ -964,7 +977,6 @@ export function createResidentMemorySession(input: {
       ...(fromAt === undefined ? {} : { fromMs: fromAt }),
       ...(graphToMs === undefined ? {} : { toMs: graphToMs }),
     };
-    const graph = input.memoryGraph;
 
     const detailFor = (
       candidate: MemoryGraphCandidate,

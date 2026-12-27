@@ -125,7 +125,7 @@ export function recurringText(one: Recurring | undefined, day: number): string {
 }
 
 const GIVE_BACK =
-  '随时可退：propose_agreement(template="end_rent", to_person="镇上", text="<为什么>")，铺子当场交还';
+  '随时可退：propose_agreement(template="end", to_person="镇上", text="<为什么>")，铺子当场交还';
 
 /** Something somebody pays or gets regularly, before it falls due again. */
 export type RegularPayment = {
@@ -186,7 +186,7 @@ export function regularPayments(
         templateId === 'rent'
           ? one.creditorId === TOWN_PARTY
             ? GIVE_BACK
-            : `不租了：propose_agreement(template="end_rent", to_person="${owes ? one.creditorId : one.debtorId}", text="<为什么>")，对方签了才算`
+            : `不租了：propose_agreement(template="end", to_person="${owes ? one.creditorId : one.debtorId}", text="<为什么>")，对方签了才算`
           : '付完约定的次数为止',
     });
   }

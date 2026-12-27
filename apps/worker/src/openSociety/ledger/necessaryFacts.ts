@@ -388,8 +388,8 @@ export function queryNecessaryFacts(input: NecessaryFactsInput): NecessaryFactsR
         }
       } else {
         const change =
-          agreement.counterOf !== undefined
-            ? `（针对 ${agreement.counterOf} 的变更）`
+          agreement.replaces !== undefined
+            ? `（针对 ${agreement.replaces} 的变更）`
             : agreement.counteredBy !== undefined
               ? `（由 ${agreement.counteredBy} 代替）`
               : '';

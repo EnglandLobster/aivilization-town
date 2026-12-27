@@ -156,11 +156,100 @@ describe('agreements-v1 domain', () => {
       ok: false,
       reason: 'agreement:too-many-open-proposals',
     });
-    s = fold(s, propose(s, 'a4', 'li', 'zhang', { counterOf: 'a1' }));
+    s = fold(s, propose(s, 'a4', 'li', 'zhang', { replaces: 'a1' }));
     expect(s.agreements['a1']).toMatchObject({ status: 'countered', counteredBy: 'a4' });
     expect(
       expireAgreements(s, 24 * HOUR).map((e) => e.type === 'AgreementChanged' && e.agreement.id),
     ).toEqual(['a2', 'a4']);
+  });
+
+  test('both signed: a deal, or one time of it, is over or swapped at once, and only by both', () => {
+    const supply = (quantity: number, due: number) => ({
+      kind: 'deliver' as const,
+      from: 'zhang',
+      to: 'li',
+      commodity: '猪肉',
+      quantity,
+      priceCents: quantity * 2_000,
+      due,
+      repeat: { everyMs: 24 * HOUR, count: 5 },
+    });
+    const propose = (state: AgreementsState, id: string, at: number, extra: object) =>
+      proposeAgreement({
+        state,
+        rules: RULES,
+        id,
+        at,
+        proposerId: 'li',
+        counterpartyIds: ['zhang'],
+        text: '改一改',
+        legs: [],
+        ...extra,
+      });
+    const sign = (state: AgreementsState, agreementId: string, at: number) =>
+      fold(
+        state,
+        respondToAgreement({
+          state,
+          rules: RULES,
+          agreementId,
+          actorId: 'zhang',
+          accept: true,
+          at,
+        }),
+      );
+    let s = fold(
+      EMPTY_AGREEMENTS_STATE,
+      propose(EMPTY_AGREEMENTS_STATE, 'a1', 0, { legs: [supply(30, 10 * HOUR)] }),
+    );
+    s = sign(s, 'a1', 1);
+    // Nothing by itself is no offer, nor is the end of what is not between them.
+    expect(propose(s, 'a2', 2, {})).toMatchObject({ ok: false });
+    expect(propose(s, 'a2', 2, { replaces: 'a1', counterpartyIds: ['wang'] })).toMatchObject({
+      ok: false,
+    });
+
+    const at = 12 * HOUR;
+    const [next] = recurringObligationsToCreate(s, at, RULES.graceMs);
+    s = applyAgreementEvents(s, [
+      { type: 'ObligationChanged', change: 'created', obligation: next! },
+    ]);
+    const skipped = sign(fold(s, propose(s, 'a2', at, { replaces: next!.id })), 'a2', at);
+    expect(skipped.obligations[next!.id]).toMatchObject({ status: 'discharged' });
+    expect(skipped.agreements['a1']).toMatchObject({ status: 'accepted' });
+    expect(skipped.openObligations).toEqual(['a1.1.1']);
+
+    // Less of it from now on: the old one is off, and with it what nobody handed over.
+    const offered = fold(
+      s,
+      propose(s, 'a2', at, { replaces: 'a1', legs: [supply(15, 34 * HOUR)] }),
+    );
+    expect(offered.agreements['a1']).toMatchObject({ status: 'accepted' });
+    const swapped = sign(offered, 'a2', at);
+    expect(swapped.agreements['a1']).toMatchObject({ status: 'ended', ended: { why: 'renewed' } });
+    expect(swapped.openObligations).toEqual(['a2.1.1']);
+    expect(
+      recurringObligationsToCreate(swapped, 400 * HOUR, RULES.graceMs).every(({ id }) =>
+        id.startsWith('a2.'),
+      ),
+    ).toBe(true);
+
+    // What was had already is still to be paid for.
+    const late = applyAgreementEvents(s, [
+      {
+        type: 'ObligationChanged',
+        change: 'created',
+        obligation: {
+          ...s.obligations['a1.1.1']!,
+          id: 'a1.1.1.pay',
+          content: { kind: 'money', amountCents: 5 },
+        },
+      },
+    ]);
+    const over = sign(fold(late, propose(late, 'a2', at, { replaces: 'a1' })), 'a2', at);
+    expect(over.agreements['a1']).toMatchObject({ status: 'ended', ended: { why: 'agreed' } });
+    expect(over.openObligations).toEqual(['a1.1.1.pay']);
+    expect(propose(over, 'a3', at, { replaces: 'a1' })).toMatchObject({ ok: false });
   });
 
   test('a ruling carries out money up to holdings; the rest is a judgment debt', () => {
@@ -405,7 +494,7 @@ describe('agreements-v1 domain', () => {
       state: AgreementsState,
       id: string,
       legs: Parameters<typeof proposeAgreement>[0]['legs'] = TABLE,
-      more: { proposerId?: string; counterpartyIds?: string[]; counterOf?: string } = {},
+      more: { proposerId?: string; counterpartyIds?: string[]; replaces?: string } = {},
     ) =>
       proposeAgreement({
         state,
@@ -489,7 +578,7 @@ describe('agreements-v1 domain', () => {
           propose(signed, 'a2', changed, {
             proposerId,
             counterpartyIds: [...counterpartyIds],
-            counterOf: 'a1',
+            replaces: 'a1',
           }),
         );
         expect(s.agreements['a1']).toMatchObject({ status: 'countered', counteredBy: 'a2' });
@@ -497,7 +586,7 @@ describe('agreements-v1 domain', () => {
         expect(answer(s, 'a1', 'wang')).toMatchObject({ ok: false });
         expect(answer(s, 'a2', counterpartyIds[0]).ok).toBe(true);
       }
-      const stranger = { proposerId: 'zhao', counterpartyIds: ['zhang', 'li'], counterOf: 'a1' };
+      const stranger = { proposerId: 'zhao', counterpartyIds: ['zhang', 'li'], replaces: 'a1' };
       expect(
         propose(signed, 'a2', [pay('zhao', 'li', DAY), pay('zhao', 'zhang', DAY)], stranger).ok,
       ).toBe(false);

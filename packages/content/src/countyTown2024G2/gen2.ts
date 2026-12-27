@@ -237,6 +237,14 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     ],
     legs: [{ kind: 'deed', from: 'proposer', text: '$task', due: '$due' }],
   },
+  {
+    id: 'end',
+    label: '了结约定',
+    description: '双方说好，一份在办的约定到此为止，或里面的某一次免了；签成当场就停。',
+    example: '和李四说好 A84 不做了',
+    parameters: [],
+    legs: [],
+  },
 ];
 
 export const GEN2_CLAUSES: Gen2Terms = {

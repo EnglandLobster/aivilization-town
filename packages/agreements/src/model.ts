@@ -184,8 +184,11 @@ export type Agreement = {
   readonly legs: readonly AgreementLeg[];
   /** Named by the proposer; accepting the agreement accepts them as the judge of its disputes. */
   readonly arbitratorId?: string;
-  /** The agreement this one counters. */
-  readonly counterOf?: string;
+  /**
+   * What this one takes the place of: an offer nobody has answered, a deal in force between the same
+   * people, or one time of it. With no legs it puts nothing in its place: that is over.
+   */
+  readonly replaces?: string;
   readonly status: AgreementStatus;
   readonly proposedAt: number;
   readonly expiresAt: number;

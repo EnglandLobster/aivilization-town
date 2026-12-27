@@ -4,7 +4,12 @@ import type {} from '@aivilization/sim-core';
 declare module '@aivilization/sim-core' {
   interface RefusalCatalog {
     'agreement:already-answered': null;
-    'agreement:counter-needs-an-open-offer-to-you': null;
+    /** No offer or deal of theirs has the ID they gave. */
+    'agreement:replaces-nothing-of-yours': null;
+    'agreement:replaced-by-its-own-signers': { readonly personIds: readonly string[] };
+    'agreement:already-over': { readonly id: string };
+    /** Somebody's job is over when they leave or are let go, not by a deal beside it. */
+    'agreement:a-job-ends-by-leaving': null;
     'agreement:expired': null;
     'agreement:not-addressed-to-you': null;
     'agreement:not-yours': null;

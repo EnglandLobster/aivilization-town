@@ -828,7 +828,6 @@ function assertTemplate(template: AgreementTemplate): void {
       if (!parameters.has(value.slice(1))) throw at(`unknown-parameter:${field}:${value}`);
     } else if (!name(value)) throw at(`literal:${field}`);
   };
-  if (template.legs.length === 0) throw at('no-legs');
   for (const leg of template.legs) {
     const sides = template.eitherSide ? ['provider', 'payer'] : ['proposer', 'counterparty'];
     if (!sides.includes(leg.from)) throw at('leg-side');

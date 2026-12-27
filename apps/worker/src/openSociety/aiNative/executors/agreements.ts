@@ -79,12 +79,13 @@ export function execProposeAgreement(
       ? { ...input.args, to_person: mayor }
       : input.args;
   if (isBuilders(args.to_person)) return offerToBuilders(input, call);
-  if (args.template === 'end_rent' && isTheTown(args.to_person)) return giveBackTownShop(input);
+  if (args.template === 'end' && isTheTown(args.to_person)) return giveBackTownShop(input);
   const found = peopleNamed(input, args.to_person);
   if (!found.ok) return found.err;
   const [first, second] = found.people;
   if (
-    args.template === 'end_rent' &&
+    args.template === 'end' &&
+    args.ref_id === undefined &&
     first !== undefined &&
     first.id === townRepresentativeOf(input.state.world) &&
     leasesBetween(input.state, input.actorId, first.id).length === 0 &&
@@ -191,12 +192,12 @@ function offerToBuilders(
       ? { ...offered, effects: [...(offered.effects ?? []), '开发商当场签了'] }
       : answer;
   };
-  if (args.template === 'end_rent') return signed(offerToEndLease(input, call, to));
+  if (args.template === 'end') return signed(offerToEndLease(input, call, to));
   if (args.template !== 'rent' || args.my_side === 'provide')
     return aiErr(
       'invalid-argument',
       '开发商不在镇上，只出租普通楼里的空房，别的约签不了。',
-      '租房：propose_agreement(template="rent", my_side="pay", to_person="开发商", …)；退租：template="end_rent"。',
+      '租房：propose_agreement(template="rent", my_side="pay", to_person="开发商", …)；退租：template="end"。',
     );
   const dayMs = dayLengthOf(input);
   const now = state.world.clock.now;
@@ -317,12 +318,12 @@ function offerToSeveral(
     text: args.text,
     payments,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
-    ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+    ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
   });
   const { terms } = (result.data ?? {}) as { readonly terms?: string };
   return wrapResult(
     result,
-    `已向 ${people.map(({ name }) => name).join('、')} 提出一起签的约定，全部签了才生效${args.counter_ref_id === undefined ? '' : `；${args.counter_ref_id} 作废，之前的签名不算数`}${terms === undefined ? '' : `。${terms}`}`,
+    `已向 ${people.map(({ name }) => name).join('、')} 提出一起签的约定，全部签了才生效${terms === undefined ? '' : `。${terms}`}`,
   );
 }
 
@@ -344,7 +345,7 @@ function offerTo(
 ): AiToolResult {
   const { args } = input;
   if (args.template === 'rent') return offerToRent(input, call, to);
-  if (args.template === 'end_rent') return offerToEndLease(input, call, to);
+  if (args.template === 'end') return offerToEnd(input, call, to);
   if (args.template === 'marriage' || args.template === 'divorce' || args.template === 'child') {
     const { operation, words } = COUPLE_OFFERS[args.template];
     return wrapResult(
@@ -395,7 +396,7 @@ function offerTo(
     ...(args.my_side === undefined ? {} : { side: args.my_side }),
     ...firms,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
-    ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+    ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
   });
 }
 
@@ -490,7 +491,10 @@ function offerToRent(
     home === undefined
       ? placeNameOf(state, place!.id)
       : propertyName(state.world, definition, home.propertyId);
-  return wrapResult(
+  const old = args.ref_id === undefined ? undefined : state.agreements?.agreements[args.ref_id];
+  if (args.ref_id !== undefined && old?.status !== 'open')
+    return explained(refusal('agreement:replaces-nothing-of-yours'), dayMs);
+  const offered = wrapResult(
     featureCall(call, 'place.rent', {
       counterpartyId: to.id,
       tenantId: lets ? to.id : input.actorId,
@@ -508,6 +512,36 @@ function offerToRent(
     }),
     `向 ${to.name} 提出${lets ? '把' : '租用'} ${what}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}${lets ? '租给对方' : ''}，租金${everyDays === undefined ? `共 ${args.amount_yuan} 元，签成就付` : `每 ${everyDays} 天 ${args.amount_yuan} 元，签成就付第一次，以后到期镇上自动划`}${deposit === 0 ? '；没有押金' : `；押金 ${deposit} 元，签成就付，租期满了镇上自动退`}`,
   );
+  if (!offered.ok || old === undefined) return offered;
+  // The one offer in the other's place: whoever made it takes it back, whoever was asked says no.
+  const gone =
+    old.proposerId === input.actorId
+      ? call('agreements.withdraw', { ref: old.id })
+      : call('agreements.respond', { ref: old.id, answer: 'decline' });
+  return gone.ok
+    ? { ...offered, effects: [...(offered.effects ?? []), `代替 ${old.id}，那份作废`] }
+    : offered;
+}
+
+/** Something in force is over: a lease by its own act, with its deposit; any other deal as signed. */
+function offerToEnd(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  to: Person,
+): AiToolResult {
+  const { args, state, actorId } = input;
+  const { ref_id: ref, text } = args;
+  const isLease =
+    ref === undefined ||
+    leasesBetween(state, actorId, to.id).some(({ leaseId }) => leaseId === ref);
+  if (isLease) return offerToEndLease(input, call, to);
+  if (args.deposit_yuan !== undefined || args.place_id !== undefined)
+    return aiErr(
+      'argument-not-used-here',
+      `${ref} 不是租约，没有押金和地方要还；没有提出。`,
+      '去掉 place_id 和 deposit_yuan 再提。',
+    );
+  return proposeTemplate(input, call, to, { template: 'end', text, values: {}, replaces: ref });
 }
 
 /** A lease over before its time, and how much of its deposit goes back. */
@@ -525,7 +559,9 @@ function offerToEndLease(
   const wanted =
     home === undefined ? place?.id : placeOfHome(state.world, definition, home.parcelId);
   const leases = leasesBetween(state, input.actorId, to.id).filter(
-    ({ placeId }) => wanted === undefined || placeId === undefined || placeId === wanted,
+    ({ leaseId, placeId }) =>
+      (args.ref_id === undefined || leaseId === args.ref_id) &&
+      (wanted === undefined || placeId === undefined || placeId === wanted),
   );
   const [lease] = leases;
   if (lease === undefined)

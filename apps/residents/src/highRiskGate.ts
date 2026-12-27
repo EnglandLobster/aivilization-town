@@ -125,7 +125,7 @@ function receiptContent(receipt: Receipt): string {
 export class HighRiskGate {
   /** Marks of the request whose reply is being run. */
   private marks: readonly NecessaryDeliveryMark[] = [];
-  /** People supplied in an earlier batch of this wake: their next calls run directly. */
+  /** People supplied, or dealt with, earlier in this wake: their next calls run directly. */
   private readonly suppliedThisWake = new Set<string>();
   /** People supplied in the current batch, by the message index of their receipt. */
   private batchSupplied = new Map<string, number>();
@@ -185,7 +185,11 @@ export class HighRiskGate {
           related(peer).length > 0 &&
           !necessaryDeliveryCovers(this.marks, peer.counterpartyId, type),
       );
-      if (gaps.length === 0 && inBatch.length === 0) return invoke(request, connection);
+      if (gaps.length === 0 && inBatch.length === 0) {
+        // What this call brings about is their own doing: it does not hold up their next one.
+        for (const peer of check.counterparties) this.suppliedThisWake.add(peer.counterpartyId);
+        return invoke(request, connection);
+      }
       this.pending = {
         kind: gaps.length > 0 ? 'supplement' : 'same-batch',
         decisionType: type,

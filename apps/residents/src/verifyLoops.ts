@@ -1491,7 +1491,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
 
       const over = await ctx.mustOk(tenant, 'propose_agreement', {
-        template: 'end_rent',
+        template: 'end',
         to_person: '开发商',
         text: '不租了',
       });
@@ -1638,7 +1638,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       // Given back on any day: nothing more is owed, and the shop is to let.
       const back = await ctx.mustOk(founder, 'propose_agreement', {
-        template: 'end_rent',
+        template: 'end',
         to_person: '镇上',
         text: '不做了',
       });
@@ -2451,7 +2451,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
             due_time,
             ...more,
           })),
-          ...(counter === undefined ? {} : { counter_ref_id: counter }),
+          ...(counter === undefined ? {} : { ref_id: counter }),
         });
         return { ref: last().id, receipt: receipt.content };
       };
@@ -2679,7 +2679,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       [theirs, his] = [pocket(other), pocket(landlord)];
       await offer(other, {
         to_person: landlord,
-        template: 'end_rent',
+        template: 'end',
         text: '我提前搬走，押金退我二十就行。',
         deposit_yuan: 20,
       });

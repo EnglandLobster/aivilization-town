@@ -23,12 +23,12 @@ import {
   type AgreementLeg,
   type Case,
   bankLoansOf,
+  calledOff,
   type AgreementsState,
   type Obligation,
 } from '@aivilization/agreements';
 import {
   builtPlaces,
-  enterpriseWorkRoom,
   parseEnterprisePartyId,
   permitsOf,
   propertyRegistryOf,
@@ -196,12 +196,14 @@ export function termsText(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   policies: Pick<WorldCommandPolicies, 'calendar'>,
-  agreement: Signers & Pick<Agreement, 'legs'> & Partial<Pick<Agreement, 'status'>>,
+  agreement: Signers & Pick<Agreement, 'legs' | 'replaces'> & Partial<Pick<Agreement, 'status'>>,
   viewer: string,
 ): string {
   const { legs, status = 'open' } = agreement;
+  const instead =
+    status === 'open' ? replacedText(state, manifest, policies, agreement, viewer) : [];
   if (!isBetweenSeveral(agreement) || legs.some((leg) => leg.kind !== 'pay'))
-    return `约定写的是：${[...legTexts(state, manifest, policies, legs, viewer), ...(status === 'open' ? goingBeside(state, manifest, legs) : [])].join('；')}`;
+    return `约定写的是：${[...legTexts(state, manifest, policies, legs, viewer), ...instead, ...(status === 'open' ? goingBeside(state, manifest, legs) : [])].join('；')}`;
   const parties = agreementParties(agreement);
   const full = namesOf(state, manifest, viewer);
   // Everybody is introduced by name and ID once; the rows after that say the name alone.
@@ -214,7 +216,44 @@ export function termsText(
   const totals = paymentTotals(legs, paysTown ? [...parties, TOWN_PARTY] : parties).map(
     ({ id, pays, receives }) => `${name(id)}共付 ${yuanText(pays)}、共收 ${yuanText(receives)}`,
   );
-  return `签约的人：${parties.map(full).join('、')}。付款表：${rows.join('；')}。镇上算的合计：${totals.join('；')}。到期镇上只照这张表自动划账，不垫钱，谁拿不出就是谁欠着收钱的人；没写进表的话，镇上不会自动执行`;
+  return `签约的人：${parties.map(full).join('、')}。付款表：${rows.join('；')}。镇上算的合计：${totals.join('；')}。到期镇上只照这张表自动划账，不垫钱，谁拿不出就是谁欠着收钱的人；没写进表的话，镇上不会自动执行${instead.map((one) => `。${one}`).join('')}`;
+}
+
+/** What is over the moment an offer is signed that takes the place of a deal, and what stays owed. */
+function replacedText(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  agreement: Signers & Pick<Agreement, 'legs' | 'replaces'>,
+  viewer: string,
+): readonly string[] {
+  const s = state.agreements;
+  const { replaces } = agreement;
+  if (s === undefined || replaces === undefined) return [];
+  const name = namesOf(state, manifest, viewer);
+  const day = dayLengthOf(policies);
+  const one = (o: Obligation) =>
+    `${o.id}（${timeText(o.dueAt, day)}，${name(o.debtorId)}给${name(o.creditorId)} ${obligationWhat(o, name)}）`;
+  const time = s.obligations[replaces];
+  if (time !== undefined) return [`签成 ${one(time)}这一次就免了，这份约定别的照旧`];
+  if (s.agreements[replaces]?.status !== 'accepted') return [`代替 ${replaces}`];
+  const off = new Set(
+    calledOff(s, agreement, state.world.clock.now).flatMap((e) =>
+      e.type === 'ObligationChanged' ? [e.obligation.id] : [],
+    ),
+  );
+  const stays = s.openObligations
+    .map((id) => s.obligations[id]!)
+    .filter(
+      ({ id, source, content }) =>
+        source.kind === 'agreement' &&
+        source.id === replaces &&
+        content.kind !== 'wages' &&
+        !off.has(id),
+    );
+  return [
+    `签成 ${replaces} 当场就停，往后的都不用再办${stays.length === 0 ? '' : `；到期还没了结的照旧：${stays.map(one).join('、')}`}`,
+  ];
 }
 
 /** What places and ground go for beside what is let or sold here. */
@@ -365,29 +404,6 @@ export function openedObligationLines(
   );
 }
 
-/**
- * Why an agreement's `employ` leg cannot currently be accepted (full roster or applicant already
- * employed): lets menus omit broken accept handles and tell employers to decline instead of
- * retrying `employ:join-refused` in a loop (live-run-10: 33/45 refusals).
- */
-export function employAcceptBlockedReason(
-  state: OpenSocietyState,
-  legs: readonly AgreementLeg[],
-): string | undefined {
-  for (const leg of legs) {
-    if (leg.kind !== 'employ') continue;
-    const firm = state.world.enterprises[leg.enterpriseId];
-    if (firm === undefined || firm.status !== 'active') return '该企业已关闭，无法录用';
-    const holds = enterpriseWorkRoom(state.world, firm);
-    if (holds !== undefined && firm.employeeAgentIds.length >= holds)
-      return `${firm.name}的地方只装得下 ${holds} 人，已经满了，无法再录用`;
-    const worker = state.world.agents[leg.to];
-    if (worker !== undefined && worker.job !== null)
-      return `对方已有工作（${worker.job}），无法再录用`;
-  }
-  return undefined;
-}
-
 const BUSY_WITH: Partial<Record<string, string>> = {
   sleep: '对方正在睡觉',
   labor: '对方正在上班',
@@ -459,8 +475,6 @@ export function agreementAcceptBlockedReason(input: {
     return undefined;
   if (agreement.expiresAt <= state.world.clock.now) return '这份提议已经过期';
   if (acceptRefusal(state, actorId, agreement.legs) !== undefined) return undefined;
-  const employBlocked = employAcceptBlockedReason(state, agreement.legs);
-  if (employBlocked !== undefined) return employBlocked;
   const definition = townDefinitionOf(manifest);
   const decision = respondToAgreement({
     state: s,
@@ -543,10 +557,10 @@ export function pendingRequestLines(
     const several = isBetweenSeveral(a);
     const answers =
       blocked === undefined
-        ? `答应：respond_agreement(ref_id="${a.id}", answer="accept")；不答应：answer="decline"${several ? '，整份就作废' : ''}；条款要改就另提一份，写上 counter_ref_id="${a.id}"${several ? '，前面的签名都作废，每个人重新签' : ''}`
+        ? `答应：respond_agreement(ref_id="${a.id}", answer="accept")；不答应：answer="decline"${several ? '，整份就作废' : ''}；条款要改就另提一份，写上 ref_id="${a.id}"${several ? '，前面的签名都作废，每个人重新签' : ''}`
         : `不答应：respond_agreement(ref_id="${a.id}", answer="decline")；等能办成再答应`;
     lines.push(
-      `[${a.id}] ${name(a.proposerId)}提议「${a.text}」${a.counterOf === undefined ? '' : `（代替 ${a.counterOf}）`}：${termsText(state, manifest, policies, a, actorId)}${several ? `。${waitingForText(state, manifest, a, actorId)}` : ''}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（现在先别答应：${blocked}）`}。${timeText(a.expiresAt, day)}前答复。${answers}`,
+      `[${a.id}] ${name(a.proposerId)}提议「${a.text}」：${termsText(state, manifest, policies, a, actorId)}${several ? `。${waitingForText(state, manifest, a, actorId)}` : ''}${same ? '（你已经按这个班上工，答应了照旧，不会多出一条）' : ''}${blocked === undefined ? '' : `（现在先别答应：${blocked}）`}。${timeText(a.expiresAt, day)}前答复。${answers}`,
     );
   }
   for (const id of s.openObligations) {
@@ -655,7 +669,7 @@ function endingSoon(
         `[${agreement.id}] ${name(tenantId)}向镇上租的${world.locations[placeId]?.name ?? placeId}（${placeId}）${until}到期。${
           owesRent(state, agreement.id)
             ? '还欠着这里的租金，镇上不续租：到时候店要搬出来，先把欠的付清'
-            : `不说话就按当时行情续 3 个月，眼下行情每月 ${yuanText(shopRent)}；不想续：propose_agreement(template="end_rent", to_person="镇上", place_id="${placeId}", text="<为什么>")`
+            : `不说话就按当时行情续 3 个月，眼下行情每月 ${yuanText(shopRent)}；不想续：propose_agreement(template="end", to_person="镇上", place_id="${placeId}", text="<为什么>")`
         }`,
       ];
     }

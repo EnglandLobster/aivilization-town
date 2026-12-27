@@ -506,7 +506,7 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
     )?.locationId;
     const over = {
       name: 'propose_agreement',
-      args: { template: 'end_rent', to_person: '开发商', text: '不租了' },
+      args: { template: 'end', to_person: '开发商', text: '不租了' },
     };
     if (flat !== undefined)
       return [

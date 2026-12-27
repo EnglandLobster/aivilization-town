@@ -202,6 +202,15 @@ function offerJob(
     (side === 'pay'
       ? `请你来「${firm.name}」做${occupation}，一天 ${wage} 元`
       : `我想来「${firm.name}」做${occupation}，一天 ${wage} 元`);
+  // Said again with other terms, the job they were offered here is the job as it is offered now.
+  const offered = Object.values(input.state.agreements?.agreements ?? {}).find(
+    ({ status, proposerId, counterpartyIds, legs }) =>
+      status === 'open' &&
+      proposerId === input.actorId &&
+      counterpartyIds.includes(other.id) &&
+      legs.some((leg) => leg.kind === 'employ' && leg.enterpriseId === firm.enterpriseId),
+  );
+  const replaces = args.ref_id ?? offered?.id;
   return offerAndTell(input, call, [other], text, () =>
     proposeTemplate(input, call, other, {
       template: 'employ',
@@ -209,7 +218,7 @@ function offerJob(
       [side === 'pay' ? 'asEnterprise' : 'theirEnterprise']: firm.enterpriseId,
       text,
       values: { ...hoursAgreed(input, firm), occupation, wage, ...rest(args) },
-      ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+      ...(replaces === undefined ? {} : { replaces }),
     }),
   );
 }
@@ -299,7 +308,7 @@ function hire(
         ...hoursAgreed(input, firm),
         occupation: job,
       },
-      ...(args.counter_ref_id === undefined ? {} : { counter: args.counter_ref_id }),
+      ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
     }),
   );
 }

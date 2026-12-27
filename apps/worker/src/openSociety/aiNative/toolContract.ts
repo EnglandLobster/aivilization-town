@@ -640,7 +640,7 @@ export const TOWN_TOOLS = [
         payday_days: { ...COUNT, description: 'Wages settled every N days (default 30)' },
         until_time: { type: 'string', description: 'End of the contract (default 365 天后)' },
         text: { type: 'string', maxLength: 400, description: 'What you say with it' },
-        counter_ref_id: { type: 'string', description: 'Open offer (A12) this one replaces' },
+        ref_id: { type: 'string', description: 'Open offer (A12) this one replaces' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -760,7 +760,7 @@ export const TOWN_TOOLS = [
             'supply',
             'paid_task',
             'rent',
-            'end_rent',
+            'end',
             'meet',
             'promise',
             'joint',
@@ -769,7 +769,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end_rent: end a lease early. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found. marriage, child, divorce: you two marry, have a child, part',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end: call off a lease or deal in force, or one time of it. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found. marriage, child, divorce: you two marry, have a child, part',
         },
         to_person: {
           type: 'string',
@@ -794,7 +794,7 @@ export const TOWN_TOOLS = [
         deposit_yuan: {
           ...YUAN,
           minimum: 0,
-          description: 'rent: paid now, back at the end. end_rent: back now (default: all)',
+          description: 'rent: paid now, back at the end. end: back now (default: all)',
         },
         commodity: { type: 'string', description: 'sale/supply: goods' },
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
@@ -835,7 +835,11 @@ export const TOWN_TOOLS = [
         as_enterprise_id: { ...FIRM, description: 'supply: your firm, if you run several' },
         their_enterprise_id: { ...FIRM, description: 'supply: their firm, if they run several' },
         expires_time: { type: 'string', description: 'When the offer lapses (default 1 天后)' },
-        counter_ref_id: { type: 'string', description: 'Open offer (A12) this one replaces' },
+        ref_id: {
+          type: 'string',
+          description:
+            'Offer or deal in force (A12) this one replaces. end: what is over, A12 or one time of it, A12.1.3',
+        },
       },
       required: ['template', 'to_person', 'text'],
       additionalProperties: false,
@@ -1121,7 +1125,7 @@ type ActionTable = {
   };
 };
 
-const OFFER = ['expires_time', 'counter_ref_id'] as const;
+const OFFER = ['expires_time', 'ref_id'] as const;
 const AGAIN = ['every_days', 'times', 'until_time'] as const;
 /** What a contract of employment says; what is left out, the town's own terms fill in. */
 const JOB_TERMS = [
@@ -1132,7 +1136,7 @@ const JOB_TERMS = [
   'payday_days',
   'until_time',
   'text',
-  'counter_ref_id',
+  'ref_id',
 ] as const;
 
 export const TOOL_ACTIONS: ActionTable = {
@@ -1321,9 +1325,9 @@ export const TOOL_ACTIONS: ActionTable = {
       },
       rent: {
         required: ['my_side', 'place_id', 'amount_yuan', 'due_time'],
-        optional: ['quantity', 'deposit_yuan', ...AGAIN],
+        optional: ['quantity', 'deposit_yuan', ...AGAIN, 'ref_id'],
       },
-      end_rent: { optional: ['place_id', 'deposit_yuan'] },
+      end: { optional: ['ref_id', 'place_id', 'deposit_yuan'] },
       meet: { required: ['task', 'due_time'], optional: OFFER },
       promise: { required: ['task', 'due_time'], optional: OFFER },
       joint: { required: ['payments'], optional: OFFER },

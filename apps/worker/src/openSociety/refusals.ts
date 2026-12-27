@@ -111,6 +111,8 @@ declare module '@aivilization/sim-core' {
     'service:already-let': { readonly until: number; readonly beds: number };
     /** Whoever lets a place holds it, runs the firm in it, or is the mayor for the town's. */
     'rent:no-lease-between-you': null;
+    /** A lease in force is not swapped for another deal: it ends by itself, with its deposit. */
+    'rent:ends-by-itself': null;
     'rent:deposit-above-held': { readonly heldCents: number };
     /** Several families have homes in the yard: how many, and the beds free then. */
     'rent:yard-is-shared': { readonly homes: number; readonly free: number };

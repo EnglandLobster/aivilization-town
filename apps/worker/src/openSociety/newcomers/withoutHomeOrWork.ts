@@ -63,7 +63,7 @@ export function bedTakenLines(
   const living = resolveResidentialOccupancy(state.world, asLocationId(placeId));
   return [
     `你租下了${placeNameOf(state, placeId)}（${placeId}）的床（约定 ${agreementId}），可那里已经住满 ${living} 人，没有床给你，现在搬不进去；租约还在，租金照约定付`,
-    `要退租：和房东${residentNameOf(state, landlordId, manifest)}（${landlordId}）都签 propose_agreement(template="end_rent", to_person="${landlordId}", text="<要说的话>")；谈不拢可以请法官判退钱、了结租约：court_case(action="file", against="${agreementId}", amount_yuan=<要退多少>, text="<怎么回事>")`,
+    `要退租：和房东${residentNameOf(state, landlordId, manifest)}（${landlordId}）都签 propose_agreement(template="end", to_person="${landlordId}", text="<要说的话>")；谈不拢可以请法官判退钱、了结租约：court_case(action="file", against="${agreementId}", amount_yuan=<要退多少>, text="<怎么回事>")`,
   ];
 }
 

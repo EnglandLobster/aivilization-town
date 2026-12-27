@@ -298,6 +298,8 @@ const isThere = ({ world }: OpenSocietyState, partyId: string): boolean => {
 export function executeAgreementTool(input: AgreementToolInput): ToolExecution {
   const out = executeAgreementCall(input);
   if (out.effects.agreementEvents === undefined) return out;
+  // As the town is once this is done: what they sign may be what opens the firm that then owes.
+  const after = applyOpenSocietyEffects(input.state, out.effects);
   for (const event of out.effects.agreementEvents) {
     const sides =
       event.type === 'ObligationChanged' && event.obligation.status === 'open'
@@ -305,7 +307,7 @@ export function executeAgreementTool(input: AgreementToolInput): ToolExecution {
         : event.type === 'CaseChanged' && event.case.status === 'open'
           ? [event.case.filerId, event.case.respondentId]
           : [];
-    const partyId = sides.find((id) => !isThere(input.state, id));
+    const partyId = sides.find((id) => !isThere(after, id));
     if (partyId !== undefined) throw new ToolRefusal(refusal('party-not-there', { partyId }));
   }
   return {
@@ -483,7 +485,12 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const arbitratorId = optional(args, 'arbitrator');
       if (arbitratorId !== undefined && state.world.agents[arbitratorId] === undefined)
         throw new ToolRefusal(refusal('agreement:unknown-arbitrator'));
-      const counterOf = optional(args, 'counter');
+      const replaces = optional(args, 'replaces');
+      // A lease gives back a place and a deposit when it ends (`housing/renting.ts`).
+      if (
+        others.some((id) => leasesBetween(state, actorId, id).some((l) => l.leaseId === replaces))
+      )
+        throw new ToolRefusal(refusal('rent:ends-by-itself'));
       const d = decided(
         proposeAgreement({
           state: agreements,
@@ -498,7 +505,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
           ...(expiresAt === undefined ? {} : { expiresAt }),
           ...(arbitratorId === undefined ? {} : { arbitratorId }),
-          ...(counterOf === undefined ? {} : { counterOf }),
+          ...(replaces === undefined ? {} : { replaces }),
         }),
       );
       return {

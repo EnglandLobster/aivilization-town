@@ -94,7 +94,10 @@ const HIRE_REFUSED: Partial<Record<string, Words>> = {
     message: '店里人手已满，不能再录用。',
     next: `其余应聘${DECLINE}`,
   }),
-  'already-employed': { message: '对方已经有工作，这份应聘录用不了。', next: DECLINE },
+  'already-employed': {
+    message: '要来做工的人在别处还有工作，一个人只能在一家的名册上；现在答应不了。',
+    next: `等那边辞了再答应；不要了就${DECLINE}`,
+  },
   'outwork-away': {
     message: '对方在外地务工，人不在镇上，录用不了。',
     next: '等对方回来再答应。',
@@ -262,7 +265,7 @@ const WORDS: Dictionary = {
   }),
   'obligation:its-price-is-theirs': {
     message: '这件事约好了要付钱，不能由你单方面免掉；对方的钱还悬着。',
-    next: '做到了就 respond_agreement(ref_id="<义务编号>", answer="confirm") 付钱；没做到就跟对方说清楚，对方可以放弃，也可以请法官定。',
+    next: '两个人都同意就能免：propose_agreement(template="end", to_person="<对方>", ref_id="<义务编号>", text="<为什么>")，对方签了这一次就不用办；做到了就 respond_agreement(ref_id="<义务编号>", answer="confirm") 付钱；谈不拢请法官定。',
   },
   'obligation:paid-work-stays-between-you': {
     message: '这件事约好了由你付钱，不能转给别人。',
@@ -540,9 +543,21 @@ const WORDS: Dictionary = {
     message: '你发出去还没人答复的提议太多了。',
     next: '等对方答复，或撤回旧的：respond_agreement(ref_id="<编号>", answer="withdraw")。',
   },
-  'agreement:counter-needs-an-open-offer-to-you': {
-    message:
-      'counter_ref_id 要填一份你也在里面、还没有定下来的提议，新的一份里也要有原来提议的人。',
+  'agreement:replaces-nothing-of-yours': {
+    message: 'ref_id 要填你和对方之间的一份提议、一份在办的约定，或约定里的一次；没有提出。',
+    next: '编号见 query_table(topic="agreements", scope="open")。',
+  },
+  'agreement:replaced-by-its-own-signers': ({ personIds }) => ({
+    message: `这份约定是 ${personIds.join('、')} 签的，要改要停也得是同样这些人签。`,
+    next: 'to_person 写上另外签过字的人。',
+  }),
+  'agreement:already-over': ({ id }) => ({
+    message: `${id} 已经了结了，没有要停的。`,
+    next: '还在办的见 query_table(topic="agreements", scope="open")。',
+  }),
+  'agreement:a-job-ends-by-leaving': {
+    message: '雇工的约不这样停。',
+    next: '做工的不干了用 job_employment(action="leave")；东家不雇了用 action="layoff"；改日薪、钟点用 action="hire"，对方答应就换成新的。',
   },
   ...same(['agreement:not-addressed-to-you', 'agreement:not-yours'], {
     message: '这份约定不是给你的，你答复不了。',
@@ -890,7 +905,7 @@ const WORDS: Dictionary = {
   },
   'case:outside-the-town': ({ placeId }) => ({
     message: '开发商不在镇上，镇上的法官管不到。',
-    next: `不想租了当场就能退：propose_agreement(template="end_rent", to_person="开发商"${placeId === null ? '' : `, place_id="${placeId}"`}, text="<为什么>")。`,
+    next: `不想租了当场就能退：propose_agreement(template="end", to_person="开发商"${placeId === null ? '' : `, place_id="${placeId}"`}, text="<为什么>")。`,
   }),
   'no-building-site-hires': {
     message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
@@ -1306,6 +1321,10 @@ const WORDS: Dictionary = {
   'rent:no-lease-between-you': {
     message: '你们俩之间没有还在期内的租约，没有可退的。',
     next: '你签过的约定见 query_table(topic="agreements", scope="mine")。',
+  },
+  'rent:ends-by-itself': {
+    message: '在期内的租约不能直接换成别的约，要先退租，押金在退租里说清；没有提出。',
+    next: 'propose_agreement(template="end", to_person="<对方>", ref_id="<租约编号>", deposit_yuan=<退多少押金>, text="<为什么>")；对方签了再提新的。',
   },
   'rent:deposit-above-held': ({ heldCents }, { yuan }) => ({
     message:

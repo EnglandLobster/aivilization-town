@@ -321,7 +321,7 @@ export function execManageProperty(
               ? 0
               : housingOccupancyRevision(housingOccupancy, input.actorId),
         }),
-        `搬离 ${placeNameOf(input.state, home)}，不再登记住在那里${leases.length === 0 ? '' : `。租约 ${leases.map(({ agreementId }) => agreementId).join('、')} 还没到期，租金照付；要提前退租、拿回押金，得和房东都签 propose_agreement(template="end_rent", to_person="${leases[0]!.landlordId}", text="<要说的话>")`}`,
+        `搬离 ${placeNameOf(input.state, home)}，不再登记住在那里${leases.length === 0 ? '' : `。租约 ${leases.map(({ agreementId }) => agreementId).join('、')} 还没到期，租金照付；要提前退租、拿回押金，得和房东都签 propose_agreement(template="end", to_person="${leases[0]!.landlordId}", text="<要说的话>")`}`,
       );
     }
     case 'home_upgrade':

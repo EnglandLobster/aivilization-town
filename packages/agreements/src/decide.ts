@@ -214,7 +214,7 @@ export function proposeAgreement(input: {
   readonly templateId?: string;
   readonly expiresAt?: number;
   readonly arbitratorId?: string;
-  readonly counterOf?: string;
+  readonly replaces?: string;
   /** Who acts for the town now (the mayor), if anybody does. */
   readonly townActorId?: string;
 }): Decision<{ readonly agreement: Agreement }> {
@@ -229,7 +229,11 @@ export function proposeAgreement(input: {
     return refuse(refusal('agreement:person-named-twice', { personId: twice }));
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('agreement:text');
   const forTownId = signers.find((id) => id === input.townActorId);
-  const problem = legProblem(input.legs, signers, at, forTownId);
+  const replaced = input.replaces === undefined ? undefined : replacedBy(state, input);
+  if (replaced !== undefined && 'refused' in replaced) return refuse(replaced.refused);
+  // Nothing in the place of a deal in force: they agree that it is over.
+  const callsOff = input.legs.length === 0 && replaced !== undefined && replaced.kind !== 'offer';
+  const problem = callsOff ? undefined : legProblem(input.legs, signers, at, forTownId);
   if (problem !== undefined) return refuse(problem);
   if (input.arbitratorId !== undefined && signers.includes(input.arbitratorId))
     return refuse('agreement:arbitrator-is-a-party');
@@ -245,23 +249,13 @@ export function proposeAgreement(input: {
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= at || expiresAt > at + rules.maxProposalMs)
     return refuse(refusal('agreement:expiry'));
   const events: AgreementEvent[] = [];
-  if (input.counterOf !== undefined) {
-    // Anybody in it may put other terms in its place, whoever offered it first still being asked;
-    // the signatures under the old version were for that version.
-    const countered = state.agreements[input.counterOf];
-    if (
-      countered === undefined ||
-      countered.status !== 'open' ||
-      !agreementParties(countered).includes(input.proposerId) ||
-      !signers.includes(countered.proposerId)
-    )
-      return refuse(refusal('agreement:counter-needs-an-open-offer-to-you'));
+  // The signatures under the old version of an offer were for that version.
+  if (replaced?.kind === 'offer')
     events.push({
       type: 'AgreementChanged',
       change: 'countered',
-      agreement: { ...countered, status: 'countered', decidedAt: at, counteredBy: input.id },
+      agreement: { ...replaced.offer, status: 'countered', decidedAt: at, counteredBy: input.id },
     });
-  }
   const agreement: Agreement = {
     id: input.id,
     proposerId: input.proposerId,
@@ -270,7 +264,7 @@ export function proposeAgreement(input: {
     ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
     legs: input.legs,
     ...(input.arbitratorId === undefined ? {} : { arbitratorId: input.arbitratorId }),
-    ...(input.counterOf === undefined ? {} : { counterOf: input.counterOf }),
+    ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
     status: 'open',
     proposedAt: at,
     expiresAt,
@@ -278,6 +272,88 @@ export function proposeAgreement(input: {
   events.push({ type: 'AgreementChanged', change: 'proposed', agreement });
   return { ok: true, events, agreement };
 }
+
+/** What an offer would take the place of, or why it cannot. */
+function replacedBy(
+  state: AgreementsState,
+  {
+    replaces,
+    proposerId,
+    counterpartyIds,
+    legs,
+  }: Pick<Agreement, 'replaces' | 'proposerId' | 'counterpartyIds' | 'legs'>,
+):
+  | { readonly kind: 'offer'; readonly offer: Agreement }
+  | { readonly kind: 'deal'; readonly deal: Agreement }
+  | { readonly kind: 'time'; readonly time: Obligation }
+  | { readonly refused: RefusalReason } {
+  const signers = [proposerId, ...counterpartyIds];
+  const time = state.obligations[replaces!];
+  const deal = state.agreements[time?.source.kind === 'agreement' ? time.source.id : replaces!];
+  if (deal === undefined || !agreementParties(deal).includes(proposerId))
+    return { refused: refusal('agreement:replaces-nothing-of-yours') };
+  // Anybody in an offer may put other terms in its place, whoever offered it first still being asked.
+  if (deal.status === 'open')
+    return signers.includes(deal.proposerId)
+      ? { kind: 'offer', offer: deal }
+      : { refused: refusal('agreement:replaces-nothing-of-yours') };
+  const parties = agreementParties(deal);
+  if (parties.length !== signers.length || parties.some((id) => !signers.includes(id)))
+    return { refused: refusal('agreement:replaced-by-its-own-signers', { personIds: parties }) };
+  const job = deal.legs.find((leg) => leg.kind === 'employ');
+  const goesOn = legs.some(
+    (leg) => leg.kind === 'employ' && leg.enterpriseId === job?.enterpriseId && leg.to === job.to,
+  );
+  if (job !== undefined && !goesOn) return { refused: refusal('agreement:a-job-ends-by-leaving') };
+  if (time !== undefined)
+    return closed(time)
+      ? { refused: refusal('agreement:already-over', { id: time.id }) }
+      : { kind: 'time', time };
+  return deal.status === 'accepted'
+    ? { kind: 'deal', deal }
+    : { refused: refusal('agreement:already-over', { id: deal.id }) };
+}
+
+/**
+ * Both signed that something else, or nothing, is in the place of a deal in force: all it still had
+ * them do is off. What fell due and was not done stays owed, for somebody may have had the other
+ * side of it, but for goods against their price: those change hands together, so nobody has had
+ * anything. One time of a deal is off whatever its state, and the rest goes on.
+ */
+export function calledOff(
+  state: AgreementsState,
+  agreement: Pick<Agreement, 'replaces' | 'proposerId' | 'counterpartyIds' | 'legs'>,
+  at: number,
+): AgreementEvent[] {
+  if (agreement.replaces === undefined) return [];
+  const replaced = replacedBy(state, agreement);
+  if ('refused' in replaced || replaced.kind === 'offer') return [];
+  if (replaced.kind === 'time') return [dischargedByBoth(replaced.time, at)];
+  const { deal } = replaced;
+  const swaps = (one: Obligation) =>
+    one.content.kind === 'goods' && one.priceCents !== undefined && one.dueAt <= at;
+  return [
+    ...endedEarly(state, {
+      agreementId: deal.id,
+      at,
+      by: agreement.legs.length === 0 ? 'agreed' : 'renewed',
+      graceMs: 0,
+    }),
+    ...state.openObligations.flatMap((id): AgreementEvent[] => {
+      const one = state.obligations[id]!;
+      return one.source.kind === 'agreement' && one.source.id === deal.id && swaps(one)
+        ? [dischargedByBoth(one, at)]
+        : [];
+    }),
+  ];
+}
+
+const dischargedByBoth = (one: Obligation, at: number): AgreementEvent => ({
+  type: 'ObligationChanged',
+  change: 'discharged',
+  obligation: { ...one, status: 'discharged', closedAt: at },
+  by: 'agreed',
+});
 
 type DatedLeg = Extract<AgreementLeg, { kind: 'pay' | 'deliver' | 'deed' }>;
 
@@ -375,8 +451,14 @@ export function respondToAgreement(input: {
     status: 'accepted',
     decidedAt: input.at,
   };
+  // What it was to take the place of is over by now: there is nothing left to agree on.
+  if (agreement.legs.length === 0) {
+    const replaced = replacedBy(input.state, agreement);
+    if ('refused' in replaced) return refuse(replaced.refused);
+  }
   const events: AgreementEvent[] = [
     { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
+    ...calledOff(input.state, agreement, input.at),
   ];
   const immediate: AgreementLeg[] = [];
   const created: Obligation[] = [];

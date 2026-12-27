@@ -29,9 +29,9 @@ test('each gets the post they asked for first as far as there is one, and a barr
   expect(
     resolutions.map(({ agentId, occupationName, reason }) => [agentId, occupationName, reason]),
   ).toEqual([
-    ['second', 'nurse', 'competitive-match'],
     ['first', 'nurse', 'agent-matched-elsewhere'],
-    ['first', 'teacher', 'competitive-match'],
+    ['second', 'nurse', 'competitive-match'],
     ['owner', 'teacher', 'not-eligible'],
+    ['first', 'teacher', 'competitive-match'],
   ]);
 });

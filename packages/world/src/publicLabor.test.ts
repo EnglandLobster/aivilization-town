@@ -286,7 +286,7 @@ function applyForDifferentJob(t: ReturnType<typeof fixture>) {
     }),
   ]);
 }
-test('whoever holds a public post is not taken on for another at a recruitment boundary, and works on', () => {
+test('whoever holds a public post and is taken on for another goes over to it at the boundary', () => {
   const once = fixture({ policies: { jobApplication: recruitment } }),
     split = fixture({ policies: { jobApplication: recruitment } });
   for (const t of [once, split]) {
@@ -296,10 +296,11 @@ test('whoever holds a public post is not taken on for another at a recruitment b
   once.time(180000);
   for (let i = 0; i < 3; i++) split.time(60000);
   for (const t of [once, split]) {
-    expect(t.w.agents.alice!.job).toBe('Cleaner');
-    expect(t.w.jobApplications[0]).toMatchObject({ status: 'rejected', resolvedAt: 60000 });
-    expect(t.events.some((e) => e.type === 'JobAssigned')).toBe(false);
-    expect(t.session()).toMatchObject({ status: 'active', elapsedMs: 180000 });
+    expect(t.w.agents.alice!.job).toBe('Cashier');
+    expect(t.w.jobApplications[0]).toMatchObject({ status: 'accepted', resolvedAt: 60000 });
+    expect(t.events.filter((e) => e.type === 'PublicJobLeft')).toHaveLength(1);
+    // What they had begun at the old post ends there, and is paid as far as it went.
+    expect(t.session()).toMatchObject({ status: 'interrupted', elapsedMs: 60000 });
     t.replay();
   }
   expect(once.w.agents).toEqual(split.w.agents);

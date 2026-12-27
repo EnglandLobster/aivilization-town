@@ -487,7 +487,7 @@ export const TOWN_TOOLS = [
   {
     name: 'transfer_pay',
     description:
-      'Give someone money or goods, one way: nothing comes back, but for goods that stay yours. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
+      'Give someone money or goods, one way. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
     parameters: {
       type: 'object',
       properties: {
@@ -496,13 +496,13 @@ export const TOWN_TOOLS = [
           description: 'Resident ID/name, enterprise:<firm_id>, or public (the town treasury)',
         },
         amount_yuan: { type: 'number', minimum: 0 },
-        commodity: { type: 'string', description: 'Instead of money' },
+        commodity: COMMODITY,
         quantity: UNITS,
-        as_enterprise_id: { ...AS_FIRM, description: 'From this firm or purse of yours' },
+        as_enterprise_id: { ...AS_FIRM, description: 'From this firm of yours' },
         stays_mine: {
           type: 'boolean',
           description:
-            'They keep, mend or work on the goods; to have them back: to_account=yourself',
+            'Goods to keep, mend or work on, still yours; to get them back: to_account=yourself',
         },
         purpose: { type: 'string', maxLength: 160 },
       },
@@ -546,7 +546,7 @@ export const TOWN_TOOLS = [
         commodity: { type: 'string', description: 'Goods to list' },
         offer_id: {
           type: 'string',
-          description: 'Your offer, bundle or on-site service (reprice/withdraw)',
+          description: 'Your offer, bundle or service (reprice/withdraw)',
         },
         quantity: { ...COUNT, description: 'Default 1' },
         unit_price_yuan: { ...YUAN, description: 'For one unit' },
@@ -637,8 +637,7 @@ export const TOWN_TOOLS = [
         firm_id: { ...FIRM, description: 'The firm (default: your job, or the one firm you run)' },
         public_post: {
           type: 'string',
-          description:
-            'Public post, e.g. 公务员, 医生, 护士, 教师, 环卫工 (apply; leave: take back your application)',
+          description: 'Public post, e.g. 公务员, 医生, 教师 (apply; leave: drop the application)',
         },
         employee_id: { ...PERSON, description: 'Whom to hire or lay off' },
         occupation_name: { type: 'string', description: "The job (default: the firm's own)" },
@@ -697,7 +696,7 @@ export const TOWN_TOOLS = [
           ...YUAN,
           minimum: 0,
           description:
-            'Most they pay out at a time without all signing; 0 = nobody alone, a purse kept together (default: no limit)',
+            'Most they pay out alone at a time; 0 = nothing unless all sign (default: no limit)',
         },
       },
       required: ['action'],
@@ -778,7 +777,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, once or several times, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end: call off a lease or deal in force, or one time of it. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found. marriage, child, divorce: you two marry, have a child, part',
+            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end: call off a deal or lease, or one time of it. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found.',
         },
         to_person: {
           type: 'string',
@@ -809,7 +808,7 @@ export const TOWN_TOOLS = [
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
         stays_mine: {
           type: 'boolean',
-          description: "supply: the goods stay the giver's, to be kept or worked on; no price",
+          description: "supply: still the giver's, to keep or work on; no price",
         },
         quantity: {
           ...UNITS,
@@ -850,8 +849,7 @@ export const TOWN_TOOLS = [
         expires_time: { type: 'string', description: 'When the offer lapses (default 1 天后)' },
         ref_id: {
           type: 'string',
-          description:
-            'Offer or deal in force (A12) this one replaces. end: what is over, A12 or one time of it, A12.1.3',
+          description: 'What this replaces or ends: A12, or one time of it, A12.1.3',
         },
       },
       required: ['template', 'to_person', 'text'],

@@ -482,6 +482,7 @@ describe('firms', () => {
     const owner = adults.find(
       (id) =>
         runtime.state.world.agents[id]!.residenceLocationId !== null &&
+        runtime.state.world.agents[id]!.job === null &&
         !Object.values(runtime.state.world.enterprises).some((e) => e.ownerAgentId === id),
     )!;
     const buyer = adults.find((id) => id !== owner)!;

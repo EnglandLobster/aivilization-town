@@ -167,6 +167,34 @@ describe('public life', () => {
     expect(runtime.state.world.agents[paidId!]!.balance).toBeGreaterThan(before);
   }, 60_000);
 
+  test('works begun after a payment was promised push it back until they are a day old', () => {
+    const { runtime } = bootTown({ withLife: true, count: 40, seed: 'one-thing-at-a-time' });
+    advanceTo(runtime, runtime.state.world.clock.now + 300_000, 'seat-acting-mayor');
+    const offices = () => runtime.state.world.publicGovernance!.authority.offices!;
+    const mayorId = offices().seats['mayor']!.holder!.residentId;
+    const [paidId] = adultsOf(runtime).filter((id) => id !== mayorId);
+    const spend = (to: string, yuan: number) => {
+      const said = callTool(runtime, mayorId, 'civic_governance', {
+        action: 'public_spend',
+        to_account: to,
+        amount_yuan: yuan,
+        text: '修房补助',
+      });
+      expect(said.ok, JSON.stringify(said)).toBe(true);
+    };
+    runtime.beginTurn(mayorId);
+    const works = JSON.stringify(callTool(runtime, mayorId, 'query_table', { topic: 'gov' }));
+    const [, target, cost] = /to_account=\W+(infra:[a-z-]+)\W+amount_yuan=([\d.]+)/u.exec(works)!;
+    spend(paidId!, Math.floor((runtime.state.world.treasury! * 0.09) / 100));
+    spend(target!, Number(cost));
+    const begun = runtime.state.world.clock.now;
+    runtime.finishTurn(mayorId, { summary: '办完公事' });
+    const payment = () =>
+      Object.values(offices().acts).find(({ action }) => action.kind === 'pay')!;
+    advanceTo(runtime, payment().effectiveAt! + 60_000, 'put-off');
+    expect(payment()).toMatchObject({ status: 'pending-notice', effectiveAt: begun + 86_400_000 });
+  }, 60_000);
+
   test('a vote names a candidate; an unknown one hears who stands', () => {
     const { runtime } = bootTown({ count: 40, seed: 'shift-left-item155' });
     const [cand1, voter1, voter2] = adultsOf(runtime);

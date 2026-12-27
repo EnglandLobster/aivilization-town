@@ -1,6 +1,8 @@
 /**
  * Executors of land and buildings: `build_on_land` and `manage_property`.
  */
+import { kitchenOf } from '../../household/family';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { landAuctionAsk, parcelRightHolder } from '@aivilization/premises';
 import { refusal } from '@aivilization/sim-core';
 import { housingOccupancyRevision } from '@aivilization/society';
@@ -400,6 +402,12 @@ function upgradeHome(input: ToolInput<'manage_property'>, call: AiNativeCallFn):
   const nextCost = upgradePolicy?.costs.find(
     (entry) => entry.targetResidentialTier === targetResidentialTier,
   );
+  // Read before the call: the town's state moves on in place.
+  const { state, actorId, manifest } = input;
+  const home = kitchenOf(state, actorId);
+  const had = home.find(
+    (id) => (state.world.agents[id]?.residentialTier ?? 1) >= targetResidentialTier,
+  );
   let aidedNote: string | undefined;
   let upgradeRes = call('world.upgrade_home', { targetResidentialTier });
   // The household is asked only when money is all that is missing: nothing moves for an upgrade
@@ -435,16 +443,32 @@ function upgradeHome(input: ToolInput<'manage_property'>, call: AiNativeCallFn):
                   .map(([k, v]) => `${k}×${v}`)
                   .join('、')}`
           }`;
+    const cash = refusedFor(upgradeRes, 'balance-short') === undefined ? [] : familyCash(input);
     return enrichRefusal(upgradeRes, {
       ...(reqSummary === undefined
         ? {}
         : {
-            nextHint: `${reqSummary}。调用 query_table(topic="property") 可查看完整升级条件。`,
+            nextHint: `${reqSummary}。${cash.length === 0 ? '' : `一个人出钱，全家都算；住在一起的${cash.join('、')}，要他们自己转给你。`}全部条件见 query_table(topic="property")。`,
           }),
     });
   }
+  if (had !== undefined)
+    return wrapResult(
+      upgradeRes,
+      `这个家${residentNameOf(state, had, manifest)}已经升过档，你住在一起，直接算上，没有花钱，维护费也不另交`,
+    );
+  const others = home.map((id) => residentNameOf(state, id, manifest)).join('、');
   return wrapResult(
     upgradeRes,
-    `居住档位由 ${currentTier} 级升至 ${targetResidentialTier} 级${aidedNote === undefined ? '' : `（${aidedNote}）`}`,
+    `这个家由 ${currentTier} 级升至 ${targetResidentialTier} 级${others === '' ? '' : `，住在一起的${others}也都算这一级，不用再各升一次；每月维护费一家一份，由你交`}${aidedNote === undefined ? '' : `（${aidedNote}）`}`,
   );
 }
+
+/** What the grown-ups at home have in hand: theirs to give. */
+const familyCash = ({ state, actorId, manifest }: ToolContext): readonly string[] =>
+  kitchenOf(state, actorId).flatMap((id) => {
+    const cents = state.world.agents[id]?.balance ?? 0;
+    return cents >= 10_000 && legalCapacityOf(state, id) === 'full'
+      ? [`${residentNameOf(state, id, manifest)}有 ${centsToYuan(cents)} 元`]
+      : [];
+  });

@@ -12,6 +12,7 @@ import { tenanciesInForce } from '../housing/residencePermit';
 import { COUNTY_RESIDENTIAL_TIER_LABELS } from '@aivilization/content/countyTown2024G2';
 import { asAgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
+  paysHomeUpkeep,
   residentCommerceEvent,
   type WorldCommandPolicies,
   type WorldEvent,
@@ -38,13 +39,6 @@ export type HouseholdMemberSummary = {
   readonly coResiding: boolean;
 };
 
-export type HouseholdSharedTier = {
-  readonly ownTier: number;
-  readonly effectiveTier: number;
-  readonly sharedFromId: string | null;
-  readonly sharedFromName: string | null;
-};
-
 export type HouseholdLedgerView = {
   readonly householdId: string | null;
   readonly spouse: HouseholdMemberSummary | null;
@@ -61,11 +55,8 @@ export type HouseholdLedgerView = {
     readonly totalYuan: number;
   };
   readonly housing: {
-    readonly ownTier: number;
-    readonly effectiveTier: number;
+    readonly tier: number;
     readonly tierLabel: string;
-    readonly sharedFromId: string | null;
-    readonly sharedFromName: string | null;
     readonly nextTier: number | null;
     readonly nextTierLabel: string | null;
     readonly upgradeCostYuan: number | null;
@@ -118,55 +109,6 @@ export function activeSpouseIdOf(state: OpenSocietyState, actorId: string): stri
   const registry = state.households;
   if (registry === undefined) return undefined;
   return activePartnersOf(registry, actorId).find((id) => isAlive(state, id));
-}
-
-/**
- * Compute the household's shared residential tier: a spouse or co-residing minor dependent
- * experiences the highest residential tier achieved within their co-residing household.
- */
-export function effectiveHouseholdResidentialTier(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-): HouseholdSharedTier {
-  const me = state.world.agents[actorId];
-  const ownTier = me?.residentialTier ?? 1;
-  if (me === undefined) {
-    return { ownTier, effectiveTier: ownTier, sharedFromId: null, sharedFromName: null };
-  }
-  const myRes = me.residenceLocationId;
-  const registry = state.households;
-  if (registry === undefined) {
-    return { ownTier, effectiveTier: ownTier, sharedFromId: null, sharedFromName: null };
-  }
-  const candidates = new Set<string>();
-  for (const id of activePartnersOf(registry, actorId)) if (isAlive(state, id)) candidates.add(id);
-  for (const id of kinIdsOf(registry, actorId)) {
-    if (!isAlive(state, id)) continue;
-    const kinAgent = state.world.agents[id];
-    if (kinAgent === undefined) continue;
-    const sameHome =
-      myRes !== null && myRes !== undefined && kinAgent.residenceLocationId === myRes;
-    if (sameHome && (isMinorStage(me.lifeStage) || isMinorStage(kinAgent.lifeStage))) {
-      candidates.add(id);
-    }
-  }
-  let effectiveTier = ownTier;
-  let sharedFromId: string | null = null;
-  for (const id of [...candidates].sort((a, b) => a.localeCompare(b, 'en'))) {
-    const other = state.world.agents[id];
-    if (other === undefined) continue;
-    if (other.residentialTier > effectiveTier) {
-      effectiveTier = other.residentialTier;
-      sharedFromId = id;
-    }
-  }
-  return {
-    ownTier,
-    effectiveTier,
-    sharedFromId,
-    sharedFromName: sharedFromId === null ? null : residentNameOf(state, sharedFromId, manifest),
-  };
 }
 
 function householdMemberIds(
@@ -288,21 +230,23 @@ export function buildHouseholdLedgerView(input: {
   let upkeepCents = 0;
   const upkeepCosts = policies.residentialUpkeep?.costs ?? [];
   for (const id of memberIds) {
-    const tier = w.agents[id]?.residentialTier ?? 1;
+    const member = w.agents[id];
+    if (member === undefined || !paysHomeUpkeep(w, member)) continue;
+    const tier = member.residentialTier;
     const row = upkeepCosts.find((c) => c.residentialTier === tier);
     if (row !== undefined && row.currencyCostPerHour > 0) {
       upkeepCents += Math.round(row.currencyCostPerHour * 24 * DAYS_PER_MONTH);
     }
   }
 
-  const shared = effectiveHouseholdResidentialTier(state, manifest, actorId);
+  const tier = me?.residentialTier ?? 1;
   const upgradePolicy = policies.residentialTierUpgrade;
   const maxTier =
     upgradePolicy?.maxResidentialTier ??
     (upgradePolicy !== undefined && upgradePolicy.costs.length > 0
       ? Math.max(...upgradePolicy.costs.map((c) => c.targetResidentialTier))
       : 1);
-  const nextTier = shared.ownTier >= maxTier ? null : shared.ownTier + 1;
+  const nextTier = tier >= maxTier ? null : tier + 1;
   const nextCost =
     nextTier === null
       ? undefined
@@ -334,11 +278,8 @@ export function buildHouseholdLedgerView(input: {
       ),
     },
     housing: {
-      ownTier: shared.ownTier,
-      effectiveTier: shared.effectiveTier,
-      tierLabel: residentialTierLabel(shared.effectiveTier),
-      sharedFromId: shared.sharedFromId,
-      sharedFromName: shared.sharedFromName,
+      tier,
+      tierLabel: residentialTierLabel(tier),
       nextTier,
       nextTierLabel: nextTier === null ? null : residentialTierLabel(nextTier),
       upgradeCostYuan: upgradeCostCents === null ? null : centsToYuan(upgradeCostCents),

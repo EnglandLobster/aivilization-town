@@ -74,6 +74,7 @@ import { assertAdvanceSimulationTimePayload } from '../commands';
 import type { WorldEvent } from '../events';
 import {
   applyWorldEvent,
+  paysHomeUpkeep,
   resolveAgentResidenceLocationId,
   type WorldAgentState,
   type WorldProjection,
@@ -502,7 +503,7 @@ export function handleAdvanceSimulationTimeCommand(
           input.residentialAssignment === undefined
             ? undefined
             : resolveAgentResidenceLocationId(input.projection, agent);
-        if (residenceLocationId === null) {
+        if (residenceLocationId === null || !paysHomeUpkeep(input.projection, agent)) {
           continue;
         }
         const interval = currentInterval(agent);

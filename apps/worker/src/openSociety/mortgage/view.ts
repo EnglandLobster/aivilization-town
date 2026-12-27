@@ -4,14 +4,10 @@
 import { isUnresolvedDefault, outstandingLoanDebt } from '@aivilization/credit';
 import { RESIDENT_MOOD_TERMS } from '@aivilization/society';
 import { asAgentId } from '@aivilization/sim-core';
-import type { WorldCommandPolicies } from '@aivilization/world';
+import { paysHomeUpkeep, type WorldCommandPolicies } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { centsToYuan } from '../aiNative/selfHeal';
-import {
-  buildHouseholdLedgerView,
-  effectiveHouseholdResidentialTier,
-  residentialTierLabel,
-} from './household';
+import { centsToYuan, residentNameOf } from '../aiNative/selfHeal';
+import { buildHouseholdLedgerView, residentialTierLabel } from './household';
 import { courtSales } from './courtSale';
 import { courtSaleText } from './courtSaleWords';
 import {
@@ -28,19 +24,25 @@ type ViewInput = {
   readonly actorId: string;
 };
 
-/** Enrich `query(property).myResidentialTier` with 1..4 tier ladder, benefits & shared household tier. */
+/** The home's level: what it gives, what each level costs, and who of the family pays its upkeep. */
 export function enrichResidentialTierView(
   input: ViewInput,
   base: Readonly<Record<string, unknown>>,
 ) {
-  const shared = effectiveHouseholdResidentialTier(input.state, input.manifest, input.actorId);
+  const { world } = input.state;
+  const me = world.agents[input.actorId];
+  const current = me?.residentialTier ?? 1;
+  const keeper =
+    me === undefined || me.homeKeeperId === undefined || paysHomeUpkeep(world, me)
+      ? undefined
+      : me.homeKeeperId;
   const sleepMultipliers = input.policies.sleep?.sleepRecoveryMultipliers;
   const upkeepCosts = input.policies.residentialUpkeep?.costs ?? [];
   const upgradeCosts = input.policies.residentialTierUpgrade?.costs ?? [];
   const maxTier =
     typeof base.maxTier === 'number' && Number.isFinite(base.maxTier)
       ? base.maxTier
-      : (input.policies.residentialTierUpgrade?.maxResidentialTier ?? shared.ownTier);
+      : (input.policies.residentialTierUpgrade?.maxResidentialTier ?? current);
   const nextTier = typeof base.nextTier === 'number' ? base.nextTier : null;
 
   const tiers = Array.from({ length: maxTier }, (_, idx) => {
@@ -61,19 +63,14 @@ export function enrichResidentialTierView(
     };
   });
 
-  const currentSleepMult = sleepMultipliers?.[shared.effectiveTier] ?? 1;
-  const currentMoodIdx = Math.min(
-    shared.effectiveTier,
-    RESIDENT_MOOD_TERMS.housing.mood.length - 1,
-  );
+  const currentSleepMult = sleepMultipliers?.[current] ?? 1;
+  const currentMoodIdx = Math.min(current, RESIDENT_MOOD_TERMS.housing.mood.length - 1);
   return {
     ...base,
-    tierLabel: residentialTierLabel(shared.ownTier),
-    sharedHouseholdTier: shared.effectiveTier,
-    sharedHouseholdTierLabel: residentialTierLabel(shared.effectiveTier),
-    ...(shared.sharedFromId === null
-      ? {}
-      : { sharedFromId: shared.sharedFromId, sharedFromName: shared.sharedFromName }),
+    tierLabel: residentialTierLabel(current),
+    whose:
+      '是这个家的：一个人出钱升一次，住在一起的家人都算这一档；每月维护费一家只交一份，由出钱升档的人交',
+    upkeepPaidBy: keeper === undefined ? '你' : residentNameOf(input.state, keeper, input.manifest),
     ...(nextTier === null ? {} : { nextTierLabel: residentialTierLabel(nextTier) }),
     currentBenefits: {
       sleepBonusPct: Math.round((currentSleepMult - 1) * 100),
@@ -81,8 +78,7 @@ export function enrichResidentialTierView(
       stressRelief: -(RESIDENT_MOOD_TERMS.housing.stress[currentMoodIdx] ?? 0),
       monthlyUpkeepYuan: centsToYuan(
         Math.round(
-          (upkeepCosts.find((c) => c.residentialTier === shared.ownTier)?.currencyCostPerHour ??
-            0) *
+          (upkeepCosts.find((c) => c.residentialTier === current)?.currencyCostPerHour ?? 0) *
             24 *
             30,
         ),

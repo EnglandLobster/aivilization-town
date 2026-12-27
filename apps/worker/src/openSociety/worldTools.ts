@@ -1,3 +1,4 @@
+import { kitchenOf } from './household/family';
 import { takenAtHome } from './household/homeTable';
 import { homeBedsOf } from './housing/homeBeds';
 import { residencePermitPort } from './housing/residencePermit';
@@ -130,6 +131,9 @@ export function executeOpenWorldTool(input: {
   if (definition === undefined) throw new ToolRefusal('unknown-world-capability');
   const payload = {
     ...input.args,
+    ...(definition.commandType === 'AgentUpgradeResidentialTier'
+      ? { housemateIds: kitchenOf(input.state, input.actorId) }
+      : {}),
     ...(definition.commandType === 'AgentStudy'
       ? { educationRatePerSecond: CANONICAL_EDUCATION_RATE_PER_SECOND }
       : {}),

@@ -860,6 +860,10 @@ export type ResidentialTierUpgradedPayload = {
   readonly nextResidentialTier: number;
   readonly currencyCost: number;
   readonly consumedInventory: Inventory;
+  /** The family who live there with them: the home is fitted out for all of them. */
+  readonly housemateIds?: readonly AgentId[];
+  /** They live with somebody whose home is that far already: nothing is paid. */
+  readonly homeKeeperId?: AgentId;
 };
 
 export type ResidentialUpkeepChargedPayload = {

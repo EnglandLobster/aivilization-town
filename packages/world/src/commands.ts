@@ -201,6 +201,8 @@ export type AgentApplyEducationExamPayload = {
 
 export type AgentUpgradeResidentialTierPayload = {
   readonly targetResidentialTier: number;
+  /** The family who live with them; whoever of these lives elsewhere is passed over. */
+  readonly housemateIds?: readonly string[];
 };
 
 export type AgentChooseResidencePayload = {
@@ -546,7 +548,11 @@ export function assertAgentUpgradeResidentialTierPayload(
   const targetResidentialTier = payload['targetResidentialTier'];
   assertPositiveInteger(targetResidentialTier, 'AgentUpgradeResidentialTier targetResidentialTier');
 
-  return { targetResidentialTier };
+  const housemateIds = payload['housemateIds'];
+  if (housemateIds === undefined) return { targetResidentialTier };
+  if (!Array.isArray(housemateIds) || housemateIds.some((id) => typeof id !== 'string'))
+    throw new Error('AgentUpgradeResidentialTier housemateIds must be resident IDs');
+  return { targetResidentialTier, housemateIds: housemateIds as readonly string[] };
 }
 
 export function assertAgentChooseResidencePayload(payload: unknown): AgentChooseResidencePayload {

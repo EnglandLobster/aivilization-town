@@ -1605,27 +1605,39 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'public-post',
     domain: 'employment-business',
     description:
-      'Apply for a public post, be taken on at midnight, work a shift there and be paid; one person holds one job',
+      'Apply for a public post, from a job or without one, be taken on at midnight, work a shift there and be paid; one person holds one job',
     async run(ctx) {
       const world = () => ctx.runtime.state.world;
       const post = '护士';
-      const [nurse] = buildersIn(ctx.runtime.manifest) as [string];
-      const employee = Object.values(world().enterprises)
+      const nurse = Object.values(world().enterprises)
         .flatMap((firm) => firm.employeeAgentIds.map(String))
         .find((id) => ctx.wakeableIds.includes(id))!;
-      const apply = (id: string) =>
-        ctx.call(id, 'job_employment', { action: 'apply', public_post: post });
-      const refusedFor = async (id: string) => {
-        const answer = await apply(id);
-        if (!answer.content.includes('already-employed'))
-          throw new Error(`${id} holds a job and may apply for another: ${answer.content}`);
-      };
-      await refusedFor(employee);
-      await ctx.mustOk(nurse, 'job_employment', { action: 'apply', public_post: post });
+      const firmOf = (id: string) =>
+        Object.values(world().enterprises).find((firm) =>
+          firm.employeeAgentIds.some((one) => String(one) === id),
+        );
+      const owner = String(firmOf(nurse)!.ownerAgentId);
+      const asks = (id: string, action: string, public_post: string) =>
+        ctx.mustOk(id, 'job_employment', { action, public_post });
+      // Whoever has a job may ask for a post, think again, and goes over to one they are given.
+      await asks(nurse, 'apply', post);
+      await asks(nurse, 'leave', post);
+      await asks(nurse, 'apply', post);
       ctx.advance(DAY_MS - (world().clock.now % DAY_MS));
       if (!ctx.brief(nurse).includes(`「${post}」录上了`))
         throw new Error('taken on, and not told so');
-      await refusedFor(nurse);
+      if (world().agents[nurse]!.job !== post || firmOf(nurse) !== undefined)
+        throw new Error('made a nurse, and still on the staff of the firm');
+      if (!ctx.brief(owner).includes(`录上了公职「${post}」`))
+        throw new Error('nobody told the owner where their hand went');
+      const opens = await ctx.call(nurse, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '护士开的店',
+        amount_yuan: 100,
+        industry_tag: 'retail',
+      });
+      if (!opens.content.includes('public-post-or-firm'))
+        throw new Error(`a nurse opened a firm: ${opens.content}`);
 
       ctx.advance(9 * HOUR_MS);
       const place = world().publicLabor!.configuration.occupationPlaces![post]![0]!;

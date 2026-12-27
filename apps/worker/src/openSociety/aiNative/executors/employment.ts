@@ -217,7 +217,12 @@ function offerJob(
       side,
       [side === 'pay' ? 'asEnterprise' : 'theirEnterprise']: firm.enterpriseId,
       text,
-      values: { ...hoursAgreed(input, firm), occupation, wage, ...rest(args) },
+      values: {
+        ...hoursAgreed(input, firm, side === 'pay' ? other.id : input.actorId),
+        occupation,
+        wage,
+        ...rest(args),
+      },
       ...(replaces === undefined ? {} : { replaces }),
     }),
   );
@@ -240,12 +245,24 @@ const nowhereToWork = (firm: Firm): AiToolResult =>
     `空铺和租金见 query_table(topic="property")；有了铺面再谈。`,
   );
 
-const hoursAgreed = (input: ToolInput<'job_employment'>, firm: Firm) =>
-  given({
+/** The hours as written; of a minor, where none were, as many as they may work in a day. */
+const hoursAgreed = (input: ToolInput<'job_employment'>, firm: Firm, workerId: string) => {
+  const { state, args } = input;
+  const from = Number(/^\d+/u.exec(args.work_from ?? '08:00')?.[0]);
+  const lightHours =
+    legalCapacityOf(state, workerId) === 'everyday-and-work'
+      ? state.childhood?.work.lightWorkMaxHoursPerDay
+      : undefined;
+  return given({
     place: workplaceOf(input, firm),
-    leaveAt: input.args.work_from,
-    workUntil: input.args.work_until,
+    leaveAt: args.work_from,
+    workUntil:
+      args.work_until ??
+      (lightHours === undefined
+        ? undefined
+        : `${String(from + lightHours).padStart(2, '0')}:${(args.work_from ?? '08:00').split(':')[1] ?? '00'}`),
   });
+};
 
 /** The hours they keep at the firm, where the call says no others. */
 function hoursNow(
@@ -305,7 +322,7 @@ function hire(
       template: 'shift',
       text,
       values: {
-        ...hoursAgreed(input, firm),
+        ...hoursAgreed(input, firm, person.id),
         occupation: job,
       },
       ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),

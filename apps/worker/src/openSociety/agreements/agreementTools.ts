@@ -6,7 +6,7 @@
  * goods or rights through the town's own commands in the same commit (`settlement.ts`), so the
  * ledger stays conserved and a refusal anywhere leaves nothing committed.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, refusalCodeOf } from '@aivilization/sim-core';
 import { bankLoansOf } from '@aivilization/agreements';
 import {
   answerCase,
@@ -441,7 +441,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // offered contracts to minors, one accepted 16 times and was refused 16 times).
       for (const to of others) {
         const cannotSign = acceptRefusal(state, to, legs);
-        if (cannotSign?.reason === 'light-work-only')
+        if (cannotSign !== undefined && refusalCodeOf(cannotSign.reason) === 'light-work-only')
           throw new ToolRefusal(
             refusal('agreement:their-light-work-only', {
               personId: to,
@@ -453,7 +453,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           throw new ToolRefusal(
             refusal('agreement:counterparty-cannot-sign', {
               personId: to,
-              forWork: cannotSign.reason === 'too-young-to-work',
+              forWork: refusalCodeOf(cannotSign.reason) === 'too-young-to-work',
             }),
             { ...cannotSign.data },
           );

@@ -1353,11 +1353,11 @@ const WORDS: Dictionary = {
   }),
   'agreement:no-hand-over-between-towns': {
     message: '你们不在一个镇，没法当场一手交货一手付钱；没有提出。',
-    next: '改用 template="supply"，写上 due_time（几点装车）：到时货车送过去，货款和运费自动付。',
+    next: '改成到时装车发过去，货款和运费自动付：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="<货>", quantity=<几份>, unit_price_yuan=<单价>, due_time="<几点装车>", text="<要说的话>")。',
   },
   'agreement:goods-not-in-hand': ({ commodity, held }) => ({
     message: `你在这个镇手里只有 ${Math.round(held * 100) / 100} 份${commodity}，当场交不了；没有提出。`,
-    next: '说好以后交的，用 template="supply" 写上 due_time；放在别的镇的货要到那边才用得上。',
+    next: `说好以后交的：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="${commodity}", quantity=<几份>, unit_price_yuan=<单价>, due_time="<哪天几点交>", text="<要说的话>")；放在别的镇的货要到那边才用得上。`,
   }),
   'rent:ends-by-itself': {
     message: '在期内的租约不能直接换成别的约，要先退租，押金在退租里说清；没有提出。',

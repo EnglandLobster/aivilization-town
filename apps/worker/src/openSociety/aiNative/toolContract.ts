@@ -739,7 +739,7 @@ export const TOWN_TOOLS = [
           minimum: 0,
           description: 'Extra pay per batch produced; 0 ends it',
         },
-        service_name: { type: 'string', maxLength: 60, description: 'On-site service to offer' },
+        service_name: { type: 'string', maxLength: 60, description: 'On-site service' },
         service_price_yuan: { type: 'number', minimum: 0, description: 'Price per visit' },
         service_minutes: {
           type: 'integer',
@@ -755,7 +755,7 @@ export const TOWN_TOOLS = [
   {
     name: 'propose_agreement',
     description:
-      'Offer someone a binding deal; nothing happens until everybody it names accepts. For a steady job: job_employment.',
+      'Offer a binding deal; nothing happens until everybody it names accepts. For a steady job: job_employment.',
     parameters: {
       type: 'object',
       properties: {

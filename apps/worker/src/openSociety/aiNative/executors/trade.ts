@@ -598,10 +598,10 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   if (mine !== undefined)
     return aiErr(
       'offer-not-found',
-      `${placeNameOf(input.state, placeIdFilter)}没有「${item}」在卖；你自己的店里就有。`,
+      `${placeNameOf(input.state, placeIdFilter)}没有「${item}」在卖；你自己的「${mine.firmName}」里就有。`,
       mine.unitPrice === undefined
         ? priceFirst(mine, offers[item]?.commodity ?? item)
-        : `从自己店里拿：market_buy(item_or_offer_id="${offers[item]?.commodity ?? item}", quantity=${quantity}, place_id="${mine.placeId}")。`,
+        : `从自己店里拿：${mine.placeId === standsAt ? '' : `先 go_to(destination="${mine.placeId}")，到了再 `}market_buy(item_or_offer_id="${offers[item]?.commodity ?? item}", quantity=${quantity}, place_id="${mine.placeId}")。`,
     );
   if (candidates.length === 0) {
     const exactOffer = offers[item];

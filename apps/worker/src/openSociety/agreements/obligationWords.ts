@@ -43,7 +43,7 @@ export function obligationWhat(o: Obligation, name: Names): string {
   return o.content.kind === 'money'
     ? `${o.content.deposit === true ? '押金 ' : ''}${yuanText(o.content.amountCents)}`
     : o.content.kind === 'goods'
-      ? `${o.content.commodity} ${o.content.quantity}`
+      ? `${o.content.commodity} ${o.content.quantity}${o.content.stays === true ? '（货还是交货人的）' : ''}`
       : o.content.kind === 'wages'
         ? `${name(o.content.enterpriseId)}欠下的工钱`
         : `「${clip(o.content.text, 40)}」`;

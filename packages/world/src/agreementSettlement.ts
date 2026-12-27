@@ -27,6 +27,7 @@ import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/en
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { heldFor, withEntrusted } from './entrusted';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
   BUILDERS_OUTSIDE,
@@ -68,7 +69,9 @@ export type AgreementSettlementPayload = {
     | 'security'
     | 'ward-care'
     /** Money a firm's holders, or whoever runs it, pay out of it. */
-    | 'firm-payment';
+    | 'firm-payment'
+    /** Goods into somebody's hands, or out of them, that stay whose they are. */
+    | 'entrusted';
   readonly transfers: readonly AgreementSettlementTransfer[];
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];
@@ -79,6 +82,11 @@ export type AgreementSettlementGoods = {
   readonly to: string;
   readonly commodity: string;
   readonly quantity: number;
+  /**
+   * Whose they are, before and after (`entrusted.ts`): `from` gives what stays theirs into the hands
+   * of `to`; anybody else gives back, to `to`, what they had in hand of this owner's.
+   */
+  readonly staysWith?: string;
   /** How much of it a firm's store did not have and its counters gave, by offer. */
   readonly fromCounters?: readonly { readonly offerId: string; readonly quantity: number }[];
 };
@@ -131,12 +139,29 @@ const isCounterOf = (offer: Offer, enterpriseId: string | undefined, commodity: 
   offer.sellerAccount?.kind === 'enterprise' &&
   offer.sellerAccount.id === enterpriseId;
 
+/** Of goods handed to somebody, what is theirs already in the giver's hands goes first. */
+function theirsFirst(
+  w: WorldProjection,
+  goods: Omit<AgreementSettlementGoods, 'fromCounters'>,
+): readonly Omit<AgreementSettlementGoods, 'fromCounters'>[] {
+  if (goods.staysWith !== undefined) return [goods];
+  const held = heldFor(w, goods.from, goods.to)[goods.commodity]?.held ?? 0;
+  const theirs = Math.min(held, goods.quantity);
+  if (!(theirs > 0)) return [goods];
+  const left = normalizeInventoryQuantity(goods.quantity - theirs);
+  return [
+    { ...goods, quantity: theirs, staysWith: goods.to },
+    ...(left > 0 ? [{ ...goods, quantity: left }] : []),
+  ];
+}
+
 /** What a firm's store cannot give of a delivery comes off its counters, whole units, in order. */
 function withCounters(
   w: WorldProjection,
   goods: Omit<AgreementSettlementGoods, 'fromCounters'>,
 ): AgreementSettlementGoods {
   const firmId = parseEnterprisePartyId(goods.from);
+  if (goods.staysWith !== undefined && goods.staysWith !== goods.from) return goods;
   let short = goods.quantity - (w.enterprises[firmId ?? '']?.inventory[goods.commodity] ?? 0);
   if (firmId === undefined || short <= 1e-9) return goods;
   const fromCounters: { offerId: string; quantity: number }[] = [];
@@ -171,6 +196,7 @@ function settle(
       readonly treasury?: number;
       readonly publicInventory?: Readonly<Record<string, number>>;
       readonly residentCommerce?: NonNullable<WorldProjection['residentCommerce']>;
+      readonly entrusted?: WorldProjection;
     }
   | { readonly refused: RefusalReason } {
   const agents = { ...w.agents };
@@ -178,6 +204,7 @@ function settle(
   let treasury = w.treasury;
   let publicInventory: Record<string, number> | undefined;
   let residentCommerce = w.residentCommerce;
+  let entrusted: WorldProjection | undefined;
   const enterpriseIdFor = (partyId: string): string | undefined => {
     const prefixed = parseEnterprisePartyId(partyId);
     if (prefixed !== undefined) return prefixed;
@@ -249,9 +276,23 @@ function settle(
       };
       inStore -= quantity;
     }
-    const outgoing = inStore > 1e-9 ? adjustGoods(g.from, g.commodity, -inStore) : undefined;
+    const { staysWith: ownerId } = g;
+    const givesBack = ownerId !== undefined && ownerId !== g.from;
+    if (ownerId !== undefined) {
+      entrusted = withEntrusted(
+        entrusted ?? w,
+        { holderId: givesBack ? g.from : g.to, ownerId },
+        g.commodity,
+        givesBack ? 'back' : 'given',
+        g.quantity,
+      );
+      if (entrusted === undefined) return refused('settlement-goods-not-held');
+    }
+    const outgoing =
+      inStore > 1e-9 && !givesBack ? adjustGoods(g.from, g.commodity, -inStore) : undefined;
     if (outgoing !== undefined) return refused(outgoing);
-    const incoming = adjustGoods(g.to, g.commodity, g.quantity);
+    const incoming =
+      ownerId === undefined || givesBack ? adjustGoods(g.to, g.commodity, g.quantity) : undefined;
     if (incoming !== undefined) return refused(incoming);
   }
   for (const t of transfers) {
@@ -313,6 +354,7 @@ function settle(
     ...(treasury === undefined ? {} : { treasury }),
     ...(publicInventory === undefined ? {} : { publicInventory }),
     ...(residentCommerce === undefined ? {} : { residentCommerce }),
+    ...(entrusted === undefined ? {} : { entrusted }),
   };
 }
 
@@ -371,7 +413,9 @@ export function agreementSettlement(
 ):
   | { readonly accepted: true; readonly payload: AgreementSettlementPayload }
   | { readonly accepted: false; readonly reason: RefusalReason } {
-  const goods = (input.goods ?? []).map((one) => withCounters(input.projection, one));
+  const goods = (input.goods ?? [])
+    .flatMap((one) => theirsFirst(input.projection, one))
+    .map((one) => withCounters(input.projection, one));
   if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
   const outcome = settle(input.projection, input.reason, input.transfers, goods);
   if ('refused' in outcome) return no(outcome.refused);
@@ -441,7 +485,7 @@ export function agreementSettled(
   if ('refused' in outcome)
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
   return {
-    ...w,
+    ...(outcome.entrusted ?? w),
     moneySupply,
     agents: outcome.agents,
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),

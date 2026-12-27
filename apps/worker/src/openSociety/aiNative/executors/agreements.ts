@@ -111,11 +111,18 @@ export function execProposeAgreement(
   );
 }
 
-/** A total beside a price and a quantity is the same thing said twice, and has to agree. */
+/** Goods have a price or stay whose they are; a total beside a price and a quantity has to agree. */
 function saidTwice({ args }: ToolInput<'propose_agreement'>): AiToolResult | undefined {
   const { template, amount_yuan: total, quantity, unit_price_yuan: each } = args;
-  if ((template !== 'sale' && template !== 'supply') || total === undefined) return undefined;
-  const comesTo = Math.round(quantity! * each! * 100) / 100;
+  if (template === 'supply' && each === undefined && args.stays_mine !== true)
+    return aiErr(
+      'missing-argument',
+      '没写一份多少钱。',
+      '卖给对方就补上 unit_price_yuan；货还是交货一方的、只是给对方保管或加工，就写 stays_mine=true。',
+    );
+  if ((template !== 'sale' && template !== 'supply') || total === undefined || each === undefined)
+    return undefined;
+  const comesTo = Math.round(quantity! * each * 100) / 100;
   return Math.abs(comesTo - total) < 0.01
     ? undefined
     : aiErr(
@@ -403,7 +410,11 @@ function offerTo(
   return proposeTemplate(input, call, to, {
     template: args.template,
     text: args.text,
-    values: property === undefined ? values : { ...values, property },
+    values: {
+      ...values,
+      ...(property === undefined ? {} : { property }),
+      ...(args.stays_mine === true ? { stays: 'yes' } : {}),
+    },
     ...(args.my_side === undefined ? {} : { side: args.my_side }),
     ...firms,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),

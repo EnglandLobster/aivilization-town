@@ -196,6 +196,8 @@ export function legProblem(
     if (leg.kind === 'deliver') {
       if (!isText(leg.commodity, 96)) return `${at_}:commodity`;
       if (!(Number.isFinite(leg.quantity) && leg.quantity > 0)) return `${at_}:quantity`;
+      if (leg.stays === true && leg.priceCents !== undefined)
+        return refusal('agreement:what-stays-yours-has-no-price');
     }
     if (leg.kind === 'deed' && !isText(leg.text, 400)) return `${at_}:text`;
   }
@@ -375,7 +377,12 @@ function legObligation(
           ...(leg.deposit === 'returned' ? { deposit: true as const } : {}),
         }
       : leg.kind === 'deliver'
-        ? { kind: 'goods', commodity: leg.commodity, quantity: leg.quantity }
+        ? {
+            kind: 'goods',
+            commodity: leg.commodity,
+            quantity: leg.quantity,
+            ...(leg.stays === true ? { stays: true as const } : {}),
+          }
         : {
             kind: 'deed',
             text: leg.text,

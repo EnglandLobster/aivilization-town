@@ -7,7 +7,7 @@
  * least lasting of what went into it.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { industryStateOf, type PerishableLossTerms } from '@aivilization/world';
+import { entrustedLots, industryStateOf, type PerishableLossTerms } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 const DAY_MS = 86_400_000;
@@ -44,8 +44,9 @@ export function spoilageEffects(input: {
     return terms.dailyLoss[good] ?? (rates.length === 0 ? undefined : Math.max(...rates));
   };
   const items: {
-    holder: 'agent' | 'enterprise' | 'shelf';
+    holder: 'agent' | 'enterprise' | 'shelf' | 'entrusted';
     id: string;
+    ownerId?: string;
     commodity: string;
     quantity: number;
   }[] = [];
@@ -64,6 +65,13 @@ export function spoilageEffects(input: {
   for (const id of Object.keys(world.agents).sort()) lose('agent', id, world.agents[id]!.inventory);
   for (const id of Object.keys(world.enterprises).sort())
     lose('enterprise', id, world.enterprises[id]!.inventory);
+  // Of what lies with somebody else, the loss is its owner's.
+  for (const { holderId, ownerId, commodity, goods: lot } of entrustedLots(world)) {
+    const rate = rateOf(commodity);
+    const quantity = Math.min(lot.held, Math.round(lot.held * (rate ?? 0) * 1e6) / 1e6);
+    if (quantity > EPSILON)
+      items.push({ holder: 'entrusted', id: holderId, ownerId, commodity, quantity });
+  }
   for (const offer of Object.values(world.residentCommerce?.offers ?? {}).sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   )) {

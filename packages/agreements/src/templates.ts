@@ -37,6 +37,8 @@ export type TemplateShape = {
         readonly quantity: string;
         /** What the other side pays for one unit, as the goods change hands. */
         readonly unitPrice?: string;
+        /** Given: the goods stay whose they are (a parameter that is there or not). */
+        readonly stays?: string;
         readonly due?: string;
         readonly repeat?: Repeat;
       }
@@ -251,6 +253,7 @@ export function instantiateTemplate(
         ...(given(leg.unitPrice)
           ? { priceCents: Math.round(num(leg.unitPrice) * num(leg.quantity)) }
           : {}),
+        ...(leg.stays !== undefined && given(leg.stays) ? { stays: true as const } : {}),
         ...due(leg.due),
         ...repeat(leg.repeat, leg.due),
       };

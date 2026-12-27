@@ -12,7 +12,7 @@ import { firmOwingWages } from '../../enterprise/wagesPaid';
 import { fromPortAbout } from '../onTheWay';
 import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
+import { enterpriseMayOperate, heldBySeveral } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
 import { courtSales } from '../../mortgage/courtSale';
 import { parcelPhase } from '@aivilization/society';
@@ -24,6 +24,10 @@ import {
   livesInTown,
   commerceFreedomStateOf,
   countersNextDoor,
+  enterprisePartyId,
+  entrustedLots,
+  firmStockOf,
+  parseEnterprisePartyId,
   goodExists,
   type CounterNextDoor,
   resolveEnterpriseTradingPlaceId,
@@ -52,7 +56,7 @@ import {
   resolveResident,
   yuanToCents,
 } from '../selfHeal';
-import { actingFirm, heldBy } from './enterprise';
+import { actingFirm, heldBy, notYours, runBy } from './enterprise';
 import { payFromFirm } from './firmHolders';
 import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
@@ -186,12 +190,14 @@ export function execTransferPay(
         ? `卖给对方：propose_agreement(template="sale", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, unit_price_yuan=<每份的价>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
         : '给钱就去掉 commodity 和 quantity，给东西就去掉 amount_yuan。',
     );
+  if (commodity !== undefined && (movesOwnGoods(input, payee) || input.args.stays_mine === true))
+    return moveOwnGoods(input, payee, commodity, quantity!);
   if (input.args.as_enterprise_id !== undefined) {
     if (commodity !== undefined)
       return aiErr(
         'firm-gives-money-only',
-        '以店的名义只能付钱，不能白送店里的货。',
-        '卖货用 market_sell；去掉 commodity 和 quantity 再付钱。',
+        `「${input.args.as_enterprise_id}」的货不能白送给别人。`,
+        '交给对方保管或加工、货还是店里的，加上 stays_mine=true；卖给对方用 propose_agreement(template="supply", …)。',
       );
     const target = actingFirm(input, input.args.as_enterprise_id, heldBy(input.actorId));
     if (!target.ok) return target.err;
@@ -217,6 +223,125 @@ export function execTransferPay(
   return commodity === undefined
     ? payMoney(input, call, payee, amountYuan!, cents)
     : handOverGoods(input, call, payee, commodity, quantity!);
+}
+
+/**
+ * Goods that do not change owner, or only from one firm of theirs to another: back from whoever
+ * holds them, back to whom one holds them for, or between two firms they alone own.
+ */
+function movesOwnGoods(input: ToolInput<'transfer_pay'>, payee: Payee): boolean {
+  const { state, actorId } = input;
+  const { world } = state;
+  const to = accountOfPayee(payee);
+  const ownsAlone = (firmId: string | undefined) => {
+    const firm = firmId === undefined ? undefined : world.enterprises[firmId];
+    return firm !== undefined && !heldBySeveral(firm) && String(firm.ownerAgentId) === actorId;
+  };
+  const commodity = input.args.commodity!;
+  const fromMe = giverAccount(input);
+  const isMine = to === actorId || (payee.kind === 'enterprise' && ownsAlone(payee.id));
+  const lots = entrustedLots(world).filter(
+    (lot) => lot.commodity === commodity && lot.goods.held > 0 && lot.ownerId === to,
+  );
+  return (
+    lots.some(({ holderId }) => isMine || holderId === fromMe) ||
+    (payee.kind === 'enterprise' &&
+      ownsAlone(payee.id) &&
+      ownsAlone(parseEnterprisePartyId(fromMe)))
+  );
+}
+
+const accountOfPayee = (payee: Payee): string =>
+  payee.kind === 'enterprise' ? enterprisePartyId(payee.id) : payee.id;
+
+/** Out of whose stock: the firm they name, or their own. */
+function giverAccount(input: ToolInput<'transfer_pay'>): string {
+  const { as_enterprise_id: ref } = input.args;
+  const firm = ref === undefined ? undefined : resolveEnterprise(input.state, ref);
+  return firm?.ok === true ? enterprisePartyId(firm.id) : input.actorId;
+}
+
+function moveOwnGoods(
+  input: ToolInput<'transfer_pay'>,
+  payee: Payee,
+  commodity: string,
+  quantity: number,
+): AiToolResult {
+  const { state, actorId } = input;
+  const { world } = state;
+  const from = giverAccount(input);
+  const fromFirm = world.enterprises[parseEnterprisePartyId(from) ?? ''];
+  if (input.args.as_enterprise_id !== undefined) {
+    const target = actingFirm(input, input.args.as_enterprise_id, runBy(actorId));
+    if (!target.ok) return target.err;
+    if (!runBy(actorId)(target.firm)) return notYours(input, target.firm);
+  }
+  const to = accountOfPayee(payee);
+  const lots = entrustedLots(world).filter(
+    (lot) => lot.commodity === commodity && lot.goods.held > 0 && lot.ownerId === to,
+  );
+  // What somebody has in hand of theirs goes back before anything else moves.
+  const lot = lots.find(({ holderId }) => holderId === from) ?? lots[0];
+  const name = (id: string) => ledgerNameOf(input, id);
+  if (lot !== undefined) {
+    if (lot.goods.held + 1e-9 < quantity)
+      return aiErr(
+        'goods-short',
+        `${name(lot.holderId)}那里${name(to)}的「${commodity}」只有 ${lot.goods.held}。`,
+        `把 quantity 改成 ${lot.goods.held}。`,
+      );
+    const together = notTogether(input, lot.holderId, to);
+    if (together !== undefined) return together;
+    return input.hooks.onMoveGoods({
+      actorId,
+      requestId: input.requestId,
+      goods: { from: lot.holderId, to, staysWith: to, commodity, quantity },
+      said: `${name(to)}的 ${commodity} ×${quantity} 从${name(lot.holderId)}拿回来了`,
+    });
+  }
+  if (payee.kind === 'public' || to === from)
+    return aiErr('transfer-to-self', '收的人不对：东西没有动。', '写上交给哪个人或哪家店。');
+  const stays = input.args.stays_mine === true;
+  const held =
+    fromFirm === undefined
+      ? (world.agents[actorId]?.inventory[commodity] ?? 0)
+      : (({ warehouse, counter }) => warehouse + counter)(firmStockOf(world, fromFirm, commodity));
+  if (held + 1e-9 < quantity)
+    return aiErr(
+      'goods-short',
+      `${name(from)}只有「${commodity}」${held}，不够 ${quantity}。`,
+      '改少一些，或先补货。',
+    );
+  const together = notTogether(input, from, to);
+  if (together !== undefined) return together;
+  return input.hooks.onMoveGoods({
+    actorId,
+    requestId: input.requestId,
+    goods: { from, to, commodity, quantity, ...(stays ? { staysWith: from } : {}) },
+    said: stays
+      ? `${commodity} ×${quantity} 交给${name(to)}，还是${name(from)}的；对方不能卖、不能当自己的用。约好了用它做东西交回来的，对方店里上工会先做这一份。要拿回来：transfer_pay(to_account="${from}", commodity="${commodity}", quantity=${quantity})`
+      : `${commodity} ×${quantity} 从${name(from)}调到${name(to)}`,
+  });
+}
+
+/** Two people hand things over where both are; a firm takes and gives at its own door. */
+function notTogether(input: ToolContext, a: string, b: string): AiToolResult | undefined {
+  const { world } = input.state;
+  const [one, other] = [world.agents[a], world.agents[b]];
+  if (one === undefined || other === undefined || one.locationId === other.locationId)
+    return undefined;
+  return explained(
+    refusal('not-in-one-place', { residentId: a === input.actorId ? b : a }),
+    dayLengthOfState(input.state),
+  );
+}
+
+function ledgerNameOf(input: ToolContext, partyId: string): string {
+  if (partyId === input.actorId) return '你';
+  const firmId = parseEnterprisePartyId(partyId);
+  return firmId === undefined
+    ? residentNameOf(input.state, partyId, input.manifest)
+    : `「${input.state.world.enterprises[firmId]?.name ?? firmId}」`;
 }
 
 function handOverGoods(

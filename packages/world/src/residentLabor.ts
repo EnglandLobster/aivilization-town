@@ -549,6 +549,7 @@ export function handleResidentLabor(input: {
           at: w.clock.now,
           space: input.policies.useSpace,
           factory: input.policies.industryFactory,
+          ...ordersOf(input.policies, enterprise.enterpriseId),
         };
         const plan = planFactoryStart(start);
         if (plan.status === 'planned') {
@@ -659,6 +660,11 @@ export function handleResidentLabor(input: {
   ];
 }
 
+const ordersOf = ({ firmOrders }: Pick<WorldCommandPolicies, 'firmOrders'>, firmId: string) => {
+  const orders = firmOrders?.[firmId];
+  return orders === undefined ? {} : { orders };
+};
+
 /** How fast and how well somebody of this practice works. */
 const handAt = (output: number | undefined) => ({
   proficiencyOutput: output ?? 1,
@@ -679,7 +685,10 @@ export function resumedWorkEvents(input: {
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-  readonly policies: Pick<WorldCommandPolicies, 'industryFactory' | 'useSpace' | 'proficiency'>;
+  readonly policies: Pick<
+    WorldCommandPolicies,
+    'industryFactory' | 'useSpace' | 'proficiency' | 'firmOrders'
+  >;
 }): WorldEvent[] {
   const { at, policies } = input;
   const { industryFactory: factory, useSpace: space } = policies;
@@ -725,6 +734,7 @@ export function resumedWorkEvents(input: {
       at,
       space,
       factory,
+      ...ordersOf(policies, firm.enterpriseId),
     });
     const said = {
       requestId: `${input.requestId}:${actorId}`,

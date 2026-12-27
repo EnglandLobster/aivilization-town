@@ -1,3 +1,4 @@
+import { entrustedLines } from '../../agreements/entrusted';
 import { regularPayments } from '../../agreements/regularCharges';
 import { computeActorCreditFacts } from '../../justiceCredit';
 import { dailySums, ledgerMoneyViewsFor } from '../../ledger/ledger';
@@ -78,6 +79,7 @@ export function queryLedger(input: AiQueryInput) {
       ref: one.ref,
       note: one.note ?? utilityOf(one.reason),
     }));
+  const entrusted = entrustedLines(state, input.manifest, actorId);
   const household = buildHouseholdLedgerSection({
     state,
     manifest: input.manifest,
@@ -103,5 +105,6 @@ export function queryLedger(input: AiQueryInput) {
       }),
     ),
     entries,
+    ...(entrusted.length === 0 ? {} : { goodsInOthersHands: entrusted }),
   };
 }

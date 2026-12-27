@@ -7,6 +7,7 @@ declare module '@aivilization/sim-core' {
     /** No offer or deal of theirs has the ID they gave. */
     'agreement:replaces-nothing-of-yours': null;
     'agreement:replaced-by-its-own-signers': { readonly personIds: readonly string[] };
+    'agreement:what-stays-yours-has-no-price': null;
     'agreement:already-over': { readonly id: string };
     /** Somebody's job is over when they leave or are let go, not by a deal beside it. */
     'agreement:a-job-ends-by-leaving': null;

@@ -487,7 +487,7 @@ export const TOWN_TOOLS = [
   {
     name: 'transfer_pay',
     description:
-      'Give someone money or goods, one way: nothing comes back. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
+      'Give someone money or goods, one way: nothing comes back, but for goods that stay yours. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
     parameters: {
       type: 'object',
       properties: {
@@ -498,7 +498,12 @@ export const TOWN_TOOLS = [
         amount_yuan: { type: 'number', minimum: 0 },
         commodity: { type: 'string', description: 'Instead of money' },
         quantity: UNITS,
-        as_enterprise_id: { ...AS_FIRM, description: 'Pay money from this firm or purse' },
+        as_enterprise_id: { ...AS_FIRM, description: 'From this firm or purse of yours' },
+        stays_mine: {
+          type: 'boolean',
+          description:
+            'They keep, mend or work on the goods; to have them back: to_account=yourself',
+        },
         purpose: { type: 'string', maxLength: 160 },
       },
       required: ['to_account'],
@@ -798,6 +803,10 @@ export const TOWN_TOOLS = [
         },
         commodity: { type: 'string', description: 'sale/supply: goods' },
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
+        stays_mine: {
+          type: 'boolean',
+          description: "supply: the goods stay the giver's, to be kept or worked on; no price",
+        },
         quantity: {
           ...UNITS,
           description: 'sale/supply: units each time. rent: beds of a home (default: all of it)',
@@ -1316,8 +1325,16 @@ export const TOOL_ACTIONS: ActionTable = {
         optional: ['due_time', 'amount_yuan', ...OFFER],
       },
       supply: {
-        required: ['my_side', 'commodity', 'quantity', 'unit_price_yuan', 'due_time'],
-        optional: ['amount_yuan', ...AGAIN, 'as_enterprise_id', 'their_enterprise_id', ...OFFER],
+        required: ['my_side', 'commodity', 'quantity', 'due_time'],
+        optional: [
+          'unit_price_yuan',
+          'stays_mine',
+          'amount_yuan',
+          ...AGAIN,
+          'as_enterprise_id',
+          'their_enterprise_id',
+          ...OFFER,
+        ],
       },
       paid_task: {
         required: ['my_side', 'amount_yuan'],

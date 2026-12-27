@@ -118,6 +118,11 @@ export type FactorySessionRecord = {
   readonly evaluation: FactoryEvaluation;
   /** Batches of a recipe already done and in the firm's stock while the work goes on. */
   readonly handedOver?: number;
+  /** Made for whoever gave the materials (`entrusted.ts`): whose it is, and what of theirs went in. */
+  readonly madeFor?: {
+    readonly ownerId: string;
+    readonly materials: Readonly<Record<string, number>>;
+  };
   readonly status: 'active' | 'completed' | 'interrupted';
   readonly completedAt?: number;
   readonly reason?: string;
@@ -247,6 +252,13 @@ export function assertFactorySessionRecord(session: FactorySessionRecord): void 
     session.workMs < 1
   )
     throw new Error('invalid-factory-session:time');
+  if (
+    session.madeFor !== undefined &&
+    (!isName(session.madeFor.ownerId) ||
+      !table(session.madeFor.materials) ||
+      session.source.kind !== 'recipe')
+  )
+    throw new Error('invalid-factory-session:made-for');
   if (!['active', 'completed', 'interrupted'].includes(session.status))
     throw new Error('invalid-factory-session:status');
   if (!isRecord(session.source)) throw new Error('invalid-factory-session:source');

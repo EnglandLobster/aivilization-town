@@ -483,9 +483,11 @@ export type PassersByServedPayload = {
 export type GoodsSpoiledPayload = {
   readonly at: number;
   readonly items: readonly {
-    readonly holder: 'agent' | 'enterprise' | 'shelf';
-    /** The resident, the firm, or the counter offer. */
+    readonly holder: 'agent' | 'enterprise' | 'shelf' | 'entrusted';
+    /** The resident, the firm, or the counter offer; of what is somebody else's, whoever has it. */
     readonly id: string;
+    /** Whose it is (`entrusted`). */
+    readonly ownerId?: string;
     readonly commodity: string;
     readonly quantity: number;
   }[];

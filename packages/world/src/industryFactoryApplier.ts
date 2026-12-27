@@ -13,6 +13,8 @@ import {
   type UseSpaceTerms,
 } from '@aivilization/industry';
 import type { Inventory } from '@aivilization/economy';
+import { withEntrusted } from './entrusted';
+import { enterprisePartyId } from './goodsAccounts';
 import { cowSet } from './projectionDraft';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
@@ -380,7 +382,15 @@ function applyStarted(
         invalid(`input-batch-unknown:${one.batchId}`);
       consumed[one.definitionId] = round((consumed[one.definitionId] ?? 0) + one.quantity);
     }
-  const inventory = subtractInventoryTable(enterprise.inventory, consumed);
+  // What the customer gave is taken from theirs, whole; the rest from the firm's own.
+  const theirs = session.madeFor?.materials ?? {};
+  for (const [good, quantity] of Object.entries(theirs))
+    if (!close(quantity, consumed[good] ?? 0)) invalid(`customer-material-mismatch:${good}`);
+  next = withCustomers(next, session, 'used', theirs);
+  const inventory = subtractInventoryTable(
+    enterprise.inventory,
+    Object.fromEntries(Object.entries(consumed).filter(([good]) => theirs[good] === undefined)),
+  );
   const toolDurability = { ...currentIndustry.toolDurability };
   for (const wear of toolWearOf(session.evaluation)) {
     const fact = session.tools.find((tool) => tool.batchId === wear.batchId);
@@ -419,6 +429,43 @@ function applyStarted(
   return writeIndustryProjection(next, industry);
 }
 
+/** A customer's goods in the firm's hands, after some of them went into work or came of it. */
+function withCustomers(
+  projection: WorldProjection,
+  { enterpriseId, madeFor }: FactorySessionRecord,
+  what: 'used' | 'made',
+  goods: Inventory,
+  sign: 1 | -1 = 1,
+): WorldProjection {
+  const between = { holderId: enterprisePartyId(enterpriseId), ownerId: madeFor?.ownerId ?? '' };
+  return Object.entries(goods).reduce(
+    (next, [good, quantity]) =>
+      withEntrusted(next, between, good, what, sign * quantity) ??
+      invalid(`customer-goods-short:${good}`),
+    projection,
+  );
+}
+
+/** The town with goods made: the firm's, or the customer's of whose materials they are. */
+function withMade(
+  projection: WorldProjection,
+  session: FactorySessionRecord,
+  stock: Inventory,
+  made: Inventory,
+): WorldProjection {
+  const { enterpriseId, madeFor } = session;
+  const enterprise = projection.enterprises[enterpriseId]!;
+  return {
+    ...(madeFor === undefined
+      ? withGoodsMade(projection, enterpriseId, made)
+      : withCustomers(projection, session, 'made', made)),
+    enterprises: cowSet('enterprises', projection.enterprises, enterpriseId, {
+      ...enterprise,
+      inventory: madeFor === undefined ? addInventoryTable(stock, made) : stock,
+    }),
+  };
+}
+
 /** What batches `from` to `to` of a recipe make: the whole less the part, so no crumb is lost. */
 function recipeGoods(session: FactorySessionRecord, from: number, to: number): Inventory {
   if (session.source.kind !== 'recipe') return {};
@@ -448,31 +495,21 @@ function applyBatchesDone(
   const enterprise = projection.enterprises[session.enterpriseId];
   if (enterprise === undefined) invalid(`unknown-enterprise:${session.enterpriseId}`);
   const made = recipeGoods(session, before, payload.batches);
-  return writeIndustryProjection(
-    {
-      ...withGoodsMade(projection, session.enterpriseId, made),
-      enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
-        ...enterprise,
-        inventory: addInventoryTable(enterprise.inventory, made),
-      }),
-    },
-    {
-      ...industryStateOf(projection),
-      factory: {
-        ...factory,
-        sessions: {
-          ...factory.sessions,
-          [session.sessionId]: { ...session, handedOver: payload.batches },
-        },
+  return writeIndustryProjection(withMade(projection, session, enterprise.inventory, made), {
+    ...industryStateOf(projection),
+    factory: {
+      ...factory,
+      sessions: {
+        ...factory.sessions,
+        [session.sessionId]: { ...session, handedOver: payload.batches },
       },
     },
-  );
+  });
 }
 
 /** What the session made and has not handed over enters the firm's stock, and its record is closed. */
 function withWorkOver(
   projection: WorldProjection,
-  enterprise: WorldProjection['enterprises'][string],
   session: FactorySessionRecord,
   stock: Inventory,
 ): WorldProjection {
@@ -492,23 +529,14 @@ function withWorkOver(
     made = Object.fromEntries(lots.map(({ good, quantity }) => [good.goodId, quantity]));
     goods = withMadeGoods(goods, lots);
   }
-  return writeIndustryProjection(
-    {
-      ...withGoodsMade(projection, session.enterpriseId, made),
-      enterprises: cowSet('enterprises', projection.enterprises, session.enterpriseId, {
-        ...enterprise,
-        inventory: addInventoryTable(stock, made),
-      }),
+  return writeIndustryProjection(withMade(projection, session, stock, made), {
+    ...currentIndustry,
+    goods,
+    factory: {
+      ...factoryStateOf(projection),
+      sessions: { ...factoryStateOf(projection).sessions, [session.sessionId]: session },
     },
-    {
-      ...currentIndustry,
-      goods,
-      factory: {
-        ...factoryStateOf(projection),
-        sessions: { ...factoryStateOf(projection).sessions, [session.sessionId]: session },
-      },
-    },
-  );
+  });
 }
 
 function applyCompleted(
@@ -527,7 +555,7 @@ function applyCompleted(
     status: 'completed',
     completedAt: payload.completedAt,
   };
-  return withWorkOver(projection, enterprise, completed, enterprise.inventory);
+  return withWorkOver(projection, completed, enterprise.inventory);
 }
 
 function applyInterrupted(
@@ -548,9 +576,13 @@ function applyInterrupted(
   const { evaluation, returned } = factoryStoppedAt(session, payload.interruptedAt);
   if (evaluation.batches !== payload.batches || !closeRecord(returned, payload.returned))
     invalid('interrupted-outcome');
+  const theirs = session.madeFor?.materials ?? {};
+  const back = (whose: boolean) =>
+    Object.fromEntries(
+      Object.entries(returned).filter(([good]) => (theirs[good] !== undefined) === whose),
+    );
   return withWorkOver(
-    projection,
-    enterprise,
+    withCustomers(projection, session, 'used', back(true), -1),
     {
       ...session,
       evaluation,
@@ -558,7 +590,7 @@ function applyInterrupted(
       completedAt: payload.interruptedAt,
       ...(payload.reason === undefined ? {} : { reason: payload.reason }),
     },
-    addInventoryTable(enterprise.inventory, returned),
+    addInventoryTable(enterprise.inventory, back(false)),
   );
 }
 

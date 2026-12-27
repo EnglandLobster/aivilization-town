@@ -4,7 +4,8 @@
  *
  * The owner's number is the good's `targetStock`; one who gave none keeps what the counter holds.
  * Against it counts everything the firm has: its warehouse, its counter, and what anybody of its
- * people is making now. Two at the stove share one number.
+ * people is making now. Two at the stove share one number. What the firm has signed to deliver is
+ * made as well, though the owner keeps less.
  */
 import { DEFAULT_KEPT_UNITS, type EnterpriseState } from '@aivilization/enterprise';
 import {
@@ -12,17 +13,29 @@ import {
   factoryStateOf,
   type FactorySessionRecord,
 } from './industryFactoryModel';
+import { heldFor } from './entrusted';
+import { enterprisePartyId } from './goodsAccounts';
 import { goodsMadeBy, industryStateOf } from './industryProjection';
 import type { WorldProjection } from './projection';
 
 type Goods = Readonly<Record<string, number>>;
+
+/** Goods a firm has signed to deliver, and to whom. */
+export type FirmOrder = {
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly buyerId: string;
+  readonly dueAt: number;
+};
+/** By firm: everything it is to deliver next, under each of its deals. */
+export type FirmOrders = Readonly<Record<string, readonly FirmOrder[]>>;
 
 export const keptOf = (firm: EnterpriseState, good: string): number => {
   const sku = firm.operatingPolicy?.skus[good];
   return sku?.targetStock ?? sku?.targetShelf ?? DEFAULT_KEPT_UNITS;
 };
 
-/** What one run of work under way still brings into the firm's stock. */
+/** What one run of work under way still brings. */
 function stillToCome({ evaluation, handedOver = 0, source }: FactorySessionRecord): Goods {
   if (evaluation.kind === 'recipe') {
     const left = (evaluation.batches - handedOver) / evaluation.batches;
@@ -62,7 +75,7 @@ export function firmStockOf(w: WorldProjection, firm: EnterpriseState, good: str
     0,
   );
   const onTheLine = activeFactorySessions(factoryStateOf(w))
-    .filter((session) => session.enterpriseId === enterpriseId)
+    .filter((session) => session.enterpriseId === enterpriseId && session.madeFor === undefined)
     .reduce((sum, session) => sum + (stillToCome(session)[good] ?? 0), 0);
   const byHand = Object.values(industryStateOf(w).makings ?? {})
     .filter((making) => making.ownerId === enterpriseId)
@@ -75,14 +88,36 @@ export function firmStockOf(w: WorldProjection, firm: EnterpriseState, good: str
   };
 }
 
-/** How many more batches bring the firm up to what its owner keeps; 0 when there is enough. */
-export function batchesToKept(w: WorldProjection, firm: EnterpriseState, perBatch: Goods): number {
+/** How many more batches bring the firm up to what its owner keeps, or has signed to deliver. */
+export function batchesToKept(
+  w: WorldProjection,
+  firm: EnterpriseState,
+  perBatch: Goods,
+  orders: readonly FirmOrder[] = [],
+): number {
   return Object.entries(perBatch).reduce((most, [good, units]) => {
     if (!(units > 0)) return most;
     const { warehouse, counter, underWay } = firmStockOf(w, firm, good);
-    const short = keptOf(firm, good) - warehouse - counter - underWay;
+    const owed = orders.reduce(
+      (sum, one) =>
+        one.commodity === good ? sum + Math.max(0, one.quantity - madeFor(w, firm, one)) : sum,
+      0,
+    );
+    const short = Math.max(keptOf(firm, good), owed) - warehouse - counter - underWay;
     return Math.max(most, Math.ceil(short / units - 1e-9));
   }, 0);
+}
+
+/** What of an order is made already, or being made, of the buyer's own materials. */
+export function madeFor(
+  w: WorldProjection,
+  { enterpriseId }: EnterpriseState,
+  { commodity, buyerId }: Pick<FirmOrder, 'commodity' | 'buyerId'>,
+): number {
+  const made = heldFor(w, enterprisePartyId(enterpriseId), buyerId)[commodity]?.held ?? 0;
+  return activeFactorySessions(factoryStateOf(w))
+    .filter((one) => one.enterpriseId === enterpriseId && one.madeFor?.ownerId === buyerId)
+    .reduce((sum, one) => sum + (stillToCome(one)[commodity] ?? 0), made);
 }
 
 /** Whether a firm's line, or any recipe of its trade, makes this good. */

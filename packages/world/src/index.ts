@@ -87,6 +87,7 @@ export * from './superiorAdvance';
 export * from './publicServices';
 export * from './residentLogistics';
 export * from './agreementSettlement';
+export * from './entrusted';
 export * from './clinicCare';
 export * from './publicInfra';
 export * from './residencePermit';

@@ -219,6 +219,19 @@ export type AiNativeHooks = {
     readonly cents: number;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Goods into somebody's hands or out of them, whoever's they are and stay. */
+  readonly onMoveGoods: (input: {
+    readonly actorId: string;
+    readonly requestId: string;
+    readonly goods: {
+      readonly from: string;
+      readonly to: string;
+      readonly staysWith?: string;
+      readonly commodity: string;
+      readonly quantity: number;
+    };
+    readonly said: string;
+  }) => AiToolResult;
   /** Contribute personal inventory from a 100% sole owner into their own active enterprise. */
   readonly onContributeEnterpriseInventory: (input: {
     readonly actorId: string;

@@ -127,7 +127,8 @@ export function legLine(
       priceCents === undefined
         ? ''
         : `，货到${whom}付 ${yuanText(priceCents)}（单价 ${yuanText(Math.round(priceCents / leg.quantity))}）`;
-    return `${who}${dates}${each}交给${whom} ${leg.commodity} ${leg.quantity}${price}${total}`;
+    const stays = leg.stays === true ? `，货还是${who}的，${whom}只是保管、加工，不付货款` : '';
+    return `${who}${dates}${each}交给${whom} ${leg.commodity} ${leg.quantity}${price}${total}${stays}`;
   }
   const where = leg.placeId === undefined ? '' : `在${place(leg.placeId)}`;
   const pay = priceCents === undefined ? '' : `，${whom}确认做到了就付 ${yuanText(priceCents)}`;

@@ -97,11 +97,13 @@ export const firmTotals = (firm: EnterpriseState): FirmTotals => {
 };
 
 /** The materials of work under way that nothing was made of yet. */
-function inHand({ evaluation, handedOver = 0 }: FactorySessionRecord): Goods {
+function inHand({ evaluation, handedOver = 0, madeFor }: FactorySessionRecord): Goods {
   if (evaluation.kind === 'recipe') {
     const left = (evaluation.batches - handedOver) / evaluation.batches;
     return Object.fromEntries(
-      Object.entries(evaluation.consumed).map(([good, quantity]) => [good, quantity * left]),
+      Object.entries(evaluation.consumed)
+        .filter(([good]) => madeFor?.materials[good] === undefined)
+        .map(([good, quantity]) => [good, quantity * left]),
     );
   }
   const goods: Record<string, number> = {};

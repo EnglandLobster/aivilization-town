@@ -1,3 +1,4 @@
+import { withEntrusted } from '../entrusted';
 import { houseDoor, soldAt, trafficOf, withLoad } from '../traffic';
 import { withFreight } from '../freight';
 import { BUILDERS_FUND, settlementOf, withSettlementTrade, withSiteSupplied } from '../settlement';
@@ -613,8 +614,16 @@ function applyGoodsSpoiled(
   const tolerance = 1e-9;
   if (state === undefined || e.payload.at <= (state.spoiledAt ?? -1))
     throw new Error('spoilage-instant');
+  let held = w;
   for (const item of e.payload.items) {
     if (!(Number.isFinite(item.quantity) && item.quantity > 0)) throw new Error('spoiled-quantity');
+    if (item.holder === 'entrusted') {
+      const { id: holderId, ownerId = '', commodity, quantity } = item;
+      const next = withEntrusted(held, { holderId, ownerId }, commodity, 'spoiled', quantity);
+      if (next === undefined) throw new Error('spoiled-holder-mismatch');
+      held = next;
+      continue;
+    }
     if (item.holder === 'agent') {
       const agent = agents[item.id];
       if (!agent || (agent.inventory[item.commodity] ?? 0) + tolerance < item.quantity)
@@ -652,7 +661,7 @@ function applyGoodsSpoiled(
     }
   }
   const projected: WorldProjection = {
-    ...w,
+    ...held,
     agents,
     enterprises,
     residentCommerce: { ...state, offers, spoiledAt: e.payload.at },

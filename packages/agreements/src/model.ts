@@ -40,13 +40,15 @@ export type AgreementLeg =
   | (Priced & {
       /**
        * Goods. `from` and `to` are the accounts they leave and enter: the two parties, or firms
-       * they run. With a price the goods and the money change hands together or not at all.
+       * they run. With a price the goods and the money change hands together or not at all. Goods
+       * that stay with `from` are in the hands of `to` to be kept, mended or worked on.
        */
       readonly kind: 'deliver';
       readonly from: string;
       readonly to: string;
       readonly commodity: string;
       readonly quantity: number;
+      readonly stays?: true;
       readonly due?: number;
       readonly repeat?: LegRepeat;
     })
@@ -218,7 +220,13 @@ export type ObligationContent =
       readonly everyMs: number;
       readonly until: number;
     }
-  | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
+  | {
+      readonly kind: 'goods';
+      readonly commodity: string;
+      readonly quantity: number;
+      /** They stay the debtor's. */
+      readonly stays?: true;
+    }
   | { readonly kind: 'deed'; readonly text: string; readonly placeId?: string };
 
 export type ObligationStatus = 'open' | 'fulfilled' | 'defaulted' | 'forgiven' | 'discharged';

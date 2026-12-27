@@ -551,6 +551,10 @@ const WORDS: Dictionary = {
     message: `这份约定是 ${personIds.join('、')} 签的，要改要停也得是同样这些人签。`,
     next: 'to_person 写上另外签过字的人。',
   }),
+  'agreement:what-stays-yours-has-no-price': {
+    message: '货还是交货一方的，就没有货款；没有提出。',
+    next: '保管、加工的货去掉 unit_price_yuan；要卖给对方就去掉 stays_mine。',
+  },
   'agreement:already-over': ({ id }) => ({
     message: `${id} 已经了结了，没有要停的。`,
     next: '还在办的见 query_table(topic="agreements", scope="open")。',

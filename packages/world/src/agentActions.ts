@@ -1,3 +1,4 @@
+import type { FirmOrders } from './keptStock';
 import type { ShopfrontTerms } from '@aivilization/premises';
 import type { EbikeTerms, WorkProficiencyTerms } from './gen2Terms';
 import type { FirmRecipe } from './residentLaborModel';
@@ -140,6 +141,8 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * what a firm of a trade makes from what, and how long a unit takes. Absent: work makes nothing.
    */
   readonly firmRecipes?: readonly FirmRecipe[];
+  /** What each firm has signed to deliver next; absent: nothing. */
+  readonly firmOrders?: FirmOrders;
   /** work-proficiency-v1 (g2): practice in a trade scales output and an unagreed wage. */
   readonly proficiency?: WorkProficiencyTerms;
   /** ebike-mobility-v1 (g2): household electric bikes on the walking road network. */

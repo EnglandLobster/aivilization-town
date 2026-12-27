@@ -59,6 +59,7 @@ import { nextServiceBoundary, serviceCadenceEffects } from './serviceCadence';
 import { depreciationEffects, nextDepreciationBoundary } from './equipment';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { WAGES_PAID, wagesPaidByOwner } from './enterprise/wagesPaid';
+import { entrustedMove, firmOrdersOf, withGoodsBroughtHome } from './agreements/entrusted';
 import { withJobsOver } from './agreements/jobsOver';
 import { termsOverNow } from './agreements/termsOver';
 import { effectsOfDeaths } from './deaths';
@@ -494,6 +495,15 @@ export class OpenSocietyRuntime {
   }
   private aiNativeHooks(): AiNativeHooks {
     return {
+      onMoveGoods: ({ actorId, requestId, goods, said }) => {
+        const effects = entrustedMove(
+          { state: this.state, manifest: this.manifest },
+          requestId,
+          goods,
+        );
+        this.systemCommit(actorId, requestId, 'goods.moved', effects, { ...goods });
+        return aiOk({ commodity: goods.commodity, quantity: goods.quantity }, [said]);
+      },
       onContributeEnterpriseInventory: ({
         actorId,
         enterpriseId,
@@ -1508,7 +1518,12 @@ export class OpenSocietyRuntime {
         ? undefined
         : soloSpendingProblem(this.state, input.effects, this.spender, input.capability);
     if (over !== undefined) throw new ToolRefusal(over);
-    const effects = withJobsOver(this.state, this.manifest, input.requestId, input.effects);
+    const effects = withGoodsBroughtHome(
+      this.state,
+      this.manifest,
+      input.requestId,
+      withJobsOver(this.state, this.manifest, input.requestId, input.effects),
+    );
     const committed = this.journal.commit({ ...input, effects });
     if (this.state.revision > revision) {
       this.dueIndexes?.touch(effects);
@@ -4747,8 +4762,22 @@ export class OpenSocietyRuntime {
     }
     return policies;
   }
-  private policies() {
-    return this.policiesFor(this.state.world);
+  private withOrders:
+    | {
+        readonly base: WorldCommandPolicies;
+        readonly agreements: OpenSocietyState['agreements'];
+        readonly policies: WorldCommandPolicies;
+      }
+    | undefined;
+  private policies(): WorldCommandPolicies {
+    const { world, agreements } = this.state;
+    const base = this.policiesFor(world);
+    if (this.withOrders?.base !== base || this.withOrders.agreements !== agreements) {
+      const firmOrders = firmOrdersOf(agreements);
+      const policies = firmOrders === undefined ? base : { ...base, firmOrders };
+      this.withOrders = { base, agreements, policies };
+    }
+    return this.withOrders.policies;
   }
   /**
    * resident-interrupts-v1: the read-only clock facts the checkpoint and signal rules use. The

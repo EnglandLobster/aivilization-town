@@ -159,6 +159,7 @@ export type AgreementTemplateLeg = {
       readonly quantity: string;
       /** What the other side pays for one unit, as the goods change hands. */
       readonly unitPrice?: string;
+      readonly stays?: string;
       readonly due?: string;
       readonly repeat?: AgreementLegRepeat;
     }
@@ -847,6 +848,7 @@ function assertTemplate(template: AgreementTemplate): void {
       reference(leg.commodity, 'commodity');
       reference(leg.quantity, 'quantity');
       reference(leg.unitPrice, 'unitPrice');
+      reference(leg.stays, 'stays');
       reference(leg.due, 'due');
     } else if (leg.kind === 'deed') {
       reference(leg.text, 'text');

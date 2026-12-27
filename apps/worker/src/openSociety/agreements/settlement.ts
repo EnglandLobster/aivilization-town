@@ -241,7 +241,7 @@ export function settleLegs(input: {
             throw new ToolRefusal(refusal('buyer-short-of-money', { cents: leg.priceCents }));
           throw error;
         }
-      if (!bothAgents) {
+      if (!bothAgents || leg.stays === true) {
         // Enterprise and town public accounts deliver and receive through their own goods account.
         try {
           add(
@@ -255,6 +255,7 @@ export function settleLegs(input: {
                   to: leg.to,
                   commodity: leg.commodity,
                   quantity: leg.quantity,
+                  ...(leg.stays === true ? { staysWith: leg.from } : {}),
                 },
               ],
               requestId: `${input.requestId}:deliver-${index}`,
@@ -447,10 +448,23 @@ export function performObligation(input: {
       paid: true,
     };
   if (content.kind === 'goods') {
-    const { commodity, quantity } = content;
+    const { commodity, quantity, stays } = content;
     const price = o.priceCents === undefined ? {} : { priceCents: o.priceCents };
     return {
-      effects: settle([{ kind: 'deliver', from, to, commodity, quantity, ...price }], true),
+      effects: settle(
+        [
+          {
+            kind: 'deliver',
+            from,
+            to,
+            commodity,
+            quantity,
+            ...price,
+            ...(stays === true ? { stays } : {}),
+          },
+        ],
+        true,
+      ),
       paid: true,
     };
   }

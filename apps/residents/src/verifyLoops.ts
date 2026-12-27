@@ -26,6 +26,7 @@ import {
   CONSTRUCTION_TRADE,
   factoryStateOf,
   freightFor,
+  heldFor,
   holdersOf,
   industryStateOf,
   isMarketDayIndex,
@@ -1019,6 +1020,234 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });
       nothingLeft(last, 'firm-closed');
       need(heard(hand).includes('关门了'), 'nobody told them the shop closed');
+    },
+  },
+  {
+    id: 'deal-changed',
+    domain: 'employment-business',
+    description:
+      'A deal in force is swapped for a smaller one, one time of it is let go, it is called off, and somebody on the staff signs for better pay: each at once when both have signed',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const book = () => runtime.state.agreements!;
+      const last = () => Object.values(book().agreements).at(-1)!;
+      const open = (id: string) =>
+        book().openObligations.filter((one) => book().obligations[one]!.source.id === id);
+      const [seller, buyer] = buildersIn(runtime.manifest) as [string, string];
+      for (const id of [seller, buyer]) {
+        await ctx.fundFromRichest(id, 3_000);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+      const offer = (by: string, args: object) =>
+        ctx.mustOk(by, 'propose_agreement', {
+          to_person: by === seller ? buyer : seller,
+          text: '照我们说好的。',
+          ...args,
+        });
+      const signs = (by: string) =>
+        ctx.mustOk(by, 'respond_agreement', { ref_id: last().id, answer: 'accept' });
+      const supply = (quantity: number) => ({
+        template: 'supply',
+        my_side: 'provide',
+        commodity: '大米',
+        quantity,
+        unit_price_yuan: 6,
+        due_time: '明天 12:00',
+        every_days: 1,
+        times: 10,
+      });
+      await offer(seller, supply(30));
+      const big = last().id;
+      await signs(buyer);
+      need(open(big).length === 1, 'the first delivery is not on record');
+
+      // One side alone lets nobody off; both do, and the next one still comes.
+      const alone = await ctx.call(buyer, 'respond_agreement', {
+        ref_id: open(big)[0],
+        answer: 'forgive',
+      });
+      need(!alone.ok && alone.content.includes('template="end"'), alone.content);
+      const next = open(big)[0]!;
+      await offer(buyer, { template: 'end', ref_id: next });
+      need(ctx.brief(seller).includes('这一次就免了'), 'the seller does not read what it lets go');
+      need(book().obligations[next]!.status === 'open', 'gone on one signature');
+      await signs(seller);
+      need(book().obligations[next]!.status === 'discharged', 'signed, and still owed');
+      ctx.advance(30 * HOUR_MS);
+      need(
+        book().agreements[big]!.status === 'accepted' && open(big).length > 0,
+        'one time let go ended the deal',
+      );
+
+      // Half as much from now on: the old one is over as the new one is signed.
+      await offer(seller, { ...supply(15), ref_id: big });
+      const small = last().id;
+      need(ctx.brief(buyer).includes(`签成 ${big} 当场就停`), 'the buyer is not told what stops');
+      await signs(buyer);
+      need(
+        book().agreements[big]!.ended?.why === 'renewed' && open(big).length === 0,
+        `the old deal goes on: ${open(big).join(' ')}`,
+      );
+      ctx.advance(26 * HOUR_MS);
+      need(
+        !Object.values(book().obligations).some(
+          ({ source, createdAt }) => source.id === big && createdAt >= last().decidedAt!,
+        ),
+        'the old deal still falls due',
+      );
+      await offer(buyer, { template: 'end', ref_id: small });
+      await signs(seller);
+      need(
+        book().agreements[small]!.ended?.why === 'agreed' && open(small).length === 0,
+        'called off by both, and it goes on',
+      );
+
+      // Better pay for one of the staff: an offer like any other, and the job goes on.
+      const { world } = runtime.state;
+      const firm = Object.values(world.enterprises).find(
+        ({ ownerAgentId, employeeAgentIds, status }) =>
+          status === 'active' &&
+          ctx.wakeableIds.includes(String(ownerAgentId)) &&
+          employeeAgentIds.some((id) => ctx.wakeableIds.includes(String(id))),
+      )!;
+      const owner = String(firm.ownerAgentId);
+      const hand = String(firm.employeeAgentIds.find((id) => ctx.wakeableIds.includes(String(id))));
+      await ctx.goToAndArrive(owner, 'county-gate');
+      await ctx.goToAndArrive(hand, 'county-gate');
+      const raise = (yuan: number) =>
+        ctx.mustOk(owner, 'job_employment', {
+          action: 'hire',
+          firm_id: firm.enterpriseId,
+          employee_id: hand,
+          daily_wage_yuan: yuan,
+        });
+      await raise(230);
+      const first = last().id;
+      await raise(250);
+      need(book().agreements[first]!.status === 'countered', 'two offers of one job wait');
+      const reads = ctx.brief(hand);
+      need(
+        reads.includes(`ref_id="${last().id}", answer="accept"`),
+        `one of the staff is told not to take better pay: ${reads}`,
+      );
+      await signs(hand);
+      const now = runtime.state.world.enterprises[firm.enterpriseId]!;
+      need(
+        now.employeeAgentIds.some((id) => String(id) === hand) &&
+          now.employeeWageOffers?.[hand as never] === 25_000,
+        `signed for 250 and paid ${JSON.stringify(now.employeeWageOffers)}`,
+      );
+    },
+  },
+  {
+    id: 'their-goods-in-hand',
+    domain: 'commerce',
+    description:
+      'Wheat left with a mill stays whose it is: it is worked into what was ordered, paid by the piece, and what is left comes back; goods go from one firm to another of the same owner',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const world = () => runtime.state.world;
+      const shop = world().enterprises['mill']!;
+      const miller = String(shop.ownerAgentId);
+      const customer = buildersIn(runtime.manifest).find((id) => id !== miller)!;
+      const place = shop.placeId!;
+      await ctx.fundFromRichest(customer, 4_000);
+      await ctx.fromPort(customer, { 小麦: 40 });
+      const wheat = () => world().agents[customer]!.inventory['小麦'] ?? 0;
+      const theirs = (good: string) =>
+        heldFor(world(), 'enterprise:mill', customer)[good]?.held ?? 0;
+      const had = wheat();
+      const ownWheat = () => world().enterprises['mill']!.inventory['小麦'] ?? 0;
+      const own = ownWheat();
+      for (const id of [customer, miller]) await ctx.goToAndArrive(id, place);
+      await ctx.mustOk(customer, 'transfer_pay', {
+        to_account: 'enterprise:mill',
+        commodity: '小麦',
+        quantity: 40,
+        stays_mine: true,
+        purpose: '来料磨面粉',
+      });
+      need(wheat() === had - 40 && theirs('小麦') === 40, 'the wheat is not with the miller');
+      need(ownWheat() === own, 'the wheat became the miller’s');
+      const sold = await ctx.call(miller, 'port_trade', {
+        action: 'export',
+        commodity: '小麦',
+        quantity: Math.floor(own) + 10,
+        as_enterprise_id: 'mill',
+      });
+      need(!sold.ok, 'the miller sold wheat that is not theirs');
+
+      await ctx.mustOk(miller, 'propose_agreement', {
+        template: 'supply',
+        my_side: 'provide',
+        to_person: customer,
+        text: '你来料，我磨二十斤，一斤 5 毛工钱。',
+        commodity: '面粉',
+        quantity: 20,
+        unit_price_yuan: 0.5,
+        due_time: '明天 20:00',
+      });
+      const deal = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
+      await ctx.mustOk(customer, 'respond_agreement', { ref_id: deal, answer: 'accept' });
+      const free = world().activityTimeByAgent[miller]?.availableAt ?? 0;
+      ctx.advance(Math.max(0, free - world().clock.now) + 60_000);
+      await ctx.goToAndArrive(miller, place);
+      await ctx.mustOk(miller, 'work_shift', { action: 'start', firm_id: 'mill', hours: 4 });
+      ctx.advance(4 * HOUR_MS);
+      const used = 40 - theirs('小麦');
+      const made = theirs('面粉');
+      need(made >= 20, `made for them: ${made}`);
+      need(used > 0, 'made of nothing of theirs');
+      need(
+        ctx.brief(customer).includes('做活用掉'),
+        'the customer cannot read what became of the wheat',
+      );
+      const money = ctx.balanceOf(customer);
+      ctx.advance(40 * HOUR_MS);
+      const { status } = runtime.state.agreements!.obligations[`${deal}.1`]!;
+      need(status === 'fulfilled', `what was made did not come: ${status}`);
+      need(made - theirs('面粉') === 20, 'the miller’s own went to the customer');
+      need(money - ctx.balanceOf(customer) >= 1_000, 'the work was not paid for');
+
+      // What is left is fetched; then nothing of theirs is there.
+      const left = theirs('小麦');
+      const now = wheat();
+      await ctx.mustOk(customer, 'transfer_pay', {
+        to_account: customer,
+        commodity: '小麦',
+        quantity: left,
+      });
+      need(wheat() === now + left && theirs('小麦') === 0, 'the rest did not come back');
+
+      // Between two firms of one owner goods are moved, not sold.
+      await ctx.fundFromRichest(miller, 6_000);
+      await ctx.mustOk(miller, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '第二摊',
+        amount_yuan: 500,
+        industry_tag: 'retail',
+      });
+      const second = Object.values(world().enterprises).find(({ name }) => name === '第二摊')!;
+      const cash = world().enterprises['mill']!.balance;
+      const stock = ownWheat();
+      await ctx.mustOk(miller, 'transfer_pay', {
+        to_account: `enterprise:${second.enterpriseId}`,
+        as_enterprise_id: 'mill',
+        commodity: '小麦',
+        quantity: 2,
+      });
+      need(
+        ownWheat() === stock - 2 &&
+          world().enterprises[second.enterpriseId]!.inventory['小麦'] === 2 &&
+          world().enterprises['mill']!.balance === cash,
+        'the goods did not go from one firm to the other',
+      );
     },
   },
   {

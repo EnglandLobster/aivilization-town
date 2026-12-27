@@ -29,7 +29,9 @@ import {
 import type { ProcessRecipe } from '@aivilization/materials';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import { enterpriseUtilityLimit } from './handlers/utilityNetwork';
-import { batchesToKept } from './keptStock';
+import { heldFor } from './entrusted';
+import { enterprisePartyId } from './goodsAccounts';
+import { batchesToKept, madeFor, type FirmOrder } from './keptStock';
 import { mayUseBuilding } from './shopfronts';
 import { goodsMadeBy, industryStateOf, mayMakeRecipe } from './industryProjection';
 import { stockProfiles, stockTools, type StockHolder } from './industryStock';
@@ -165,6 +167,8 @@ export type FactoryStartPlanInput = {
   readonly at: number;
   readonly space: UseSpaceConfig;
   readonly factory: IndustryFactoryPolicy;
+  /** What the firm has signed to deliver next. */
+  readonly orders?: readonly FirmOrder[];
 };
 
 export type FactoryStartPlanResult =
@@ -336,11 +340,52 @@ function definitionRecipeRequirements(recipe: ProcessRecipe) {
   }));
 }
 
+/**
+ * A shift on a recipe: first of a customer's own materials, as far as something made of them is owed
+ * to that customer, then of the firm's.
+ */
 function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult {
+  if (input.line.kind !== 'recipe') return barred('factory:line-kind');
+  const { outputs } = factoryRecipeSourceOf(input.line.recipe);
+  const { projection, orders = [] } = input;
+  const firm = projection.enterprises[input.enterpriseId];
+  if (firm === undefined) return barred('enterprise is missing');
+  let short: FactoryStartPlanResult | undefined;
+  for (const order of orders) {
+    const per = outputs[order.commodity] ?? 0;
+    const theirs = Object.fromEntries(
+      Object.entries(heldFor(projection, enterprisePartyId(input.enterpriseId), order.buyerId))
+        .filter(([good, { held }]) => held > 0 && outputs[good] === undefined)
+        .map(([good, { held }]) => [good, held]),
+    );
+    if (!(per > 0) || Object.keys(theirs).length === 0) continue;
+    const wanted = Math.ceil((order.quantity - madeFor(projection, firm, order)) / per - 1e-9);
+    if (wanted < 1) continue;
+    const plan = planRecipeOf(input, { wanted, theirs: { ownerId: order.buyerId, goods: theirs } });
+    if (plan.status === 'planned') return plan;
+    short ??= plan;
+  }
+  const own = planRecipeOf(input, { wanted: batchesToKept(projection, firm, outputs, orders) });
+  // With nothing of its own to make, what holds up the customer's is what there is to say.
+  return own.status === 'enough' && short !== undefined ? short : own;
+}
+
+function planRecipeOf(
+  input: FactoryStartPlanInput,
+  {
+    wanted,
+    theirs,
+  }: {
+    readonly wanted: number;
+    /** Whose materials go in, and what there is of them. */
+    readonly theirs?: { readonly ownerId: string; readonly goods: Inventory };
+  },
+): FactoryStartPlanResult {
   if (input.line.kind !== 'recipe') return barred('factory:line-kind');
   const recipe = input.line.recipe;
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined) return barred('enterprise is missing');
+  const materials = { ...enterprise.inventory, ...theirs?.goods };
   if (!(input.shiftMs > 0)) return barred('factory:shift-invalid');
   const source = factoryRecipeSourceOf(recipe);
   const worker = input.projection.agents[input.workerId];
@@ -348,7 +393,6 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
   if (!stationId) return barred('factory:site-place-missing');
   const effectiveWorkMs = recipeBatchMs(source.workMs, input.proficiencyOutput);
   const maxByTime = Math.floor(input.shiftMs / effectiveWorkMs);
-  const wanted = batchesToKept(input.projection, enterprise, source.outputs);
   if (maxByTime < 1) {
     const baseMinutes = Math.ceil(source.workMs / 60_000);
     const needMinutes = Math.ceil(effectiveWorkMs / 60_000);
@@ -375,7 +419,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
         requirement: entry.requirement,
         multiplier: batches,
       })),
-      inventory: enterprise.inventory,
+      inventory: materials,
       terms: input.space.terms,
     });
   let low = 0;
@@ -400,6 +444,11 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     };
   }
   const batches = low;
+  const given = Object.fromEntries(
+    Object.entries(allocation.goods).filter(([good]) => theirs?.goods[good] !== undefined),
+  );
+  // Nothing of theirs goes into it: it is the firm's own work.
+  if (theirs !== undefined && Object.keys(given).length === 0) return ENOUGH;
   // Work that is done at the owner's number, or with the materials, is over then; its maker stays,
   // and goes on when some of it is gone or a lorry has come (`resumedWorkEvents`).
   const durationMs = batches < maxByTime ? effectiveWorkMs * batches : input.shiftMs;
@@ -491,6 +540,7 @@ function planRecipeSession(input: FactoryStartPlanInput): FactoryStartPlanResult
     tools: toolFacts,
     workerProficiency: input.workerProficiency,
     evaluation,
+    ...(theirs === undefined ? {} : { madeFor: { ownerId: theirs.ownerId, materials: given } }),
     status: 'active',
   };
   return { status: 'planned', session };

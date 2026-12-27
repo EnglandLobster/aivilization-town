@@ -163,6 +163,8 @@ declare module '@aivilization/sim-core' {
       readonly orders: readonly string[];
       /** Where to be to take goods off the counter, for somebody who is elsewhere. */
       readonly goTo?: string;
+      /** It is in the way of leaving the town. */
+      readonly isLeaving?: true;
       /** Who sees to it, for a partner who does not run the firm. */
       readonly runBy?: string;
     };

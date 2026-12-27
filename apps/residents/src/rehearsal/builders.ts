@@ -8,7 +8,6 @@
  */
 import {
   fittingTypes,
-  legalCapacityOf,
   publishedParcel,
   withStandingBuildings,
   type StandingBuilding,
@@ -23,7 +22,7 @@ import {
   propertyRegistryOf,
   siteOnParcel,
 } from '@aivilization/world';
-import { holderOf, isAt, type Deal, type Step } from './dealers';
+import { holderOf, isAdultHere, isAt, type Deal, type Step } from './dealers';
 
 type State = OpenSocietyRuntime['state'];
 
@@ -237,7 +236,7 @@ function dealsFor(
   mayor: string,
 ): readonly Deal[] {
   const { state, townDefinition: town } = runtime;
-  const isAdult = (id: string) => legalCapacityOf(state, id) === 'full';
+  const isAdult = (id: string) => isAdultHere(state, id);
   const [shopkeeper, maker, landlord, ...others] = candidates;
   const [renter, settler] = others.filter((id) => id !== mayor);
   const owners = new Set(Object.values(state.world.enterprises).map((e) => String(e.ownerAgentId)));

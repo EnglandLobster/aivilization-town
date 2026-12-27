@@ -351,9 +351,11 @@ export function needlessWake(input: {
 
 /** What others said to a resident, to their face or in a private message, and they have not read. */
 export class UnreadWords {
-  private readonly read = new Set<string>();
   /** What was said before that, in a town gone on with, was somebody else's to check. */
-  constructor(private readonly since = 0) {}
+  constructor(
+    private readonly since = 0,
+    private readonly read = new Set<string>(),
+  ) {}
 
   /** Reading something; anything said to them that it holds in full has reached them. */
   reads(state: State, actorId: string, text: string): void {

@@ -78,7 +78,7 @@ import {
 } from '../enterprise';
 import type { EnterprisePartnersChangedPayload, WorldEvent } from '../events';
 import { industryStateOf, mayMakeRecipe } from '../industryProjection';
-import { applyWorldEvent, type WorldProjection } from '../projection';
+import { applyWorldEvent, type WorldAgentState, type WorldProjection } from '../projection';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -221,6 +221,8 @@ export function closeEnterpriseRefusal(input: {
   readonly enterpriseId: string;
   readonly actorId: string;
   readonly signedBy?: readonly string[];
+  /** They close it to leave the town. */
+  readonly isLeaving?: true;
 }): RefusalReason | undefined {
   const enterprise = input.projection.enterprises[input.enterpriseId];
   if (enterprise === undefined || enterprise.status === 'closed')
@@ -256,6 +258,7 @@ export function closeEnterpriseRefusal(input: {
     return refusal('enterprise-has-open-commerce', {
       offers: openOffers,
       orders: openOrders,
+      ...(input.isLeaving === undefined ? {} : { isLeaving: input.isLeaving }),
       ...(String(enterprise.ownerAgentId) === input.actorId
         ? {}
         : { runBy: String(enterprise.ownerAgentId) }),
@@ -315,6 +318,20 @@ export function enterprisePartnersEvent<E>(
   };
 }
 
+/** The public post somebody holds, where whoever holds one may own no firm. */
+export function postInTheWay(
+  projection: WorldProjection,
+  { agentId, job }: Pick<WorldAgentState, 'agentId' | 'job'>,
+): string | undefined {
+  const terms = projection.publicLabor?.configuration;
+  return job !== null &&
+    terms?.enterpriseOwnersExcluded === true &&
+    Object.hasOwn(terms.occupationWages, job) &&
+    hasActiveFormalEmployment(projection, agentId)
+    ? job
+    : undefined;
+}
+
 export function handleAgentFoundEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentFoundEnterprise', unknown>;
   readonly projection: WorldProjection;
@@ -331,17 +348,12 @@ export function handleAgentFoundEnterpriseCommand(input: {
   }
   const payload = payloadResult.payload;
   const { partners } = payload;
-  const { publicLabor } = input.projection;
-  if (
-    owner.job !== null &&
-    publicLabor?.configuration.enterpriseOwnersExcluded === true &&
-    Object.hasOwn(publicLabor.configuration.occupationWages, owner.job) &&
-    hasActiveFormalEmployment(input.projection, owner.agentId)
-  )
+  const post = postInTheWay(input.projection, owner);
+  if (post !== undefined)
     return rejectCommand(
       input,
       'AgentFoundEnterprise',
-      refusal('public-post-or-firm', { job: owner.job }),
+      refusal('public-post-or-firm', { job: post }),
     );
   const partnersCapital = (partners?.rows ?? []).reduce(
     (sum, row) => (row.id === String(owner.agentId) ? sum : sum + row.paysInCents),

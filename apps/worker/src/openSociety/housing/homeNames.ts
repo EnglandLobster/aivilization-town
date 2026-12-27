@@ -118,3 +118,16 @@ export const holdsTitle = (
   propertyShareOf(record, personId) > 0 ||
   world.enterprises[parseEnterprisePartyId(record.holderId) ?? record.holderId]?.ownerAgentId ===
     personId;
+
+/** What to call the home asked of somebody in a yard: which of theirs, where they have several there. */
+export function homeToAskFor(
+  world: WorldProjection,
+  definition: Homes,
+  locationId: string,
+  landlordId: string,
+): string {
+  const theirs = homesOfYard(world, definition, locationId).filter(({ record }) =>
+    holdsTitle(world, record, landlordId),
+  );
+  return theirs.length > 1 ? theirs[0]!.name : locationId;
+}

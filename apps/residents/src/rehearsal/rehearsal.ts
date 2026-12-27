@@ -35,6 +35,7 @@ import {
   newFollowerState,
   type FollowerState,
   type Move,
+  nextOf,
 } from './follower';
 import { Livelihood } from './livelihood';
 import { ROSTER } from './roster';
@@ -186,8 +187,19 @@ export function playerOf(
   options: RehearsalOptions,
   /** What its people see through besides, each asked for as the town goes on. */
   errands: readonly (() => readonly Deal[])[] = [],
-  /** What each of them remembers: of several towns one book, for whoever moves between them. */
-  followers: Map<string, FollowerState> = new Map(),
+  /** Of several towns one book, for whoever moves between them. */
+  {
+    followers = new Map<string, FollowerState>(),
+    read = new Set<string>(),
+    towns = [runtime],
+  }: {
+    /** What each of them remembers. */
+    readonly followers?: Map<string, FollowerState>;
+    /** The words said to them that they have read, wherever they read them. */
+    readonly read?: Set<string>;
+    /** What is in another town has a name they know. */
+    readonly towns?: readonly OpenSocietyRuntime[];
+  } = {},
 ): TownPlayer {
   const { seed } = options;
   const { policy } = runtime.manifest;
@@ -204,8 +216,8 @@ export function playerOf(
     (policy.wakeGrid?.quantumMs ?? 60_000);
   const findings = new Findings();
   const residents = new Map<string, Resident>();
-  const vocabulary = townWords(runtime);
-  const words = new UnreadWords(runtime.state.world.clock.now);
+  const vocabulary = new Set(towns.flatMap((town) => [...townWords(town)]));
+  const words = new UnreadWords(runtime.state.world.clock.now, read);
   const deals = [...(options.living === true ? [] : townDeals(runtime)), ...errands];
   const dealers = deals.length === 0 ? undefined : new Dealers(runtime, deals);
   const livelihood = options.living === true ? new Livelihood(runtime) : undefined;
@@ -476,6 +488,8 @@ export function playerOf(
     // What the resident filled in is theirs; that the call takes the argument is the town's word.
     if (because.filled && !/argument|unknown-tool/u.test(code)) return;
     if (because.written.holes.includes('') && code === 'missing-argument') return;
+    // To be done when its time comes: the town said so, and says it again.
+    if (because.refusedFor === code && /到时候再/u.test(nextOf(because.source) ?? '')) return;
     // Shown first what is between them; asked once more, it is done (`highRiskGate.ts`).
     if (code === 'necessary-facts') return;
     const changed =
@@ -484,7 +498,7 @@ export function playerOf(
       told.acts !== mine.acts;
     // They were told what they are busy with when it began; whether a room is full is seen on going.
     if (
-      (changed || code === 'agent-busy' || code === 'place-full') &&
+      (changed || ['agent-busy', 'outwork-away', 'place-full'].includes(code)) &&
       !/argument|unknown-tool/u.test(code)
     ) {
       const key = `${as}：${code}`;
@@ -501,6 +515,7 @@ export function playerOf(
     const watch = options.watch === actorId ? options.print : undefined;
     const client = createFollower({
       actorId,
+      town: root,
       seed,
       state: one.follower,
       asked,

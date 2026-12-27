@@ -361,7 +361,7 @@ function affairAnswer(context: FeatureOperationContext): FeatureOperationOutcome
         townMailSentEvent({ ...mail, ...one, nextSequence: state.worldSequence + 1 + index }),
       ),
     },
-    data: { townId: found.townId, payCents },
+    data: { townId: found.townId, ...(payCents === 0 ? {} : { payCents }) },
   };
 }
 const isAnswer = (value: unknown): value is AnswerElsewhere =>

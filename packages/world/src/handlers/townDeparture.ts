@@ -10,11 +10,13 @@ import {
   asAgentId,
   createEventEnvelope,
   refusal,
+  refusalCodeOf,
   RefusedError,
   type RefusalReason,
 } from '@aivilization/sim-core';
 import { heldBySeveral } from '@aivilization/enterprise';
 import type { WorldEvent } from '../events';
+import { closeEnterpriseRefusal } from './enterprise';
 import { freightFor } from '../freight';
 import type { WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
@@ -54,8 +56,19 @@ function heldHereBlocker(input: {
   const firm = Object.values(w.enterprises).find(
     (one) => one.status !== 'closed' && String(one.ownerAgentId) === id && !heldBySeveral(one),
   );
-  if (firm !== undefined)
-    return refusal('leave-town:owns-firm', { enterpriseId: firm.enterpriseId });
+  if (firm !== undefined) {
+    const { enterpriseId } = firm;
+    // What keeps it from being closed comes first: it is the next thing to do.
+    const open = closeEnterpriseRefusal({
+      projection: w,
+      enterpriseId,
+      actorId: id,
+      isLeaving: true,
+    });
+    return open !== undefined && refusalCodeOf(open) === 'enterprise-has-open-commerce'
+      ? open
+      : refusal('leave-town:owns-firm', { enterpriseId });
+  }
   const title = Object.values(w3PropertyStateOf(w).property?.records ?? {}).find(
     (record) =>
       record.holderId === id || record.shares?.some((share) => share.holderId === id) === true,

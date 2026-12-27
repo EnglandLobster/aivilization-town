@@ -1,4 +1,4 @@
-import { propertyName } from '../housing/homeNames';
+import { homeToAskFor, propertyName } from '../housing/homeNames';
 import { type EndLeaseRequest, type RentRequest } from '../housing/renting';
 import { END_A_LEASE, RENT_A_PLACE } from '../housing/rentingCatalog';
 /**
@@ -716,12 +716,22 @@ function endingSoon(
     const other = people.find((id) => id !== actorId)!;
     const place = `${world.locations[placeId]?.name ?? placeId}（${placeId}）`;
     const side = tenantId === actorId ? 'pay' : 'provide';
+    // The very home they have, where the lease names it; else one of the landlord's there.
+    const leased = agreement.legs.flatMap((leg) => {
+      const asset =
+        leg.kind === 'act' && leg.operation === RENT_A_PLACE
+          ? (leg.payload as unknown as RentRequest).asset
+          : undefined;
+      return asset?.kind === 'property' ? [propertyName(world, definition, asset.id)] : [];
+    })[0];
+    const landlord = tenantId === actorId ? other : actorId;
+    const ref = leased ?? homeToAskFor(world, definition, placeId, landlord);
     // For as long again; they may say another day.
     const asLong = timeText(Math.ceil((2 * term.until - term.from) / 60_000) * 60_000, day);
     const renewed =
       beds === undefined
-        ? `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${placeId}", amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`
-        : `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${placeId}", quantity=${beds}, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`;
+        ? `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${ref}", amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`
+        : `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${ref}", quantity=${beds}, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`;
     return [
       `[${agreement.id}] ${name(tenantId)}租${place}的租约 ${until}到期，没有续签就到这天为止${world.locations[placeId]?.kind === 'residence' ? '，要搬出来' : ''}。要续：${renewed}`,
     ];

@@ -11,7 +11,7 @@ import {
   nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
-import { CONSTRUCTION_TRADE, sitesOfFirm, tenancyAt } from '@aivilization/world';
+import { CONSTRUCTION_TRADE, postInTheWay, sitesOfFirm, tenancyAt } from '@aivilization/world';
 import { shopRentNow } from '../../housing/townLeases';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import type { OpenSocietyState } from '../../types';
@@ -246,6 +246,9 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
 function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const name = args.firm_name!;
+  const post = postInTheWay(input.state.world, input.state.world.agents[input.actorId]!);
+  if (post !== undefined)
+    return explained(refusal('public-post-or-firm', { job: post }), dayLengthOfState(input.state));
   const minimumYuan = centsToYuan(input.policies.enterprise?.minimumInitialCapital ?? 10_000);
   const together = (args.partners ?? []).reduce(
     (sum, row) => sum + (row.amount_yuan ?? 0),

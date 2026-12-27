@@ -53,6 +53,8 @@ export type FollowerState = {
   agenda: Move[];
   seen: number;
   opening: string;
+  /** The town they were in when they last woke. */
+  town: string;
   acts: number;
   /** Something began that takes the body, and they carry on regardless. */
   busy: boolean;
@@ -70,6 +72,7 @@ const freshState = (): FollowerState => ({
   agenda: [],
   seen: 0,
   opening: '',
+  town: '',
   acts: 0,
   busy: false,
   planned: 0,
@@ -81,6 +84,7 @@ const freshState = (): FollowerState => ({
 
 export type FollowerOptions = {
   readonly actorId: string;
+  readonly town: string;
   readonly seed: string;
   readonly state: FollowerState;
   /** How often each act was tried so far, by everybody. */
@@ -289,6 +293,9 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       state.busy = /地点：路上|正在做：/u.test(last.content);
       state.planned = rng.int(2, 9);
       state.last = undefined;
+      // What they were told to do in the town they left is said there of what is there.
+      if (state.town !== options.town) state.agenda = [];
+      state.town = options.town;
       // What was left waits first: the errand the resident travelled for.
       state.agenda =
         options.living === undefined

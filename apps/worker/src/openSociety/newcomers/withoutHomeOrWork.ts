@@ -22,6 +22,7 @@ import { tenanciesInForce } from '../housing/residencePermit';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanText } from '../units/humanUnits';
+import { homeToAskFor } from '../housing/homeNames';
 import { homeRef, ordinaryHomeCall, ordinaryHomes } from '../housing/ordinaryHomes';
 import { homesWithRoom, lastRentText, openPositions } from './townOpenings';
 
@@ -126,7 +127,7 @@ export function withoutHomeOrWorkLines(input: {
       const call =
         here === undefined
           ? `go_to(destination="${ask}")`
-          : `propose_agreement(template="rent", my_side="pay", to_person="${ask}", place_id="${home.placeId}", quantity=<租几张床>, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
+          : `propose_agreement(template="rent", my_side="pay", to_person="${ask}", place_id="${homeToAskFor(world, manifest.townDefinition, home.placeId, ask)}", quantity=<租几张床>, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
       lines.push(
         `${noHome}。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
         here === undefined

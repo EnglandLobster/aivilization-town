@@ -72,13 +72,14 @@ export async function rehearseTowns(
   try {
     // Whoever minds their living goes to the neighbours by themselves (`affairs.ts`).
     const followers = new Map<string, FollowerState>();
+    const read = new Set<string>();
     const players = each((runtime, town) =>
       playerOf(
         runtime,
         county.directory(town),
         options,
         options.living === true ? [] : [moversOf(runtime)],
-        followers,
+        { followers, read, towns: county.names.map((one) => county.town(one)) },
       ),
     );
     const live = (hour: number) =>
@@ -220,6 +221,8 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
         ({ id }) => livesInTown(state.world, id) !== undefined && canMessage(state, who, id),
       )?.id;
       if (status !== 'arrived' || journey.mode !== 'settle' || home === undefined) continue;
+      // A child who came along pays nobody by letter.
+      if (legalCapacityOf(state, who) !== 'full') continue;
       const wrote = (current: OpenSocietyRuntime['state']) =>
         Object.values(current.information.messages).some(
           (one) => one.senderId === who && one.recipientId === home,

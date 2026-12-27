@@ -1300,8 +1300,8 @@ const WORDS: Dictionary = {
   'dividend-above-cash': ({ cashCents }, { yuan }) => ({
     message: `店里只有 ${yuan(cashCents)}，分不出这么多。`,
   }),
-  'enterprise-has-open-commerce': ({ offers, orders, goTo, runBy }) => ({
-    message: `店里还有${[
+  'enterprise-has-open-commerce': ({ offers, orders, goTo, runBy, isLeaving }) => ({
+    message: `${isLeaving === undefined ? '' : '你名下还有店，关掉以后才能离开本镇。'}店里还有${[
       ...(offers.length === 0 ? [] : [`在卖的货 ${offers.join('、')}`]),
       ...(orders.length === 0 ? [] : [`没办完的单 ${orders.join('、')}`]),
     ].join('，')}，不能关门。`,

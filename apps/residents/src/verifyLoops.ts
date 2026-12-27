@@ -1724,7 +1724,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(cheap.content.includes('rent:below-asking'), `let for one yuan: ${cheap.content}`);
       const [cash, supply] = [ctx.balanceOf(tenant), world().moneySupply];
       const signed = await ctx.mustOk(tenant, 'propose_agreement', rent(month));
-      const home = /destination="(flat-[\w-]+)"/u.exec(signed.content)?.[1];
+      const home = /(flat-[\w-]+)/u.exec(signed.content)?.[1];
       need(home !== undefined, `signed, and not told where it is: ${signed.content}`);
       need(ctx.balanceOf(tenant) === cash - month * 100, 'the first month is not what it says');
       need(world().moneySupply === supply - month * 100, 'the rent did not leave the town');

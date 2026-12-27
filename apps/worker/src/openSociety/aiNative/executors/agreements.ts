@@ -251,7 +251,9 @@ function offerToBuilders(
           ...(done.effects ?? []),
           isAgentOnOutwork(input.state.world, input.actorId)
             ? '你在外地，回镇以后就能搬进去'
-            : `到了时候就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
+            : from !== undefined && from > now
+              ? `${formatTownTime(from, dayMs)} 起能搬进去，地方是 ${placeId}`
+              : `现在就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
         ],
       }
     : done;
@@ -617,7 +619,10 @@ function offerToEndLease(
   );
 }
 
-/** The deal of another town that a reference names: `hewan/A12`, or A12 where none here has it. */
+/**
+ * The deal of another town that a reference names: `hewan/A12`, or A12 where none here has it; the
+ * next thing that is to be done under it, where it was signed already (`A12.1`).
+ */
 function affairMeant({ state, actorId }: ToolContext, ref: string) {
   const { obligations = {}, agreements = {} } = state.agreements ?? {};
   const mine = partyIdsFor(state, actorId);
@@ -625,8 +630,11 @@ function affairMeant({ state, actorId }: ToolContext, ref: string) {
   if (deal !== undefined && agreementParties(deal).some((id) => mine.includes(id)))
     return undefined;
   if (obligations[ref] !== undefined && deal === undefined) return undefined;
-  return affairsElsewhereOf(state.world, actorId).find(
-    ({ townId, affair }) => ref === affair.id || ref === `${townId}/${affair.id}`,
+  const all = affairsElsewhereOf(state.world, actorId);
+  const names = ({ townId, affair }: (typeof all)[number]) => [affair.id, `${townId}/${affair.id}`];
+  return (
+    all.find((one) => names(one).includes(ref)) ??
+    all.find((one) => names(one).some((name) => name.startsWith(`${ref}.`)))
   );
 }
 
@@ -650,6 +658,14 @@ function answerElsewhere(
       affair.kind === 'delivery'
         ? '货到时候自动装车，不用另外交。'
         : `go_to(destination="${townId}")，到了再办。`,
+    );
+  if (affair.kind !== 'offer' && ['accept', 'decline', 'withdraw'].includes(answer))
+    return aiErr(
+      'affair-settled-already',
+      `${town}的 ${affair.id} 是说定了的事，不用再答复。`,
+      affair.kind === 'debt'
+        ? `到期自动还；想提前还：respond_agreement(ref_id="${townId}/${affair.id}", answer="pay")。`
+        : '到时候照约定办就行。',
     );
   const dueAt = readTime(due, world.clock.now, dayLengthOf(input));
   if (answer === 'extend' && dueAt === undefined)
@@ -675,7 +691,7 @@ function answerElsewhere(
       answer,
       ...(dueAt === undefined ? {} : { dueAt }),
     }),
-    `对${town}的 ${affair.id} 说「${said}」，话送过去约一小时，到了才算数${pays === undefined ? '' : `；要当场付的 ${centsToYuan(pays)} 元一起汇去`}；办成没有会告诉你`,
+    `对${town}的 ${affair.id} 说「${said}」，话送过去约一小时，到了才算数${pays === undefined ? '' : `；要当场付的 ${centsToYuan(pays)} 元一起汇去`}；办没办成，过后醒来时看得到`,
   );
 }
 

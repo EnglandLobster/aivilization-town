@@ -6,6 +6,7 @@
  * call does nothing, the deal stops there and the rehearsal says so.
  */
 import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
+import { livesInTown } from '@aivilization/world';
 import { buildersOf } from './builders';
 import { newcomersOf } from './newcomers';
 import type { Because, Call, Move } from './follower';
@@ -60,6 +61,10 @@ export const holderOf = (state: State, office: string): string | undefined =>
   state.world.publicGovernance?.authority.offices?.seats[office]?.holder?.residentId;
 // With a judge in office from the first evening, a day and a half is enough.
 const SETTLED = { hours: 30, fills: { text: '活干完了。' } };
+/** Of age, and living here: a town knows its people's relatives in the others too. */
+export const isAdultHere = (state: State, id: string): boolean =>
+  legalCapacityOf(state, id) === 'full' && livesInTown(state.world, id) === undefined;
+
 /** The deals of this town, between people who are there from its founding. */
 export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const { state } = runtime;
@@ -80,7 +85,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     .find(
       (id) =>
         agents[id]!.job === null &&
-        legalCapacityOf(state, id) === 'full' &&
+        isAdultHere(state, id) &&
         !all.some((one) => String(one.ownerAgentId) === id),
     );
   if (seller === undefined || buyer === undefined || employer === undefined || hand === undefined)
@@ -123,11 +128,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   // nobody can be at the meeting and at work.
   const three = Object.keys(agents)
     .sort()
-    .filter(
-      (id) =>
-        legalCapacityOf(state, id) === 'full' &&
-        !all.some((one) => String(one.ownerAgentId) === id),
-    )
+    .filter((id) => isAdultHere(state, id) && !all.some((one) => String(one.ownerAgentId) === id))
     .slice(0, -3)
     .filter((id) => id !== hand && agents[id]!.balance >= 5_000)
     .slice(-3);

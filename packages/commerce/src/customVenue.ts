@@ -10,7 +10,7 @@
  *
  * Pure decisions only; the commerce package owns the venue aggregate.
  */
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 export const CUSTOM_VENUE_VERSION = 'custom-venue-v1' as const;
 
 export type CustomVenueTerms = {
@@ -50,19 +50,30 @@ export type VenueBooking = {
   readonly bookedAt: number;
 };
 
+/** One session paid for ahead: used by whoever of the buyer's home comes for it. */
+export type VenueTicket = {
+  readonly ticketId: string;
+  readonly venueId: string;
+  readonly buyerId: string;
+  readonly paid: number;
+  readonly boughtAt: number;
+};
+
 export type CustomVenueState = {
   readonly venues: Readonly<Record<string, CustomVenue>>;
   readonly bookings: Readonly<Record<string, readonly VenueBooking[]>>;
+  /** Those not used yet. */
+  readonly tickets: Readonly<Record<string, VenueTicket>>;
 };
 
-export const EMPTY_CUSTOM_VENUE_STATE: CustomVenueState = { venues: {}, bookings: {} };
+export const EMPTY_CUSTOM_VENUE_STATE: CustomVenueState = { venues: {}, bookings: {}, tickets: {} };
 
 export type VenueDecision<T> =
   | { readonly accepted: true; readonly value: T }
-  | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: false; readonly reason: RefusalReason };
 
 const accepted = <T>(value: T): VenueDecision<T> => ({ accepted: true, value });
-const refused = <T>(reason: string): VenueDecision<T> => ({ accepted: false, reason });
+const refused = <T>(reason: RefusalReason): VenueDecision<T> => ({ accepted: false, reason });
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -204,6 +215,9 @@ export function bookVenueSession(input: {
     booking.slotStart,
     booking.slotStart + booking.stayMs,
   );
+  const mine = overlapping.find((candidate) => candidate.customerId === booking.customerId);
+  if (mine !== undefined)
+    return refused(refusal('already-in-session', { until: mine.slotStart + mine.stayMs }));
   if (overlapping.some((candidate) => candidate.seat === booking.seat))
     return refused(refusal('seat-already-sold'));
   if (overlapping.length >= venue.capacity) return refused(refusal('venue-full'));

@@ -16,6 +16,7 @@ import type {
   PrepaidCard,
   VenueBooking,
   VenueRecovery,
+  VenueTicket,
 } from '@aivilization/commerce';
 
 export type CustomVenueOpenedPayload = {
@@ -27,7 +28,25 @@ export type CustomVenueOpenedPayload = {
 export type CustomVenueSessionBookedPayload = {
   readonly booking: VenueBooking;
   readonly recovery: VenueRecovery;
+} & (
+  | { readonly transaction: AccountingTransaction }
+  /** Paid ahead: the ticket is gone. */
+  | { readonly ticketId: string }
+);
+
+export type CustomVenueTicketSoldPayload = {
+  readonly ticket: VenueTicket;
   readonly transaction: AccountingTransaction;
+};
+
+export type CustomVenueClosedPayload = {
+  readonly venueId: string;
+  readonly at: number;
+  /** Whoever had paid ahead has their money back. */
+  readonly refunds: readonly {
+    readonly ticketId: string;
+    readonly transaction: AccountingTransaction;
+  }[];
 };
 
 /** Optional use-card terms a seller attaches to a bundle offer. */
@@ -85,6 +104,8 @@ export type W2BCommerceEventPayloadByType = {
   readonly CustomVenueOpened: CustomVenueOpenedPayload;
   readonly CustomVenueRepriced: { readonly venueId: string; readonly unitPrice: number };
   readonly CustomVenueSessionBooked: CustomVenueSessionBookedPayload;
+  readonly CustomVenueTicketSold: CustomVenueTicketSoldPayload;
+  readonly CustomVenueClosed: CustomVenueClosedPayload;
   readonly BundlePublished: BundlePublishedPayload;
   readonly BundleSold: BundleSoldPayload;
   readonly PrepaidCardIssued: PrepaidCardIssuedPayload;

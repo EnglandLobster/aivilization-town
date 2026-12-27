@@ -139,9 +139,13 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly venueId: string;
     readonly stayMinutes?: number;
-    readonly mode: 'consume' | 'play' | 'study' | 'buy';
+    readonly mode: 'consume' | 'play' | 'study';
     readonly requestId: string;
   }) => AiToolResult;
+  /** Pays for a session ahead. */
+  readonly onBuyVenueTicket: (input: VenueCall) => AiToolResult;
+  /** Takes a service of one's own down. */
+  readonly onCloseCustomVenue: (input: VenueCall) => AiToolResult;
   /** Batch B4: publish a freely composed bundle with optional prepaid card offer. */
   readonly onPublishBundle: (input: {
     readonly actorId: string;
@@ -231,6 +235,11 @@ export type AiNativeHooks = {
 };
 
 /** What every executor is given besides its own arguments. */
+type VenueCall = {
+  readonly actorId: string;
+  readonly venueId: string;
+  readonly requestId: string;
+};
 export type ToolContext = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;

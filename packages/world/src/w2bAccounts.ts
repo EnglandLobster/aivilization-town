@@ -74,7 +74,7 @@ function creditW2bAccount(
         'enterprises',
         projection.enterprises,
         ownerId,
-        applyEnterpriseCommerceCash(enterprise, amount, 'running'),
+        applyEnterpriseCommerceCash(enterprise, amount, 'sale'),
       ),
     };
   }

@@ -827,7 +827,7 @@ function buyBundleCardOrVenue(
   if (venue !== undefined)
     return (
       tooDear(venue.unitPrice) ??
-      input.hooks.onBookCustomVenue({ ...common, venueId: venue.venueId, mode: 'buy' })
+      input.hooks.onBuyVenueTicket({ ...common, venueId: venue.venueId })
     );
   return undefined;
 }
@@ -844,6 +844,13 @@ export function execMarketSell(
     case 'reprice':
     case 'withdraw': {
       const offer = offers[args.offer_id!];
+      const venue = commerceFreedomStateOf(input.state.world)?.venues.venues[args.offer_id!];
+      if (venue?.active === true && args.action === 'withdraw')
+        return input.hooks.onCloseCustomVenue({
+          actorId: input.actorId,
+          venueId: venue.venueId,
+          requestId: input.requestId,
+        });
       if (offer === undefined)
         return aiErr(
           'offer-not-found',

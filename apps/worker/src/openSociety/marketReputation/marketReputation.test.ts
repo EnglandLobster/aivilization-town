@@ -349,7 +349,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     expect(mktData.custom_venues[0]!.venue_id).toBe(opened.venue_id);
     expect(mktData.custom_venues[0]!.unit_price_yuan).toBe(30);
 
-    // Book & attend with market_buy -> exact cash transfer, zero money created/destroyed.
+    // Paid ahead with market_buy: the money moves at once, and nobody has been there yet.
     const buyerBefore = rt.state.world.agents[buyer]!.balance;
     const entBefore = rt.state.world.enterprises[enterpriseId]!.balance;
     const buyRes = callAi(
@@ -381,6 +381,7 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
       moveActorToPlace(rt, buyer, placeId);
     }
 
+    const inHand = rt.state.world.agents[buyer]!.balance;
     const eduBefore = rt.state.world.agents[buyer]!.educationScore ?? 0;
     const wellbeingBefore = rt.state.world.agents[buyer]!.wellbeing ?? 50;
     const cashBeforeStudy = totalDomesticCash(rt);
@@ -402,7 +403,38 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     const freedom = commerceFreedomStateOf(rt.state.world);
     expect(freedom).toBeDefined();
     expect(freedom!.venues.venues[opened.venue_id]).toBeDefined();
-    expect(freedom!.venues.bookings[opened.venue_id]?.length).toBe(2);
+    expect(freedom!.venues.bookings[opened.venue_id]?.length).toBe(1);
+    // The session was the one paid for: nothing was taken for it again, and none is left.
+    expect(rt.state.world.agents[buyer]!.balance).toBe(inHand);
+    expect(freedom!.venues.tickets).toEqual({});
+    const twice = callAi(
+      rt,
+      buyer,
+      'health_or_study',
+      { action: 'study', venue_id: opened.venue_id, hours: 1 },
+      'b4-venue-study-twice',
+    );
+    expect(twice.error).toBe('already-in-session');
+
+    // Its owner takes it down; whoever paid ahead and has not been has the money back.
+    const ahead = callAi(
+      rt,
+      buyer,
+      'market_buy',
+      { item_or_offer_id: opened.venue_id },
+      'b4-venue-ahead',
+    );
+    expect(ahead.ok, JSON.stringify(ahead)).toBe(true);
+    const closed = callAi(
+      rt,
+      ownerId,
+      'market_sell',
+      { action: 'withdraw', offer_id: opened.venue_id },
+      'b4-venue-close',
+    );
+    expect(closed.ok, JSON.stringify(closed)).toBe(true);
+    expect(rt.state.world.agents[buyer]!.balance).toBe(inHand);
+    expect(totalDomesticCash(rt)).toBe(cashBeforeStudy);
   });
 
   test('publishes bundles and prepaid cards, enforces inventory & refund conservation, and handles expiry', () => {

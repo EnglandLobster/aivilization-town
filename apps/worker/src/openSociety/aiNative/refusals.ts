@@ -1576,6 +1576,14 @@ const WORDS: Dictionary = {
     next: '取件点见 query_table(topic="places")。',
   },
   'logistics-unknown-recipient': { message: '镇上没有这个收件人。' },
+  'custom-venue:owes-back': ({ cents, tickets }, { yuan }) => ({
+    message: `有 ${tickets} 份预付了还没用的，撤下要退 ${yuan(cents)}，店里的钱不够。`,
+    next: '等客人用掉，或凑够钱再撤。',
+  }),
+  'already-in-session': ({ until }, { endTime }) => ({
+    message: `你这会儿正在里面，${endTime(until)} 结束，不用再付一次。`,
+    next: '要再来一次，等这一次结束。',
+  }),
   'custom-venue:own-venue': { message: '这是你自己的场馆，不用付钱。' },
   'custom-venue:unknown-venue': {
     message: '没有这个收费场馆。',

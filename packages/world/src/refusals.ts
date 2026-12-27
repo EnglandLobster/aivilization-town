@@ -194,6 +194,7 @@ declare module '@aivilization/sim-core' {
     'logistics-sender-must-be-idle-at-a-pickup-point': null;
     'logistics-unknown-recipient': null;
     'custom-venue:own-venue': null;
+    'custom-venue:owes-back': { readonly cents: number; readonly tickets: number };
     'custom-venue:unknown-venue': null;
     'bundle:too-many-items': null;
     'prepaid-card:not-card-holder': null;

@@ -102,8 +102,9 @@ export type StakesLedger = {
 };
 
 const DAY_MS = 86_400_000;
+/** Cut short, and not within a bracket: half of an ID in one is nobody's. */
 const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  text.length > max ? `${text.slice(0, max - 1).replace(/（[^）]*$/u, '')}…` : text;
 
 export function stakesFor(
   state: OpenSocietyState,

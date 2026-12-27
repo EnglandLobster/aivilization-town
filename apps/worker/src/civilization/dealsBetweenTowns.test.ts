@@ -77,7 +77,8 @@ test('a deal between towns is offered, signed, delivered, changed and called off
       ref_id: deal.id,
       answer: 'accept',
     }),
-  ).toMatchObject({ ok: false });
+    // By the number alone it is still that deal, not whatever has the number here.
+  ).toMatchObject({ ok: false, error: 'affair:answered' });
   await county.until(county.state.epoch + 2);
   expect(last(SELLER)).toMatchObject({ id: deal.id, status: 'accepted' });
 

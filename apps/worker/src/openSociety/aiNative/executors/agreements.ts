@@ -23,6 +23,7 @@ import {
   centsToYuan,
   dayLengthOfState,
   explained,
+  formatTownTime,
   placeNameOf,
   resolveEnterprise,
   resolvePlace,
@@ -501,6 +502,15 @@ function offerToRent(
   const now = state.world.clock.now;
   const from = readTime(args.due_time, now, dayMs);
   const until = leaseEnd(args, from, now, dayMs);
+  const { times, every_days: every } = args;
+  const ends = readTime(args.until_time, now, dayMs);
+  // Each of the two can be read; they are not the same payments.
+  if (from !== undefined && ends !== undefined && ends > from && until === undefined)
+    return aiErr(
+      'invalid-argument',
+      `对不上：${times} 次、每 ${every} 天一次，是到 ${formatTownTime(from + times! * every! * dayMs, dayMs)} 为止，你写的是到 ${formatTownTime(ends, dayMs)}。没有提出。`,
+      '两样留一样：按次数算就去掉 until_time，按日子算就去掉 times。',
+    );
   if (from === undefined || until === undefined || until <= from)
     return aiErr(
       'invalid-argument',

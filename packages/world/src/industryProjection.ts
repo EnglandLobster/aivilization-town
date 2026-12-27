@@ -119,6 +119,15 @@ export function mayMakeRecipe(
   );
 }
 
+/** What somebody of `cooks` tried out with success, the last time first; registered or not. */
+export const triedBy = (
+  projection: WorldProjection,
+  cooks: readonly string[],
+): readonly IndustryTrialRecord[] =>
+  Object.values(industryStateOf(projection).trials)
+    .filter((one) => cooks.includes(one.actorId) && one.evaluation.outcome !== 'failed')
+    .sort((a, b) => b.at - a.at || (a.trialId < b.trialId ? -1 : 1));
+
 /**
  * A good of the town's own table: traded outside, or used or made by a trade's recipe, which it may
  * be where the outside has no pool for it.

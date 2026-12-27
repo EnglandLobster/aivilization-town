@@ -199,6 +199,10 @@ const EVERYDAY = new Set([
   'body.stop',
   'nearby.speak',
   'messages.send',
+  'groups.open',
+  'groups.add',
+  'groups.say',
+  'groups.leave',
   'blocks.add',
   'blocks.remove',
   'schedule.wait',
@@ -350,6 +354,11 @@ export function capacityRefusal(
   if (allowed) return undefined;
   if (capacity === 'everyday' && (job !== undefined || isPaidWork(actorId, name, args)))
     return { reason: refusal('too-young-to-work'), data: {} };
+  if (name === 'payments.transfer' && args.asEnterpriseId === undefined && capacity !== 'none')
+    return {
+      reason: refusal('minor-pays-in-hand', { belowCents: largeCents ?? 0 }),
+      data: {},
+    };
   return {
     reason: refusal('no-legal-capacity'),
     data: {

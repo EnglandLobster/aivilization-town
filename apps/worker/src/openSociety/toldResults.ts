@@ -989,7 +989,7 @@ export function resultText(
           ? `公布过的「${clip(result.text, 60)}」`
           : `镇库拨给${who(result.toId)}的 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元（${clip(result.text, 40)}）`;
       return result.until === undefined
-        ? `${when} ${what}没有办成，原因见 query_table(topic="gov") 的 office_acts；还要办得重新来`
+        ? `${when} ${what}没有办成，原因见 query_table(topic="gov")；还要办得重新来`
         : `${when} ${what}今天拨不下了（一天最多拨镇库的一成），排到 ${formatTownClock(result.until, dayMs).label} 付`;
     }
     case 'election': {

@@ -473,11 +473,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'what was not used did not come back',
       );
       need(!('半途' in labels(cook)), 'something came of a trial put down');
-      const unregistered = await ctx.call(cook, 'cook_or_craft', {
-        action: 'make',
-        recipe_id: recipeId,
-      });
-      need(!unregistered.ok, 'an unregistered recipe was made again');
+      // What came right once is made again at home, registered or not.
+      await ctx.mustOk(cook, 'cook_or_craft', { action: 'make', recipe_id: recipeId });
+      await ctx.mustOk(cook, 'work_shift', { action: 'stop' });
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'register',
         recipe_id: recipeId,
@@ -2413,6 +2411,16 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(b, 'talk', { text: '老四也来。', group_id: group, to_person: d });
       need(ctx.brief(d).includes('老四也来'), 'who was added reads nothing');
       need(!ctx.brief(d).includes('六点门口见'), 'who was added reads what was said before');
+      const pupil = Object.keys(runtime.state.world.agents).find((id) =>
+        legalCapacityOf(runtime.state, id).startsWith('everyday'),
+      )!;
+      await ctx.goToAndArrive(pupil, 'county-market');
+      await ctx.mustOk(a, 'talk', { text: '小的也听着。', group_id: group, to_person: pupil });
+      await ctx.mustOk(pupil, 'talk', { text: '我记下了。', group_id: group });
+      need(
+        ctx.brief(a).includes('我记下了'),
+        'a child is not heard in the group they were added to',
+      );
       await ctx.mustOk(c, 'talk', { text: '我先退了。', group_id: group, leave_group: true });
       const gone = await ctx.call(c, 'talk', { text: '还在吗？', group_id: group });
       need(!gone.ok, 'who has left still speaks in it');

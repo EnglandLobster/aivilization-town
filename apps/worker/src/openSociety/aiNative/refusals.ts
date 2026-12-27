@@ -341,6 +341,10 @@ const WORDS: Dictionary = {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
   },
+  'minor-pays-in-hand': ({ belowCents }, { yuan }) => ({
+    message: `你还没成年，付钱要当面给，一次不到 ${yuan(belowCents)}。`,
+    next: '走到对方跟前再付；多的请家里的大人付。',
+  }),
   ...same(['custom-venue:venue-full', 'seat-already-sold', 'venue-full'], {
     message: '位子已经满了。',
   }),
@@ -427,7 +431,7 @@ const WORDS: Dictionary = {
   ...same(['routine-cancelled', 'routine-already-cancelled'], { message: '这个习惯已经取消了。' }),
   ...same(['habit-limit', 'routine-limit'], {
     message: '习惯太多了，最多就这些。',
-    next: '先取消一个：manage_habit(action="cancel", habit_id="<习惯ID>")。',
+    next: '先取消一个，你的习惯见 query_table(topic="calendar")。',
   }),
   ...same(['offer-unavailable-or-revised'], {
     message: '这笔挂单已经卖完或撤下了。',
@@ -1446,7 +1450,7 @@ const WORDS: Dictionary = {
   }),
   'office-change-pending': ({ actId }) => ({
     message: `这一项已经有一条改动公布了、还没生效（${actId}），生效以前不能再改同一项。`,
-    next: '等它生效再改；别的项不受影响。几时生效见 query_table(topic="gov") 里这一项的 changes_to。',
+    next: '等它生效再改；别的项不受影响。几时生效、改成多少，query_table(topic="gov") 里这一项上写着。',
   }),
   'order-total-limit': {
     message: '这一单的总价超过一单能付的上限。',
@@ -1627,10 +1631,10 @@ const WORDS: Dictionary = {
     next: '房产归谁见 query_table(topic="property")。',
   },
   'routine-not-active': { message: '这个习惯现在不在用，不用停。' },
-  'routine-not-confirmed': ({ habitId }) => ({
-    message: '这个习惯还没有确认，没有开始。',
-    next: `照它开始：manage_habit(action="confirm", habit_id="${habitId}")。`,
-  }),
+  'routine-not-confirmed': {
+    message: '这个习惯还没有开始。',
+    next: '照它开始：manage_habit(action="resume", kind="<类型>")。',
+  },
   'routine-not-paused': { message: '这个习惯没有暂停着，不用恢复。' },
   'routine-not-draft': { message: '这个习惯不用确认。' },
   'land-grant:no-competent-office': {

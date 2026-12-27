@@ -59,6 +59,12 @@ const BODY_STOP: Readonly<Record<string, string>> = {
 
 /** What is said when the town does not know why it woke somebody: true of any wake, so no reason. */
 const SOMETHING_INTERRUPTED = '有事打断了你';
+/** Why the body did not buy what a habit asked it to. */
+const HABIT_STOP: Readonly<Record<string, string>> = {
+  'price-out-of-bounds': '价钱高过你写的上限',
+  'out-of-stock': '柜台上没货',
+  'insufficient-funds': '你的钱不够',
+};
 const TIME_TO_LOOK = '到了该看看情况的时候';
 const SOMETHING_DONE = '你要做的事做完了';
 const SOMETHING_ENDED = '手上的事做完了';
@@ -120,7 +126,11 @@ export function wakeReasonText(
     if (second === 'building-stalled') return '工地缺东西，停着';
     if (second === 'mortgage-short') return '房贷这一期没还够';
     if (second === 'lease-ended') return '你的店租的铺面到期了，店已经搬出来';
-    if (second === 'habit-exception') return '你设的买入习惯遇到例外停下了（改不改由你定）';
+    if (second === 'habit-exception') {
+      const [why, good] = parts.slice(-2);
+      const named = good === undefined || good === '' ? '' : good.replace(/#.*$/u, '');
+      return `你设的自动买${named === '' ? '入' : `「${named}」`}今天没买成：${HABIT_STOP[why ?? ''] ?? '那边的条件变了'}。不要它了：manage_habit(action="cancel", kind="buy"${named === '' ? '' : `, item="${named}"`})，要改条件就用 action="set" 重设`;
+    }
     if (second === 'event') return '你身上发生了要紧的事';
     return SOMETHING_INTERRUPTED;
   }

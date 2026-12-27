@@ -7,6 +7,7 @@ import { ingredientsOf, satietyOf, type MethodSpec } from '@aivilization/industr
 import {
   industryStateOf,
   mayMakeRecipe,
+  triedBy,
   type MadeGood,
   type RecipeMakingEndedPayload,
   type WorldCommandPolicies,
@@ -45,14 +46,16 @@ const howItIsMade = (method: MethodSpec) => {
   };
 };
 
-/** The recipes a resident may make, and those they got right but have not registered. */
+/** The recipes a resident may make, and those they or the family they cook with got right. */
 export function recipesKnownTo(
   world: WorldProjection,
   residentId: string,
+  family: readonly string[] = [],
 ): readonly OwnRecipeRow[] {
-  const { products, trials } = industryStateOf(world);
+  const { products } = industryStateOf(world);
+  const cooks = [residentId, ...family];
   const registered = Object.values(products.definitions)
-    .filter((record) => mayMakeRecipe(world, residentId, record.definitionId))
+    .filter((record) => cooks.some((id) => mayMakeRecipe(world, id, record.definitionId)))
     .map((record) => ({
       recipeId: record.definitionId,
       name: record.displayName,
@@ -62,13 +65,8 @@ export function recipesKnownTo(
       ...howItIsMade(record.definition.method),
     }));
   const tried = new Map(
-    Object.values(trials)
-      .filter(
-        (trial) =>
-          trial.actorId === residentId &&
-          trial.evaluation.outcome !== 'failed' &&
-          products.definitions[trial.definitionId] === undefined,
-      )
+    triedBy(world, cooks)
+      .filter((trial) => products.definitions[trial.definitionId] === undefined)
       .map((trial) => [
         trial.definitionId,
         {
@@ -76,7 +74,7 @@ export function recipesKnownTo(
           name: trial.displayName,
           registered: false,
           isPublic: false,
-          registrantId: residentId,
+          registrantId: trial.actorId,
           ...howItIsMade(trial.method),
         },
       ]),
@@ -132,6 +130,6 @@ export function makingEndText(end: RecipeMakingEndedPayload): string {
   const keep =
     end.repeated === true || end.outcome === undefined || end.outcome === 'failed'
       ? ''
-      : `。想以后照着做，先登记：cook_or_craft(action="register", recipe_id="${end.definitionId}")`;
+      : `。以后在家照着做：cook_or_craft(action="make", recipe_id="${end.definitionId}")，家里人也能做；要改名、公开或在店里做，成年人用 action="register" 登记`;
   return `「${end.displayName}」${end.reason === 'done' ? '做完了' : PUT_DOWN[end.reason]}：${made}${back}${keep}`;
 }

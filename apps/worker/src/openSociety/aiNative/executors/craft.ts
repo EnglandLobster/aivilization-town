@@ -1,4 +1,5 @@
 /** Executor of `cook_or_craft`: recipes of a resident's own, tried out, registered, made again. */
+import { kitchenOf } from '../../household/family';
 import { goodsText, recipesKnownTo } from '../../industry/ownRecipes';
 import { aiErr, aiOk, type AiToolErr, type AiToolResult, resolveEnterprise } from '../selfHeal';
 import {
@@ -23,7 +24,11 @@ function recipeMeant(
   input: ToolContext,
   typed: string,
 ): { readonly ok: true; readonly id: string } | { readonly ok: false; readonly err: AiToolErr } {
-  const known = recipesKnownTo(input.state.world, input.actorId);
+  const known = recipesKnownTo(
+    input.state.world,
+    input.actorId,
+    kitchenOf(input.state, input.actorId),
+  );
   if (known.some((one) => one.recipeId === typed)) return { ok: true, id: typed };
   const named = known.filter((one) => one.name === typed);
   if (named.length < 2) return { ok: true, id: named[0]?.recipeId ?? typed };

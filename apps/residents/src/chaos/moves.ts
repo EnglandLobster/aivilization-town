@@ -170,8 +170,6 @@ function idsFor(name: string, { runtime, me, other }: Scene): readonly string[] 
       return mine(propertyRegistryOf(world)?.records, (one) => one.holderId === me);
     case 'post_id':
       return mine(information.documents, () => true);
-    case 'habit_id':
-      return (state.residents[me]?.routines ?? []).map((one) => one.id);
     case 'to_town_id':
       return Object.keys(readInterTownTradeState(world)?.federation.townNames ?? {});
     default:

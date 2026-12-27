@@ -82,7 +82,6 @@ export function runTownTool(
   name: TownToolName,
   rawArgs: Readonly<Record<string, unknown>>,
   dispatch: AiNativeDispatchFn,
-  /** The town after the calls dispatched so far (`context.state` is the town before them). */
   current: () => OpenSocietyState = () => context.state,
 ): AiToolResult {
   const read = readTownToolArguments(name, rawArgs);
@@ -95,7 +94,7 @@ export function runTownTool(
   if (incapable !== undefined) return explained(incapable, dayMs);
   const meant = withGoodsMeant(context, name, read.args);
   if (!meant.ok) return meant.err;
-  const input = { ...context, args: meant.args };
+  const input = { ...context, args: meant.args, current };
   // Read before the call runs: the town's state moves on in place.
   const before = {
     now: context.state.world.clock.now,

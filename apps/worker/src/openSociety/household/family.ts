@@ -92,6 +92,15 @@ export function familyOf(
   });
 }
 
+/** Whoever of the family lives where they live: one kitchen. */
+export function kitchenOf(state: OpenSocietyState, actorId: string): readonly string[] {
+  const homeOf = (id: string) => state.world.agents[id]?.residenceLocationId ?? undefined;
+  const home = homeOf(actorId);
+  return home === undefined
+    ? []
+    : familyOf(state, actorId).flatMap(({ id }) => (homeOf(id) === home ? [id] : []));
+}
+
 /** What the viewer sees of each of `ids`: family by relation and age, others by about how old. */
 export function seenAs(
   state: OpenSocietyState,

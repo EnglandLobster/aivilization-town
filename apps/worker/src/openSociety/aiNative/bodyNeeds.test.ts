@@ -448,12 +448,21 @@ describe('body needs', () => {
     );
     expect(activeEat).toBeDefined();
 
-    // Confirming an already-active habit is idempotent.
-    const confirmRes = callTool(runtime, actor, 'manage_habit', {
-      action: 'confirm',
-      habit_id: activeEat!.id,
+    // They read it where their days are, change it by its kind, and stop it.
+    const read = () =>
+      JSON.stringify(callTool(runtime, actor, 'query_table', { topic: 'calendar' }));
+    expect(read()).toContain('饱腹低于 45 就吃，先吃大米');
+    const capped = callTool(runtime, actor, 'manage_habit', {
+      action: 'set',
+      kind: 'eat',
+      max_price_yuan: 9,
     });
-    expect(confirmRes.ok, JSON.stringify(confirmRes)).toBe(true);
+    expect(JSON.stringify(capped)).toContain(
+      '饱腹低于 45 就吃，先吃大米；手里和家里都没有就去买，每份不超过 9 元',
+    );
+    const none = callTool(runtime, actor, 'manage_habit', { action: 'cancel', kind: 'buy' });
+    expect(none.ok).toBe(false);
+    expect(JSON.stringify(none)).toContain('你现在的习惯');
 
     // Force a draft routine, then update it via habit(set) -> must become active immediately.
     const mutableResident = runtime.state.residents[actor] as unknown as {
@@ -471,6 +480,10 @@ describe('body needs', () => {
     expect(
       runtime.state.residents[actor]?.routines?.find((r) => r.id === activeEat!.id)?.status,
     ).toBe('active');
+
+    const over = callTool(runtime, actor, 'manage_habit', { action: 'cancel', kind: 'eat' });
+    expect(over.ok, JSON.stringify(over)).toBe(true);
+    expect(read()).not.toContain('先吃大米');
 
     // Unread message clearing via ai.query_table( topic= 'messages' ).
     const msgId = 'msg-test-read-1';

@@ -324,7 +324,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['try', 'register', 'make'],
           description:
-            'try: something new, once; it may fail and use up the materials. register: keep what you tried with success as your recipe, or rename or open it. make: a registered recipe again',
+            'try: something new, once; it may fail and use up the materials. make: again what you or your family got right. register: put it in your name for your firm, rename or open it (adults)',
         },
         recipe_name: { type: 'string', maxLength: 24, description: 'What you call it' },
         materials: {
@@ -374,21 +374,20 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_habit',
     description:
-      'Keep a daily habit your body carries out by itself, so you need not decide it every day.',
+      'Keep a daily habit your body carries out by itself. Yours are in query_table(topic="calendar").',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['set', 'pause', 'resume', 'cancel', 'confirm'],
-          description: 'set creates or updates a habit; the others need habit_id',
+          enum: ['set', 'pause', 'resume', 'cancel'],
+          description: 'set creates a habit or changes the one you have',
         },
         kind: {
           type: 'string',
           enum: ['sleep', 'eat', 'commute-work', 'buy'],
-          description: 'Kind of habit (set)',
+          description: 'You have one of each kind; buy: one per item',
         },
-        habit_id: { type: 'string', description: 'Habit ID' },
         item: { type: 'string', description: 'Food to eat or good to keep buying' },
         place_id: { ...PLACE, description: 'Workplace (commute-work; default: your job)' },
         at_time: { type: 'string', description: 'Start HH:MM (sleep/commute-work)' },
@@ -398,9 +397,9 @@ export const TOWN_TOOLS = [
           minimum: 0,
           description: 'Eat below this satiety (default 40); buy below this stock (default 1)',
         },
-        max_price_yuan: { ...YUAN, description: 'Unit price cap (buy)' },
+        max_price_yuan: { ...YUAN, description: 'Unit price cap (eat/buy)' },
       },
-      required: ['action'],
+      required: ['action', 'kind'],
       additionalProperties: false,
     },
   },
@@ -1178,9 +1177,7 @@ export const TOOL_ACTIONS: ActionTable = {
     by: 'action',
     actions: {
       set: {
-        required: ['kind'],
         optional: [
-          'habit_id',
           'item',
           'place_id',
           'at_time',
@@ -1189,10 +1186,9 @@ export const TOOL_ACTIONS: ActionTable = {
           'max_price_yuan',
         ],
       },
-      pause: { required: ['habit_id'] },
-      resume: { required: ['habit_id'] },
-      cancel: { required: ['habit_id'] },
-      confirm: { required: ['habit_id'] },
+      pause: { optional: ['item'] },
+      resume: { optional: ['item'] },
+      cancel: { optional: ['item'] },
     },
   },
   post_public: {

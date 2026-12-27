@@ -16,6 +16,8 @@ import {
   type StatedRefusal,
 } from '@aivilization/sim-core';
 import { takenAtHome } from './household/homeTable';
+import { kitchenOf } from './household/family';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { applyOpenSocietyEffects } from './state';
 import {
   goodCoordinates,
@@ -173,6 +175,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       seed: context.manifest.seed,
       ...(trade === undefined ? {} : { trade }),
       ...(terms.policy.home === undefined ? {} : { home: terms.policy.home }),
+      family: kitchenOf(context.state, context.actorId),
       proficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
       nextSequence: context.state.worldSequence + 1,
     });
@@ -238,6 +241,9 @@ function register(context: FeatureOperationContext): FeatureOperationOutcome {
       projection: context.state.world,
       space: terms.useSpace,
       maxDepth: terms.policy.maxDepth,
+      children: kitchenOf(context.state, context.actorId).filter(
+        (id) => legalCapacityOf(context.state, id) !== 'full',
+      ),
       nextSequence: context.state.worldSequence + 1,
     }),
   );

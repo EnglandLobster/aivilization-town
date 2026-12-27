@@ -240,7 +240,11 @@ export type ToolContext = {
   readonly hooks: AiNativeHooks;
 };
 /** One call of one tool, its arguments already read against the schema (`toolArguments.ts`). */
-export type ToolInput<N extends TownToolName> = ToolContext & { readonly args: ToolArgs<N> };
+export type ToolInput<N extends TownToolName> = ToolContext & {
+  readonly args: ToolArgs<N>;
+  /** The town after the calls made so far (`state` is the town before them). */
+  readonly current: () => OpenSocietyState;
+};
 
 const MAX_WORLD_DURATION_SECONDS = 28_800;
 

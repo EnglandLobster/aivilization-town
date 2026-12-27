@@ -57,6 +57,16 @@ function preferredEatFoods(state: OpenSocietyState, residentId: string): string[
   return out;
 }
 
+/** What a portion may cost by their eating habit, where it says so. */
+function mostPerPortion(state: OpenSocietyState, residentId: string): number | undefined {
+  const caps = (state.residents[residentId]?.routines ?? []).flatMap(({ status, spec }) =>
+    status === 'active' && spec.kind === 'eat' && spec.maxUnitPrice !== undefined
+      ? [spec.maxUnitPrice]
+      : [],
+  );
+  return caps.length === 0 ? undefined : Math.min(...caps);
+}
+
 type Running = { state: OpenSocietyState; effects: OpenSocietyEffects };
 
 function dispatch(
@@ -181,6 +191,7 @@ export function bodyEatForResident(input: {
   if (chosen === undefined) {
     // No edible food on hand: buy from a stocked local town counter first (cheapest per satiety,
     // then nearest). Food is ordered from outside only when nobody in town has any.
+    const most = mostPerPortion(run.state, residentId);
     const local = buyFromLocalFoodCounter({
       state: run.state,
       manifest: input.manifest,
@@ -188,6 +199,7 @@ export function bodyEatForResident(input: {
       buyerId: residentId,
       requestId: `${input.requestId}:local`,
       preferredFoods: preferred,
+      ...(most === undefined ? {} : { maxUnitPrice: most }),
       desiredQuantity: (offer) => Math.min(MAX_PORTIONS_PER_MEAL, neededFor(offer.commodity) + 1),
     });
     if (local.status === 'bought') {

@@ -18,6 +18,7 @@ import {
   publicMoneyToday,
 } from '../../publicInfra';
 import { publicPurseText, reliefNow } from '../../fiscal/publicPurse';
+import { habitsOf, habitText } from '../../routines/habitWords';
 import { ordinaryPeople } from '../../settlement';
 import { codeWords } from '../refusals';
 import { homeVote, voteText } from '../executors/civic';
@@ -125,7 +126,9 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     .filter((prop) => {
       if (args.scope === 'open' && prop.status !== 'voting') return false;
       if (args.scope === 'mine' && prop.authorId !== actorId) return false;
-      if (!matchesText(`${prop.id} proposals 议案 表决 ${prop.text}`, args.filter)) return false;
+      // What everybody is asked to vote on now is there whatever they look for.
+      if (prop.status !== 'voting' && !matchesText(`${prop.id} ${prop.text}`, args.filter))
+        return false;
       return true;
     })
     .map((prop) => {
@@ -311,7 +314,7 @@ function wholeTownWithOutside(state: AiQueryInput['state']): string {
     ['公共工程', day.publicWorksOutflowYuan],
     ['别的', day.otherOutflowYuan],
   ]);
-  return `过去一天全镇的人和店跟镇外的买卖，不是镇库的收支（镇库的看 public_money）：进来 ${Math.round(day.totalInflowYuan)} 元${came === '' ? '' : `（${came}）`}，出去 ${Math.round(day.totalOutflowYuan)} 元${went === '' ? '' : `（${went}）`}`;
+  return `过去一天全镇的人和店跟镇外的买卖，不是镇库的收支：进来 ${Math.round(day.totalInflowYuan)} 元${came === '' ? '' : `（${came}）`}，出去 ${Math.round(day.totalOutflowYuan)} 元${went === '' ? '' : `（${went}）`}`;
 }
 
 export function queryCalendar(input: AiQueryInput) {
@@ -324,6 +327,9 @@ export function queryCalendar(input: AiQueryInput) {
   return {
     topic: 'calendar',
     asOf: formatTownTime(now, dayMs),
+    myHabits: habitsOf(state, input.actorId).map((one) =>
+      habitText(state, one, (id) => placeNameOf(state, id)),
+    ),
     ...(schedule === undefined || facts === undefined
       ? {}
       : {

@@ -6,6 +6,9 @@ import { outworkPhaseEtaAt, readOutworkByAgent } from '@aivilization/world';
 import type { Way } from '@aivilization/world';
 import { bodyPlanningLocation, wayBy } from '../../body/bodyRoute';
 import type { TravelRule } from '../../body/bodyTypes';
+import { labelOfGood } from '../../industry/goodNames';
+import { habitsOf, habitText, KIND_WORDS } from '../../routines/habitWords';
+import type { ResidentRoutine } from '../../routines/routineTypes';
 import { residentMoneyArguments } from '../../units/residentMoney';
 import {
   aiErr,
@@ -14,6 +17,7 @@ import {
   centsToYuan,
   formatTownTime,
   resolveEnterprise,
+  placeNameOf,
   resolvePlace,
 } from '../selfHeal';
 import { travelMinutesFrom } from '../travelFacts';
@@ -29,11 +33,37 @@ import {
   wrapResult,
 } from './shared';
 
+/** The habits of a kind somebody may mean: of what they keep buying, the one of that good. */
+function habitsMeant({ state, actorId, args }: ToolInput<'manage_habit'>) {
+  const { kind, item } = args;
+  return habitsOf(state, actorId).filter(
+    ({ spec }) =>
+      spec.kind === kind &&
+      (spec.kind !== 'buy' ||
+        item === undefined ||
+        [spec.commodity, spec.offerId, labelOfGood(state.world, spec.commodity)].includes(item)),
+  );
+}
+
+/** What was done, and every habit they have after it. */
+const habitDone = (
+  input: ToolInput<'manage_habit'>,
+  result: ReturnType<AiNativeCallFn>,
+  did: string,
+): AiToolResult =>
+  result.ok
+    ? aiOk(null, [`${did}。${habitsText(input, habitsOf(input.current(), input.actorId))}`])
+    : wrapResult(result);
+const habitsText = ({ state }: ToolContext, habits: readonly ResidentRoutine[]): string =>
+  habits.length === 0
+    ? '你现在没有习惯'
+    : `你现在的习惯：${habits.map((one) => habitText(state, one, (id) => placeNameOf(state, id))).join('；')}`;
+
 export function execManageHabit(
   input: ToolInput<'manage_habit'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { action, kind, habit_id: habitId, item, place_id: workplace } = input.args;
+  const { action, kind, item, place_id: workplace } = input.args;
   const { below_threshold: below, max_price_yuan: maxPriceYuan } = input.args;
   for (const key of ['at_time', 'until_time'] as const) {
     const given = input.args[key];
@@ -46,23 +76,15 @@ export function execManageHabit(
   }
   const at = normalizeClockText(input.args.at_time);
   const until = normalizeClockText(input.args.until_time);
-
-  const routines = input.state.residents[input.actorId]?.routines ?? [];
+  const meant = habitsMeant(input);
   if (action === 'set') {
-    const existing = routines.find(
-      (r) =>
-        r.status !== 'cancelled' &&
-        r.spec.kind === kind &&
-        (habitId === undefined || r.id === habitId) &&
-        (item === undefined ||
-          (r.spec.kind === 'buy' && (r.spec.commodity === item || r.spec.offerId === item)) ||
-          (r.spec.kind === 'eat' && r.spec.foods.some((f) => f.commodity === item))),
-    );
+    // Without the good, the only thing they keep buying; a good they keep none of is a new habit.
+    const existing = item === undefined && meant.length > 1 ? undefined : meant[0];
     const revFields =
       existing === undefined ? {} : { id: existing.id, expectedRevision: existing.revision };
     let payload: Record<string, unknown>;
 
-    switch (kind!) {
+    switch (kind) {
       case 'sleep': {
         const triggerAt =
           at ??
@@ -88,9 +110,11 @@ export function execManageHabit(
         payload = {
           kind: 'eat',
           ...revFields,
-          whenSatietyBelow: below ?? 40,
+          whenSatietyBelow:
+            below ?? (existing?.spec.kind === 'eat' ? existing.spec.whenSatietyBelow : 40),
           foods: [food],
           quantityPerMeal: 1,
+          ...(maxPriceYuan === undefined ? {} : { maxUnitPrice: maxPriceYuan }),
         };
         break;
       }
@@ -136,7 +160,8 @@ export function execManageHabit(
       }
       case 'buy': {
         const offers = input.state.world.residentCommerce?.offers ?? {};
-        const directOffer = item === undefined ? undefined : offers[item];
+        const good = item ?? (existing?.spec.kind === 'buy' ? existing.spec.commodity : undefined);
+        const directOffer = good === undefined ? undefined : offers[good];
         const matchedCounter =
           directOffer !== undefined && directOffer.counter === true
             ? directOffer
@@ -146,15 +171,15 @@ export function execManageHabit(
                     o.active &&
                     o.counter === true &&
                     o.sellerId !== input.actorId &&
-                    (item === undefined || o.commodity === item),
+                    (good === undefined || o.commodity === good),
                 )
                 .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'))[0];
-        const whenBelow = below ?? 1;
+        const whenBelow = below ?? (existing?.spec.kind === 'buy' ? existing.spec.whenBelow : 1);
         const upTo = Math.max(whenBelow + 2, 5);
         if (matchedCounter === undefined) {
           return aiErr(
             'habit-buy-needs-a-counter',
-            `没有找到「${item ?? '商品'}」的在售柜台，无法建立自动补货习惯。`,
+            `没有找到「${good ?? '商品'}」的在售柜台，无法建立自动补货习惯。`,
             '先调用 query_table(topic="market") 查看有柜台的商品后再试。',
           );
         }
@@ -174,55 +199,34 @@ export function execManageHabit(
       }
     }
 
-    // `routines.set` / `habits.set` rejects existing `draft` routines with `routine-not-confirmed`.
-    // Route directly through `routines.confirm` with the supplied terms so `manage_habit(action="set")`
-    // both updates and activates a founding draft routine in one call.
-    if (existing?.status === 'draft') {
-      const confirmed = call('routines.confirm', payload);
-      return wrapResult(confirmed, `确认并激活习惯 ${kind}`);
-    }
-    const res = call('habits.set', payload);
-    if (res.ok) {
-      const saved = (
-        res.data as { routine?: { id?: string; revision?: number; status?: string } } | undefined
-      )?.routine;
-      if (
-        saved?.status === 'draft' &&
-        typeof saved.id === 'string' &&
-        typeof saved.revision === 'number'
-      ) {
-        const confirmed = call('routines.confirm', {
-          id: saved.id,
-          expectedRevision: saved.revision,
-        });
-        if (confirmed.ok) {
-          return wrapResult(
-            confirmed,
-            `${existing === undefined ? '新增' : '更新'}并激活习惯 ${kind}`,
-          );
-        }
-      }
-    }
-    return wrapResult(res, `${existing === undefined ? '新增' : '更新'}习惯 ${kind}`);
-  }
-
-  const existing = routines.find((r) => r.id === habitId);
-  if (action === 'confirm' && existing === undefined) {
-    return aiErr(
-      'habit-not-found',
-      `找不到待确认的习惯「${habitId}」。`,
-      '请先查看当前习惯列表，确认习惯 ID 后重试。',
+    // Written terms start a habit of the opening that had not begun.
+    const result = call(existing?.status === 'draft' ? 'routines.confirm' : 'habits.set', payload);
+    return habitDone(
+      input,
+      result,
+      `${existing === undefined ? '新设了' : '改了'}习惯「${KIND_WORDS[kind]}」`,
     );
   }
-  if (action === 'confirm' && existing?.status === 'active') {
-    return aiOk({ alreadyActive: true, routine: existing }, [
-      `习惯 ${habitId} 已处于激活（active）状态，无需重复确认。`,
-    ]);
-  }
-  const revArgs = existing === undefined ? {} : { expectedRevision: existing.revision };
-  const cap = `routines.${action}`;
-  const res = call(cap, { id: habitId, ...revArgs });
-  return wrapResult(res, `习惯 ${habitId} 已执行 ${action}`);
+
+  const mine = habitsOf(input.state, input.actorId);
+  const [habit, ...others] = meant;
+  if (habit === undefined || others.length > 0)
+    return aiErr(
+      habit === undefined ? 'habit-not-found' : 'which-habit',
+      habit === undefined
+        ? `你没有这样的习惯。${habitsText(input, mine)}。`
+        : `你自动买的不止一样，不知道你说的是哪一样。${habitsText(input, mine)}。`,
+      habit === undefined ? '照上面括号里的 kind 和 item 填。' : '用 item 说明是哪一样。',
+    );
+  const starts = action === 'resume' && habit.status === 'draft';
+  return habitDone(
+    input,
+    call(starts ? 'routines.confirm' : `routines.${action}`, {
+      id: habit.id,
+      expectedRevision: habit.revision,
+    }),
+    `${{ pause: '停了', resume: '接着做', cancel: '取消了' }[action]}习惯「${KIND_WORDS[kind]}」`,
+  );
 }
 
 /** The way they go by when they say how: how long, for what fare, and what it is on empty streets. */

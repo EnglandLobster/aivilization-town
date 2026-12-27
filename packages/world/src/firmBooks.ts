@@ -11,6 +11,7 @@ import { earnedPayrollArrears, type EnterpriseState } from '@aivilization/enterp
 import { practisedShare } from '@aivilization/industry';
 import type { GoodsSpoiledPayload } from './events';
 import { freightOf } from './freight';
+import { readInterTownTradeState } from './handlers/interTownTrade';
 import {
   factorySessionsOf,
   factoryStateOf,
@@ -38,8 +39,10 @@ export type FirmTotals = {
   readonly wages: number;
   /** What its machines have lost in worth. */
   readonly wear: number;
-  /** All of it together, before anybody took a share out. */
+  /** All of it together, before anybody took a share out; what was put in by hand is none. */
   readonly profit: number;
+  /** Money put in by hand, less what was taken out so. */
+  readonly handed: number;
 };
 export type FirmDay = {
   /** Everything it had when the day began: behind the counter, on it, in hand and on the way. */
@@ -48,6 +51,8 @@ export type FirmDay = {
   readonly made: Goods;
   /** What it bought, by the good. */
   readonly paid: Readonly<Record<string, { readonly units: number; readonly cents: number }>>;
+  /** Goods somebody brought in unpaid, less what was taken out so. */
+  readonly handed: Goods;
   readonly work: FirmWork;
 };
 export type ClosedFirmDay = FirmDay & {
@@ -92,7 +97,12 @@ export const firmTotals = (firm: EnterpriseState): FirmTotals => {
     bought: firm.cumulativePurchases,
     wages: firm.cumulativeWages + owed,
     wear: firm.equipmentDepreciation ?? 0,
-    profit: (firm.retainedEarnings ?? 0) + (firm.cumulativeDividends ?? 0) - owed,
+    profit:
+      (firm.retainedEarnings ?? 0) +
+      (firm.cumulativeDividends ?? 0) -
+      (firm.cumulativeHanded ?? 0) -
+      owed,
+    handed: firm.cumulativeHanded ?? 0,
   };
 };
 
@@ -126,6 +136,9 @@ function holdings(w: WorldProjection): ReadonlyMap<string, Record<string, number
       add(offer.sellerAccount.id, offer.commodity, offer.shelf ?? 0);
   for (const one of Object.values(freightOf(w)))
     if (one.for.kind === 'enterprise') add(one.for.id, one.goods, one.quantity);
+  for (const order of Object.values(readInterTownTradeState(w)?.orders ?? {}))
+    if (order.side === 'buyer' && order.status === 'ordered')
+      add(order.buyerEnterpriseId, order.commodity, order.quantity);
   for (const session of factorySessionsOf(w))
     if (session.status === 'active')
       for (const [good, quantity] of Object.entries(inHand(session)))
@@ -138,6 +151,7 @@ const newPage = (opened: Goods, totals: FirmTotals): FirmDay => ({
   totals,
   made: {},
   paid: {},
+  handed: {},
   work: NO_WORK,
 });
 
@@ -214,6 +228,21 @@ export function withGoodsBought(
         [good]: { units: round(before.units + units), cents: Math.round(before.cents + cents) },
       },
     };
+  });
+}
+
+/** Goods put into a firm by hand, or taken out: nobody paid for them. */
+export function withGoodsHanded(
+  w: WorldProjection,
+  enterpriseId: string,
+  goods: Goods,
+): WorldProjection {
+  const lots = Object.entries(goods).filter(([, units]) => units !== 0);
+  if (lots.length === 0) return w;
+  return onToday(w, enterpriseId, (today) => {
+    const handed: Record<string, number> = { ...today.handed };
+    for (const [good, units] of lots) handed[good] = round((handed[good] ?? 0) + units);
+    return { ...today, handed };
   });
 }
 
@@ -345,14 +374,15 @@ export const unitCosts = ({ paid }: Pick<FirmDay, 'paid'>): Goods =>
       .map(([good, { units, cents }]) => [good, cents / units]),
   );
 
-/** What went in a closed day, sold, taken or used: had, bought and made, less spoiled and left. */
+/** What went in a closed day, sold, taken or used: had, bought, made and handed in, less spoiled and left. */
 export const goneToSomebody = (day: ClosedFirmDay, good: string): number =>
   Math.max(
     0,
     round(
       (day.opened[good] ?? 0) +
         (day.paid[good]?.units ?? 0) +
-        (day.made[good] ?? 0) -
+        (day.made[good] ?? 0) +
+        (day.handed[good] ?? 0) -
         (day.spoiled[good] ?? 0) -
         (day.left[good] ?? 0),
     ),

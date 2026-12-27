@@ -26,6 +26,7 @@ import {
 import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
+import { withGoodsBought } from './firmBooks';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import {
@@ -98,6 +99,7 @@ function roleOf(
 ): FirmCashRole {
   if (what === 'deposit') return 'held';
   if (what === 'price') return side === 'payer' ? 'purchase' : 'sale';
+  if (reason === 'firm-payment') return 'handed';
   return side === 'payee' && (reason === 'agreement-leg' || reason === 'obligation')
     ? 'sale'
     : 'running';
@@ -406,7 +408,7 @@ export function applyAgreementSettlementProjection(
   );
   if ('refused' in outcome)
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
-  return {
+  const settled: WorldProjection = {
     ...w,
     moneySupply,
     agents: outcome.agents,
@@ -417,6 +419,15 @@ export function applyAgreementSettlementProjection(
       ? {}
       : { residentCommerce: outcome.residentCommerce }),
   };
+  // Goods a firm paid for as they came: what a piece cost it.
+  const [only, ...others] = p.goods ?? [];
+  const firmId = parseEnterprisePartyId(only?.to ?? '');
+  const price = p.transfers
+    .filter((t) => t.from === only?.to && whatOf(t.transaction.reason) === 'price')
+    .reduce((sum, t) => sum + t.amount, 0);
+  return only === undefined || others.length > 0 || firmId === undefined || price === 0
+    ? settled
+    : withGoodsBought(settled, firmId, only.commodity, only.quantity, price);
 }
 
 registerWorldEventApplier(applyAgreementSettlementProjection);

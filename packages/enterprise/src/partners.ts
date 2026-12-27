@@ -271,6 +271,9 @@ export function applyPartnersChanged(
     ownershipShares: event.shares,
     ...(event.soloLimit === undefined ? {} : { soloLimit: event.soloLimit }),
     retainedEarnings: (e.retainedEarnings ?? 0) - event.profitTaken,
+    ...(event.profitTaken === 0
+      ? {}
+      : { cumulativeHanded: (e.cumulativeHanded ?? 0) - event.profitTaken }),
   });
 }
 

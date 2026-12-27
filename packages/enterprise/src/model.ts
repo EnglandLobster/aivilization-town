@@ -118,6 +118,11 @@ export type EnterpriseState = {
   readonly soloLimit?: number;
   readonly cumulativeDividends?: number;
   readonly retainedEarnings?: number;
+  /**
+   * Of that, money put in or taken out by hand, more in than out: nothing was sold, bought or billed
+   * for it, so it is no part of how the firm did.
+   */
+  readonly cumulativeHanded?: number;
   /** equipment-depreciation-v1: the firm's equipment as one value (cents), its wear so far, and
    * the instant it was last valued. Absent: the town keeps no equipment books. */
   readonly equipmentValue?: number;

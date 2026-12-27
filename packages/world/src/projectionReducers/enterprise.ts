@@ -1,4 +1,4 @@
-import { withFirmBooksOpened } from '../firmBooks';
+import { withFirmBooksOpened, withGoodsHanded } from '../firmBooks';
 import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
@@ -181,6 +181,11 @@ export function applyEnterpriseProjectionEvent(
             inventory: addInventoryBatch(agent.inventory, goodsOut),
           };
         });
+        next = withGoodsHanded(
+          next,
+          enterpriseId,
+          Object.fromEntries(Object.entries(goodsOut).map(([good, units]) => [good, -units])),
+        );
       }
       return next;
     }

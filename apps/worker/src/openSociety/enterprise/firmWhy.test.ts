@@ -175,3 +175,32 @@ test('whoever picks a shop goes by the price, and what is missed is what a usual
   expect(sold / 1_000).toBeCloseTo(0.25 / 4.25, 1);
   expect(missed.price! / 1_000).toBeCloseTo(1 / 5 - 0.25 / 4.25, 2);
 });
+
+test('what is put in or taken out by hand is no profit and no bill', () => {
+  const { runtime } = bootTown({ count: 40, withLife: true });
+  const firm = () => runtime.state.world.enterprises['noodle-shop']!;
+  const owner = String(firm().ownerAgentId);
+  const helper = Object.keys(runtime.state.world.agents).find((id) => id !== owner)!;
+  const { agents } = runtime.state.world;
+  const has = { ...agents[owner]!, inventory: { ...agents[owner]!.inventory, 板材: 20 } };
+  setState(runtime, {
+    ...runtime.state,
+    world: withFirmBooksOpened({ ...runtime.state.world, agents: { ...agents, [owner]: has } }),
+  });
+  moveTo(runtime, owner, firm().placeId!);
+  const call = (args: Record<string, unknown>) => {
+    const done = callTool(runtime, owner, 'transfer_pay', args);
+    expect(done.ok, JSON.stringify(done)).toBe(true);
+  };
+  call({ to_account: 'enterprise:noodle-shop', commodity: '板材', quantity: 20 });
+  call({ to_account: helper, amount_yuan: 500, as_enterprise_id: 'noodle-shop' });
+  runtime.finishTurn(owner, { summary: '放货' });
+  for (let step = 0; runtime.state.world.clock.now < DAY + HOUR; step += 1)
+    expect(runtime.advanceTime(HOUR, `hour-${step}`).ok).toBe(true);
+  const why = firmWhy(runtime, firm())!;
+  // Boards worth thousands came in and five hundred went out: neither is in how the shop did.
+  expect(why.results.handedCents).toBeGreaterThan(1_000_000);
+  expect(why.results.profitCents).toBeLessThan(200_000);
+  expect(why.results.causes.find(({ kind }) => kind === 'bills')?.cents ?? 0).toBeLessThan(50_000);
+  expect(why.text).toContain('另有经手放进店里');
+}, 60_000);

@@ -71,8 +71,10 @@ export type FirmResults = {
   readonly wearCents: number;
   /** Rent, power, taxes, fees; above nothing where grants and the like were more. */
   readonly otherCents: number;
-  /** The stock there is more (or less) of, at what it cost. */
+  /** The stock there is more (or less) of by its own trade, at what it cost. */
   readonly stockCents: number;
+  /** Money and goods put in by hand, less taken out: no part of the profit. */
+  readonly handedCents: number;
   /** Of the work the owner's own numbers asked for, the share that was done; none was asked: absent. */
   readonly workDone?: number;
   /** Everything that made a difference, the weightiest first. */
@@ -215,13 +217,17 @@ export function firmResults(
     by('wages'),
     by('wear'),
   ];
-  const stockCents = Math.round(
-    sum(
-      [...new Set([...Object.keys(first.opened), ...Object.keys(last.left)])].map(
-        (good) => ((last.left[good] ?? 0) - (first.opened[good] ?? 0)) * cost(good),
-      ),
-    ),
+  const handedGoods = Math.round(
+    sum(days.flatMap((day) => Object.entries(day.handed).map(([good, n]) => n * cost(good)))),
   );
+  const stockCents =
+    Math.round(
+      sum(
+        [...new Set([...Object.keys(first.opened), ...Object.keys(last.left)])].map(
+          (good) => ((last.left[good] ?? 0) - (first.opened[good] ?? 0)) * cost(good),
+        ),
+      ),
+    ) - handedGoods;
   const causes: FirmCause[] = [];
   const add = (
     kind: FirmCauseKind,
@@ -360,6 +366,7 @@ export function firmResults(
     wearCents,
     otherCents,
     stockCents,
+    handedCents: by('handed') + handedGoods,
     ...(work === undefined ? {} : { workDone: work.done }),
     causes: causes.sort((a, b) => b.cents - a.cents || (a.kind < b.kind ? -1 : 1)),
   };

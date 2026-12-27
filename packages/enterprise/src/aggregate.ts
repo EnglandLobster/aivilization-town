@@ -621,12 +621,13 @@ export function ownershipPayments(input: {
  * - `sale`: somebody paid for its goods, its work or its rooms, and `cumulativeSales`, the one count
  *   of what a firm sold, goes up; money given back takes it down again;
  * - `purchase`: it bought goods, and cash back (a refund) takes that back;
- * - `running`: what it costs or brings to be open: rent, fees, bills, grants, gifts, fines;
+ * - `running`: what it costs or brings to be open: rent, fees, bills, grants, fines;
+ * - `handed`: somebody put it in or took it out by hand, with nothing sold, bought or billed for it;
  * - `held`: money it keeps for somebody and has to give back (a tenant's deposit): no profit.
  * Every movement of a firm's cash that is no capital goes through here, or an owner reads a profit
  * that is none. Legacy states without `retainedEarnings` are normalized by the usual rule first.
  */
-export type FirmCashRole = 'sale' | 'purchase' | 'running' | 'held';
+export type FirmCashRole = 'sale' | 'purchase' | 'running' | 'handed' | 'held';
 export function applyEnterpriseCommerceCash(
   enterprise: EnterpriseState,
   amount: number,
@@ -643,7 +644,9 @@ export function applyEnterpriseCommerceCash(
       ? { cumulativePurchases: normalized.cumulativePurchases - amount }
       : role === 'sale'
         ? { cumulativeSales: normalized.cumulativeSales + amount }
-        : {}),
+        : role === 'handed'
+          ? { cumulativeHanded: (normalized.cumulativeHanded ?? 0) + amount }
+          : {}),
   });
 }
 

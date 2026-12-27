@@ -136,7 +136,18 @@ function whereItWent(results: FirmResults): string {
   return soldCents < 100 ? `没卖出东西，${spent}` : `卖了 ${roundYuan(soldCents)} 元，${spent}`;
 }
 
+/** What came in or went out by hand, which is neither a profit nor a cost by itself. */
+const handedText = (cents: number): string =>
+  `另有经手${cents > 0 ? '放进店里' : '拿出去'}的钱和货折 ${roundYuan(cents)} 元，不算在内`;
+
 function sentence(results: FirmResults): string {
+  const { handedCents, profitCents, soldCents } = results;
+  const large = Math.max(LEAST_CENTS, (Math.abs(profitCents) + soldCents) * LEAST_SHARE);
+  const said = tradeSentence(results);
+  return Math.abs(handedCents) < large ? said : `${said}；${handedText(handedCents)}`;
+}
+
+function tradeSentence(results: FirmResults): string {
   const { profitCents, soldCents, causes, workDone = 1 } = results;
   const least = Math.max(LEAST_CENTS, Math.abs(profitCents) * LEAST_SHARE);
   const say = (one: FirmCause) => causeText(one, workDone);

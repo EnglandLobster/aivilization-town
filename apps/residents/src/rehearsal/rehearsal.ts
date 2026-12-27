@@ -528,7 +528,11 @@ export function playerOf(
         one.move = move;
         one.steps += 1;
         const source = move.because?.source;
-        told = (source === undefined ? undefined : one.adviceAt.get(source)) ?? one.readAt;
+        // Read so long ago that it is not kept: all may have changed since.
+        told =
+          source === undefined
+            ? one.readAt
+            : (one.adviceAt.get(source) ?? { ...one.readAt, now: 0, acts: 0 });
         watch?.(
           `> ${callText(move)}${move.because === undefined ? '' : `   （照做：${move.because.written.text}）`}`,
         );

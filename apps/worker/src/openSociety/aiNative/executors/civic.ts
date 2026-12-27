@@ -210,19 +210,19 @@ function takesEffectAt(input: ToolContext, acted: ReturnType<AiNativeCallFn>): s
 /** What a change of relief costs the town, said when it is made. */
 function costOf(input: ToolContext, action: PublicAction): string {
   if (action.kind !== 'set-relief') return '';
+  // In cents, as the town keeps it.
+  const amount = yuanToCents(action.terms.amount, { allowZero: true })!;
+  const asked = { ...action, terms: { ...action.terms, amount } };
   // With what is announced and on its way already: two decrees of one morning are one relief.
   const acts = input.state.world.publicGovernance?.authority.offices?.acts ?? {};
-  const inAll = Object.values(acts)
+  const announced = Object.values(acts)
     .filter((act) => act.status === 'pending-notice' && act.action.kind === 'set-relief')
     .reduce<PublicAction>(
       (whole, act) => onStandingTerms(act.action, { revision: 0, action: whole }),
-      { ...action, change: undefined } as PublicAction,
+      { kind: 'set-relief', expectedRevision: 0, terms: asked.terms },
     );
-  const whole = onStandingTerms(action, { revision: 0, action: inAll });
-  if (whole.kind !== 'set-relief') return '';
-  const { axis, below, amount } = whole.terms;
-  const terms = { axis, below, amount: yuanToCents(amount, { allowZero: true })! };
-  return `（${reliefTermsText(input.state, terms)}）`;
+  const whole = onStandingTerms(asked, { revision: 0, action: announced });
+  return whole.kind === 'set-relief' ? `（${reliefTermsText(input.state, whole.terms)}）` : '';
 }
 
 /** The office the resident holds that may issue this kind of action. */

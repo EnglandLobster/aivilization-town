@@ -229,7 +229,7 @@ const ACTS: Acts = {
     return {};
   },
 
-  pay(steps, { enterpriseId, to, cents }) {
+  pay(steps, { enterpriseId, to, cents, purpose }) {
     const firm = steps.firm(enterpriseId);
     // The firm's profit reaches its holders by its shares, and is taxed as that; what somebody takes
     // out of a firm of their own is that or what they put in, never a payment.
@@ -251,6 +251,7 @@ const ACTS: Acts = {
           amount: cents,
         },
       ],
+      ...(purpose === undefined ? {} : { note: purpose }),
       requestId: steps.id(),
       simulationId: steps.context.manifest.simulationId,
       nextSequence: steps.state.worldSequence + 1,

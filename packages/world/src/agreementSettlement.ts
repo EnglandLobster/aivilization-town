@@ -71,6 +71,8 @@ export type AgreementSettlementPayload = {
     /** Money a firm's holders, or whoever runs it, pay out of it. */
     | 'firm-payment';
   readonly transfers: readonly AgreementSettlementTransfer[];
+  /** What whoever paid it wrote about it. */
+  readonly note?: string;
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];
 };
@@ -333,6 +335,7 @@ export function agreementSettlementEvent(input: {
   }[];
   /** Goods of a firm are what it has in store and on its counters, the store first. */
   readonly goods?: readonly Omit<AgreementSettlementGoods, 'fromCounters'>[];
+  readonly note?: string;
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
@@ -370,6 +373,7 @@ export function agreementSettlementEvent(input: {
         ref: input.ref,
         reason: input.reason,
         transfers,
+        ...(input.note === undefined ? {} : { note: input.note }),
         ...(goods.length === 0 ? {} : { goods }),
       } satisfies AgreementSettlementPayload,
     }) as unknown as WorldEvent,

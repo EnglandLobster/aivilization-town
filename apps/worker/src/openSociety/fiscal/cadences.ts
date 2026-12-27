@@ -57,6 +57,7 @@ import {
 import { periodLabel } from '../city/cityState';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { outsidePortOf } from '../outside';
+import { superiorAdvanceNow } from './superiorAdvance';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -676,13 +677,28 @@ export function advanceFiscalCadences(input: {
       const enterpriseIds = Object.keys(stateOwned.enterprises).sort((a, b) =>
         a.localeCompare(b, 'en'),
       );
-      for (const enterpriseId of enterpriseIds) {
-        const subsidy = planStateOwnedDailySubsidy({
+      const subsidyOf = (enterpriseId: string) =>
+        planStateOwnedDailySubsidy({
           projection: world,
           enterpriseId,
           at: boundary,
           transactionId: `cadence:so-subsidy:${dayIndex}:${enterpriseId}`,
         });
+      // What the treasury does not reach for is lent before it is paid out, not the hour after.
+      const dueCents = enterpriseIds.reduce((sum, id) => sum + (subsidyOf(id)?.needed ?? 0), 0);
+      const lent =
+        dueCents <= (world.treasury ?? 0)
+          ? undefined
+          : superiorAdvanceNow({
+              state: { ...input.state, world },
+              manifest: input.manifest,
+              transactionId: `cadence:so-advance:${dayIndex}`,
+              dueCents,
+            });
+      if (lent !== undefined)
+        emit('SuperiorAdvanceSettled', lent, boundary, `so-advance:${dayIndex}`);
+      for (const enterpriseId of enterpriseIds) {
+        const subsidy = subsidyOf(enterpriseId);
         if (subsidy !== undefined) {
           emit(
             'StateOwnedSubsidySettled',

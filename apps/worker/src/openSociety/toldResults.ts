@@ -137,6 +137,7 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly why: 'dividend' | 'capital' | 'closed' | 'payment' | 'partners';
       readonly cents: number;
       readonly goods?: Readonly<Record<string, number>>;
+      readonly note?: string;
     }
   /** A firm of somebody who died is theirs, or theirs and others', and goes on as it stood. */
   | { readonly kind: 'firm-inherited'; readonly firmName: string; readonly runs: boolean }
@@ -589,11 +590,14 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         ];
       }
       case 'ResidentAgreementSettled': {
-        const { ref: firmId, reason, transfers } = event.payload;
+        const { ref: firmId, reason, transfers, note } = event.payload;
         if (reason === 'firm-payment')
           return transfers.map(({ to, amount }) => ({
             residentId: personOf(state, to),
-            result: fromFirm(firmId, 'payment', amount),
+            result: {
+              ...fromFirm(firmId, 'payment', amount),
+              ...(note === undefined ? {} : { note }),
+            } as ToldResult,
           }));
         return [];
       }
@@ -954,7 +958,8 @@ export function resultText(
         payment: '付款',
         partners: '退股或改份额',
       };
-      return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
+      const said = result.note === undefined ? '' : `（${clip(result.note, 60)}）`;
+      return `${when} 「${result.firmName}」${why[result.why]}${said}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
     }
     case 'firm-inherited':
       return `${when} 「${result.firmName}」的老板去世，店传给了你${result.runs ? '，由你来管' : '一份'}，雇的人和账都照旧`;

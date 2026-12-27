@@ -363,6 +363,7 @@ export function foldLedgerWorldEvents(
       // Where nobody wrote what it was and its purpose does not say, the town does.
       const note =
         receipt?.note ??
+        (event.type === 'ResidentAgreementSettled' ? event.payload.note : undefined) ??
         (purpose === 'other' || purpose === 'remittance'
           ? paymentWords(tx.reason, event)
           : undefined);

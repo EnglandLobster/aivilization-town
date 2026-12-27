@@ -247,8 +247,27 @@ export function handleAgentLeavePublicJobCommand(input: {
   const a = resolveCommandAgent(w, input.command);
   const reject = (reason: RefusalReason) => rejectCommand(input, 'AgentLeavePublicJob', reason);
   const p = input.command.payload;
-  if (p === null || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 0)
+  if (p === null || typeof p !== 'object' || Array.isArray(p))
     return reject('invalid-leave-public-job-payload');
+  const { applicationFor } = p as { readonly applicationFor?: unknown };
+  if (applicationFor !== undefined) {
+    const one = w.jobApplications.find(
+      ({ agentId, occupationName, status }) =>
+        agentId === a.agentId && occupationName === applicationFor && status === 'pending',
+    );
+    return one === undefined
+      ? reject(refusal('no-application-waiting'))
+      : [
+          createEventEnvelope({
+            id: `${input.command.id}:application-withdrawn`,
+            simulationId: input.command.simulationId,
+            sequence: input.nextSequence,
+            occurredAt: w.clock.now,
+            type: 'JobApplicationWithdrawn',
+            payload: { agentId: a.agentId, applicationId: one.applicationId },
+          }),
+        ];
+  }
   const job = a.job;
   const publicJob =
     job !== null &&

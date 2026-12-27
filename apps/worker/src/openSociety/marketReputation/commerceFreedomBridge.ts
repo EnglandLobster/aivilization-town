@@ -9,6 +9,8 @@
  * - Bundles and prepaid cards move goods and money via balanced `AccountingTransaction` entries
  *   with replay-proof redemptions and floor-cent pro-rata refunds.
  */
+import { enterpriseMayOperate } from '@aivilization/enterprise';
+import type { ShopOfferingChangedPayload } from '@aivilization/world';
 import {
   type BundleItem,
   type BundleParty,
@@ -237,6 +239,60 @@ export function customVenueIdFor(enterpriseId: string, serviceLabel: string): st
   return `venue-${enterpriseId}-${hash}`;
 }
 
+const offeringChangedEvent = (input: {
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly sequence: number;
+  readonly at: number;
+  readonly change: ShopOfferingChangedPayload;
+}): WorldEvent =>
+  createEventEnvelope({
+    id: `${input.requestId}:offering-changed`,
+    simulationId: input.simulationId,
+    commandId: input.requestId,
+    type: 'ShopOfferingChanged' as const,
+    sequence: input.sequence,
+    occurredAt: input.at,
+    payload: input.change,
+  });
+
+/** Whoever may run the shop sets another price for a service or bundle of it, or takes it down. */
+export function planOfferingChange(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly actorId: string;
+  readonly id: string;
+  readonly unitPrice?: number;
+  readonly requestId: string;
+}): { readonly event: WorldEvent; readonly label: string } | undefined {
+  const { state, id, actorId, unitPrice } = input;
+  const freedom = commerceFreedomStateOf(state.world);
+  const venue = freedom?.venues.venues[id];
+  const bundle = freedom?.bundles.bundles[id];
+  const seller =
+    venue === undefined
+      ? (bundle?.sellerAccount ?? { kind: 'agent' as const, id: bundle?.sellerId ?? '' })
+      : freedom!.venuePayees[id]!;
+  const firm = seller.kind === 'enterprise' ? state.world.enterprises[seller.id] : undefined;
+  const isTheirs =
+    firm === undefined ? seller.id === actorId : enterpriseMayOperate(firm, actorId, 'trade');
+  if (!isTheirs || (venue ?? bundle)?.active !== true) return undefined;
+  return {
+    label: venue?.serviceLabel ?? bundle!.serviceText,
+    event: offeringChangedEvent({
+      simulationId: input.manifest.simulationId,
+      requestId: input.requestId,
+      sequence: state.worldSequence + 1,
+      at: state.world.clock.now,
+      change: {
+        kind: venue === undefined ? 'bundle' : 'venue',
+        id,
+        ...(unitPrice === undefined ? {} : { unitPrice }),
+      },
+    }),
+  };
+}
+
 export function planOpenCustomVenue(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -267,18 +323,18 @@ export function planOpenCustomVenue(input: {
   const existing = commerceFreedomStateOf(input.workingWorld)?.venues.venues[venueId];
   if (existing !== undefined) {
     const { priceCents: unitPrice } = input.spec;
-    if (unitPrice === existing.unitPrice)
+    if (existing.active && unitPrice === existing.unitPrice)
       return { status: 'accepted', events: [], venue: existing };
-    const repriced = createEventEnvelope({
-      id: `${input.requestId}:CustomVenueRepriced`,
-      simulationId: input.manifest.simulationId,
-      commandId: input.requestId,
-      type: 'CustomVenueRepriced' as const,
-      sequence: input.nextSequence,
-      occurredAt: input.workingWorld.clock.now,
-      payload: { venueId, unitPrice },
-    }) as unknown as WorldEvent;
-    return { status: 'accepted', events: [repriced], venue: { ...existing, unitPrice } };
+    const events = [
+      offeringChangedEvent({
+        simulationId: input.manifest.simulationId,
+        requestId: input.requestId,
+        sequence: input.nextSequence,
+        at: input.workingWorld.clock.now,
+        change: { kind: 'venue', id: venueId, unitPrice },
+      }),
+    ];
+    return { status: 'accepted', events, venue: { ...existing, active: true, unitPrice } };
   }
   const handled = handleOpenCustomVenue({
     command: {

@@ -239,8 +239,9 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'leave_public_job',
     'AgentLeavePublicJob',
-    'Give up your public job (a public post): the job ends; wages already earned remain yours.',
-    {},
+    'Give up your public job (a public post): the job ends; wages already earned remain yours. With applicationFor: take back an application for that post instead.',
+    { applicationFor: text('Occupation') },
+    [],
   ),
   world(
     'fund_enterprise',

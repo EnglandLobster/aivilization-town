@@ -92,8 +92,10 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly kind: 'public-post';
       readonly post: string;
       readonly accepted: boolean;
-      /** They had a job by then. */
-      readonly employed: boolean;
+      /** They ran a firm by then. */
+      readonly ownsFirm?: true;
+      /** The other post they were given in the same round. */
+      readonly gotInstead?: string;
       /** Who got it instead. */
       readonly taken: readonly string[];
       /** What put them behind the last one taken, as the town's rules ranked them. */
@@ -432,6 +434,11 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             : [],
         );
         const accepted = status === 'accepted';
+        const [insteadOf] = events.flatMap((other) =>
+          other.type === 'JobAssigned' && other.payload.agentId === agentId
+            ? [other.payload.occupationName]
+            : [],
+        );
         return [
           {
             residentId: agentId,
@@ -440,7 +447,8 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               kind: 'public-post',
               post,
               accepted,
-              employed: reason === 'agent-matched-elsewhere',
+              ...(reason === 'not-eligible' ? { ownsFirm: true } : {}),
+              ...(insteadOf === undefined || accepted ? {} : { gotInstead: insteadOf }),
               taken: accepted ? [] : taken,
               ...(accepted ? {} : behindLast(state.world, String(agentId), taken, cycleNumber)),
             },
@@ -950,9 +958,11 @@ export function resultText(
       return `${when} 你申请的公职「${result.post}」${
         result.accepted
           ? '录上了'
-          : result.employed
-            ? '没录上：放榜时你已经有工作了，一个人只能有一份'
-            : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}${behindText(result.behind)}`
+          : result.ownsFirm
+            ? '没录上：放榜时你名下管着店，不能当公职'
+            : result.gotInstead !== undefined
+              ? `没有录：你录上了「${result.gotInstead}」，一个人只有一份`
+              : `没录上${result.taken.length === 0 ? '' : `，录的是${result.taken.map(who).join('、')}`}${behindText(result.behind)}`
       }`;
     case 'from-firm': {
       const got = [

@@ -334,9 +334,11 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
         `当场收下你做「${post}」；工地有活的日子去${placeNameOf(input.state, place)}上工：go_to(destination="${place}")，到了 work_shift(action="start")`,
       );
     }
+    const job = input.state.world.agents[input.actorId]?.job;
+    const holds = hasActiveFormalEmployment(input.state.world, input.actorId);
     return wrapResult(
       call('world.apply_job', { occupationName: post }),
-      `申请了公职「${post}」${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}`}`,
+      `申请了公职「${post}」${holds ? `（没录上，现在的「${job}」照干；录上了当时就从「${job}」转过去）` : ''}${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}；报了几个的，先报的先录`}`,
     );
   }
   const match = resolveEnterprise(input.state, firmRef!);
@@ -412,6 +414,12 @@ function minorRefusal(input: ToolContext, firm: Firm): AiToolErr | undefined {
 
 function leaveJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {
   const { world } = input.state;
+  const { public_post: post } = input.args;
+  if (post !== undefined && world.agents[input.actorId]?.job !== post)
+    return wrapResult(
+      call('world.leave_public_job', { applicationFor: post }),
+      `不要公职「${post}」了，申请已经撤回`,
+    );
   if (input.args.firm_id !== undefined) {
     const match = resolveEnterprise(input.state, input.args.firm_id);
     if (!match.ok) return match.err;

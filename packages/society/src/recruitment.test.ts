@@ -1,28 +1,37 @@
 import { expect, test } from 'vitest';
 import { resolveRecruitmentCycle } from './recruitment';
 
-test('whoever took a job after applying is passed over, and the post goes to the next', () => {
-  // Town-1: hired by the noodle shop in the afternoon, made nurse as well at midnight.
-  const application = (agentId: string, submittedAt: number) => ({
-    applicationId: `by-${agentId}`,
+test('each gets the post they asked for first as far as there is one, and a barred one none', () => {
+  const asks = (agentId: string, occupationName: string, submittedAt: number, id: string) => ({
+    applicationId: id,
     agentId,
-    occupationName: 'nurse',
+    occupationName,
     educationScore: 100,
     residentialTier: 1,
     submittedAt,
   });
+  // new-towns-2: three posts asked for in one wake, the teacher's first, and made a nurse at midnight.
   const { resolutions } = resolveRecruitmentCycle({
-    applications: [application('first', 1), application('second', 2)],
+    applications: [
+      asks('first', 'teacher', 1, 'z'),
+      asks('first', 'nurse', 1, 'a'),
+      asks('second', 'nurse', 2, 'b'),
+      asks('owner', 'teacher', 0, 'c'),
+    ],
     policy: {
       policyVersion: 'v',
       cycleDurationMs: 1_000,
       defaultOccupationCapacity: 1,
       occupationCapacityOverrides: {},
     },
-    employed: new Set(['first']),
+    barred: new Set(['owner']),
   });
-  expect(resolutions.map(({ agentId, status, reason }) => [agentId, status, reason])).toEqual([
-    ['first', 'rejected', 'agent-matched-elsewhere'],
-    ['second', 'accepted', 'competitive-match'],
+  expect(
+    resolutions.map(({ agentId, occupationName, reason }) => [agentId, occupationName, reason]),
+  ).toEqual([
+    ['second', 'nurse', 'competitive-match'],
+    ['first', 'nurse', 'agent-matched-elsewhere'],
+    ['first', 'teacher', 'competitive-match'],
+    ['owner', 'teacher', 'not-eligible'],
   ]);
 });

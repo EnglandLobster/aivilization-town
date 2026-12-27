@@ -10,6 +10,11 @@ declare module '@aivilization/sim-core' {
     'light-work-only': { readonly maxHoursPerDay: number; readonly heavy: readonly string[] };
     'agreement:apply-at-a-firm-they-run': null;
     /** `forWork`: it would have them work for pay. */
+    'agreement:their-light-work-only': {
+      readonly personId: string;
+      readonly maxHoursPerDay: number;
+      readonly heavy: readonly string[];
+    };
     'agreement:counterparty-cannot-sign': { readonly personId: string; readonly forWork: boolean };
     /** Paid work a grown-up would sign for that a child of their family is to do. */
     'agreement:work-of-a-minor': {

@@ -95,6 +95,12 @@ function startShift(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToo
     length = begin({ ...input, args: { ...input.args, hours: Math.ceil(short.needMinutes / 60) } });
   if (!length.ok) return length.err;
   const { result } = length;
+  const tooShort = refusedFor(result, 'shift-too-short');
+  if (tooShort !== undefined && length.seconds < hoursToSeconds(input.args.hours ?? 4))
+    return enrichRefusal(result, {
+      message: `你的精力只够再干 ${tooShort.shiftMinutes} 分钟，做一批要 ${tooShort.needMinutes} 分钟，没有开工；小时数写多了也一样。`,
+      nextHint: '先歇一歇或睡一觉，精力回来了再上工：sleep_or_rest(action="sleep")。',
+    });
   if (!result.ok) return work.kind === 'post' ? wrapResult(result) : whyNot(input, result, work);
   return wrapResult(
     result,

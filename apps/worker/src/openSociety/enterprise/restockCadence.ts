@@ -184,7 +184,11 @@ export function runEnterpriseAutoRestock(
         soRecord === undefined && makesInItsTrade(working, firm, commodity)
           ? 0
           : Math.max(0, Math.floor(sku.targetStock ?? sku.targetShelf ?? 0));
-      const targetShelf = Math.max(0, Math.floor(sku.targetShelf ?? sku.targetStock ?? 0));
+      // Who gave no number for the counter leaves it as it is.
+      const targetShelf = Math.max(
+        0,
+        Math.floor(sku.targetShelf ?? sku.targetStock ?? shelfBefore),
+      );
 
       // Step 1: Clamp retail price for state-owned utilities.
       let effectiveRetailPriceCents =
@@ -399,22 +403,24 @@ export function syncEnterpriseSkuCounterShelf(input: {
     commerce?.counter === undefined ||
     firmNow === undefined ||
     firmNow.status !== 'active' ||
-    tradingPlaceId === undefined ||
-    targetShelf <= 0
-  ) {
+    tradingPlaceId === undefined
+  )
     return { events: [], shelvedQty: 0 };
-  }
   const activeOffer = findActiveCounter(world, firmNow.enterpriseId, commodity);
   const warehouseNow = Math.floor(firmNow.inventory[commodity] ?? 0);
   if (activeOffer !== undefined) {
     const currentShelf = activeOffer.shelf ?? 0;
     const nextPrice = retailPriceCents ?? activeOffer.unitPrice;
-    const addShelf = Math.min(
-      warehouseNow,
-      Math.max(0, targetShelf - currentShelf),
-      Math.max(0, commerce.counter.maxShelf - currentShelf),
-    );
-    if (addShelf <= 0 && nextPrice === activeOffer.unitPrice) {
+    // What stands there above the owner's number goes back to the warehouse.
+    const addShelf =
+      targetShelf < currentShelf
+        ? targetShelf - currentShelf
+        : Math.min(
+            warehouseNow,
+            targetShelf - currentShelf,
+            Math.max(0, commerce.counter.maxShelf - currentShelf),
+          );
+    if (addShelf === 0 && nextPrice === activeOffer.unitPrice) {
       return { events: [], shelvedQty: 0, offerId: activeOffer.id };
     }
     const nextShelf = currentShelf + addShelf;
@@ -439,17 +445,27 @@ export function syncEnterpriseSkuCounterShelf(input: {
         ],
         transactions: [],
         stockTransfers:
-          addShelf > 0
-            ? [
-                {
-                  commodity,
-                  from: firmNow.enterpriseId,
-                  fromKind: 'enterprise' as const,
-                  to: 'escrow',
-                  quantity: addShelf,
-                },
-              ]
-            : [],
+          addShelf === 0
+            ? []
+            : addShelf > 0
+              ? [
+                  {
+                    commodity,
+                    from: firmNow.enterpriseId,
+                    fromKind: 'enterprise' as const,
+                    to: 'escrow',
+                    quantity: addShelf,
+                  },
+                ]
+              : [
+                  {
+                    commodity,
+                    from: 'escrow',
+                    to: firmNow.enterpriseId,
+                    toKind: 'enterprise' as const,
+                    quantity: -addShelf,
+                  },
+                ],
       },
     });
     return { events: [ev], shelvedQty: addShelf, offerId: activeOffer.id };
@@ -543,9 +559,10 @@ export function syncEnterpriseCounterShelvesNow(input: {
   const slotSuffix = Math.floor(input.at / RESTOCK_CADENCE_INTERVAL_MS);
   for (const commodity of Object.keys(input.skus).sort((a, b) => a.localeCompare(b, 'zh'))) {
     const sku = input.skus[commodity];
-    const targetShelf = Math.max(0, Math.floor(sku?.targetShelf ?? 0));
-    const retailPriceCents = sku?.retailPriceCents;
-    if (targetShelf <= 0 || retailPriceCents === undefined || retailPriceCents <= 0) continue;
+    if (sku?.targetShelf === undefined) continue;
+    const targetShelf = Math.max(0, Math.floor(sku.targetShelf));
+    const { retailPriceCents } = sku;
+    if (retailPriceCents === undefined || retailPriceCents <= 0) continue;
     const synced = syncEnterpriseSkuCounterShelf({
       world: working,
       simulationId: input.simulationId,

@@ -138,16 +138,34 @@ export function applyW2bCommerceEvent(
         venuePayees: { ...state.venuePayees, [venue.venueId]: { ...event.payload.payee } },
       });
     }
-    case 'CustomVenueRepriced': {
-      const { venueId, unitPrice } = event.payload;
+    case 'ShopOfferingChanged': {
+      const { kind, id, unitPrice } = event.payload;
       const state = commerceFreedomStateOf(projection);
-      const venue = state?.venues.venues[venueId];
-      if (venue === undefined) throw new Error(`custom-venue-unknown:${venueId}`);
+      const now = { active: unitPrice !== undefined };
+      if (kind === 'venue') {
+        const venue = state?.venues.venues[id];
+        if (venue === undefined) throw new Error(`custom-venue-unknown:${id}`);
+        return withCommerce(projection, {
+          ...state!,
+          venues: {
+            ...state!.venues,
+            venues: {
+              ...state!.venues.venues,
+              [id]: { ...venue, ...now, ...(unitPrice === undefined ? {} : { unitPrice }) },
+            },
+          },
+        });
+      }
+      const bundle = state?.bundles.bundles[id];
+      if (bundle === undefined) throw new Error(`bundle-unknown:${id}`);
       return withCommerce(projection, {
         ...state!,
-        venues: {
-          ...state!.venues,
-          venues: { ...state!.venues.venues, [venueId]: { ...venue, unitPrice } },
+        bundles: {
+          ...state!.bundles,
+          bundles: {
+            ...state!.bundles.bundles,
+            [id]: { ...bundle, ...now, ...(unitPrice === undefined ? {} : { price: unitPrice }) },
+          },
         },
       });
     }

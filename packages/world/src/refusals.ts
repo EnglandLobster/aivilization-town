@@ -91,6 +91,9 @@ declare module '@aivilization/sim-core' {
     'property:seller-not-a-co-owner': null;
     'property:unknown-buyer': null;
     'public-labor-enterprise-owner': null;
+    /** Whoever holds a public post opens no firm of their own. */
+    'public-post-or-firm': { readonly job: string };
+    'no-application-waiting': null;
     /** Too little energy or health left for a public post's shift. */
     'public-worker-physically-unavailable': null;
     /** The treasury holds less than the wage of the shift. */

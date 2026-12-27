@@ -531,6 +531,12 @@ export type PublicJobLeftPayload = {
   readonly occupationName: string;
 };
 
+/** They do not want the post any more that they asked for. */
+export type JobApplicationWithdrawnPayload = {
+  readonly agentId: AgentId;
+  readonly applicationId: string;
+};
+
 export type EnterpriseEmployeeLaidOffPayload = {
   readonly enterpriseId: string;
   readonly agentId: AgentId;
@@ -1195,6 +1201,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentOutworkStayedHome: ResidentOutworkStayedHomePayload;
   readonly EnterpriseEmployeeLeft: EnterpriseEmployeeLeftPayload;
   readonly PublicJobLeft: PublicJobLeftPayload;
+  readonly JobApplicationWithdrawn: JobApplicationWithdrawnPayload;
   readonly EnterpriseEmployeeLaidOff: EnterpriseEmployeeLaidOffPayload;
   readonly StateOwnedSubsidySettled: StateOwnedSubsidySettledPayload;
   readonly PublicInfraOrdered: PublicInfraOrderedPayload;

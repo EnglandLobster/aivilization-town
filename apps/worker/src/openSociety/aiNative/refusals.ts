@@ -130,6 +130,10 @@ const WORDS: Dictionary = {
     message: '找不到这个上班地点。',
     next: '地点 ID 见 query_table(topic="places")。',
   },
+  'agreement:their-light-work-only': ({ personId, maxHoursPerDay, heavy }) => ({
+    message: `${personId} 还没成年，能受雇，但一天最多做 ${maxHoursPerDay} 小时，也不能做${heavy.join('、')}；没有提出。`,
+    next: `把钟点改短再提，由本人签，例如 job_employment(action="hire", employee_id="${personId}", work_from="08:00", work_until="${String(8 + maxHoursPerDay).padStart(2, '0')}:00", daily_wage_yuan=<日薪>)。`,
+  }),
   'agreement:counterparty-cannot-sign': ({ personId, forWork }) =>
     forWork
       ? {
@@ -537,7 +541,7 @@ const WORDS: Dictionary = {
   },
   'already-applied': ({ occupation }) => ({
     message: `你已经申请了「${occupation}」，还没出结果，不用再申请。`,
-    next: '用 wait_until 等结果。',
+    next: `等结果就行；不想要了：job_employment(action="leave", public_post="${occupation}")。`,
   }),
   'agreement:too-many-open-proposals': {
     message: '你发出去还没人答复的提议太多了。',
@@ -917,7 +921,18 @@ const WORDS: Dictionary = {
     message: '今天没有工地招人，或开发商存进来的工钱已经用完。',
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',
   },
-  'public-labor-enterprise-owner': { message: '名下有在营企业的人不能领公职工资。' },
+  'public-labor-enterprise-owner': {
+    message: '名下管着在营的店，不能当公职。',
+    next: '想当公职：先关店，或让合伙人来管（manage_enterprise(action="partners", run_by="<谁>")）；店接着开就不用报公职。',
+  },
+  'public-post-or-firm': ({ job }) => ({
+    message: `你在公职「${job}」上，不能自己开店管店；没有办。`,
+    next: '要开店先辞去公职：job_employment(action="leave")；想两头都占，可以让家里人开。',
+  }),
+  'no-application-waiting': {
+    message: '你没有正在等结果的这项申请。',
+    next: '你申请过什么见 query_table(topic="jobs", scope="mine")。',
+  },
   'treasury-short-of-wages': {
     message: '镇库现在的钱不够付你这一班的工钱，班没有开。',
     next: '职位还是你的，等镇库进了钱再来；镇库有多少钱见 query_table(topic="gov")。',

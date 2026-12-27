@@ -441,6 +441,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       // offered contracts to minors, one accepted 16 times and was refused 16 times).
       for (const to of others) {
         const cannotSign = acceptRefusal(state, to, legs);
+        if (cannotSign?.reason === 'light-work-only')
+          throw new ToolRefusal(
+            refusal('agreement:their-light-work-only', {
+              personId: to,
+              maxHoursPerDay: state.childhood!.work!.lightWorkMaxHoursPerDay,
+              heavy: state.childhood!.work!.heavyOccupations,
+            }),
+          );
         if (cannotSign !== undefined)
           throw new ToolRefusal(
             refusal('agreement:counterparty-cannot-sign', {

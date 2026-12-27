@@ -81,9 +81,17 @@ export type PrepaidCardExpiredPayload = {
   readonly recognisedRevenue: number;
 };
 
+/** A service or a bundle at another price from now on, or not on offer any more. */
+export type ShopOfferingChangedPayload = {
+  readonly kind: 'venue' | 'bundle';
+  readonly id: string;
+  /** Absent: taken down. What is paid for already is still theirs who paid. */
+  readonly unitPrice?: number;
+};
+
 export type W2BCommerceEventPayloadByType = {
   readonly CustomVenueOpened: CustomVenueOpenedPayload;
-  readonly CustomVenueRepriced: { readonly venueId: string; readonly unitPrice: number };
+  readonly ShopOfferingChanged: ShopOfferingChangedPayload;
   readonly CustomVenueSessionBooked: CustomVenueSessionBookedPayload;
   readonly BundlePublished: BundlePublishedPayload;
   readonly BundleSold: BundleSoldPayload;

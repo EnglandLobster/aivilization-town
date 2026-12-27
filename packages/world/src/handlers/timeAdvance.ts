@@ -18,6 +18,7 @@ import {
 import type { WorkProficiencyTerms } from '../gen2Terms';
 import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
 import { hasActiveFormalEmployment } from './enterprise';
+import { ownsActiveEnterpriseOffPayroll } from '../publicLabor';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
 import {
   assertResidentRestTimeCompatibility,
@@ -1176,9 +1177,6 @@ function appendRecruitmentCycleEvents(input: {
     cycleDurationMs: input.policy.cycleDurationMs,
   });
   const excludeAgentIds = input.excludeAgentIds ?? new Set<AgentId>();
-  const jobByAgent = new Map(
-    Object.values(input.projection.agents).map((agent) => [agent.agentId, agent.job] as const),
-  );
 
   for (const cycleNumber of cycleNumbers) {
     // New actual-labor mode resolves at the actual cadence boundary; legacy events
@@ -1219,12 +1217,12 @@ function appendRecruitmentCycleEvents(input: {
     // A post with an establishment admits only into its vacant seats (live run 4: six seats a
     // day for posts that were full, paid from the treasury without end).
     const policy = withVacantSeats(input.projection, termsPolicy, applications);
-    const employed = new Set(
+    const barred = new Set(
       applications
         .map((application) => application.agentId)
-        .filter((id) => hasActiveFormalEmployment(input.projection, id)),
+        .filter((id) => ownsActiveEnterpriseOffPayroll(input.projection, id)),
     );
-    const decision = resolveRecruitmentCycle({ applications, policy, employed });
+    const decision = resolveRecruitmentCycle({ applications, policy, barred });
     const acceptedByApplicationId = new Map(
       decision.acceptedApplications.map((application) => [application.applicationId, application]),
     );
@@ -1246,6 +1244,9 @@ function appendRecruitmentCycleEvents(input: {
       const sourceEventOffsets = [resolutionOffset];
       const accepted = acceptedByApplicationId.get(resolution.applicationId);
       if (accepted !== undefined) {
+        input.events.push(
+          ...leavesForPost(eventInput, input.events.length, input.projection, accepted),
+        );
         const assignmentOffset = input.events.length;
         input.events.push(
           makeEvent(eventInput, assignmentOffset, 'JobAssigned', {
@@ -1253,11 +1254,10 @@ function appendRecruitmentCycleEvents(input: {
             cycleNumber,
             agentId: accepted.agentId as AgentId,
             occupationName: accepted.occupationName,
-            previousJob: jobByAgent.get(accepted.agentId as AgentId) ?? null,
+            previousJob: null,
           }),
         );
         sourceEventOffsets.push(assignmentOffset);
-        jobByAgent.set(accepted.agentId as AgentId, accepted.occupationName);
       }
 
       input.events.push(
@@ -1304,6 +1304,35 @@ function appendRecruitmentCycleEvents(input: {
       }),
     );
   }
+}
+
+/** Whoever is taken on for a post they asked for gives up the job they had until then. */
+function leavesForPost(
+  eventInput: Parameters<typeof makeEvent>[0],
+  offset: number,
+  w: WorldProjection,
+  { agentId, occupationName }: { readonly agentId: string; readonly occupationName: string },
+): readonly WorldEvent[] {
+  const agent = w.agents[agentId];
+  if (agent === undefined || agent.job === null || !hasActiveFormalEmployment(w, agentId))
+    return [];
+  const firm = Object.values(w.enterprises).find((one) =>
+    one.employeeAgentIds.some((id) => String(id) === agentId),
+  );
+  return [
+    firm === undefined
+      ? makeEvent(eventInput, offset, 'PublicJobLeft', {
+          agentId: agent.agentId,
+          occupationName: agent.job,
+        })
+      : makeEvent(eventInput, offset, 'EnterpriseEmployeeLeft', {
+          enterpriseId: firm.enterpriseId,
+          agentId: agent.agentId,
+          occupationName: agent.job,
+          previousJob: agent.job,
+          words: `录上了公职「${occupationName}」`,
+        }),
+  ];
 }
 
 /**

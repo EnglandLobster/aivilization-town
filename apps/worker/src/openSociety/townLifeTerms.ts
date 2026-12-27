@@ -30,14 +30,14 @@ const HOUR = 60 * MINUTE;
  * Evidence level: `脚本` (scripted tests), like every stage 1 and 2 deliverable.
  */
 export const TOWN_LIFE_TERMS = {
-  /** Twelve people, eight counters and eight public posts at most per look; talk to three, 500 characters. */
+  /** Twelve people, eight counters and eight public posts at most per look; talk to three, as much as one can say by letter. */
   nearby: {
     version: 'resident-nearby-v1',
     maxPeople: 12,
     maxCounters: 8,
     maxPublicPosts: 8,
     maxSpeakingTo: 3,
-    maxSpokenChars: 500,
+    maxSpokenChars: 2_000,
   } satisfies OpenAgentNearbyPolicy,
   /** Mood and stress; efficiency in [0.75, 1.10], illness ×0.6; overwork = 10 h labour in 24 h. */
   mood: {

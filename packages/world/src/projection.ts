@@ -939,6 +939,13 @@ function applyWorldEventUnobserved(
             : application,
         ),
       };
+    case 'JobApplicationWithdrawn':
+      return {
+        ...projection,
+        jobApplications: projection.jobApplications.filter(
+          ({ applicationId }) => applicationId !== event.payload.applicationId,
+        ),
+      };
     case 'JobAssigned':
       return updateAgent(
         {

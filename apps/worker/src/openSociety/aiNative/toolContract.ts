@@ -544,7 +544,10 @@ export const TOWN_TOOLS = [
           description: 'stall: rent one for the day, and list a commodity on it',
         },
         commodity: { type: 'string', description: 'Goods to list' },
-        offer_id: { type: 'string', description: 'Your offer (reprice/withdraw)' },
+        offer_id: {
+          type: 'string',
+          description: 'Your offer, bundle or on-site service (reprice/withdraw)',
+        },
         quantity: { ...COUNT, description: 'Default 1' },
         unit_price_yuan: { ...YUAN, description: 'For one unit' },
         place_id: { ...PLACE, description: 'Where to sell (default: your shop, else here)' },
@@ -634,7 +637,8 @@ export const TOWN_TOOLS = [
         firm_id: { ...FIRM, description: 'The firm (default: your job, or the one firm you run)' },
         public_post: {
           type: 'string',
-          description: 'Public post, e.g. 公务员, 医生, 护士, 教师, 环卫工 (apply)',
+          description:
+            'Public post, e.g. 公务员, 医生, 护士, 教师, 环卫工 (apply; leave: take back your application)',
         },
         employee_id: { ...PERSON, description: 'Whom to hire or lay off' },
         occupation_name: { type: 'string', description: "The job (default: the firm's own)" },
@@ -1273,7 +1277,7 @@ export const TOOL_ACTIONS: ActionTable = {
     by: 'action',
     actions: {
       apply: { optional: ['firm_id', 'public_post', ...JOB_TERMS] },
-      leave: { optional: ['firm_id', 'text'] },
+      leave: { optional: ['firm_id', 'public_post', 'text'] },
       claim_wage: { optional: ['firm_id'] },
       post_job: {
         required: ['open_slots'],

@@ -315,7 +315,33 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         : [],
     ),
     ...onTheWayRows(w, { kind: 'agent', id: actorId }, dayMs),
+    ...Object.values(w.enterprises)
+      .filter((firm) => firm.status === 'active' && isEnterpriseOwnerOrManager(firm, actorId))
+      .flatMap((firm) =>
+        onTheWayRows(w, { kind: 'enterprise', id: firm.enterpriseId }, dayMs).map((one) => ({
+          ...one,
+          forFirm: firm.name,
+        })),
+      ),
   ];
+  // What was sold to other towns and is on its way there: paid for, nothing more to do.
+  const going = Object.values(elsewhere?.orders ?? {}).flatMap((order) => {
+    const firm = w.enterprises[order.sellerEnterpriseId ?? ''];
+    const isTheirs =
+      firm === undefined ? order.sellerId === actorId : isEnterpriseOwnerOrManager(firm, actorId);
+    return order.side === 'seller' && isTheirs && order.arrivesAt > now
+      ? [
+          {
+            orderId: order.orderId,
+            toTown: civTownText(w, order.buyerTown),
+            commodity: order.commodity,
+            quantity: order.quantity,
+            receivedYuan: centsToYuan(order.goodsCents),
+            arrivesAbout: formatTownTime(order.arrivesAt, dayMs),
+          },
+        ]
+      : [];
+  });
 
   const openOrders = openOrderRowsFor(input, {
     ...(args.filter === undefined ? {} : { target: args.filter }),
@@ -388,6 +414,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           otherTowns: {
             roads,
             comingToMe: coming,
+            ...(going.length === 0 ? {} : { soldAndOnTheWay: going }),
             note: '柜台上的货，邻镇的人也能买，运费他们付。',
           },
         }),

@@ -331,6 +331,18 @@ export function handleAgentFoundEnterpriseCommand(input: {
   }
   const payload = payloadResult.payload;
   const { partners } = payload;
+  const { publicLabor } = input.projection;
+  if (
+    owner.job !== null &&
+    publicLabor?.configuration.enterpriseOwnersExcluded === true &&
+    Object.hasOwn(publicLabor.configuration.occupationWages, owner.job) &&
+    hasActiveFormalEmployment(input.projection, owner.agentId)
+  )
+    return rejectCommand(
+      input,
+      'AgentFoundEnterprise',
+      refusal('public-post-or-firm', { job: owner.job }),
+    );
   const partnersCapital = (partners?.rows ?? []).reduce(
     (sum, row) => (row.id === String(owner.agentId) ? sum : sum + row.paysInCents),
     0,

@@ -1126,8 +1126,11 @@ export function evaluateCalmHabitAutopilot(
     }
     const waitUntilMs = Math.min(window.endAtMs, reviewAtMs);
     if (busyUntil > now) return finishFirst(habit.id, 'commute-work');
-    if (agent.locationId !== habit.spec.placeId)
+    if (agent.locationId !== habit.spec.placeId) {
+      // At work today already, and off somewhere else since they last thought about it: their choice.
+      if (hasLeftWork(state, actorId, now - (now % dayLengthMs), lastLlmWakeAt)) continue;
       return setOut(habit.id, 'commute-work', habit.spec.placeId, habit.spec.travel);
+    }
     const hours = Math.min(
       8,
       Math.max(0.5, Math.round(((window.endAtMs - now) / HOUR_MS) * 10) / 10),
@@ -1156,6 +1159,27 @@ export function evaluateCalmHabitAutopilot(
     reasons: ['no-habit-due'],
     details: ['all inflection checks calm, no active habit currently due'],
   };
+}
+
+/** Whether a shift since `from` is over and they have been awake, and gone elsewhere, after it. */
+function hasLeftWork(
+  { world }: Pick<OpenSocietyState, 'world'>,
+  actorId: string,
+  from: number,
+  lastLlmWakeAt: number | undefined,
+): boolean {
+  if (lastLlmWakeAt === undefined) return false;
+  const shifts = [
+    ...Object.values(world.residentLabor?.process.sessions ?? {}),
+    ...Object.values(world.publicLabor?.process.sessions ?? {}),
+  ];
+  return shifts.some(
+    (one) =>
+      one.actorId === actorId &&
+      one.status !== 'active' &&
+      one.startedAt >= from &&
+      one.settledAt <= lastLlmWakeAt,
+  );
 }
 
 /**

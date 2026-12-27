@@ -219,6 +219,13 @@ export type AiNativeHooks = {
     readonly cents: number;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Another price for a service or a bundle, or none: taken down. Undefined: no such one of theirs. */
+  readonly onChangeOffering: (input: {
+    readonly actorId: string;
+    readonly id: string;
+    readonly unitPrice?: number;
+    readonly requestId: string;
+  }) => AiToolResult | undefined;
   /** Goods into somebody's hands or out of them, whoever's they are and stay. */
   readonly onMoveGoods: (input: {
     readonly actorId: string;

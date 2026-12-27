@@ -2,6 +2,7 @@ import { isDayWork, publicPostVacancies } from '../publicLabor';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { publicHousingSource } from '../publicHousing';
 import { hasActiveFormalEmployment } from './enterprise';
+import { ownsActiveEnterpriseOffPayroll } from '../publicLabor';
 import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import {
@@ -219,15 +220,20 @@ export function handleAgentApplyJobCommand(input: {
           : reason
         : reason,
     );
-  if (hasActiveFormalEmployment(input.projection, agent.agentId))
-    return refuse(refusal('already-employed', { job: String(agent.job) }));
+  if (ownsActiveEnterpriseOffPayroll(input.projection, agent.agentId))
+    return rejectCommand(input, 'AgentApplyJob', refusal('public-labor-enterprise-owner'));
   if (made.length >= allowed) return refuse(refusal('job-applications-spent', { allowed }));
 
   const payload = payloadResult.payload;
   const byTheDay = isDayWork(input.projection, payload.occupationName);
+  // A post is taken up when the round is settled, and the job of now is given up for it then.
+  const holds = hasActiveFormalEmployment(input.projection, agent.agentId);
+  if (holds && (byTheDay || agent.job === payload.occupationName))
+    return refuse(refusal('already-employed', { job: String(agent.job) }));
   if (byTheDay && publicPostVacancies(input.projection, payload.occupationName) === 0)
     return rejectCommand(input, 'AgentApplyJob', refusal('no-building-site-hires'));
   if (
+    !byTheDay &&
     input.recruitmentCycle !== undefined &&
     made.some((application) => application.occupationName === payload.occupationName)
   ) {

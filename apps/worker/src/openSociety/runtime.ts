@@ -222,6 +222,7 @@ import {
   planBuyBundle,
   planBuyPrepaidCard,
   planOpenCustomVenue,
+  planOfferingChange,
   planPublishBundle,
   planRedeemPrepaidCard,
   planRefundPrepaidCard,
@@ -495,6 +496,24 @@ export class OpenSocietyRuntime {
   }
   private aiNativeHooks(): AiNativeHooks {
     return {
+      onChangeOffering: ({ actorId, id, unitPrice, requestId }) => {
+        const planned = planOfferingChange({
+          state: this.state,
+          manifest: this.manifest,
+          actorId,
+          id,
+          ...(unitPrice === undefined ? {} : { unitPrice }),
+          requestId,
+        });
+        if (planned === undefined) return undefined;
+        const { event, label } = planned;
+        this.systemCommit(actorId, requestId, 'offering.change', { worldEvents: [event] }, { id });
+        return aiOk({ id }, [
+          unitPrice === undefined
+            ? `「${label}」（${id}）撤下了，不再卖；已经付过钱的次卡照用`
+            : `「${label}」（${id}）改价为 ${centsToYuan(unitPrice)} 元`,
+        ]);
+      },
       onMoveGoods: ({ actorId, requestId, goods, said }) => {
         const effects = entrustedMove(
           { state: this.state, manifest: this.manifest },

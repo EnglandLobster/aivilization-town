@@ -21,7 +21,9 @@ export type RecruitmentApplicationResolutionStatus = 'accepted' | 'rejected';
 export type RecruitmentResolutionReason =
   | 'competitive-match'
   | 'capacity-exhausted'
-  | 'agent-matched-elsewhere';
+  | 'agent-matched-elsewhere'
+  /** They may not hold the post as things stand now. */
+  | 'not-eligible';
 
 export type RecruitmentApplicationResolution = {
   readonly applicationId: string;
@@ -72,15 +74,15 @@ export function calculateCompletedRecruitmentCycleNumbers(input: {
 export function resolveRecruitmentCycle(input: {
   readonly applications: readonly RecruitmentApplication[];
   readonly policy: RecruitmentCyclePolicy;
-  /** Who has a job by now: one person holds one, so these are not taken on. */
-  readonly employed?: ReadonlySet<string>;
+  /** Who may not hold a post by now (they run a firm). */
+  readonly barred?: ReadonlySet<string>;
 }): RecruitmentCycleDecision {
   validateRecruitmentPolicy(input.policy);
   validateApplications(input.applications);
 
   const preferencesByAgent = new Map<string, RecruitmentApplication[]>();
   for (const application of input.applications) {
-    if (input.employed?.has(application.agentId) === true) continue;
+    if (input.barred?.has(application.agentId) === true) continue;
     const preferences = preferencesByAgent.get(application.agentId) ?? [];
     preferences.push(application);
     preferencesByAgent.set(application.agentId, preferences);
@@ -147,10 +149,11 @@ export function resolveRecruitmentCycle(input: {
         occupationName: application.occupationName,
         status: 'rejected',
         reason:
-          acceptedAgentIds.has(application.agentId) ||
-          input.employed?.has(application.agentId) === true
-            ? 'agent-matched-elsewhere'
-            : 'capacity-exhausted',
+          input.barred?.has(application.agentId) === true
+            ? 'not-eligible'
+            : acceptedAgentIds.has(application.agentId)
+              ? 'agent-matched-elsewhere'
+              : 'capacity-exhausted',
       } as const;
     });
 
@@ -161,13 +164,12 @@ function resolveOccupationCapacity(policy: RecruitmentCyclePolicy, occupationNam
   return policy.occupationCapacityOverrides[occupationName] ?? policy.defaultOccupationCapacity;
 }
 
+/** What they asked for first they want most; asked for in one breath, as they said them. */
 function compareApplicationPreference(
   left: RecruitmentApplication,
   right: RecruitmentApplication,
 ): number {
-  return (
-    left.submittedAt - right.submittedAt || left.applicationId.localeCompare(right.applicationId)
-  );
+  return left.submittedAt - right.submittedAt;
 }
 
 function compareEmployerPreference(

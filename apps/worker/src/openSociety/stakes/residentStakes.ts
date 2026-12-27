@@ -389,7 +389,7 @@ export function residentStakes(
       lines.push({
         relation: 'governance-vote',
         at: proposal.closesAt,
-        text: `全镇表决：「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}（联名的户数已够，请每户投一票，${clockAt(proposal.closesAt)} 截止；用 vote(bill_id="${proposal.id}", choice="yes|no") 投，投什么由你家定）`,
+        text: `全镇表决，${clockAt(proposal.closesAt)} 截止，每户一票，投什么由你家定：vote(bill_id="${proposal.id}", choice="yes|no")。「${proposal.text}」${action.kind === 'remove-officer' ? recordOf(action.officeId, target?.residentId, target?.since ?? 0) : ''}`,
       });
       continue;
     }

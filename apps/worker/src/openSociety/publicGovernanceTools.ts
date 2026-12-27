@@ -51,6 +51,7 @@ export function executePublicGovernanceTool(
       actor = voter;
     }
   }
+  const castBy = actor === actorId ? {} : { castBy: actorId };
   const office = () => stringArg(args, 'office');
   const catalogs = publicTermsCatalogsOf(policies);
   if (name === 'governance.stand')
@@ -58,7 +59,12 @@ export function executePublicGovernanceTool(
   else if (name === 'governance.withdraw-candidacy')
     command = { type: 'withdraw-candidacy', officeId: office() };
   else if (name === 'governance.elect')
-    command = { type: 'elect', officeId: office(), candidateId: stringArg(args, 'candidate') };
+    command = {
+      type: 'elect',
+      officeId: office(),
+      candidateId: stringArg(args, 'candidate'),
+      ...castBy,
+    };
   else if (name === 'governance.act') {
     const action = args.action;
     if (!action || typeof action !== 'object' || Array.isArray(action))
@@ -102,7 +108,7 @@ export function executePublicGovernanceTool(
       const choice = stringArg(args, 'choice');
       if (choice !== 'yes' && choice !== 'no' && choice !== 'abstain')
         throw new ToolRefusal('invalid-public-vote');
-      command = { type: 'vote', id, expectedRevision, choice };
+      command = { type: 'vote', id, expectedRevision, choice, ...castBy };
     } else if (name === 'governance.close') command = { type: 'close', id, expectedRevision };
     else if (name === 'governance.execute') command = { type: 'execute', id, expectedRevision };
     else throw new ToolRefusal('unknown-public-capability');
@@ -156,6 +162,10 @@ export function executePublicGovernanceTool(
   return {
     data: {
       id: acted?.type === 'PublicOfficeActed' ? acted.act.id : id || office(),
+      // Announced, or waiting for its turn: when it takes effect.
+      ...(acted?.type === 'PublicOfficeActed' && acted.act.effectiveAt !== undefined
+        ? { effectiveAt: acted.act.effectiveAt }
+        : {}),
       events: d.events.map((e) => ({ id: e.id, type: e.type })),
     },
     effects: { worldEvents: d.events },

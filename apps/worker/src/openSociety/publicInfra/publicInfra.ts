@@ -7,7 +7,12 @@
  * buys real local construction materials/services first and only imports shortfalls via the port.
  */
 import { PROCUREMENT_SHORT } from '../enterprise/procurementWords';
-import { officeChecksOf, officePaidWithinDay } from '@aivilization/governance';
+import {
+  officeChecksOf,
+  officeDayMoney,
+  officeSpendsWithinDay,
+  spentCents,
+} from '@aivilization/governance';
 import { createEventEnvelope, refusal } from '@aivilization/sim-core';
 import { portGateAt } from '@aivilization/economy';
 import {
@@ -23,7 +28,6 @@ import {
   PUBLIC_INFRA_TARGET_IDS,
   PUBLIC_INFRA_VERSION,
   publicInfraAddedCapacityOf,
-  publicInfraSpentWithinDay,
   publicInfraTierOf,
   readInterTownTradeState,
   readPublicInfraState,
@@ -250,19 +254,39 @@ export function insidersText(world: WorldProjection, insiders: readonly InsiderC
  * What may still be paid out of the treasury today, by the town's rule on its officers: a share of
  * the treasury a day, less what went out within one. Undefined where the town has no such rule.
  */
-export function publicMoneyToday(
-  world: WorldProjection,
-): { readonly share: number; readonly capCents: number; readonly paidCents: number } | undefined {
+export function publicMoneyToday(world: WorldProjection):
+  | {
+      readonly share: number;
+      readonly capCents: number;
+      readonly paidCents: number;
+      /** When the first of what was paid is a day old, and how much may be paid again by that. */
+      readonly next?: { readonly at: number; readonly cents: number };
+    }
+  | undefined {
   const offices = world.publicGovernance?.authority.offices;
   const checks = offices === undefined ? undefined : officeChecksOf(offices.policy);
   const office = offices?.offices.find((one) => one.actions.includes('pay'));
   if (offices === undefined || checks === undefined || office === undefined) return undefined;
+  const { now } = world.clock;
+  const spends = officeSpendsWithinDay(
+    offices,
+    office.id,
+    now,
+    readPublicInfraState(world)?.recentSpends ?? [],
+  );
+  const firstAt = Math.min(...spends.map(({ at }) => at));
   return {
     share: checks.maxDailyPayShare,
-    capCents: Math.floor(checks.maxDailyPayShare * freeTreasuryCents(world)),
-    paidCents:
-      officePaidWithinDay(offices, office.id, world.clock.now) +
-      publicInfraSpentWithinDay(world, world.clock.now, offices.policy.dayMs),
+    capCents: officeDayMoney(offices, freeTreasuryCents(world)),
+    paidCents: spentCents(spends),
+    ...(spends.length === 0
+      ? {}
+      : {
+          next: {
+            at: firstAt + offices.policy.dayMs,
+            cents: spentCents(spends.filter(({ at }) => at === firstAt)),
+          },
+        }),
   };
 }
 
@@ -428,6 +452,10 @@ export function planPublicInfraUpgrade(input: {
     0,
     today === undefined ? treasuryCents : today.capCents - today.paidCents,
   );
+  const roomAgain =
+    today?.next === undefined
+      ? ''
+      : `，${formatTownTime(today.next.at, dayLengthOfState(state))} 起又能拨 ${toYuan(today.next.cents)} 元`;
   const budgetCap =
     input.maxBudgetCents !== undefined
       ? Math.min(treasuryCents, input.maxBudgetCents)
@@ -459,12 +487,10 @@ export function planPublicInfraUpgrade(input: {
         plan.requiredCents > remainingCapCents;
       return {
         ok: false,
-        error: isDailyCap
-          ? refusal('public-office-daily-pay-limit')
-          : 'public-infra-budget-exceeded',
+        error: isDailyCap ? 'public-office-daily-pay-limit' : 'public-infra-budget-exceeded',
         message: isDailyCap
-          ? `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元（公账每 24 小时最多拨一成，按过去 24 小时算，不是到半夜清零；国库余额 ${toYuan(treasuryCents)} 元）。`
-          : `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过可用预算上限 ${toYuan(Math.max(0, budgetCap))} 元（国库余额 ${toYuan(treasuryCents)} 元）。`,
+          ? `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元${roomAgain}；镇库现有 ${toYuan(treasuryCents)} 元。`
+          : `「${spec.label}」本期实际采购需要 ${requiredYuan} 元，超过可用预算上限 ${toYuan(Math.max(0, budgetCap))} 元（镇库现有 ${toYuan(treasuryCents)} 元）。`,
         detail: {
           requiredYuan,
           treasuryBalanceYuan: toYuan(treasuryCents),
@@ -483,8 +509,8 @@ export function planPublicInfraUpgrade(input: {
   if (plan.totalSpendCents > remainingCapCents) {
     return {
       ok: false,
-      error: refusal('public-office-daily-pay-limit'),
-      message: `「${spec.label}」本期采购需 ${toYuan(plan.totalSpendCents)} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元。`,
+      error: 'public-office-daily-pay-limit',
+      message: `「${spec.label}」本期采购需 ${toYuan(plan.totalSpendCents)} 元，超过现在还能拨的 ${toYuan(remainingCapCents)} 元${roomAgain}。`,
       detail: {
         requiredYuan: toYuan(plan.totalSpendCents),
         remainingDailyCapYuan: toYuan(remainingCapCents),

@@ -1893,14 +1893,20 @@ function stakeSignpostLines(context: Readonly<Record<string, unknown>>): string[
   const items = list(stakes.lines);
   const votes = items.filter((line) => line.relation === 'governance-vote');
   const stockouts = items.filter((line) => line.relation === 'firm-stock');
-  const notes: string[] = [];
-  if (votes.length > 0)
-    notes.push(
-      `与你利害相关的投票 ${votes.length} 项（query_table(topic="gov") 查看，投不投由你定）`,
-    );
-  if (stockouts.length > 0)
-    notes.push(`你名下店铺缺料或柜台空了 ${stockouts.length} 项（详见利害账，进不进货由你定）`);
-  return notes.length === 0 ? [] : [`利害提醒：${notes.join('；')}`];
+  // What it is about and how to do it, not how many there are: a count sends them looking.
+  const said = (title: string, lines: typeof items, where: string) =>
+    lines.length === 0
+      ? []
+      : [
+          `${title}：${lines
+            .slice(0, 2)
+            .map((line) => cutCleanly(txt(line.text), 130))
+            .join('；')}${lines.length > 2 ? `；共 ${lines.length} 项，见 ${where}` : ''}`,
+        ];
+  return [
+    ...said('等你家投票', votes, 'query_table(topic="gov")'),
+    ...said('你的店缺货', stockouts, 'query_table(topic="business")'),
+  ];
 }
 
 export function signpostLines(context: Readonly<Record<string, unknown>>): string[] {

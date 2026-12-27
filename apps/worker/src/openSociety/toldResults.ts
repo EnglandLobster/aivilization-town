@@ -91,6 +91,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
     }
   /** The count of an election they stood in, or whose seat they held. */
   | { readonly kind: 'election'; readonly count: PublicOfficeElection; readonly seatsAt: number }
+  /** What an office announced came to nothing, or a payment of it waits for another day. */
+  | {
+      readonly kind: 'announced';
+      readonly text: string;
+      readonly toId?: string;
+      readonly cents?: number;
+      /** It is paid then; absent: it is off. */
+      readonly until?: number;
+    }
   /** What of theirs went bad overnight, as far as it leaves them a portion less. */
   | {
       readonly kind: 'spoiled';
@@ -355,6 +364,35 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               },
             ];
       }
+      case 'ResidentPublicGovernanceCommitted':
+        return event.payload.events.flatMap((one): readonly Told[] => {
+          const putOff = one.type === 'PublicOfficePaymentPutOff';
+          if (!putOff && !(one.type === 'PublicOfficeNoticeEnded' && one.outcome === 'lapsed'))
+            return [];
+          const act = state.world.publicGovernance?.authority.offices?.acts[one.actId];
+          if (act === undefined) return [];
+          const { action } = act;
+          const paidTo =
+            action.kind !== 'pay'
+              ? undefined
+              : action.recipient.kind === 'resident'
+                ? action.recipient.id
+                : action.recipient.kind === 'enterprise'
+                  ? state.world.enterprises[action.recipient.id]?.ownerAgentId
+                  : undefined;
+          return [act.holderId, paidTo].map((residentId) => ({
+            residentId,
+            result: {
+              ...of,
+              id: `${event.id}:announced`,
+              kind: 'announced',
+              text: act.text ?? '',
+              ...(action.kind === 'pay' ? { cents: action.amount } : {}),
+              ...(paidTo === undefined ? {} : { toId: paidTo }),
+              ...(putOff ? { until: one.until } : {}),
+            },
+          }));
+        });
       case 'PublicOfficesSettled':
         return event.payload.settlement.elections.flatMap((count): readonly Told[] => {
           const seat = state.world.publicGovernance?.authority.offices?.seats[count.officeId];
@@ -962,6 +1000,15 @@ export function resultText(
     }
     case 'goods-came':
       return `${when} 从口岸买的 ${result.commodity} ×${result.quantity} 到了，在${result.firmName === undefined ? '你手里' : `「${result.firmName}」`}`;
+    case 'announced': {
+      const what =
+        result.cents === undefined
+          ? `公布过的「${clip(result.text, 60)}」`
+          : `镇库拨给${who(result.toId)}的 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元（${clip(result.text, 40)}）`;
+      return result.until === undefined
+        ? `${when} ${what}没有办成，原因见 query_table(topic="gov") 的 office_acts；还要办得重新来`
+        : `${when} ${what}今天拨不下了（一天最多拨镇库的一成），排到 ${formatTownClock(result.until, dayMs).label} 付`;
+    }
     case 'election': {
       const { count, seatsAt } = result;
       const title = officeTitle(count.officeId);

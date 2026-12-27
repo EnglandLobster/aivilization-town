@@ -3,6 +3,7 @@ export * from './electorate';
 export * from './officeNotice';
 export * from './model';
 export * from './publicParameters';
+export * from './settingChange';
 export * from './townRules';
 export * from './validation';
 export * from './decisions';

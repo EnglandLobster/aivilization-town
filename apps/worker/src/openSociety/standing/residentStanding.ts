@@ -61,17 +61,15 @@ export type StandingRole = {
   readonly entries: readonly string[];
 };
 
-/** Plain words for the levers a role holds (charter scopes, office actions, district acts). */
+/** Plain words for the levers a role holds, as far as somebody can pull them: no word, no way to. */
 const POWER_WORDS: Readonly<Record<string, string>> = {
   'bank.lend': '放贷审批',
   'bank.rates': '存贷利率',
   'bank.liquidity': '准备金与流动性',
   'propose-shift': '给员工排班（对方答应才算）',
-  'set-budget': '公共预算',
   pay: '公共支付',
-  'set-employment': '公共岗位',
-  'set-town-rule': '镇规条目',
-  'set-state-owned': '国营企业规则',
+  'set-town-rule': '镇规（集市、地租等，gov 表里列着的）',
+  'set-bank': '镇银行利率',
   'set-relief': '救济',
   'set-transit': '公共交通',
   'set-services': '公共服务',
@@ -84,7 +82,6 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   'service-fee': '服务收费',
   'bus-stop': '公交站点',
 };
-const word = (lever: string) => POWER_WORDS[lever] ?? lever;
 
 /** Static `town` groups each role works through, before this town's mechanism groups. */
 const STATIC_ENTRIES: Readonly<Record<RoleKind, readonly string[]>> = {
@@ -141,7 +138,7 @@ export function residentRoles(
     ...(extra.since === undefined
       ? {}
       : { since: extra.since, sinceDay: dayOf(extra.since, dayLengthMs) }),
-    powers: [...new Set(powers.map(word))],
+    powers: [...new Set(powers)],
     entries: [...new Set([...STATIC_ENTRIES[kind], ...(entries.get(kind) ?? [])])],
   });
   const roles: StandingRole[] = [];
@@ -153,7 +150,7 @@ export function residentRoles(
       role(
         office.actions.includes('rule-case') ? 'judge' : 'office',
         office.title,
-        office.actions,
+        office.actions.flatMap((lever) => POWER_WORDS[lever] ?? []),
         {
           subjectId: office.id,
           since: holder.since,

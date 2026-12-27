@@ -19,10 +19,34 @@ import {
 } from '../../publicInfra';
 import { publicPurseText, reliefNow } from '../../fiscal/publicPurse';
 import { ordinaryPeople } from '../../settlement';
-import { publicPolicies } from '../publicPolicies';
+import { codeWords } from '../refusals';
+import { homeVote, voteText } from '../executors/civic';
+import { announcedChange, publicPolicies } from '../publicPolicies';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { streetsOfLate } from './streets';
-import { type AiQueryArgs, type AiQueryInput, dayMsOf } from './shared';
+import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
+
+/** What became of an act of an office, in words. */
+const ACT_STATUS = {
+  'pending-notice': '已公布，还没生效',
+  'in-force': '已生效',
+  invalidated: '被表决撤销',
+  lapsed: '没有办成',
+} as const;
+const lapsedWords = (code: string): string =>
+  code === 'holder-no-longer-in-office'
+    ? '到时他已经不在任了'
+    : code === 'public-office-daily-pay-limit'
+      ? '到时镇库的钱少了，这一笔超过一天能拨的'
+      : (codeWords(code) ?? '到时已经办不成了');
+const BILL_STATUS = {
+  voting: '正在表决',
+  approved: '通过了，还没生效',
+  executed: '通过并已生效',
+  rejected: '没有通过',
+  withdrawn: '撤回了',
+  invalidated: '被表决撤销',
+} as const;
 
 export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
   const { state, actorId } = input;
@@ -43,6 +67,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     for (const ballot of Object.values(seat.ballots ?? {})) {
       voteCounts[ballot.candidateId] = (voteCounts[ballot.candidateId] ?? 0) + 1;
     }
+    const mine = homeVote(input, seat.ballots ?? {});
     const candidates = Object.values(seat.candidates ?? {})
       .sort((a, b) => a.order - b.order || a.residentId.localeCompare(b.residentId, 'en'))
       .map((cand) => ({
@@ -69,7 +94,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       nextElectionClosesAt: formatTownTime(seat.electionClosesAt, dayMs),
       candidates,
       totalBallots: Object.keys(seat.ballots ?? {}).length,
-      myVote: seat.ballots?.[actorId]?.candidateId ?? null,
+      myHouseholdVote: mine === undefined ? null : voteText(input, mine),
     };
   });
   const cases = Object.values(state.agreements?.cases ?? {})
@@ -82,7 +107,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
         kase.judgeId !== actorId
       )
         return false;
-      if (args.filter !== undefined && kase.id !== args.filter) return false;
+      if (!matchesText(kase.id, args.filter)) return false;
       return true;
     })
     .sort((a, b) => b.filedAt - a.filedAt)
@@ -100,11 +125,12 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     .filter((prop) => {
       if (args.scope === 'open' && prop.status !== 'voting') return false;
       if (args.scope === 'mine' && prop.authorId !== actorId) return false;
-      if (args.filter !== undefined && prop.id !== args.filter) return false;
+      if (!matchesText(`${prop.id} proposals 议案 表决 ${prop.text}`, args.filter)) return false;
       return true;
     })
     .map((prop) => {
       const votes = prop.votes ?? {};
+      const mine = homeVote(input, votes);
       const counts = { yes: 0, no: 0, abstain: 0 };
       for (const v of Object.values(votes)) {
         if (v.choice === 'yes' || v.choice === 'no' || v.choice === 'abstain')
@@ -114,11 +140,11 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
         billId: prop.id,
         proposerId: prop.authorId,
         text: prop.text,
-        status: prop.status,
+        status: BILL_STATUS[prop.status],
         yesCount: counts.yes,
         noCount: counts.no,
         abstainCount: counts.abstain,
-        myVote: votes[actorId]?.choice ?? null,
+        myHouseholdVote: mine === undefined ? null : voteText(input, mine),
         closesAt: formatTownTime(prop.closesAt, dayMs),
       };
     });
@@ -139,6 +165,11 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
                 capPer24hYuan: centsToYuan(today.capCents),
                 paidInLast24hYuan: centsToYuan(today.paidCents),
                 mayPayNowYuan: centsToYuan(Math.max(0, today.capCents - today.paidCents)),
+                ...(today.next === undefined
+                  ? {}
+                  : {
+                      mayPayMoreFrom: `${formatTownTime(today.next.at, dayMs)} 起又能拨 ${centsToYuan(today.next.cents)} 元`,
+                    }),
               }),
           ...(holdsPayOffice(state, actorId)
             ? {
@@ -152,13 +183,14 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     w.publicRelief === undefined
       ? undefined
       : {
-          revision: w.publicRelief.current.revision,
-          axis: w.publicRelief.current.terms.axis,
-          below: w.publicRelief.current.terms.below,
-          amountYuan: centsToYuan(w.publicRelief.current.terms.amount),
+          // What the terms are is in the policies.
           costPerDayYuan: centsToYuan(reliefNow(state, w.publicRelief.current.terms).perDayCents),
-          paidCount: w.publicRelief.paid,
-          lapsedCount: w.publicRelief.lapsed,
+          paidSoFarYuan: centsToYuan(w.publicRelief.paid),
+          ...(w.publicRelief.nextAt === undefined
+            ? {}
+            : {
+                nextPaid: `${formatTownTime(w.publicRelief.nextAt, dayMs)}，按那一刻各人的身体发，自动到账`,
+              }),
         };
 
   // Somebody who moved here reads what their vote still waits for.
@@ -172,7 +204,8 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       office: act.officeId,
       holderId: act.holderId,
       text: act.text ?? act.action.kind,
-      status: act.status,
+      status: ACT_STATUS[act.status],
+      ...(act.lapsedReason === undefined ? {} : { why: lapsedWords(act.lapsedReason) }),
       effectiveAt: act.tookEffectAt ?? act.effectiveAt ?? act.at,
     }));
   // The rule counts lunar days; whoever reads it lives by the town's.
@@ -187,19 +220,26 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
               `填 ${below} 有 ${reliefNow(state, { ...reliefTerms, below }).people} 人能领`,
           )
           .join('，');
-  const policies = publicPolicies(input).map(({ key, name, value, unit, allowed, changedBy }) => ({
-    policyKey: key,
-    name:
-      key === 'market.days' && calendar.nextMarketDays !== undefined
-        ? `${name}，不是镇上第几天；今天${calendar.isMarketDay ? '是' : '不是'}集日，下几次：${calendar.nextMarketDays}`
-        : key === 'relief.below'
-          ? `${name}（照现在大家的身体，${whoWouldGet}）`
-          : name,
-    value,
-    unit,
-    allowed,
-    changedBy,
-  }));
+  const policies = publicPolicies(input).map((policy) => {
+    const { key, name, value, unit, allowed, changedBy } = policy;
+    const next = announcedChange(input, policy);
+    return {
+      policyKey: key,
+      name:
+        key === 'market.days' && calendar.nextMarketDays !== undefined
+          ? `${name}，不是镇上第几天；今天${calendar.isMarketDay ? '是' : '不是'}集日，下几次：${calendar.nextMarketDays}`
+          : key === 'relief.below'
+            ? `${name}（照现在大家的身体，${whoWouldGet}）`
+            : name,
+      value,
+      unit,
+      ...(next === undefined
+        ? {}
+        : { changesTo: `${formatTownTime(next.at, dayMs)} 起 ${next.value}${unit}` }),
+      allowed,
+      changedBy,
+    };
+  });
 
   // Whoever governs decides where they may build and which way the roads go.
   const ordinary = ordinaryPeople(w);
@@ -245,8 +285,33 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       bestElsewhereYuan: one.elsewhereCents === undefined ? null : centsToYuan(one.elsewhereCents),
     })),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
-    balanceWithOutside: computeOutsideBalanceOfPayments(state).last24h,
+    wholeTownWithOutside: wholeTownWithOutside(state),
   };
+}
+
+/** What everybody in town together earned of the outside and paid it: none of it is the treasury's. */
+function wholeTownWithOutside(state: AiQueryInput['state']): string {
+  const day = computeOutsideBalanceOfPayments(state).last24h;
+  const list = (parts: readonly (readonly [string, number])[]) =>
+    parts
+      .filter(([, yuan]) => yuan >= 1)
+      .map(([what, yuan]) => `${what} ${Math.round(yuan)}`)
+      .join('、');
+  const came = list([
+    ['卖到镇外', day.exportInflowYuan],
+    ['外来客和普通住户买东西', day.visitorSpendInflowYuan + day.rescueSpendInflowYuan],
+    ['在外打工带回', day.outworkRemittanceInflowYuan],
+    ['上级拨款', day.fiscalTransferInflowYuan],
+    ['别的', day.otherInflowYuan],
+  ]);
+  const went = list([
+    ['口岸进货', day.importBreakdown.portImportYuan],
+    ['网购', day.importBreakdown.onlineImportYuan],
+    ['盖房装修的料', day.importBreakdown.housingImportYuan],
+    ['公共工程', day.publicWorksOutflowYuan],
+    ['别的', day.otherOutflowYuan],
+  ]);
+  return `过去一天全镇的人和店跟镇外的买卖，不是镇库的收支（镇库的看 public_money）：进来 ${Math.round(day.totalInflowYuan)} 元${came === '' ? '' : `（${came}）`}，出去 ${Math.round(day.totalOutflowYuan)} 元${went === '' ? '' : `（${went}）`}`;
 }
 
 export function queryCalendar(input: AiQueryInput) {

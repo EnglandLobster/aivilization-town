@@ -1,4 +1,3 @@
-import { floorCents } from '@aivilization/economy';
 import { applyPublicHousingActivation, applyApprovedHousing } from '../publicHousing';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -7,7 +6,7 @@ import {
   liveThreshold,
   officeActAuthorization,
   officeChecksOf,
-  officePaidWithinDay,
+  officePaymentTurn,
   officePaymentBenefitsHolder,
   publicEqual,
   type PublicGovernanceEvent,
@@ -22,7 +21,12 @@ import { mayVote } from '../handlers/townArrival';
 import { applyEnactedGovernancePolicy } from './governance';
 import { applyPublicEmploymentActivation, applyApprovedEmployment } from '../publicEmployment';
 import { applyPublicPayment } from '../publicPayment';
-import { applyPublicBankAction, officeActRestoration, standingSetting } from '../publicOffices';
+import {
+  applyPublicBankAction,
+  officeActRestoration,
+  onWhatStands,
+  standingSetting,
+} from '../publicOffices';
 import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
 import { applyStateOwnedGovernanceTerms } from '../stateOwned';
@@ -156,9 +160,14 @@ export function applyResidentPublicGovernanceProjection(
         const context = publicOfficeActContext({ projection: w }, pending.holderId);
         if (officePaymentBenefitsHolder(pending.holderId, pending.action.recipient, context))
           throw Error('public-office-notice-beneficiary-mismatch');
-        const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
-        if (officePaidWithinDay(office, pending.officeId, first.at) + pending.action.amount > cap)
-          throw Error('public-office-notice-daily-limit');
+        const turn = officePaymentTurn({
+          offices: office,
+          officeId: pending.officeId,
+          amount: pending.action.amount,
+          at: first.at,
+          context,
+        });
+        if (turn.at !== first.at) throw Error('public-office-notice-daily-limit');
       }
       decided = officeActAuthorization(current.authority, pending);
     }
@@ -177,7 +186,7 @@ export function applyResidentPublicGovernanceProjection(
     const p =
       decided && restoration?.accepted && restoration.action
         ? { ...decided, action: restoration.action }
-        : decided;
+        : decided && { ...decided, action: onWhatStands(w, decided.action) };
     // A recorded act must be the act its effects were decided for.
     if (
       first.type === 'PublicOfficeActed' &&

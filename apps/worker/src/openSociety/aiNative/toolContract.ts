@@ -1028,7 +1028,7 @@ export const TOWN_TOOLS = [
             'petition_overturn',
           ],
           description:
-            'propose_bill asks residents to vote on a policy change; decree makes it at once',
+            'propose_bill: residents vote on a policy change or a payment from the treasury. decree: the mayor changes a policy',
         },
         office: {
           type: 'string',
@@ -1051,7 +1051,7 @@ export const TOWN_TOOLS = [
         },
         to_account: {
           type: 'string',
-          description: 'Resident, firm, common account or public project (public_spend)',
+          description: 'Who is paid: resident, firm or public project',
         },
         amount_yuan: { ...YUAN, description: 'Money paid' },
         text: { type: 'string', maxLength: 1000, description: 'Your reason or statement' },
@@ -1392,7 +1392,9 @@ export const TOOL_ACTIONS: ActionTable = {
     actions: {
       stand: { required: ['office'], optional: ['text'] },
       withdraw_candidacy: { optional: ['office'] },
-      propose_bill: { required: ['policy_key', 'policy_value'], optional: ['text'] },
+      propose_bill: {
+        optional: ['policy_key', 'policy_value', 'to_account', 'amount_yuan', 'text'],
+      },
       object_bill: { required: ['bill_id', 'text'] },
       decree: { required: ['policy_key', 'policy_value'], optional: ['text'] },
       public_spend: { required: ['to_account', 'amount_yuan'], optional: ['text'] },

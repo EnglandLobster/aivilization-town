@@ -1,4 +1,3 @@
-import { floorCents } from '@aivilization/economy';
 import { mayVote } from './handlers/townArrival';
 import {
   createEventEnvelope,
@@ -20,10 +19,8 @@ import {
   officeActAuthorization,
   officeChecksOf,
   officeDayBaseline,
-  officeNoticeMs,
-  officeNoticeOf,
   officeParameterStepViolation,
-  officePaidWithinDay,
+  officePaymentTurn,
   officePaymentBenefitsHolder,
   assertPublicActionForTown,
   publicActionNeedsCatalogs,
@@ -50,6 +47,7 @@ import {
   type TownGovernancePolicy,
 } from '@aivilization/society';
 import type { WorldProjection } from './projection';
+import { readPublicInfraState } from './publicInfra';
 import { applyWorldEvent } from './projection';
 import type { WorldEvent, GovernancePolicyChangedPayload } from './events';
 import { publicPolicyCommand } from './publicPolicyAction';
@@ -59,6 +57,7 @@ import type { PublicBankChanged } from '@aivilization/credit';
 import {
   decidePublicBankAction,
   officeActRestoration,
+  onWhatStands,
   standingSetting,
   type StandingPolicies,
 } from './publicOffices';
@@ -122,7 +121,11 @@ export function publicOfficeActContext(
     )
     .map((e) => e.enterpriseId)
     .sort();
-  return { holderEnterprises, treasury: freeTreasuryCents(w) };
+  return {
+    holderEnterprises,
+    treasury: freeTreasuryCents(w),
+    otherSpends: readPublicInfraState(w)?.recentSpends ?? [],
+  };
 }
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(
@@ -152,10 +155,11 @@ type PublicEffects = {
 };
 function decidePublicEffects(
   input: Context,
-  proposal: PublicProposal,
+  decided: PublicProposal,
   eventId: string,
 ): { accepted: true; effects: PublicEffects } | { accepted: false; reason: RefusalReason } {
   const state = input.projection.publicGovernance!;
+  const proposal = { ...decided, action: onWhatStands(input.projection, decided.action) };
   const at = input.projection.clock.now,
     action = proposal.action,
     effects: PublicEffects = {};
@@ -328,15 +332,11 @@ export function residentPublicGovernanceCommand(
     if (!ready.accepted) return ready;
     const outsideTown = checkActionForTown(input, c.action);
     if (outsideTown) return outsideTown;
-    const notice = state.authority.offices
-      ? officeNoticeOf(state.authority.offices.policy)
-      : undefined;
-    const noticeMs = notice ? officeNoticeMs(notice, c.action, context?.treasury ?? 0) : undefined;
     const replaced = standingSetting(input.projection, c.action.kind, input.standingPolicies);
     // public-offices-v4: an announced act is still decided now as a feasibility check; only the
     // recorded effect waits for its deadline. The parameter-step bound is part of that check, so a
     // step no office could take is refused when issued rather than found out at the deadline.
-    if (noticeMs !== undefined && state.authority.offices && replaced) {
+    if (ready.waitMs !== undefined && state.authority.offices && replaced) {
       const checks = officeChecksOf(state.authority.offices.policy);
       if (
         checks &&
@@ -359,11 +359,11 @@ export function residentPublicGovernanceCommand(
       action: c.action,
       ...(c.text === undefined ? {} : { text: c.text }),
       effectIds: [eventId],
-      ...(replaced && noticeMs === undefined ? { replaced: replaced.action } : {}),
+      ...(replaced && ready.waitMs === undefined ? { replaced: replaced.action } : {}),
       context,
     });
     if (!complete.accepted) return complete;
-    return committed(input, eventId, complete.events, noticeMs === undefined ? d.effects : {});
+    return committed(input, eventId, complete.events, ready.waitMs === undefined ? d.effects : {});
   }
   if (c.type !== 'execute') {
     const d = decidePublicCommand(state.authority, input.actorId, at, c, alive, residency);
@@ -447,6 +447,7 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
     ) {
       governance = lapsed('holder-no-longer-in-office');
     } else {
+      let waitsUntil: number | undefined;
       const outsideTown = checkActionForTown({ ...input, projection: working }, act.action);
       const replaced = standingSetting(working, act.action.kind, input.standingPolicies);
       const checks = officeChecksOf(office.policy);
@@ -467,15 +468,30 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
               );
               if (officePaymentBenefitsHolder(act.holderId, act.action.recipient, context))
                 return refusal('public-office-self-payment');
-              const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
-              return officePaidWithinDay(office, act.officeId, at) + act.action.amount > cap
-                ? refusal('public-office-daily-pay-limit')
-                : undefined;
+              const turn = officePaymentTurn({
+                offices: office,
+                officeId: act.officeId,
+                amount: act.action.amount,
+                at,
+                context,
+              });
+              if (turn.at === undefined)
+                return refusal('public-office-daily-pay-limit', { mostCents: turn.mostCents });
+              if (turn.at > at) waitsUntil = turn.at;
+              return undefined;
             })()
           : undefined;
       if (outsideTown) governance = lapsed(outsideTown.reason);
       else if (stepTooLarge) governance = lapsed(refusal('public-office-parameter-step-too-large'));
       else if (payLapsed) governance = lapsed(payLapsed);
+      else if (waitsUntil !== undefined)
+        governance = {
+          type: 'PublicOfficePaymentPutOff',
+          actId: act.id,
+          previousRevision: act.revision,
+          at,
+          until: waitsUntil,
+        };
       else {
         const proposal = officeActAuthorization(state.authority, act);
         const d = decidePublicEffects(

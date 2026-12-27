@@ -121,6 +121,51 @@ describe('public life', () => {
     expect(runtime.state.world.moneySupply).toBe(supplyBefore);
   });
 
+  test('what an office decides changes one thing, and a payment waits for its turn', () => {
+    const { runtime } = bootTown({ withLife: true, count: 40, seed: 'one-thing-at-a-time' });
+    advanceTo(runtime, runtime.state.world.clock.now + 300_000, 'seat-acting-mayor');
+    const seat = runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!;
+    const mayorId = seat.holder!.residentId;
+    const [paidId] = adultsOf(runtime).filter((id) => id !== mayorId);
+    const act = (args: Record<string, unknown>) =>
+      callTool(runtime, mayorId, 'civic_governance', args);
+    runtime.beginTurn(mayorId);
+    const amount = act({ action: 'decree', policy_key: 'relief.amount_yuan', policy_value: '15' });
+    expect(amount.ok, JSON.stringify(amount)).toBe(true);
+    const below = act({ action: 'decree', policy_key: 'relief.below', policy_value: '70' });
+    expect(below.ok, JSON.stringify(below)).toBe(true);
+    const again = act({ action: 'decree', policy_key: 'relief.below', policy_value: '80' });
+    expect((again as AiToolErr).error).toBe('office-change-pending');
+    const gov = JSON.stringify(callTool(runtime, mayorId, 'query_table', { topic: 'gov' }));
+    expect(gov).toContain('起 15元/人/天');
+
+    const dayMoney = Math.floor(runtime.state.world.treasury! * 0.1) / 100;
+    const most = Math.floor(dayMoney * 0.97);
+    const pay = { action: 'public_spend', to_account: paidId, text: '修房补助' };
+    expect((act({ ...pay, amount_yuan: dayMoney * 2 }) as AiToolErr).error).toBe(
+      'public-office-daily-pay-limit',
+    );
+    const before = runtime.state.world.agents[paidId!]!.balance;
+    // Together they are more than a day's money: the second is paid a day after the first.
+    for (const n of [1, 2]) {
+      const said = act({ ...pay, amount_yuan: Math.floor(most * 0.6) });
+      expect(said.ok, `${n} ${JSON.stringify(said)}`).toBe(true);
+      expect(JSON.stringify(said)).toContain('付到');
+    }
+    runtime.finishTurn(mayorId, { summary: '办完公事' });
+    const acts = () => Object.values(runtime.state.world.publicGovernance!.authority.offices!.acts);
+    const payments = () => acts().filter(({ action }) => action.kind === 'pay');
+    const [first, second] = payments();
+    expect(second!.effectiveAt).toBe(first!.effectiveAt! + 86_400_000);
+    advanceTo(runtime, first!.effectiveAt! + 60_000, 'first-paid');
+    expect(runtime.state.world.publicRelief!.current.terms).toMatchObject({
+      amount: 1500,
+      below: 70,
+    });
+    expect(payments().map(({ status }) => status)).toEqual(['in-force', 'pending-notice']);
+    expect(runtime.state.world.agents[paidId!]!.balance).toBeGreaterThan(before);
+  }, 60_000);
+
   test('a vote names a candidate; an unknown one hears who stands', () => {
     const { runtime } = bootTown({ count: 40, seed: 'shift-left-item155' });
     const [cand1, voter1, voter2] = adultsOf(runtime);

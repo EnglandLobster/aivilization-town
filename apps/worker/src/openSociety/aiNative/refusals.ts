@@ -406,10 +406,10 @@ const WORDS: Dictionary = {
       next: `${GOV}想让政策改变，可以用 civic_governance(action="propose_bill", …) 提交表决。`,
     },
   ),
-  'public-office-daily-pay-limit': {
-    message: '加上今天已经拨出的，超过了镇财政每天的拨款限额。',
-    next: `今天还能拨多少见 query_table(topic="gov")。`,
-  },
+  'public-office-daily-pay-limit': ({ mostCents }, { yuan }) => ({
+    message: `一天最多从镇库拨 ${yuan(mostCents)}（镇库的一成），这一笔比一整天的还多。`,
+    next: `分成几笔，每笔不超过 ${yuan(mostCents)}：当天拨不下的会自己排到能付的时候付。`,
+  }),
   'routine-overlap': { message: '和你另一个习惯的时间撞上了。' },
   ...same(
     [
@@ -693,6 +693,7 @@ const WORDS: Dictionary = {
   'public-office-ballot-unchanged': { message: '你已经这样投过了。' },
   'public-office-self-payment': {
     message: '公职人员不能把公款拨给自己、自己的企业或自己所在的集体。',
+    next: '替公家垫的钱，请全镇表决：civic_governance(action="propose_bill", to_account="<你的 ID>", amount_yuan=<垫的数>, text="<垫了什么>")。',
   },
   'public-office-parameter-step-too-large': {
     message: '一次改动的幅度太大，公职人员单独颁布不了。',
@@ -1445,7 +1446,7 @@ const WORDS: Dictionary = {
   }),
   'office-change-pending': ({ actId }) => ({
     message: `这一项已经有一条改动公布了、还没生效（${actId}），生效以前不能再改同一项。`,
-    next: '等它生效再改；进展见 query_table(topic="gov")。',
+    next: '等它生效再改；别的项不受影响。几时生效见 query_table(topic="gov") 里这一项的 changes_to。',
   }),
   'order-total-limit': {
     message: '这一单的总价超过一单能付的上限。',
@@ -1653,6 +1654,10 @@ function wordsFor(reason: RefusalReason, say: Say): Words | undefined {
       : (words as (facts: unknown, say: Say) => Words)(reason.facts, say);
   return words as Words;
 }
+
+/** What a code on record says, where its facts were not kept. */
+export const codeWords = (code: string): string | undefined =>
+  wordsFor(code, { time: String, endTime: String, yuan: String })?.message;
 
 /** `code` is undefined for a reason nobody has words for. */
 export function explainRefusal(

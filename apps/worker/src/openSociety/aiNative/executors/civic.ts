@@ -3,12 +3,13 @@
  */
 import { officeTitle } from '../../publicOfficesView';
 import { officeRefusal } from '../../gen2/townVoice';
-import {
-  officeNoticeMs,
-  officeNoticeOf,
-  type PublicAction,
-  type PublicPaymentRecipient,
+import type {
+  PublicAction,
+  PublicOfficeBallot,
+  PublicPaymentRecipient,
+  PublicVote,
 } from '@aivilization/governance';
+import { householdVoting } from '../../gen2/townVoice';
 import { mayVote, parsePublicInfraTarget } from '@aivilization/world';
 import { freshId } from '../../mechanicalArguments';
 import { purseAfter, reliefTermsText } from '../../fiscal/publicPurse';
@@ -105,14 +106,24 @@ export function execCivicGovernance(
       );
     }
     case 'propose_bill': {
-      const change = policyChange(input, args.policy_key!, args.policy_value!);
+      if (args.to_account !== undefined || args.amount_yuan !== undefined)
+        return proposePayment(input, call);
+      if (args.policy_key === undefined || args.policy_value === undefined)
+        return aiErr(
+          'missing-argument',
+          '没有说要大家表决什么。',
+          '改政策填 policy_key 和 policy_value；从镇库付一笔钱填 to_account 和 amount_yuan，text 写明为什么。',
+        );
+      const change = policyChange(input, args.policy_key, args.policy_value);
       if (!change.ok) return change.err;
       return proposeBill(
         input,
         call,
         change.action,
-        args.text ??
+        billText(
           `把「${change.policy.name}」从 ${change.policy.value}${change.policy.unit} 改为 ${args.policy_value}${change.policy.unit}`,
+          args.text,
+        ),
       );
     }
     case 'decree': {
@@ -130,17 +141,12 @@ export function execCivicGovernance(
             ? `可以提交表决：civic_governance(action="propose_bill", policy_key="${policy.key}", policy_value="${args.policy_value}")。`
             : '有选举权的居民可以提交表决；你还没有，条件和你的进度见 query_table(topic="gov")。',
         );
-      const dayMs = input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state);
       const told = `「${policy.name}」由 ${policy.value}${policy.unit} 改为 ${args.policy_value}${policy.unit}`;
-      const notice = authority?.offices && officeNoticeOf(authority.offices.policy);
-      const wait = notice && officeNoticeMs(notice, action, input.state.world.treasury ?? 0);
+      const acted = call('governance.act', { office, action, text: billText(told, args.text) });
+      const at = takesEffectAt(input, acted);
       return done(
-        call('governance.act', {
-          office,
-          action,
-          text: args.text === undefined ? told : `${told}：${args.text}`,
-        }),
-        `颁布：${told}${costOf(input, action)}，${wait ? `${formatTownTime(input.state.world.clock.now + wait, dayMs)} 起` : '现在就'}生效`,
+        acted,
+        `颁布：${told}${costOf(input, action)}，${at === undefined ? '现在就' : `${at} 起`}生效`,
       );
     }
     case 'public_spend':
@@ -186,6 +192,18 @@ export function execCivicGovernance(
       );
     }
   }
+}
+
+/** What it does comes first, in the town's own words; why, in theirs. */
+const billText = (what: string, why: string | undefined): string =>
+  why === undefined ? what : `${what}：${why}`;
+
+/** When what an office did takes effect, where that is not at once. */
+function takesEffectAt(input: ToolContext, acted: ReturnType<AiNativeCallFn>): string | undefined {
+  const at = (acted.data as { readonly effectiveAt?: number } | null | undefined)?.effectiveAt;
+  return at === undefined
+    ? undefined
+    : formatTownTime(at, input.policies.calendar?.dayLengthMs ?? dayLengthOfState(input.state));
 }
 
 /** What a change of relief costs the town, said when it is made. */
@@ -238,11 +256,38 @@ export function execVote(input: ToolInput<'vote'>, call: AiNativeCallFn): AiTool
   const { bill } = found;
   if (choice === undefined)
     return aiErr('missing-argument', '没有说怎么投。', 'choice 填 yes、no 或 abstain。');
-  const word = { yes: '赞成', no: '反对', abstain: '弃权' }[choice];
+  const before = homeVote(input, bill.votes);
+  const changed =
+    before === undefined || before.choice === choice
+      ? ''
+      : `（原来是${voteText(input, before)}，一家一票）`;
   return wrapResult(
     call('governance.vote', { id: bill.id, expectedRevision: bill.revision, choice }),
-    `你家对议案 ${bill.id} 投了${word}`,
+    `你家对议案 ${bill.id} 投了${CHOICE_WORDS[choice]}${changed}`,
   );
+}
+
+const CHOICE_WORDS = { yes: '赞成', no: '反对', abstain: '弃权' } as const;
+type HomeVote = PublicVote | PublicOfficeBallot;
+/** The one vote of somebody's household, whoever of them cast it. */
+export function homeVote<V extends HomeVote>(
+  { state, manifest, actorId }: Pick<ToolContext, 'state' | 'manifest' | 'actorId'>,
+  votes: Readonly<Record<string, V>>,
+): V | undefined {
+  const voter = householdVoting(state, manifest).voterOf(actorId);
+  return voter === undefined ? undefined : votes[voter];
+}
+/** What it was, and who of the household cast it, where that was not the one who reads it. */
+export function voteText(
+  { state, manifest, actorId }: Pick<ToolContext, 'state' | 'manifest' | 'actorId'>,
+  vote: HomeVote,
+): string {
+  const by = vote.castBy ?? ('actorId' in vote ? vote.actorId : vote.voterId);
+  const what =
+    'choice' in vote
+      ? CHOICE_WORDS[vote.choice]
+      : residentNameOf(state, vote.candidateId, manifest);
+  return `${by === actorId ? '你' : residentNameOf(state, by, manifest)}投的${what}`;
 }
 
 function billNamed(input: ToolContext, named: string) {
@@ -303,13 +348,16 @@ function voteForPerson(
     );
   }
   const { office, id, name } = chosen;
+  const ballots = input.state.world.publicGovernance?.authority.offices?.seats[office]?.ballots;
+  const before = homeVote(input, ballots ?? {});
   const cast = call('governance.elect', { office, candidate: id });
   // A household has one vote: somebody at home may have cast it already.
   if (refusedFor(cast, 'public-office-ballot-unchanged') !== undefined)
     return aiOk(null, [
       `你家的${officeTitle(office)}票已经投给 ${name}（${id}），一家一票，不用再投`,
     ]);
-  return wrapResult(cast, `你家的${officeTitle(office)}票投给 ${name}（${id}）`);
+  const changed = before === undefined ? '' : `（原来是${voteText(input, before)}，一家一票）`;
+  return wrapResult(cast, `你家的${officeTitle(office)}票投给 ${name}（${id}）${changed}`);
 }
 
 /** Puts a complete action to the residents' vote; counting and carrying it out are automatic. */
@@ -364,30 +412,45 @@ function publicSpend(input: ToolInput<'civic_governance'>, call: AiNativeCallFn)
       '想让镇上出钱，可以用 civic_governance(action="propose_bill", …) 改救济等政策。',
     );
   const office = officeHeldFor(input, 'pay') ?? payOffices[0]!.id;
-  let recipient: PublicPaymentRecipient;
-  if (
-    input.state.world.publicBudget?.serviceBalances !== undefined &&
-    Object.hasOwn(input.state.world.publicBudget.serviceBalances, target)
-  ) {
-    recipient = { kind: 'budget', service: target };
-  } else {
-    const party = resolveParty(input, target);
-    if (!party.ok) return party.err;
-    recipient = { kind: party.kind, id: party.id };
-  }
   const purpose = (text ?? '公共财政拨款').slice(0, 500);
+  const paid = publicPayment(input, target, amountYuan, purpose);
+  if (!paid.ok) return paid.err;
+  const acted = call('governance.act', { office, action: paid.action, text: purpose });
+  const at = takesEffectAt(input, acted);
   return wrapResult(
-    call('governance.act', {
-      office,
-      action: {
-        kind: 'pay',
-        source: { kind: 'treasury' },
-        recipient,
-        amount: amountYuan,
-        purpose,
-      },
-      text: purpose,
-    }),
-    `从镇财政拨款 ${amountYuan} 元给 ${target}（${purpose}）；${purseAfter(input.state, { onceCents: yuanToCents(amountYuan)! })}`,
+    acted,
+    `从镇库拨款 ${amountYuan} 元给 ${paid.name}（${purpose}）${at === undefined ? '' : `，已公布，约 ${at} 付到（一天拨出的不能超过镇库的一成，大笔要先公布）`}；${purseAfter(input.state, { onceCents: yuanToCents(amountYuan)! })}`,
   );
+}
+
+/** Money out of the treasury to somebody, as an office or the residents decide on it. */
+function publicPayment(input: ToolContext, target: string, amountYuan: number, purpose: string) {
+  const services = input.state.world.publicBudget?.serviceBalances ?? {};
+  const party = Object.hasOwn(services, target) ? undefined : resolveParty(input, target);
+  if (party?.ok === false) return party;
+  const recipient: PublicPaymentRecipient =
+    party === undefined ? { kind: 'budget', service: target } : { kind: party.kind, id: party.id };
+  const action = {
+    kind: 'pay',
+    source: { kind: 'treasury' },
+    recipient,
+    amount: amountYuan,
+    purpose,
+  } satisfies PublicAction;
+  return { ok: true as const, name: party?.name ?? target, action };
+}
+
+/** The residents pay by vote what no office may: whoever holds one is paid back this way too. */
+function proposePayment(input: ToolInput<'civic_governance'>, call: AiNativeCallFn): AiToolResult {
+  const { to_account: target, amount_yuan: amountYuan, text } = input.args;
+  if (target === undefined || amountYuan === undefined || text === undefined)
+    return aiErr(
+      'missing-argument',
+      '请大家表决从镇库付钱，要说清付给谁、多少、为什么。',
+      'to_account、amount_yuan 和 text 都要填。',
+    );
+  const paid = publicPayment(input, target, amountYuan, text.slice(0, 500));
+  return paid.ok
+    ? proposeBill(input, call, paid.action, `从镇库付 ${amountYuan} 元给 ${paid.name}：${text}`)
+    : paid.err;
 }

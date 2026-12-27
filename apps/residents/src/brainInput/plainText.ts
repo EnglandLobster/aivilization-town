@@ -148,6 +148,7 @@ export function wakeReasonText(
       : '到了你给自己约定的醒来时间，或一段空闲',
     arrived: '到达了目的地',
     'arrived-from-town': '你刚从别的镇来到这里',
+    'affairs-elsewhere': '你在别的镇的事有了新消息',
     birth: '你出生了',
     'moved-in': '你刚从外地搬来，到了镇口',
     'scheduled-wake': '你约定的醒来时间到了',

@@ -291,7 +291,7 @@ const ACTS: Acts = {
         if (amount === 0) continue;
         if ((steps.state.world.agents[id]?.balance ?? 0) < amount)
           throw new ToolRefusal(refusal('partner-short-of-money', { personId: id }));
-        steps.run(id, 'AgentFundEnterprise', { enterpriseId, amount });
+        steps.run(id, 'AgentFundEnterprise', { enterpriseId, amount, signedBy });
       }
     const wagesCents = payWagesOwed(steps, enterpriseId);
     const partyId = enterprisePartyId(enterpriseId);

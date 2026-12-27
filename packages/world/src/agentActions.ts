@@ -93,6 +93,18 @@ const NOT_OF_THE_BODY: ReadonlySet<string> = new Set([
   'AgentJoinEnterprise',
   'AgentSetEnterpriseJobPosting',
 ]);
+/**
+ * What several people signed is done when the last of them signs, whatever the others are at: their
+ * word is given. The town writes the names in from the agreement (`firmDecisions.ts`).
+ */
+const isSignedBySeveral = (payload: unknown): boolean => {
+  const { signedBy, partners } = (payload ?? {}) as {
+    readonly signedBy?: unknown;
+    readonly partners?: { readonly signedBy?: unknown };
+  };
+  const names = signedBy ?? partners?.signedBy;
+  return Array.isArray(names) && names.length > 1;
+};
 export { handleAgentConsumeCommand } from './handlers/consumption';
 export {
   handleAgentDepositCommand,
@@ -379,7 +391,8 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
     input.command.type.startsWith('Agent') &&
     !onShiftQuickConsumption &&
     !onShiftOwnerTrade &&
-    !NOT_OF_THE_BODY.has(input.command.type)
+    !NOT_OF_THE_BODY.has(input.command.type) &&
+    !isSignedBySeveral(input.command.payload)
   ) {
     const busyRejection = rejectBusyAgentCommand(input);
     if (busyRejection !== undefined) {

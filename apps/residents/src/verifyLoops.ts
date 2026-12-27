@@ -1394,7 +1394,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const treasury = ctx.runtime.state.world.treasury;
       await manage(a, { action: 'dividend', firm_id: firmId, amount_yuan: 100.01 });
       moved(before, {});
-      await answer(b, last().id);
+      // Asleep by the time the other signs: their word was given when they asked.
+      const dividend = last().id;
+      await ctx.mustOk(a, 'sleep_or_rest', { action: 'sleep', hours: 1 });
+      ctx.advance(60_000);
+      await answer(b, dividend);
+      await ctx.mustOk(a, 'sleep_or_rest', { action: 'wake' });
       moved(before, { [a]: 6_001, [b]: 4_000 });
       need(ctx.runtime.state.world.treasury === treasury, 'capital was taxed as a dividend');
 

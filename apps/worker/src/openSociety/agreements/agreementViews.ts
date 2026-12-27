@@ -58,7 +58,15 @@ import {
   personOfParty,
   townRepresentativeOf,
 } from './agreementPolicy';
-import { clip, dueText, namesOf, obligationWhat, owedOn, type Names } from './obligationWords';
+import {
+  clip,
+  dueText,
+  hasCashFor,
+  namesOf,
+  obligationWhat,
+  owedOn,
+  type Names,
+} from './obligationWords';
 import { landBeside, rentsBeside } from '../property/landWords';
 import { recurringOf } from './regularCharges';
 import { settleLegs } from './settlement';
@@ -618,6 +626,7 @@ export function pendingRequestLines(
       canPayNow(state, actorId, o),
       recurringOf(s, o),
       owedCents,
+      hasCashFor(state, o),
     );
     if (o.content.kind === 'deed') {
       if (owes ? !soon || (o.dueAt <= now && o.priceCents === undefined) : o.dueAt > now) continue;

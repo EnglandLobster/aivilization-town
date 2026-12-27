@@ -146,7 +146,15 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           who: stays,
           brings: '他搬进去',
           reached: (state) => homeOf(state, stays) !== undefined,
-          written: () => /action="home_move"/u,
+          // Gone to work in between, they go back there first.
+          written: (state) => {
+            const right = Object.values(serviceStateOf(state.world).useRights).find(
+              (one) => one.customerId === stays && one.status === 'active',
+            );
+            return isAt(state, stays, right?.locationId)
+              ? /action="home_move"/u
+              : new RegExp(`^go_to\\(destination="${right?.locationId}"\\)`, 'u');
+          },
         },
       ],
     },

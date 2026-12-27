@@ -72,6 +72,8 @@ export function dueText(
   recurring?: Recurring,
   /** Of wages: what of them is owed now, where that is known. */
   owedCents?: number,
+  /** Whether the firm has the cash for them. */
+  hasCash = false,
 ): string {
   const due = timeText(o.dueAt, day);
   const debtor = name(o.debtorId);
@@ -99,7 +101,7 @@ export function dueText(
     const press =
       owes || !(owedCents! > 0)
         ? ''
-        : `，可以领欠薪 job_employment(action="claim_wage")，或起诉 court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
+        : `${hasCash ? '，可以领欠薪 job_employment(action="claim_wage")，或起诉' : '，店里现在没钱付，一有钱就自动补上；也可以起诉'} court_case(action="file", against="${o.id}", text="<欠了多少、要法官怎么判>")`;
     return `工钱是干完活就从${name(enterpriseId)}的现金里付；发薪日 ${due}（${often}）只补还没付的，过了宽限期补不上记欠薪违约${now}${press}`;
   }
   const accounts = parseEnterprisePartyId(o.debtorId) ?? parseEnterprisePartyId(o.creditorId);
@@ -131,7 +133,12 @@ export const obligationText = (
     false,
     recurringOf(state.agreements, o),
     owedOn(state, o),
+    hasCashFor(state, o),
   );
+
+/** Whether a firm has cash for wages it owes: what there is goes to whoever claims it. */
+export const hasCashFor = ({ world }: OpenSocietyState, { content }: Obligation): boolean =>
+  content.kind === 'wages' && Math.floor(world.enterprises[content.enterpriseId]?.balance ?? 0) > 0;
 
 /** What a payday has to settle, as things stand; undefined: it is no payday. */
 export const owedOn = (

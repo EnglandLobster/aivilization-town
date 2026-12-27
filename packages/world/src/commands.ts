@@ -4,8 +4,6 @@ import type { decideChangePartners, JobPostingWords } from '@aivilization/enterp
 export type AgentEatPayload = {
   readonly commodityName: string;
   readonly quantity: number;
-  /** Whose food it is, of the family they are at home with; absent: their own. */
-  readonly fromAgentId?: string;
 };
 
 export type AgentConsumePayload = {
@@ -203,6 +201,8 @@ export type AgentApplyEducationExamPayload = {
 
 export type AgentUpgradeResidentialTierPayload = {
   readonly targetResidentialTier: number;
+  /** The family who live with them; whoever of these lives elsewhere is passed over. */
+  readonly housemateIds?: readonly string[];
 };
 
 export type AgentChooseResidencePayload = {
@@ -223,14 +223,10 @@ export function assertAgentEatPayload(payload: unknown): AgentEatPayload {
     throw new Error('AgentEat commodityName must not be empty');
   }
   assertPositiveFinite(quantity, 'AgentEat quantity');
-  const { fromAgentId } = payload;
-  if (fromAgentId !== undefined)
-    assertBoundedNonEmptyString(fromAgentId, 'AgentEat fromAgentId', 128);
 
   return {
     commodityName,
     quantity,
-    ...(fromAgentId === undefined ? {} : { fromAgentId }),
   };
 }
 
@@ -552,7 +548,11 @@ export function assertAgentUpgradeResidentialTierPayload(
   const targetResidentialTier = payload['targetResidentialTier'];
   assertPositiveInteger(targetResidentialTier, 'AgentUpgradeResidentialTier targetResidentialTier');
 
-  return { targetResidentialTier };
+  const housemateIds = payload['housemateIds'];
+  if (housemateIds === undefined) return { targetResidentialTier };
+  if (!Array.isArray(housemateIds) || housemateIds.some((id) => typeof id !== 'string'))
+    throw new Error('AgentUpgradeResidentialTier housemateIds must be resident IDs');
+  return { targetResidentialTier, housemateIds: housemateIds as readonly string[] };
 }
 
 export function assertAgentChooseResidencePayload(payload: unknown): AgentChooseResidencePayload {

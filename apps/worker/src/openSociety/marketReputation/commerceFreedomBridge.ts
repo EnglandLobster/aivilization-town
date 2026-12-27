@@ -30,6 +30,8 @@ import {
   builtStockLedgerOf,
   commerceFreedomStateOf,
   handleBookCustomVenue,
+  handleBuyVenueTicket,
+  handleCloseCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
   handleOpenCustomVenue,
@@ -45,6 +47,7 @@ import {
 } from '@aivilization/world';
 import { parcelRightHolder } from '@aivilization/premises';
 import { digest } from '../journal';
+import { kitchenOf } from '../household/family';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const MINUTE_MS = 60_000;
@@ -256,7 +259,7 @@ const offeringChangedEvent = (input: {
     payload: input.change,
   });
 
-/** Whoever may run the shop sets another price for a service or bundle of it, or takes it down. */
+/** Whoever may run the shop sets another price for a service or bundle of it, or takes a bundle down. */
 export function planOfferingChange(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -277,6 +280,8 @@ export function planOfferingChange(input: {
   const isTheirs =
     firm === undefined ? seller.id === actorId : enterpriseMayOperate(firm, actorId, 'trade');
   if (!isTheirs || (venue ?? bundle)?.active !== true) return undefined;
+  // A service is closed by its own act: whoever paid ahead has their money back.
+  if (venue !== undefined && unitPrice === undefined) return undefined;
   return {
     label: venue?.serviceLabel ?? bundle!.serviceText,
     event: offeringChangedEvent({
@@ -284,11 +289,10 @@ export function planOfferingChange(input: {
       requestId: input.requestId,
       sequence: state.worldSequence + 1,
       at: state.world.clock.now,
-      change: {
-        kind: venue === undefined ? 'bundle' : 'venue',
-        id,
-        ...(unitPrice === undefined ? {} : { unitPrice }),
-      },
+      change:
+        venue !== undefined && unitPrice !== undefined
+          ? { kind: 'venue', id, unitPrice }
+          : { kind: 'bundle', id, ...(unitPrice === undefined ? {} : { unitPrice }) },
     }),
   };
 }
@@ -375,7 +379,7 @@ export function buildPhysicalRecoveryEvents(input: {
   readonly commandId: string;
   readonly actorId: string;
   readonly recovery: VenueRecovery;
-  readonly mode: 'consume' | 'play' | 'study' | 'buy';
+  readonly mode: 'consume' | 'play' | 'study';
   readonly nextSequence: number;
   readonly moodPolicyVersion?: string;
   readonly wellbeingPolicyVersion?: string;
@@ -510,7 +514,7 @@ export function planBookCustomVenue(input: {
   readonly venueId: string;
   readonly stayMinutes?: number;
   readonly seat?: number;
-  readonly mode: 'consume' | 'play' | 'study' | 'buy';
+  readonly mode: 'consume' | 'play' | 'study';
   readonly requestId: string;
   readonly moodPolicyVersion?: string;
   readonly wellbeingPolicyVersion?: string;
@@ -519,7 +523,10 @@ export function planBookCustomVenue(input: {
       readonly status: 'accepted';
       readonly events: readonly WorldEvent[];
       readonly seat: number;
-      readonly priceCents: number;
+      /** What was paid now; undefined: it had been paid ahead. */
+      readonly priceCents?: number;
+      readonly educationGain: number;
+      readonly minutes: number;
       readonly recovery: VenueRecovery;
       readonly venueLabel: string;
     }
@@ -563,6 +570,7 @@ export function planBookCustomVenue(input: {
     terms,
     buildingCondition: metrics.condition,
     comfort: metrics.comfort,
+    ticketsOf: [input.actorId, ...kitchenOf(input.state, input.actorId)],
     nextSequence: input.state.worldSequence + 1,
   });
   if (handled.status !== 'accepted') return handled;
@@ -591,9 +599,65 @@ export function planBookCustomVenue(input: {
     status: 'accepted',
     events: [...handled.events, ...recoveryEvents],
     seat,
-    priceCents: venue.unitPrice,
+    ...('ticketId' in bookedEvent.payload ? {} : { priceCents: venue.unitPrice }),
+    educationGain: recoveryEvents.reduce(
+      (sum, event) =>
+        event.type === 'EducationChanged'
+          ? sum + event.payload.nextEducationScore - event.payload.previousEducationScore
+          : sum,
+      0,
+    ),
+    minutes: Math.round(stayMs / MINUTE_MS),
     recovery,
     venueLabel: venue.serviceLabel,
+  };
+}
+
+type Planned<T> =
+  | ({ readonly status: 'accepted'; readonly events: readonly WorldEvent[] } & T)
+  | { readonly status: 'rejected'; readonly reason: RefusalReason };
+type VenueOrder = {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly actorId: string;
+  readonly venueId: string;
+  readonly requestId: string;
+};
+const venueCommand = <T>({ state, manifest, actorId, requestId }: VenueOrder, payload: T) => ({
+  command: {
+    id: requestId,
+    simulationId: manifest.simulationId,
+    issuedAt: state.world.clock.now,
+    actorId,
+    payload,
+  },
+  projection: state.world,
+  nextSequence: state.worldSequence + 1,
+});
+
+/** One session paid for ahead, for whoever of the family comes for it. */
+export function planBuyVenueTicket(
+  input: VenueOrder,
+): Planned<{ readonly venue: CustomVenue; readonly placeId: string }> {
+  const { actorId, requestId, venueId, state } = input;
+  const ticketId = `vticket-${digest([actorId, requestId, venueId]).slice(0, 10)}`;
+  const sold = handleBuyVenueTicket(venueCommand(input, { ticketId, venueId }));
+  if (sold.status !== 'accepted') return sold;
+  const freedom = commerceFreedomStateOf(state.world)!;
+  const venue = freedom.venues.venues[venueId]!;
+  const payee = freedom.venuePayees[venueId];
+  const firm = payee?.kind === 'enterprise' ? state.world.enterprises[payee.id] : undefined;
+  return { ...sold, venue, placeId: firm?.placeId ?? venue.premisesId };
+}
+
+/** Its owner takes a service down. */
+export function planCloseCustomVenue(input: VenueOrder): Planned<{ readonly refunded: number }> {
+  const closed = handleCloseCustomVenue(venueCommand(input, { venueId: input.venueId }));
+  if (closed.status !== 'accepted') return closed;
+  const [event] = closed.events;
+  return {
+    ...closed,
+    refunded: event?.type === 'CustomVenueClosed' ? event.payload.refunds.length : 0,
   };
 }
 

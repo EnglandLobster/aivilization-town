@@ -4,7 +4,7 @@ import { withFreight } from '../freight';
 import { BUILDERS_FUND, settlementOf, withSettlementTrade, withSiteSupplied } from '../settlement';
 import { movePublicServiceBalance } from '../publicServices';
 import { withCustom } from '../customBook';
-import { withFirmDaysClosed, withGoodsBought } from '../firmBooks';
+import { withFirmDaysClosed, withGoodsBought, withGoodsHanded } from '../firmBooks';
 import {
   applyCommerceEvent,
   commerceEscrowBalance,
@@ -319,7 +319,7 @@ export function applyResidentCommerceProjection(
             enterprise,
             entry.amount,
             t.reason === ('payments.transfer' satisfies CommerceCommand['type'])
-              ? 'running'
+              ? 'handed'
               : buyingFirms.has(id)
                 ? 'purchase'
                 : 'sale',
@@ -412,6 +412,14 @@ export function applyResidentCommerceProjection(
       ? world
       : withGoodsBought(world, buyerAccount.id, commodity, sign * quantity, sign * total);
   }, projected);
+  // Goods that change hands with no order and no money are somebody's own, brought in or taken out.
+  const isHandOver = e.payload.events.length === 0 && e.payload.transactions.length === 0;
+  const handed = (isHandOver ? e.payload.stockTransfers : []).reduce((world, one) => {
+    const { from, fromKind, to, toKind, commodity: good, quantity } = one;
+    const after =
+      fromKind === 'enterprise' ? withGoodsHanded(world, from, { [good]: -quantity }) : world;
+    return toKind === 'enterprise' ? withGoodsHanded(after, to, { [good]: quantity }) : after;
+  }, bought);
   return e.payload.stockTransfers.reduce(
     (world, one, index) =>
       one.drivenFrom === undefined
@@ -425,7 +433,7 @@ export function applyResidentCommerceProjection(
             orderedAt: e.occurredAt,
             readyAt: e.occurredAt,
           }),
-    projected,
+    handed,
   );
 }
 

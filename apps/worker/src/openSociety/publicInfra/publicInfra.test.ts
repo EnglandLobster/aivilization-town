@@ -7,7 +7,6 @@ import {
   effectiveClinicCapacity,
   parsePublicInfraTarget,
   publicInfraAddedCapacityOf,
-  publicInfraSpentWithinDay,
   publicInfraTierOf,
   readPublicInfraState,
   readStateOwnedState,
@@ -81,7 +80,6 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
     expect(publicInfraAddedCapacityOf(runtime.state.world, 'water-works')).toBe(0);
     expect(publicInfraAddedCapacityOf(runtime.state.world, 'power-station')).toBe(0);
     expect(publicInfraAddedCapacityOf(runtime.state.world, 'road')).toBe(0);
-    expect(publicInfraSpentWithinDay(runtime.state.world, runtime.state.world.clock.now)).toBe(0);
   });
 
   test('query(gov) and query(utilities) expose all 4 infrastructureProjects', () => {

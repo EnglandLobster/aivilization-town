@@ -139,9 +139,13 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly venueId: string;
     readonly stayMinutes?: number;
-    readonly mode: 'consume' | 'play' | 'study' | 'buy';
+    readonly mode: 'consume' | 'play' | 'study';
     readonly requestId: string;
   }) => AiToolResult;
+  /** Pays for a session ahead. */
+  readonly onBuyVenueTicket: (input: VenueCall) => AiToolResult;
+  /** Takes a service of one's own down. */
+  readonly onCloseCustomVenue: (input: VenueCall) => AiToolResult;
   /** Batch B4: publish a freely composed bundle with optional prepaid card offer. */
   readonly onPublishBundle: (input: {
     readonly actorId: string;
@@ -251,6 +255,11 @@ export type AiNativeHooks = {
 };
 
 /** What every executor is given besides its own arguments. */
+type VenueCall = {
+  readonly actorId: string;
+  readonly venueId: string;
+  readonly requestId: string;
+};
 export type ToolContext = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
@@ -260,7 +269,11 @@ export type ToolContext = {
   readonly hooks: AiNativeHooks;
 };
 /** One call of one tool, its arguments already read against the schema (`toolArguments.ts`). */
-export type ToolInput<N extends TownToolName> = ToolContext & { readonly args: ToolArgs<N> };
+export type ToolInput<N extends TownToolName> = ToolContext & {
+  readonly args: ToolArgs<N>;
+  /** The town after the calls made so far (`state` is the town before them). */
+  readonly current: () => OpenSocietyState;
+};
 
 const MAX_WORLD_DURATION_SECONDS = 28_800;
 

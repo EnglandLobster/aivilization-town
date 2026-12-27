@@ -7,6 +7,7 @@ import {
 } from './offices';
 import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
+import { valueAt } from './settingChange';
 import { assertTownRuleSetTerms } from './townRules';
 import { assertPublicSectorTaxTerms, assertPublicStateOwnedTerms } from './publicParameters';
 import {
@@ -258,8 +259,15 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   require(publicTime(a.expectedRevision));
+  if ('change' in a)
+    require(
+      isArray(a.change) &&
+        a.change.length > 0 &&
+        'terms' in a &&
+        valueAt(a.terms, a.change) !== undefined,
+    );
   if (a.kind === 'set-bank') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
+    keys(a, ['kind', 'expectedRevision', 'terms'], ['change']);
     require(!!grant.offices && a.expectedRevision >= 1);
     try {
       assertPublicBankTerms(a.terms);
@@ -273,7 +281,11 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(publicId(a.proposalId) && publicText(a.reason));
     return;
   }
-  keys(a, ['kind', 'expectedRevision', 'terms']);
+  keys(
+    a,
+    ['kind', 'expectedRevision', 'terms'],
+    ['set-tax', 'set-relief', 'set-town-rule'].includes(a.kind) ? ['change'] : [],
+  );
   if (a.kind === 'set-housing') {
     require(!!grant.housing && a.expectedRevision >= 1);
     assertPublicHousingTerms(a.terms);
@@ -338,7 +350,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   if (a.kind === 'set-sector-tax') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
     require(a.expectedRevision >= 1);
     try {
       assertPublicSectorTaxTerms(a.terms);
@@ -348,7 +359,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   if (a.kind === 'set-state-owned') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
     require(a.expectedRevision >= 1);
     try {
       assertPublicStateOwnedTerms(a.terms);
@@ -358,7 +368,6 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   if (a.kind === 'set-town-rule') {
-    keys(a, ['kind', 'expectedRevision', 'terms']);
     require(a.expectedRevision >= 1);
     try {
       assertTownRuleSetTerms(a.terms);

@@ -24,6 +24,7 @@ export function applyPublicGovernanceEvent(
     e.type === 'PublicOfficeActed' ||
     e.type === 'PublicOfficeActInvalidated' ||
     e.type === 'PublicOfficeNoticeEnded' ||
+    e.type === 'PublicOfficePaymentPutOff' ||
     e.type === 'PublicOfficerRemoved'
   )
     return applyPublicOfficeEvent(s, e);

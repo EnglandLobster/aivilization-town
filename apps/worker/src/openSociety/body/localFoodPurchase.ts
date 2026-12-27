@@ -44,6 +44,8 @@ export function stockedLocalFoodCounters(input: {
   readonly policies: WorldCommandPolicies;
   readonly buyerId: string;
   readonly preferredFoods?: readonly string[];
+  /** What a portion may cost at most, by their own word. */
+  readonly maxUnitPrice?: number;
 }): { readonly hasAnyLocalFood: boolean; readonly candidates: readonly LocalFoodOffer[] } {
   const { state, policies, buyerId } = input;
   const commerce = state.world.residentCommerce;
@@ -105,7 +107,12 @@ export function stockedLocalFoodCounters(input: {
     return a.offer.id.localeCompare(b.offer.id, 'en');
   });
 
-  return { hasAnyLocalFood: candidates.length > 0, candidates };
+  return {
+    hasAnyLocalFood: candidates.length > 0,
+    candidates: candidates.filter(
+      ({ offer }) => offer.unitPrice <= (input.maxUnitPrice ?? Infinity),
+    ),
+  };
 }
 
 export type LocalFoodPurchaseResult =
@@ -166,6 +173,7 @@ export function buyFromLocalFoodCounter(input: {
   readonly buyerId: string;
   readonly requestId: string;
   readonly preferredFoods?: readonly string[];
+  readonly maxUnitPrice?: number;
   readonly desiredQuantity: (food: { readonly commodity: string }, recovery: number) => number;
   /** Optional treasury top-up for town-care wards before buying from a local counter. */
   readonly prepareFunds?: (
@@ -217,6 +225,7 @@ export function buyFromLocalFoodCounter(input: {
     policies: input.policies,
     buyerId: input.buyerId,
     ...(input.preferredFoods === undefined ? {} : { preferredFoods: input.preferredFoods }),
+    ...(input.maxUnitPrice === undefined ? {} : { maxUnitPrice: input.maxUnitPrice }),
   });
   if (!hasAnyLocalFood) return { status: 'no-local-food' };
 

@@ -348,6 +348,14 @@ const WORDS: Dictionary = {
     message: '你还没到能自己办这件事的年龄。',
     next: '可以请家里的大人来办。',
   },
+  'statement-too-long': ({ chars, most }) => ({
+    message: `当面一口气最多说 ${most} 字，你写了 ${chars} 字；没有说出去。`,
+    next: '分成几句说。',
+  }),
+  'minor-pays-in-hand': ({ belowCents }, { yuan }) => ({
+    message: `你还没成年，付钱要当面给，一次不到 ${yuan(belowCents)}。`,
+    next: '走到对方跟前再付；多的请家里的大人付。',
+  }),
   ...same(['custom-venue:venue-full', 'seat-already-sold', 'venue-full'], {
     message: '位子已经满了。',
   }),
@@ -413,10 +421,10 @@ const WORDS: Dictionary = {
       next: `${GOV}想让政策改变，可以用 civic_governance(action="propose_bill", …) 提交表决。`,
     },
   ),
-  'public-office-daily-pay-limit': {
-    message: '加上今天已经拨出的，超过了镇财政每天的拨款限额。',
-    next: `今天还能拨多少见 query_table(topic="gov")。`,
-  },
+  'public-office-daily-pay-limit': ({ mostCents }, { yuan }) => ({
+    message: `一天最多从镇库拨 ${yuan(mostCents)}（镇库的一成），这一笔比一整天的还多。`,
+    next: `分成几笔，每笔不超过 ${yuan(mostCents)}：当天拨不下的会自己排到能付的时候付。`,
+  }),
   'routine-overlap': { message: '和你另一个习惯的时间撞上了。' },
   ...same(
     [
@@ -434,7 +442,7 @@ const WORDS: Dictionary = {
   ...same(['routine-cancelled', 'routine-already-cancelled'], { message: '这个习惯已经取消了。' }),
   ...same(['habit-limit', 'routine-limit'], {
     message: '习惯太多了，最多就这些。',
-    next: '先取消一个：manage_habit(action="cancel", habit_id="<习惯ID>")。',
+    next: '先取消一个，你的习惯见 query_table(topic="calendar")。',
   }),
   ...same(['offer-unavailable-or-revised'], {
     message: '这笔挂单已经卖完或撤下了。',
@@ -718,6 +726,7 @@ const WORDS: Dictionary = {
   'public-office-ballot-unchanged': { message: '你已经这样投过了。' },
   'public-office-self-payment': {
     message: '公职人员不能把公款拨给自己、自己的企业或自己所在的集体。',
+    next: '替公家垫的钱，请全镇表决：civic_governance(action="propose_bill", to_account="<你的 ID>", amount_yuan=<垫的数>, text="<垫了什么>")。',
   },
   'public-office-parameter-step-too-large': {
     message: '一次改动的幅度太大，公职人员单独颁布不了。',
@@ -1405,7 +1414,7 @@ const WORDS: Dictionary = {
   'payee-not-found': { message: '没有这个收款人。', next: PEOPLE },
   'light-work-only': ({ maxHoursPerDay, heavy }) => ({
     message: `未成年人只能做轻活：一天最多 ${maxHoursPerDay} 小时，不能做 ${heavy.join('、')}。`,
-    next: '把 hours 改短，或换一份轻活；岗位见 query_table(topic="jobs", scope="open")。',
+    next: '把一天做的时间改短（习惯就把 at_time 到 until_time 缩短），或换一份轻活；岗位见 query_table(topic="jobs", scope="open")。',
   }),
   'land-grant:below-ask': ({ askCents }, { yuan }) => ({
     message: `这块地至少要 ${yuan(askCents)}。`,
@@ -1507,7 +1516,7 @@ const WORDS: Dictionary = {
   }),
   'office-change-pending': ({ actId }) => ({
     message: `这一项已经有一条改动公布了、还没生效（${actId}），生效以前不能再改同一项。`,
-    next: '等它生效再改；进展见 query_table(topic="gov")。',
+    next: '等它生效再改；别的项不受影响。几时生效、改成多少，query_table(topic="gov") 里这一项上写着。',
   }),
   'order-total-limit': {
     message: '这一单的总价超过一单能付的上限。',
@@ -1633,6 +1642,14 @@ const WORDS: Dictionary = {
     next: '取件点见 query_table(topic="places")。',
   },
   'logistics-unknown-recipient': { message: '镇上没有这个收件人。' },
+  'custom-venue:owes-back': ({ cents, tickets }, { yuan }) => ({
+    message: `有 ${tickets} 份预付了还没用的，撤下要退 ${yuan(cents)}，店里的钱不够。`,
+    next: '等客人用掉，或凑够钱再撤。',
+  }),
+  'already-in-session': ({ until }, { endTime }) => ({
+    message: `你这会儿正在里面，${endTime(until)} 结束，不用再付一次。`,
+    next: '要再来一次，等这一次结束。',
+  }),
   'custom-venue:own-venue': { message: '这是你自己的场馆，不用付钱。' },
   'custom-venue:unknown-venue': {
     message: '没有这个收费场馆。',
@@ -1688,10 +1705,10 @@ const WORDS: Dictionary = {
     next: '房产归谁见 query_table(topic="property")。',
   },
   'routine-not-active': { message: '这个习惯现在不在用，不用停。' },
-  'routine-not-confirmed': ({ habitId }) => ({
-    message: '这个习惯还没有确认，没有开始。',
-    next: `照它开始：manage_habit(action="confirm", habit_id="${habitId}")。`,
-  }),
+  'routine-not-confirmed': {
+    message: '这个习惯还没有开始。',
+    next: '照它开始：manage_habit(action="resume", kind="<类型>")。',
+  },
   'routine-not-paused': { message: '这个习惯没有暂停着，不用恢复。' },
   'routine-not-draft': { message: '这个习惯不用确认。' },
   'land-grant:no-competent-office': {
@@ -1715,6 +1732,10 @@ function wordsFor(reason: RefusalReason, say: Say): Words | undefined {
       : (words as (facts: unknown, say: Say) => Words)(reason.facts, say);
   return words as Words;
 }
+
+/** What a code on record says, where its facts were not kept. */
+export const codeWords = (code: string): string | undefined =>
+  wordsFor(code, { time: String, endTime: String, yuan: String })?.message;
 
 /** `code` is undefined for a reason nobody has words for. */
 export function explainRefusal(

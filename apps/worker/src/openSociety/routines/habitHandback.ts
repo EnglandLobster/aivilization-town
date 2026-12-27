@@ -59,7 +59,7 @@ export function handBackHabit(
   manifest: OpenSocietyManifest,
   input: HabitHandbackInput,
 ): ResidentRuntimeState {
-  const key = `${input.routineId}:${input.occurrence}:${input.reason}`;
+  const key = `${input.routineId}:${input.occurrence}:${input.reason}:${input.good ?? ''}`;
   const signalKey = `habit-exception:${key}`;
   const dayLengthMs = routineDayLength(manifest);
   const attention: ResidentAttentionState = resident.attention ?? {

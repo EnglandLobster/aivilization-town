@@ -13,6 +13,7 @@ import type {
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
+import type { SettingPath } from './settingChange';
 import type { TownRuleSetTerms } from './townRules';
 import type { PublicSectorTaxTerms, PublicStateOwnedTerms } from './publicParameters';
 
@@ -61,6 +62,8 @@ export type PublicAction =
       readonly kind: 'set-bank';
       readonly expectedRevision: number;
       readonly terms: PublicBankTerms;
+      /** The one thing in the terms it changes; absent: all of them. */
+      readonly change?: SettingPath;
     }
   | {
       /**
@@ -70,6 +73,8 @@ export type PublicAction =
       readonly kind: 'set-relief';
       readonly expectedRevision: number;
       readonly terms: PublicReliefTerms;
+      /** The one thing in the terms it changes; absent: all of them. */
+      readonly change?: SettingPath;
     }
   | {
       /**
@@ -109,6 +114,8 @@ export type PublicAction =
       readonly kind: 'set-tax';
       readonly expectedRevision: number;
       readonly terms: Omit<TaxPolicy, 'policyVersion' | 'source'>;
+      /** The one thing in the terms it changes; absent: all of them. */
+      readonly change?: SettingPath;
     }
   | {
       readonly kind: 'set-budget';
@@ -146,6 +153,8 @@ export type PublicAction =
       readonly kind: 'set-town-rule';
       readonly expectedRevision: number;
       readonly terms: TownRuleSetTerms;
+      /** The one thing in the terms it changes; absent: all of them. */
+      readonly change?: SettingPath;
     }
   | {
       readonly kind: 'set-procedure';
@@ -252,6 +261,8 @@ export type PublicVote = {
   readonly actorId: string;
   readonly choice: 'yes' | 'no' | 'abstain';
   readonly at: number;
+  /** Who of their household cast it, where that was somebody else. */
+  readonly castBy?: string;
 };
 export type PublicProposal = {
   readonly id: string;
@@ -372,6 +383,7 @@ export type PublicCommand =
       readonly id: string;
       readonly expectedRevision: number;
       readonly choice: PublicVote['choice'];
+      readonly castBy?: string;
     }
   | { readonly type: 'close' | 'withdraw'; readonly id: string; readonly expectedRevision: number }
   | {

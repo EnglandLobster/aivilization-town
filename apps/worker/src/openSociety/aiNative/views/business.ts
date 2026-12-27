@@ -25,6 +25,7 @@ import {
   resolveEnterpriseTradingPlaceId,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
+import { kitchenOf } from '../../household/family';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import { practiceText } from '../../workPractice';
 import { canContributeEnterpriseInventory } from '../executors/shared';
@@ -352,7 +353,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
     // Recipes are their holder's own business: asked for by what is mine.
     ...(args.scope === 'mine'
       ? {
-          ownRecipes: recipesKnownTo(w, actorId)
+          ownRecipes: recipesKnownTo(w, actorId, kitchenOf(state, actorId))
             .filter((one) => matchesText(one.name, args.filter) || one.recipeId === args.filter)
             .map(({ registrantId, ...one }) => ({
               ...one,
@@ -360,7 +361,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 ? registrantId === actorId
                   ? '我'
                   : residentNameOf(state, registrantId, input.manifest)
-                : '还没登记',
+                : `还没登记，${registrantId === actorId ? '我' : residentNameOf(state, registrantId, input.manifest)}试成的`,
             })),
         }
       : {}),

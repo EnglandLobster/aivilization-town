@@ -17,7 +17,8 @@ declare module '@aivilization/sim-core' {
     'public-office-ballot-unchanged': null;
     'public-office-candidate-limit': null;
     'public-office-candidate-not-standing': null;
-    'public-office-daily-pay-limit': null;
+    /** More than an office may pay in a whole day, whenever it were paid. */
+    'public-office-daily-pay-limit': { readonly mostCents: number };
     'public-office-election-closing': null;
     'public-office-holder-required': null;
     'public-office-not-standing': null;

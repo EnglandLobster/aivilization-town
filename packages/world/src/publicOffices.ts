@@ -12,9 +12,12 @@ import {
 import {
   applyPublicOfficesSettlement,
   decidePublicOfficesSettlement,
+  onStandingTerms,
   publicEqual,
   publicParameterRevision,
   standingPublicParameterAction,
+  stillStands,
+  TOWN_RULE_SET_VERSION,
   type PublicAction,
   type PublicOfficeAct,
   type PublicOfficesSettlement,
@@ -29,6 +32,7 @@ import {
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { readTownRulesState } from './townRules';
 
 /** The salary transfers of one settlement, each a whole balanced treasury-to-holder transfer. */
 export type PublicOfficesSettledPayload = {
@@ -194,15 +198,44 @@ export function standingSetting(
     case 'set-state-owned': {
       const proposals = w.publicGovernance?.authority.proposals ?? {};
       const acts = w.publicGovernance?.authority.offices?.acts;
+      const revision = publicParameterRevision(proposals, kind, acts);
+      const rules = kind === 'set-town-rule' ? readTownRulesState(w)?.rules : undefined;
+      if (rules !== undefined)
+        return {
+          revision,
+          action: {
+            kind: 'set-town-rule',
+            expectedRevision: revision,
+            terms: {
+              version: TOWN_RULE_SET_VERSION,
+              values: Object.fromEntries(
+                Object.values(rules).map(({ ruleId, value }) => [ruleId, structuredClone(value)]),
+              ),
+            },
+          },
+        };
       const action = standingPublicParameterAction(proposals, kind, acts);
-      return action && { revision: publicParameterRevision(proposals, kind, acts), action };
+      return action && { revision, action };
     }
     default:
       return undefined;
   }
 }
-const termsOf = (a: PublicAction | undefined): unknown =>
-  a && 'terms' in a ? (a as { terms: unknown }).terms : undefined;
+/** What a decision comes to on what stands now: the thing it changes, the rest as others left it. */
+export function onWhatStands(w: WorldProjection, action: PublicAction): PublicAction {
+  const standing = standingSetting(w, action.kind);
+  const { proposals = {}, offices } = w.publicGovernance?.authority ?? {};
+  // A setting nobody has changed yet stands as the town was founded with it, as the action has it.
+  return onStandingTerms(
+    action,
+    standing ?? {
+      revision:
+        action.kind === 'set-town-rule'
+          ? publicParameterRevision(proposals, action.kind, offices?.acts)
+          : (w.governance?.revision ?? 0),
+    },
+  );
+}
 /**
  * What invalidating an office act restores. A one-off act (pay, control-resource) restores
  * nothing: a payment already made is not clawed back. A standing setting returns to what the act
@@ -226,11 +259,15 @@ export function officeActRestoration(
       ? { accepted: true }
       : { accepted: false, reason: 'public-office-act-nothing-to-restore' };
   const now = standingSetting(w, act.action.kind, policies);
-  if (!now || !publicEqual(termsOf(now.action), termsOf(act.action)))
+  if (!now || !stillStands(act.action, now.action))
     return { accepted: false, reason: 'public-office-act-superseded' };
   return {
     accepted: true,
-    action: { ...act.replaced, expectedRevision: now.revision } as PublicAction,
+    action: onWhatStands(w, {
+      ...act.replaced,
+      expectedRevision: now.revision,
+      ...('change' in act.action ? { change: act.action.change } : {}),
+    } as PublicAction),
   };
 }
 

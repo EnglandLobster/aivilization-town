@@ -6,7 +6,8 @@ import {
   commoditySatietyRecovery,
   residentStudyPlace,
 } from '@aivilization/world';
-import { foodOfTheHome, mealFromFamily } from '../../household/homeTable';
+import { foodWithinReach, isABite, type Food } from '../../household/homeTable';
+import { goneText } from '../goodsMeant';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { schoolingText } from '../../schooling';
 import type { OpenSocietyState } from '../../types';
@@ -29,7 +30,6 @@ import {
   dayLengthOf,
   defaultSleepSeconds,
   featureCall,
-  firstEdibleInInventory,
   foodOffersHere,
   foodOffersInTown,
   GENERIC_FOOD_WORDS,
@@ -133,52 +133,27 @@ function isCookedDishAlias(target: string): boolean {
   );
 }
 
-function pickHomeCookingIngredient(input: ToolContext, dish: string): string | undefined {
-  const inv = input.state.world.agents[input.actorId]?.inventory ?? {};
+function pickHomeCookingIngredient(reach: readonly Food[], dish: string): string | undefined {
   const preferenceOrder = dish.includes('面')
     ? ['挂面', '面粉', '大米']
     : dish.includes('饭') || dish.includes('粥')
       ? ['大米', '面粉', '挂面']
       : ['面粉', '大米', '挂面', '蔬菜', '鸡蛋', '豆腐', '猪肉'];
-  for (const name of preferenceOrder) {
-    if ((inv[name] ?? 0) > 0) {
-      const sat = commoditySatietyRecovery(
-        input.state.world,
-        input.policies.satietyRecoveryByCommodity,
-        name,
-        input.policies.useSpace,
-      );
-      if (sat !== undefined && sat > 0) return name;
-    }
-  }
-  return firstEdibleInInventory(input);
+  return (
+    preferenceOrder.find((name) => reach.some(({ commodity }) => commodity === name)) ??
+    reach[0]?.commodity
+  );
 }
 
-/** Resolve floating-point display rounding and fractional food-tail defaults without inventing stock. */
+/** A portion, or as much as there is where there is less; of anything but food, what was asked. */
 function resolveEatOrConsumeQuantity(
   available: number,
   requested: number | undefined,
-  allowTailDefault: boolean,
+  isFood: boolean,
 ): number {
-  if (requested !== undefined) {
-    if (available > 0 && requested > available && requested - available <= 1e-4) {
-      return available;
-    }
-    if (
-      allowTailDefault &&
-      available >= 0.01 &&
-      available < 1 &&
-      requested <= 1 &&
-      requested > available
-    ) {
-      return available;
-    }
-    return requested;
-  }
-  if (allowTailDefault && available >= 0.01 && available < 1) {
-    return available;
-  }
-  return 1;
+  const wanted = requested ?? 1;
+  const isLess = available > 0 && available < wanted;
+  return isLess && (isFood || wanted - available <= 1e-4) ? available : wanted;
 }
 
 const cookAtHomeHint = (homeId: string | undefined, food: string, quantity: number): string =>
@@ -262,26 +237,22 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   const quantity = input.args.quantity;
   const agent = input.state.world.agents[input.actorId];
   const target = input.args.item;
-  const carried = (agent?.inventory[target] ?? 0) > 0;
-  const venueOrCard = carried
+  const myInv = agent?.inventory ?? {};
+  const reach = foodWithinReach(input, input.actorId);
+  const foodNamed = (name: string) => reach.find(({ commodity }) => commodity === name);
+  const isHere = (myInv[target] ?? 0) > 0 || foodNamed(target) !== undefined;
+  const venueOrCard = isHere
     ? undefined
     : tryCustomVenueOrCardLive(input, 'consume', target, quantity);
   if (venueOrCard !== undefined) return venueOrCard;
-  const myInv = input.state.world.agents[input.actorId]?.inventory ?? {};
   const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
-  const hasLiteralTarget = (myInv[target] ?? 0) > 0;
   const isGenericTarget = GENERIC_FOOD_WORDS.has(target);
-  const dishAlias = !hasLiteralTarget && !isGenericTarget && isCookedDishAlias(target);
+  const dishAlias = !isHere && !isGenericTarget && isCookedDishAlias(target);
   const homeCookIngredient =
-    dishAlias && atHome ? pickHomeCookingIngredient(input, target) : undefined;
+    dishAlias && atHome ? pickHomeCookingIngredient(reach, target) : undefined;
   const commodityName =
-    homeCookIngredient !== undefined
-      ? homeCookIngredient
-      : hasLiteralTarget
-        ? target
-        : isGenericTarget
-          ? (firstEdibleInInventory(input) ?? foodOfTheHome(input, input.actorId)[0]?.commodity)
-          : target;
+    homeCookIngredient ??
+    (isHere || !isGenericTarget ? target : (reach.find(isABite) ?? reach[0])?.commodity);
   if (commodityName === undefined) {
     const hereFood = foodOffersHere(input);
     return aiErr(
@@ -294,16 +265,10 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   if (isMedicineTarget(commodityName)) {
     return executeConsume(input, call, commodityName, quantity, agent);
   }
-  const atTheTable = foodOfTheHome(input, input.actorId).find(
-    (one) => one.commodity === commodityName,
-  );
-  const eatQty = resolveEatOrConsumeQuantity(
-    (myInv[commodityName] ?? 0) > 0 ? myInv[commodityName]! : (atTheTable?.quantity ?? 0),
-    quantity,
-    true,
-  );
-  const family = mealFromFamily(input, input.actorId, commodityName, eatQty);
-  if (commodityName === '面粉' && !atHome && (myInv['面粉'] ?? 0) > 0) {
+  const food = foodNamed(commodityName);
+  const eatQty = resolveEatOrConsumeQuantity(food?.quantity ?? 0, quantity, true);
+  const mine = myInv[commodityName] ?? 0;
+  if (commodityName === '面粉' && !atHome && mine > 0) {
     return aiErr(
       'raw-ingredient-cook-at-home',
       `「面粉」是生食材，需回家做饭后才能食用。`,
@@ -311,7 +276,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
     );
   }
   const res = call('world.eat', { commodityName, quantity: eatQty });
-  if (refusedFor(res, 'not-edible') !== undefined && (myInv[commodityName] ?? 0) > 0) {
+  if (refusedFor(res, 'not-edible') !== undefined && mine > 0) {
     const consumed = executeConsume(input, call, commodityName, quantity, agent);
     if (consumed.ok) return consumed;
   }
@@ -336,7 +301,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       )
       .sort((a, b) => a.id.localeCompare(b.id, 'en'))[0];
     if (dishAlias && !atHome) {
-      const carryIng = pickHomeCookingIngredient(input, target);
+      const carryIng = pickHomeCookingIngredient(reach, target);
       const readyToEat =
         carryIng !== undefined && !RAW_COOKING_STAPLES.has(carryIng) ? carryIng : undefined;
       const goHint =
@@ -365,7 +330,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
               ? `你随身库存没有「${commodityName}」，你自家的「${ownShop.firmName}」有 ${ownShop.held} 份：${agent?.locationId === ownShop.placeId ? '' : `先 go_to(destination="${ownShop.placeId}")，到店再`}调用 market_buy(item_or_offer_id="${commodityName}", quantity=${Math.ceil(eatQty)}, place_id="${ownShop.placeId}")，按标价付给店里就能拿。`
               : ownListing !== undefined
                 ? `你随身库存没有「${commodityName}」，你挂出去卖的还有（${ownListing.id}）；要自己吃，先 market_sell(action="withdraw", offer_id="${ownListing.id}") 撤下来。`
-                : `你随身库存没有「${commodityName}」。${whereToEat(input)}`,
+                : `你这里没有「${commodityName}」。${goneText(input, commodityName)}${whereToEat(input)}`,
       ...(hereFood.length > 0 ? { candidates: hereFood } : {}),
     });
   }
@@ -376,11 +341,12 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
       : atHome && RAW_COOKING_STAPLES.has(commodityName)
         ? `在家用 ${commodityName} ×${displayEatQty} 简易做饭进食`
         : `进食 ${commodityName} ×${displayEatQty}`;
+  const isFamilys = food !== undefined && food.holderIds.length > 0 && mine + 1e-9 < eatQty;
   return wrapResult(
     res,
-    family === undefined
-      ? effectLine
-      : `${effectLine}（家里${residentNameOf(input.state, family.holderId, input.manifest)}的）`,
+    isFamilys
+      ? `${effectLine}（家里${residentNameOf(input.state, food.holderIds[0]!, input.manifest)}的）`
+      : effectLine,
   );
 }
 

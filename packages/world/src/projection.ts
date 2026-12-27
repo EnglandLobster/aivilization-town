@@ -91,6 +91,7 @@ import type {
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
 import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
+import { recordHomeStock } from './homeStock';
 import { recordStreetFootfall, type StreetFootfallState } from './streetFootfall';
 import { withTravelStarted, type AgentTravelStartedPayload } from './traffic';
 import type { MarketDayState } from './marketCalendar';
@@ -125,6 +126,8 @@ export type WorldAgentState = {
   readonly educationScore: number;
   readonly balance: number;
   readonly residentialTier: number;
+  /** Who of the family had the home they share fitted out, and pays its upkeep; absent: oneself. */
+  readonly homeKeeperId?: AgentId;
   readonly job: string | null;
   readonly inventory: Inventory;
   /**
@@ -736,7 +739,10 @@ export function applyWorldEvent(
   if (safeguards) return safeguards;
   const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);
   if (autoConfirmed) return autoConfirmed;
-  return recordStreetFootfall(applyWorldEventUnobserved(sourceProjection, event), event);
+  return recordHomeStock(
+    recordStreetFootfall(applyWorldEventUnobserved(sourceProjection, event), event),
+    event,
+  );
 }
 function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,
@@ -1045,9 +1051,9 @@ function applyWorldEventUnobserved(
           },
         ],
       };
-    case 'ResidentialTierUpgraded':
+    case 'ResidentialTierUpgraded': {
       // The upgrade fee is burned: it leaves circulation entirely.
-      return updateAgent(
+      const fitted = updateAgent(
         applyMoneyTransferToSupply(
           advanceHousingChoiceRevision(projection, event.payload.agentId),
           {
@@ -1061,13 +1067,28 @@ function applyWorldEventUnobserved(
           },
         ),
         event.payload.agentId,
-        (agent) => ({
-          ...agent,
-          balance: agent.balance - event.payload.currencyCost,
-          residentialTier: event.payload.nextResidentialTier,
-          inventory: applyInventoryChanges(agent.inventory, event.payload.consumedInventory, -1),
-        }),
+        ({ homeKeeperId: _before, ...agent }) => {
+          void _before;
+          const { homeKeeperId } = event.payload;
+          return {
+            ...agent,
+            balance: agent.balance - event.payload.currencyCost,
+            residentialTier: event.payload.nextResidentialTier,
+            ...(homeKeeperId === undefined ? {} : { homeKeeperId }),
+            inventory: applyInventoryChanges(agent.inventory, event.payload.consumedInventory, -1),
+          };
+        },
       );
+      return (event.payload.housemateIds ?? []).reduce(
+        (world, id) =>
+          updateAgent(world, id, (agent) => ({
+            ...agent,
+            residentialTier: event.payload.nextResidentialTier,
+            homeKeeperId: event.payload.agentId,
+          })),
+        fitted,
+      );
+    }
     case 'AgentResidenceChanged': {
       const residence = projection.locations[event.payload.nextResidenceLocationId];
       if (residence === undefined || residence.kind !== 'residence') {
@@ -1402,6 +1423,22 @@ function applyWorldEventUnobserved(
 }
 
 /** Resolves legacy snapshots without inventing a durable mutation during hydration. */
+/**
+ * A home's upkeep is paid once: by whoever had it fitted out, or where they live there no more, by
+ * the first of those who shared it with them.
+ */
+export function paysHomeUpkeep(projection: WorldProjection, agent: WorldAgentState): boolean {
+  const { homeKeeperId } = agent;
+  if (homeKeeperId === undefined) return true;
+  const home = resolveAgentResidenceLocationId(projection, agent);
+  const livesThere = (one: WorldAgentState | undefined): boolean =>
+    one !== undefined && resolveAgentResidenceLocationId(projection, one) === home;
+  if (livesThere(projection.agents[homeKeeperId])) return false;
+  return Object.values(projection.agents)
+    .filter((one) => one.homeKeeperId === homeKeeperId && livesThere(one))
+    .every((one) => one.agentId >= agent.agentId);
+}
+
 export function resolveAgentResidenceLocationId(
   projection: Pick<WorldProjection, 'locations'>,
   agent: Pick<WorldAgentState, 'locationId' | 'residenceLocationId'>,

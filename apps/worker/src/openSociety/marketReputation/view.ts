@@ -17,6 +17,7 @@ import { commerceFreedomStateOf, type WorldCommandPolicies } from '@aivilization
 import { remainingCardValue } from '@aivilization/commerce';
 import { reviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
 import { walkMinutesTo } from '../aiNative/travelFacts';
+import { kitchenOf } from '../household/family';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   centsToYuan,
@@ -575,6 +576,7 @@ export function buildCustomVenueRows(input: {
   const freedom = commerceFreedomStateOf(state.world);
   if (freedom === undefined) return [];
   const now = state.world.clock.now;
+  const home = [actorId, ...kitchenOf(state, actorId)];
   const targetLower = target?.trim().toLowerCase();
   const placeLower = place?.trim().toLowerCase();
   const ctx = { state, manifest, policies, actorId };
@@ -613,6 +615,9 @@ export function buildCustomVenueRows(input: {
     );
     const seatsTaken = new Set(activeBookings.map((b) => b.seat)).size;
     const seatsAvailable = Math.max(0, venue.capacity - seatsTaken);
+    const paidAhead = Object.values(freedom.venues.tickets).filter(
+      (one) => one.venueId === venue.venueId && home.includes(one.buyerId),
+    ).length;
     const isMine =
       venue.ownerId === actorId || (payee?.kind === 'enterprise' && ent?.ownerAgentId === actorId);
     const walkMin =
@@ -631,6 +636,7 @@ export function buildCustomVenueRows(input: {
       capacity: venue.capacity,
       seatsTaken,
       seatsAvailable,
+      ...(paidAhead === 0 ? {} : { paidAheadAtHome: paidAhead }),
       isMine,
       reputation: sellerReputationFor(index, sellerId),
     });

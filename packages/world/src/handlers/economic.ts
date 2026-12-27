@@ -25,7 +25,11 @@ import {
   assertAgentUpgradeResidentialTierPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
-import type { WorldAgentState, WorldProjection } from '../projection';
+import {
+  resolveAgentResidenceLocationId,
+  type WorldAgentState,
+  type WorldProjection,
+} from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
 import type { SocialMattersPolicy } from '../matters';
 import {
@@ -356,6 +360,33 @@ export function handleAgentUpgradeResidentialTierCommand(input: {
     return rejectCommand(input, 'AgentUpgradeResidentialTier', payloadResult.reason);
   }
 
+  const { targetResidentialTier, housemateIds = [] } = payloadResult.payload;
+  const home = resolveAgentResidenceLocationId(input.projection, agent);
+  const housemates = housemateIds.flatMap((id) => {
+    const one = input.projection.agents[id];
+    return one !== undefined &&
+      home !== null &&
+      resolveAgentResidenceLocationId(input.projection, one) === home
+      ? [one]
+      : [];
+  });
+  // Whoever lives with somebody whose home is that far has it already.
+  const fitted = housemates.find((one) => one.residentialTier >= targetResidentialTier);
+  if (fitted !== undefined && targetResidentialTier > agent.residentialTier)
+    return [
+      makeEvent(input, 0, 'ResidentialTierUpgraded', {
+        ...publicHousingSource(input.projection),
+        agentId: agent.agentId,
+        previousResidentialTier: agent.residentialTier,
+        nextResidentialTier: fitted.residentialTier,
+        currencyCost: 0,
+        consumedInventory: {},
+        homeKeeperId: fitted.homeKeeperId ?? fitted.agentId,
+      }),
+    ];
+  const sharing = housemates
+    .filter((one) => one.residentialTier < targetResidentialTier)
+    .map((one) => one.agentId);
   const decision = evaluateResidentialTierUpgrade({
     agent: {
       residentialTier: agent.residentialTier,
@@ -363,7 +394,7 @@ export function handleAgentUpgradeResidentialTierCommand(input: {
       educationScore: agent.educationScore,
       inventory: agent.inventory,
     },
-    targetResidentialTier: payloadResult.payload.targetResidentialTier,
+    targetResidentialTier,
     policy: input.policy,
   });
   if (decision.status === 'rejected') {
@@ -378,6 +409,7 @@ export function handleAgentUpgradeResidentialTierCommand(input: {
       nextResidentialTier: decision.nextResidentialTier,
       currencyCost: decision.currencyCost,
       consumedInventory: decision.consumedInventory,
+      ...(sharing.length === 0 ? {} : { housemateIds: sharing }),
     }),
     makeMemoryEvent(input, 1, {
       summary: `Upgraded residential tier from ${decision.previousResidentialTier} to ${decision.nextResidentialTier}.`,

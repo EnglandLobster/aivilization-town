@@ -474,11 +474,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'what was not used did not come back',
       );
       need(!('半途' in labels(cook)), 'something came of a trial put down');
-      const unregistered = await ctx.call(cook, 'cook_or_craft', {
-        action: 'make',
-        recipe_id: recipeId,
-      });
-      need(!unregistered.ok, 'an unregistered recipe was made again');
+      // What came right once is made again at home, registered or not.
+      await ctx.mustOk(cook, 'cook_or_craft', { action: 'make', recipe_id: recipeId });
+      await ctx.mustOk(cook, 'work_shift', { action: 'stop' });
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'register',
         recipe_id: recipeId,
@@ -2043,13 +2041,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // afar is for the grown-ups.
       const pay = { to_account: adult, amount_yuan: 20, purpose: '补课费' };
       const away = await ctx.call(pupil, 'transfer_pay', pay);
-      if (!away.content.includes('no-legal-capacity'))
+      if (!away.content.includes('minor-pays-in-hand'))
         throw new Error(`a pupil paid somebody who is not there: ${away.content}`);
       await ctx.goToAndArrive(pupil, school);
       await ctx.mustOk(adult, 'transfer_pay', { to_account: pupil, amount_yuan: 400 });
       const [pocket, purse] = [ctx.balanceOf(pupil), ctx.balanceOf(adult)];
       const large = await ctx.call(pupil, 'transfer_pay', { ...pay, amount_yuan: 390 });
-      if (!large.content.includes('no-legal-capacity'))
+      if (!large.content.includes('minor-pays-in-hand'))
         throw new Error(`a pupil made a large payment: ${large.content}`);
       await ctx.mustOk(pupil, 'transfer_pay', pay);
       if (ctx.balanceOf(pupil) !== pocket - 2_000 || ctx.balanceOf(adult) !== purse + 2_000)
@@ -2327,7 +2325,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const stranger = Object.keys(world().agents).find(
         (id) => isGrown(id) && home(id) !== home(cook),
       )!;
-      await ctx.fromPort(cook, { 大米: 4 });
+      await ctx.fromPort(cook, { 大米: 5 });
       await ctx.goToAndArrive(cook, home(cook));
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'try',
@@ -2350,6 +2348,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (pot()?.[1] !== cooked - 1) throw new Error('the meal did not come out of the pot');
       if (!ctx.brief(cook).includes('在家吃了你的锅里的饭 ×1'))
         throw new Error('the cook does not read who ate it');
+      // The rice she had not cooked stayed in the kitchen too: she did not take it to market.
+      await ctx.mustOk(child, 'eat_or_use', { item: '大米' });
+      const gone = await ctx.call(child, 'eat_or_use', { item: '大米', quantity: 1 });
+      if (gone.ok || !gone.content.includes('你自己吃了'))
+        throw new Error(`where the rice went is not said: ${gone.content}`);
       await ctx.goToAndArrive(stranger, home(cook));
       if ((await ctx.call(stranger, 'eat_or_use', { item: '锅里的饭', quantity: 1 })).ok)
         throw new Error('somebody who is not of the family ate from their pot');
@@ -2674,6 +2677,16 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(b, 'talk', { text: '老四也来。', group_id: group, to_person: d });
       need(ctx.brief(d).includes('老四也来'), 'who was added reads nothing');
       need(!ctx.brief(d).includes('六点门口见'), 'who was added reads what was said before');
+      const pupil = Object.keys(runtime.state.world.agents).find((id) =>
+        legalCapacityOf(runtime.state, id).startsWith('everyday'),
+      )!;
+      await ctx.goToAndArrive(pupil, 'county-market');
+      await ctx.mustOk(a, 'talk', { text: '小的也听着。', group_id: group, to_person: pupil });
+      await ctx.mustOk(pupil, 'talk', { text: '我记下了。', group_id: group });
+      need(
+        ctx.brief(a).includes('我记下了'),
+        'a child is not heard in the group they were added to',
+      );
       await ctx.mustOk(c, 'talk', { text: '我先退了。', group_id: group, leave_group: true });
       const gone = await ctx.call(c, 'talk', { text: '还在吗？', group_id: group });
       need(!gone.ok, 'who has left still speaks in it');

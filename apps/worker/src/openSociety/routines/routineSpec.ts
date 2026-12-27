@@ -300,6 +300,7 @@ export function buildRoutineSpec(
     case 'eat': {
       const whenSatietyBelow = optionalNumber(args, 'whenSatietyBelow');
       const quantityPerMeal = optionalNumber(args, 'quantityPerMeal');
+      const maxUnitPrice = optionalNumber(args, 'maxUnitPrice');
       const foodsRaw = args.foods ?? [];
       if (!Array.isArray(foodsRaw) || foodsRaw.some((entry) => typeof entry !== 'string'))
         throw new ToolRefusal('invalid-array:foods');
@@ -314,6 +315,7 @@ export function buildRoutineSpec(
           whenSatietyBelow: whenSatietyBelow!,
           foods,
           quantityPerMeal: quantityPerMeal!,
+          ...(maxUnitPrice === undefined ? {} : { maxUnitPrice }),
         },
         problems: [],
       };

@@ -14,6 +14,7 @@ import {
   publicText,
   publicTime,
 } from './validation';
+import { sameSetting } from './settingChange';
 import {
   assertOfficeNotice,
   officeNoticeMs,
@@ -264,6 +265,8 @@ export type PublicOfficeBallot = {
   readonly voterId: string;
   readonly candidateId: string;
   readonly at: number;
+  /** Who of their household cast it, where that was somebody else. */
+  readonly castBy?: string;
 };
 export type PublicOfficeHolder = {
   readonly residentId: string;
@@ -347,6 +350,7 @@ export type PublicOfficeEvent =
       readonly at: number;
       readonly previousSeatRevision: number;
       readonly candidateId: string;
+      readonly castBy?: string;
     }
   | {
       readonly type: 'PublicOfficeActed';
@@ -370,6 +374,14 @@ export type PublicOfficeEvent =
       readonly reason?: string;
       /** In force: the setting the act replaced, as `PublicOfficeAct.replaced`. */
       readonly replaced?: PublicAction;
+    }
+  | {
+      /** Its turn came, and the day's money had been spent on something else: it waits for the next. */
+      readonly type: 'PublicOfficePaymentPutOff';
+      readonly actId: string;
+      readonly previousRevision: number;
+      readonly at: number;
+      readonly until: number;
     }
   | {
       readonly type: 'PublicOfficerRemoved';
@@ -422,7 +434,12 @@ export type PublicOfficesSettlement = {
 export type PublicOfficeCommand =
   | { readonly type: 'stand'; readonly officeId: string; readonly statement: string }
   | { readonly type: 'withdraw-candidacy'; readonly officeId: string }
-  | { readonly type: 'elect'; readonly officeId: string; readonly candidateId: string };
+  | {
+      readonly type: 'elect';
+      readonly officeId: string;
+      readonly candidateId: string;
+      readonly castBy?: string;
+    };
 
 const fail = (reason: string): never => {
   throw Error(reason);
@@ -646,7 +663,14 @@ export function decidePublicOfficeCommand(
     return no(refusal('public-office-ballot-unchanged'));
   return {
     accepted: true,
-    events: [{ type: 'PublicOfficeBallotCast', ...base, candidateId: c.candidateId }],
+    events: [
+      {
+        type: 'PublicOfficeBallotCast',
+        ...base,
+        candidateId: c.candidateId,
+        ...(c.castBy === undefined ? {} : { castBy: c.castBy }),
+      },
+    ],
   };
 }
 
@@ -660,13 +684,17 @@ export type PublicOfficeActContext = {
   readonly holderEnterprises: readonly string[];
   /** The treasury balance now. */
   readonly treasury: number;
+  /** What else of the same day's money was spent, on public works, and when. */
+  readonly otherSpends: readonly OfficeSpend[];
 };
+export type OfficeSpend = { readonly at: number; readonly amountCents: number };
 const contextValid = (c: PublicOfficeActContext | undefined): c is PublicOfficeActContext =>
   c !== undefined &&
   isList(c.holderEnterprises) &&
   c.holderEnterprises.every((id) => typeof id === 'string') &&
   typeof c.treasury === 'number' &&
-  Number.isFinite(c.treasury);
+  Number.isFinite(c.treasury) &&
+  isList(c.otherSpends);
 /**
  * Would this payment credit the holder, directly or through money they benefit from: their own
  * account always; under v3 also an enterprise they control, own or belong to.
@@ -686,20 +714,68 @@ export function officePaymentBenefitsHolder(
  * money moved); pending and lapsed acts, which never paid, do not. Records without `effectIds`
  * predate the paid marker and are treated as paid when they are `in-force`.
  */
-export function officePaidWithinDay(s: PublicOfficesState, officeId: string, at: number): number {
-  let paid = 0;
-  for (const act of Object.values(s.acts)) {
-    if (act.officeId !== officeId || act.action.kind !== 'pay') continue;
-    const paidAlready =
-      act.status === 'in-force' ||
+export function officeSpendsWithinDay(
+  s: PublicOfficesState,
+  officeId: string,
+  at: number,
+  others: readonly OfficeSpend[],
+): readonly OfficeSpend[] {
+  const paid = Object.values(s.acts).flatMap((act): readonly OfficeSpend[] =>
+    act.officeId === officeId &&
+    act.action.kind === 'pay' &&
+    (act.status === 'in-force' ||
       (act.status === 'invalidated' &&
-        (act.effectIds.length > 0 || act.tookEffectAt !== undefined));
-    if (!paidAlready) continue;
-    const when = act.tookEffectAt ?? act.at;
-    if (when > at - s.policy.dayMs) paid += act.action.amount;
-  }
-  return cents(paid);
+        (act.effectIds.length > 0 || act.tookEffectAt !== undefined)))
+      ? [{ at: act.tookEffectAt ?? act.at, amountCents: act.action.amount }]
+      : [],
+  );
+  return [...paid, ...others].filter((one) => one.at > at - s.policy.dayMs);
 }
+export const spentCents = (spends: readonly OfficeSpend[]): number =>
+  cents(spends.reduce((sum, one) => sum + one.amountCents, 0));
+
+/**
+ * When a payment fits into what an office may pay in a day: at once, or as soon as enough of what was
+ * paid before is a day old. `promised`: what was announced before it and is to be paid first.
+ * Undefined: it is more than a whole day's money.
+ */
+export function officePaymentTurn(input: {
+  readonly offices: PublicOfficesState;
+  readonly officeId: string;
+  readonly amount: number;
+  readonly at: number;
+  readonly context: Pick<PublicOfficeActContext, 'treasury' | 'otherSpends'>;
+  readonly promised?: readonly OfficeSpend[];
+}): { readonly mostCents: number; readonly at?: number } {
+  const { offices, officeId, amount, at, context, promised = [] } = input;
+  const { dayMs } = offices.policy;
+  const mostCents = officeDayMoney(offices, context.treasury);
+  if (amount > mostCents) return { mostCents };
+  const spends = [
+    ...officeSpendsWithinDay(offices, officeId, at, context.otherSpends),
+    ...promised,
+  ];
+  const turn = [at, ...spends.map((one) => one.at + dayMs).filter((when) => when > at)]
+    .sort((a, b) => a - b)
+    .find(
+      (when) => spentCents(spends.filter((one) => one.at > when - dayMs)) + amount <= mostCents,
+    );
+  return turn === undefined ? { mostCents } : { mostCents, at: turn };
+}
+/** What an office may pay in a day, of a treasury that has so much. */
+export const officeDayMoney = (offices: PublicOfficesState, treasury: number): number =>
+  floorCents((officeChecksOf(offices.policy)?.maxDailyPayShare ?? 1) * Math.max(0, treasury));
+
+/** The payments an office has announced and not made yet. */
+const promisedPayments = (o: PublicOfficesState, officeId: string): readonly OfficeSpend[] =>
+  Object.values(o.acts).flatMap((act) =>
+    act.officeId === officeId &&
+    act.status === 'pending-notice' &&
+    act.action.kind === 'pay' &&
+    act.effectiveAt !== undefined
+      ? [{ at: act.effectiveAt, amountCents: act.action.amount }]
+      : [],
+  );
 /**
  * public-offices-v3: every number of a standing setting an office changes stays within a factor
  * of `step` of the number it replaces, either way; a zero stays a zero. Numbers are paired by
@@ -802,7 +878,13 @@ export function preparePublicOfficeAct(
   action: PublicAction,
   context?: PublicOfficeActContext,
 ):
-  | { readonly accepted: true; readonly id: string; readonly authorization: PublicProposal }
+  | {
+      readonly accepted: true;
+      readonly id: string;
+      readonly authorization: PublicProposal;
+      /** Announced first, or paid in its turn: how long until it takes effect. Absent: at once. */
+      readonly waitMs?: number;
+    }
   | { readonly accepted: false; readonly reason: RefusalReason } {
   const o = s.offices;
   if (!o) return no('public-offices-not-enabled');
@@ -826,21 +908,33 @@ export function preparePublicOfficeAct(
   )
     return no(refusal('public-office-self-payment'));
   const checks = officeChecksOf(o.policy);
+  let waitMs: number | undefined;
   if (checks && action.kind === 'pay') {
     if (!contextValid(context)) return no('public-office-pay-context-required');
     if (officePaymentBenefitsHolder(actorId, action.recipient, context))
       return no(refusal('public-office-self-payment'));
-    const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
-    if (officePaidWithinDay(o, officeId, at) + action.amount > cap)
-      return no(refusal('public-office-daily-pay-limit'));
+    const turn = officePaymentTurn({
+      offices: o,
+      officeId,
+      amount: action.amount,
+      at,
+      context,
+      promised: promisedPayments(o, officeId),
+    });
+    if (turn.at === undefined || (turn.at > at && officeNoticeOf(o.policy) === undefined))
+      return no(refusal('public-office-daily-pay-limit', { mostCents: turn.mostCents }));
+    if (turn.at > at) waitMs = turn.at - at;
   }
+  const notice = officeNoticeOf(o.policy);
+  const noticeMs = notice && officeNoticeMs(notice, action, context?.treasury ?? 0);
+  if (noticeMs !== undefined) waitMs = Math.max(waitMs ?? 0, noticeMs);
   // public-offices-v4: one published change per setting at a time.
   if (
     officeNoticeOf(o.policy) &&
     (OFFICE_NOTICE_SETTING_KINDS as readonly string[]).includes(action.kind)
   ) {
     const pending = Object.values(o.acts).find(
-      (a) => a.status === 'pending-notice' && a.action.kind === action.kind,
+      (a) => a.status === 'pending-notice' && sameSetting(a.action, action),
     );
     if (pending) return no(refusal('office-change-pending', { actId: pending.id }));
   }
@@ -850,6 +944,7 @@ export function preparePublicOfficeAct(
     accepted: true,
     id,
     authorization: officeActAuthorization(s, { id, holderId: actorId, at, action }),
+    ...(waitMs === undefined ? {} : { waitMs }),
   };
 }
 /**
@@ -900,14 +995,9 @@ export function completePublicOfficeAct(
   );
   if (!ready.accepted) return ready;
   const policy = s.offices!.policy;
-  const notice = officeNoticeOf(policy);
-  const noticeMs =
-    notice === undefined
-      ? undefined
-      : officeNoticeMs(notice, input.action, input.context?.treasury ?? 0);
   if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))
     return no('invalid-public-office-act-text');
-  if (noticeMs !== undefined) {
+  if (ready.waitMs !== undefined) {
     // public-offices-v4: published now, decided on the world at `effectiveAt`. No effects yet.
     return {
       accepted: true,
@@ -926,7 +1016,7 @@ export function completePublicOfficeAct(
             effectIds: [],
             revision: 1,
             status: 'pending-notice',
-            effectiveAt: input.at + noticeMs,
+            effectiveAt: input.at + ready.waitMs,
           },
         },
       ],
@@ -1347,7 +1437,7 @@ export function applyPublicOfficeEvent(
         a.lapsedReason !== undefined ||
         a.invalidatedByProposal !== undefined ||
         Object.values(o.acts).some(
-          (x) => x.status === 'pending-notice' && x.action.kind === a.action.kind,
+          (x) => x.status === 'pending-notice' && sameSetting(x.action, a.action),
         )
       )
         fail('invalid-public-governance-event');
@@ -1426,6 +1516,29 @@ export function applyPublicOfficeEvent(
       },
     };
   }
+  if (e.type === 'PublicOfficePaymentPutOff') {
+    const act = o.acts[e.actId];
+    if (
+      act?.status !== 'pending-notice' ||
+      act.action.kind !== 'pay' ||
+      act.revision !== e.previousRevision ||
+      act.effectiveAt === undefined ||
+      e.at < act.effectiveAt ||
+      e.until <= e.at ||
+      !publicTime(e.until)
+    )
+      return fail('invalid-public-governance-event');
+    return {
+      ...s,
+      offices: {
+        ...o,
+        acts: {
+          ...o.acts,
+          [act.id]: { ...act, revision: act.revision + 1, effectiveAt: e.until },
+        },
+      },
+    };
+  }
   if (e.type === 'PublicOfficeActInvalidated') {
     const act = o.acts[e.actId];
     const source = s.proposals[e.byProposalId];
@@ -1500,7 +1613,12 @@ export function applyPublicOfficeEvent(
       revision: seat.revision + 1,
       ballots: {
         ...seat.ballots,
-        [e.actorId]: { voterId: e.actorId, candidateId: e.candidateId, at: e.at },
+        [e.actorId]: {
+          voterId: e.actorId,
+          candidateId: e.candidateId,
+          at: e.at,
+          ...(e.castBy === undefined ? {} : { castBy: e.castBy }),
+        },
       },
     });
   }

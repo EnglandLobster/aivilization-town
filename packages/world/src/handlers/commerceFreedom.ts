@@ -18,9 +18,11 @@ import {
   BUNDLES_VERSION,
   type BundleItem,
   type BundleParty,
+  type CustomVenue,
   type CustomVenueTerms,
   type PrepaidCard,
   type VenuePremisesHolding,
+  type VenueTicket,
 } from '@aivilization/commerce';
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
@@ -32,6 +34,7 @@ import {
   emptyCommerceFreedomState,
   partyInventory,
   sellerParty,
+  type CommerceFreedomState,
 } from '../w2bCommerceApplier';
 import type { BundleCardOffer } from '../w2bCommerceEvents';
 import type { BundleTerms } from '../w2bCommerceTerms';
@@ -48,7 +51,7 @@ export type CommerceFreedomResult =
   | { readonly status: 'accepted'; readonly events: readonly WorldEvent[] }
   | { readonly status: 'rejected'; readonly reason: RefusalReason };
 
-const rejected = (reason: RefusalReason): CommerceFreedomResult => ({ status: 'rejected', reason });
+const rejected = (reason: RefusalReason) => ({ status: 'rejected' as const, reason });
 
 function envelope(
   command: CommerceFreedomCommand<unknown>,
@@ -126,19 +129,25 @@ export function handleBookCustomVenue(input: {
   /** Committed readings at the venue's premises, each in [0, 1]. */
   readonly buildingCondition: number;
   readonly comfort: number;
+  /** Whose tickets they may use: their own, and those of the family they live with. */
+  readonly ticketsOf: readonly string[];
   readonly nextSequence: number;
 }): CommerceFreedomResult {
   const { command, projection } = input;
   const state = commerceFreedomStateOf(projection);
   const venue = state?.venues.venues[command.payload.venueId];
-  if (state === undefined || venue === undefined)
+  if (state === undefined || venue?.active !== true)
     return rejected(refusal('custom-venue:unknown-venue'));
-  const payee = state.venuePayees[venue.venueId] ?? { kind: 'agent', id: venue.ownerId };
-  if (payee.kind === 'agent' && payee.id === command.actorId)
-    return rejected(refusal('custom-venue:own-venue'));
-  const buyer = projection.agents[command.actorId];
-  if (buyer === undefined) return rejected('custom-venue:unknown-customer');
-  if (buyer.balance < venue.unitPrice) return rejected(refusal('custom-venue:insufficient-funds'));
+  const ticket = Object.values(state.venues.tickets)
+    .filter((one) => one.venueId === venue.venueId && input.ticketsOf.includes(one.buyerId))
+    .sort(
+      (a, b) =>
+        input.ticketsOf.indexOf(a.buyerId) - input.ticketsOf.indexOf(b.buyerId) ||
+        a.boughtAt - b.boughtAt ||
+        (a.ticketId < b.ticketId ? -1 : 1),
+    )[0];
+  const sale = ticket === undefined ? venueSale(command, projection, state, venue) : undefined;
+  if (sale !== undefined && 'status' in sale) return sale;
   const decided = bookVenueSession({
     state: state.venues,
     terms: input.terms,
@@ -155,20 +164,113 @@ export function handleBookCustomVenue(input: {
     comfort: input.comfort,
   });
   if (!decided.accepted) return rejected(decided.reason);
-  const transaction = createMoneyTransfer({
-    transactionId: `${command.id}:venue-session`,
-    reason: 'custom-venue-session',
-    from: economicAccount('agent', command.actorId),
-    to: accountOf(payee),
-    amount: venue.unitPrice,
-  });
   return {
     status: 'accepted',
     events: [
       envelope(
         command,
         'CustomVenueSessionBooked',
-        { booking: decided.value.booking, recovery: decided.value.recovery, transaction },
+        {
+          booking: decided.value.booking,
+          recovery: decided.value.recovery,
+          ...(sale === undefined ? { ticketId: ticket!.ticketId } : sale),
+        },
+        input.nextSequence,
+      ),
+    ],
+  };
+}
+
+/** The price of a session out of the buyer's pocket, or why it cannot be paid. */
+function venueSale(
+  command: CommerceFreedomCommand<unknown>,
+  projection: WorldProjection,
+  state: CommerceFreedomState,
+  venue: CustomVenue,
+) {
+  const payee = state.venuePayees[venue.venueId] ?? { kind: 'agent' as const, id: venue.ownerId };
+  if (payee.kind === 'agent' && payee.id === command.actorId)
+    return rejected(refusal('custom-venue:own-venue'));
+  const buyer = projection.agents[command.actorId];
+  if (buyer === undefined) return rejected('custom-venue:unknown-customer');
+  if (buyer.balance < venue.unitPrice) return rejected(refusal('custom-venue:insufficient-funds'));
+  return {
+    transaction: createMoneyTransfer({
+      transactionId: `${command.id}:venue-session`,
+      reason: 'custom-venue-session',
+      from: economicAccount('agent', command.actorId),
+      to: accountOf(payee),
+      amount: venue.unitPrice,
+    }),
+  };
+}
+
+/** Pays for a session ahead; nobody has been to it yet. */
+export function handleBuyVenueTicket(input: {
+  readonly command: CommerceFreedomCommand<{ readonly ticketId: string; readonly venueId: string }>;
+  readonly projection: WorldProjection;
+  readonly nextSequence: number;
+}): CommerceFreedomResult {
+  const { command, projection } = input;
+  const state = commerceFreedomStateOf(projection);
+  const venue = state?.venues.venues[command.payload.venueId];
+  if (state === undefined || venue?.active !== true)
+    return rejected(refusal('custom-venue:unknown-venue'));
+  const sale = venueSale(command, projection, state, venue);
+  if ('status' in sale) return sale;
+  const ticket: VenueTicket = {
+    ticketId: command.payload.ticketId,
+    venueId: venue.venueId,
+    buyerId: command.actorId,
+    paid: venue.unitPrice,
+    boughtAt: command.issuedAt,
+  };
+  return {
+    status: 'accepted',
+    events: [envelope(command, 'CustomVenueTicketSold', { ticket, ...sale }, input.nextSequence)],
+  };
+}
+
+/** Its owner offers it no longer; whoever paid ahead and has not been has their money back. */
+export function handleCloseCustomVenue(input: {
+  readonly command: CommerceFreedomCommand<{ readonly venueId: string }>;
+  readonly projection: WorldProjection;
+  readonly nextSequence: number;
+}): CommerceFreedomResult {
+  const { command, projection } = input;
+  const state = commerceFreedomStateOf(projection);
+  const venue = state?.venues.venues[command.payload.venueId];
+  if (state === undefined || venue?.active !== true)
+    return rejected(refusal('custom-venue:unknown-venue'));
+  if (venue.ownerId !== command.actorId) return rejected(refusal('premises-not-held'));
+  const payee = state.venuePayees[venue.venueId] ?? { kind: 'agent' as const, id: venue.ownerId };
+  const tickets = Object.values(state.venues.tickets)
+    .filter((one) => one.venueId === venue.venueId && projection.agents[one.buyerId] !== undefined)
+    .sort((a, b) => (a.ticketId < b.ticketId ? -1 : 1));
+  const owed = tickets.reduce((sum, one) => sum + one.paid, 0);
+  const has = (payee.kind === 'agent' ? projection.agents : projection.enterprises)[payee.id];
+  if ((has?.balance ?? 0) < owed)
+    return rejected(refusal('custom-venue:owes-back', { cents: owed, tickets: tickets.length }));
+  return {
+    status: 'accepted',
+    events: [
+      envelope(
+        command,
+        'CustomVenueClosed',
+        {
+          venueId: venue.venueId,
+          at: command.issuedAt,
+          refunds: tickets.map((one) => ({
+            ticketId: one.ticketId,
+            transaction: createMoneyTransfer({
+              transactionId: `${command.id}:venue-refund:${one.ticketId}`,
+              reason: 'custom-venue-refund',
+              from: accountOf(payee),
+              to: economicAccount('agent', one.buyerId),
+              amount: one.paid,
+            }),
+          })),
+        },
         input.nextSequence,
       ),
     ],

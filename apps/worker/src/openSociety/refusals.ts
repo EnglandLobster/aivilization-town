@@ -7,6 +7,8 @@ declare module '@aivilization/sim-core' {
     /** The county's hard conditions of an office. */
     'public-office-hard-condition': { readonly why: string };
     /** childhood-v1: more hours or a heavier trade than a minor of working age may do. */
+    'statement-too-long': { readonly chars: number; readonly most: number };
+    'minor-pays-in-hand': { readonly belowCents: number };
     'light-work-only': { readonly maxHoursPerDay: number; readonly heavy: readonly string[] };
     'agreement:apply-at-a-firm-they-run': null;
     /** `forWork`: it would have them work for pay. */
@@ -156,7 +158,7 @@ declare module '@aivilization/sim-core' {
     'routine-not-active': null;
     'routine-not-paused': null;
     /** One the town wrote down for them, which they have not taken on yet. */
-    'routine-not-confirmed': { readonly habitId: string };
+    'routine-not-confirmed': null;
     'routine-not-draft': null;
     'land-grant:no-competent-office': null;
     'not-at-a-place': null;

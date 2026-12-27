@@ -153,10 +153,14 @@ export type Holdings = {
 export function holdingsOf(state: State, actorId: string): Holdings {
   // Whoever left the town has nothing in it any more.
   const agent = state.world.agents[actorId];
+  // An ebike they ride is still theirs.
+  const goods: Record<string, number> = { ...agent?.inventory };
+  for (const { commodityName, quantity } of agent?.durableGoods ?? [])
+    goods[commodityName] = (goods[commodityName] ?? 0) + quantity;
   return {
     revision: state.revision,
     cash: agent?.balance ?? 0,
-    goods: { ...agent?.inventory },
+    goods,
     busyUntil: busyUntil(state, actorId),
   };
 }

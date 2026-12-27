@@ -26,6 +26,7 @@ export * from './traffic';
 export * from './freight';
 export * from './townRoadNetwork';
 export * from './streetFootfall';
+export * from './homeStock';
 export * from './townPulse';
 
 export * from './accountingFacts';
@@ -46,6 +47,7 @@ export {
   clinicOnCallRoster,
   clinicStaffOnDuty,
   commoditySatietyRecovery,
+  isFoodstuff,
 } from './handlers/physiology';
 export * from './residentStudy';
 export * from './residentStudyModel';

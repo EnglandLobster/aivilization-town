@@ -372,6 +372,7 @@ export function openBallotIdsFor(
 
 type ParsedWindow = {
   readonly inWindow: boolean;
+  readonly startAtMs?: number;
   readonly endAtMs: number;
 };
 
@@ -410,6 +411,7 @@ function evaluateClockWindow(
     const endAt = dayStart + offsetEnd;
     return {
       inWindow: now >= startAt - graceBeforeMs && now < endAt,
+      startAtMs: startAt - graceBeforeMs,
       endAtMs: endAt,
     };
   }
@@ -1114,6 +1116,12 @@ export function evaluateCalmHabitAutopilot(
       config.commuteGraceBeforeMs,
     );
     if (window === undefined || !window.inWindow) continue;
+    // They have been at work in it and are somewhere else: where they went since is their own choice.
+    const { startAtMs = 0 } = window;
+    const hasWorked = (state.world.moodByAgent?.[actorId]?.laborBuckets ?? []).some(
+      ({ at, laborMs }) => laborMs > 0 && at + HOUR_MS > startAtMs,
+    );
+    if (hasWorked && agent.locationId !== habit.spec.placeId) continue;
     if (habit.spec.enterpriseId !== undefined) {
       const ent = state.world.enterprises[habit.spec.enterpriseId];
       if (ent === undefined || ent.status === 'closed') {
@@ -1127,8 +1135,6 @@ export function evaluateCalmHabitAutopilot(
     const waitUntilMs = Math.min(window.endAtMs, reviewAtMs);
     if (busyUntil > now) return finishFirst(habit.id, 'commute-work');
     if (agent.locationId !== habit.spec.placeId) {
-      // At work today already, and off somewhere else since they last thought about it: their choice.
-      if (hasLeftWork(state, actorId, now - (now % dayLengthMs), lastLlmWakeAt)) continue;
       return setOut(habit.id, 'commute-work', habit.spec.placeId, habit.spec.travel);
     }
     const hours = Math.min(
@@ -1159,27 +1165,6 @@ export function evaluateCalmHabitAutopilot(
     reasons: ['no-habit-due'],
     details: ['all inflection checks calm, no active habit currently due'],
   };
-}
-
-/** Whether a shift since `from` is over and they have been awake, and gone elsewhere, after it. */
-function hasLeftWork(
-  { world }: Pick<OpenSocietyState, 'world'>,
-  actorId: string,
-  from: number,
-  lastLlmWakeAt: number | undefined,
-): boolean {
-  if (lastLlmWakeAt === undefined) return false;
-  const shifts = [
-    ...Object.values(world.residentLabor?.process.sessions ?? {}),
-    ...Object.values(world.publicLabor?.process.sessions ?? {}),
-  ];
-  return shifts.some(
-    (one) =>
-      one.actorId === actorId &&
-      one.status !== 'active' &&
-      one.startedAt >= from &&
-      one.settledAt <= lastLlmWakeAt,
-  );
 }
 
 /**

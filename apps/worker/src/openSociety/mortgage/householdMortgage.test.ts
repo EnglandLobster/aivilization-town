@@ -1,7 +1,7 @@
 /**
  * Closed-loop tests for Batch A3 / Item 128:
  * 1. Real county 1..4 residential tier ladder (`county-g2`), sleep energy recovery bonus,
- *    co-residing spouse shared tier, and upgrade/upkeep money conservation + replay.
+ *    one home one level, its upkeep paid once, and upgrade/upkeep money conservation + replay.
  * 2. Household community ledger (`query(ledger).household`) and transparent spousal mutual-aid
  *    pooling (`payments.transfer`, `purpose: 'family'`) with zero money creation.
  * 3. Full mortgage lifecycle: 30% down payment -> `property(land_grant)` ->
@@ -19,6 +19,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { TOWN_BANK_ACCOUNT_OWNER_ID } from '@aivilization/credit';
 import {
   propertyRegistryOf,
+  paysHomeUpkeep,
   resolveSleepRecoveryMultiplier,
   w3PropertyStateOf,
   type WorldProjection,
@@ -99,7 +100,7 @@ function adultNotIn(runtime: OpenSocietyRuntime, excluded: readonly string[]): s
 }
 
 describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgages', () => {
-  test('county-g2 supports Tier 1 -> Tier 2 -> Tier 3 upgrades, sleep bonus, shared spouse tier, and exact conservation', () => {
+  test('county-g2 supports Tier 1 -> Tier 2 -> Tier 3 upgrades, sleep bonus, for the whole home at once, and exact conservation', () => {
     const { dir, runtime } = freshCountyG2(40);
     const [head, spouse] = marriedCouple(runtime);
     const w0 = runtime.state.world;
@@ -188,14 +189,14 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
       qSpouseProp as unknown as AiToolOk<{
         my_residential_tier: {
           current_tier: number;
-          shared_household_tier: number;
-          shared_from_id?: string;
+          upkeep_paid_by: string;
         };
       }>
     ).data;
-    expect(spProp.my_residential_tier.current_tier).toBe(1);
-    expect(spProp.my_residential_tier.shared_household_tier).toBe(3);
-    expect(spProp.my_residential_tier.shared_from_id).toBe(head);
+    expect(spProp.my_residential_tier.current_tier).toBe(3);
+    expect(spProp.my_residential_tier.upkeep_paid_by).not.toBe('你');
+    expect(paysHomeUpkeep(runtime.state.world, runtime.state.world.agents[head]!)).toBe(true);
+    expect(paysHomeUpkeep(runtime.state.world, runtime.state.world.agents[spouse]!)).toBe(false);
 
     const qSpouseLedger = runtime.invoke(spouse, {
       name: 'query_table',
@@ -208,14 +209,13 @@ describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgage
         household: {
           spouse: { id: string; residential_tier: number } | null;
           total_cash_yuan: number;
-          housing: { own_tier: number; effective_tier: number; shared_from_id: string | null };
+          housing: { tier: number };
         };
       }>
     ).data;
     expect(ledgerData.household.spouse?.id).toBe(head);
     expect(ledgerData.household.spouse?.residential_tier).toBe(3);
-    expect(ledgerData.household.housing.effective_tier).toBe(3);
-    expect(ledgerData.household.housing.shared_from_id).toBe(head);
+    expect(ledgerData.household.housing.tier).toBe(3);
     runtime.finishTurn(spouse, { summary: 'checked-shared-tier' });
 
     // Live event-sourced BoP has zero unclassified external flows, zero residual, and exact upgrade outlay.

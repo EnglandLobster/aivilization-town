@@ -56,6 +56,7 @@ export const COUNTY_G2_FACTORY_WORKPLACE = deepFreeze({
 export const COUNTY_G2_USE_SPACE_POLICY: UseSpacePolicy = deepFreeze({
   version: 'use-space-policy-v1',
   nutritionToSatiety: 1,
+  notEatenAlone: ['食用油'],
   utilityPointsPerUnit: UTILITY_POINTS_SCALE,
   maxServiceLifeSeconds: DAYS_PER_LIFETIME * 86_400,
 });
@@ -320,7 +321,7 @@ export function withG2UseSpace(definition: TownDefinition): TownDefinition {
     void _oldConsumption;
     return {
       ...rest,
-      ...(isNutritious(coordinates)
+      ...(isNutritious(coordinates) && useSpace.policy.notEatenAlone?.includes(good.name) !== true
         ? {
             satiety:
               Math.round(
@@ -462,9 +463,11 @@ export function assertCountyG2UseSpaceAudit(definition: TownDefinition): void {
   for (const good of goods) {
     const coordinates = pointMap.get(good.name);
     if (coordinates === undefined) continue;
-    const expectedSatiety = isNutritious(coordinates)
-      ? Math.round((coordinates['nutrition'] ?? 0) * useSpace.policy.nutritionToSatiety * 1e6) / 1e6
-      : undefined;
+    const expectedSatiety =
+      isNutritious(coordinates) && useSpace.policy.notEatenAlone?.includes(good.name) !== true
+        ? Math.round((coordinates['nutrition'] ?? 0) * useSpace.policy.nutritionToSatiety * 1e6) /
+          1e6
+        : undefined;
     if (good.satiety !== expectedSatiety)
       issues.push(
         `satiety-mismatch:${good.name}:${String(good.satiety)}!=${String(expectedSatiety)}`,

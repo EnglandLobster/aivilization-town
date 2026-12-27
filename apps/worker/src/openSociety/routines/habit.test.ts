@@ -160,7 +160,7 @@ function attentionException(runtime: OpenSocietyRuntime, actorId: string, reason
     (signal) => signal.type === 'habit-exception',
   );
   expect(pending.length).toBeGreaterThan(0);
-  const signal = pending.find((entry) => entry.key.endsWith(`:${reason}`));
+  const signal = pending.find((entry) => entry.key.includes(`:${reason}:`));
   expect(signal, `expected ${reason} in ${pending.map((p) => p.key).join(', ')}`).toBeDefined();
   expect(signal!.summary).toContain(reason);
   expect(signal!.urgency).toBe('immediate');

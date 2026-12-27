@@ -258,21 +258,6 @@ export function publicInfraTierOf(
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Total treasury cents spent on public infrastructure within `(at - dayMs, at]`. */
-export function publicInfraSpentWithinDay(
-  projection: WorldProjection,
-  at: number,
-  dayMs: number = 86_400_000,
-): number {
-  const entries = readPublicInfraState(projection)?.recentSpends;
-  if (entries === undefined || entries.length === 0) return 0;
-  let sum = 0;
-  for (const entry of entries) {
-    if (entry.at > at - dayMs) sum += entry.amountCents;
-  }
-  return Math.round(sum);
-}
-
 /** Effective patient capacity of a clinic location (base location capacity + clinic upgrades). */
 export function effectiveClinicCapacity(projection: WorldProjection, locationId: string): number {
   const base = Math.max(0, Math.floor(projection.locations[locationId]?.capacity ?? 0));

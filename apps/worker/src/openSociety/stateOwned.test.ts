@@ -524,7 +524,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
     },
   );
 
-  test('4. treasury exhaustion: pays partial available balance without overdraft or minting, records unpaid shortfall visibly, and conserves money', () => {
+  test('4. treasury exhaustion: the level above lends before the works are paid, so they are paid in full, and money is conserved', () => {
     const t = g2CountyTown('empty-treasury');
     try {
       // Drain power-station cash below cashFloor using real outside industrial-goods imports,
@@ -604,10 +604,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       expect(rec.cumulativeSubsidyCents + treasury).toBe(
         50_000 + dailyGrants + buses - salaries + owedCents,
       );
-      expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
-
-      // State-owned shortfall is recorded accurately on the utility ledger.
-      expect(rec.unpaidSubsidyCents).toBeGreaterThan(0);
+      expect(rec.unpaidSubsidyCents).toBe(0);
 
       // Zero overdraft, zero minted money.
       expect(domesticMoney(t.runtime.state)).toBe(t.runtime.state.world.moneySupply);

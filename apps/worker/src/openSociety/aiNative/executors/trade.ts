@@ -988,7 +988,7 @@ function buyBundleCardOrVenue(
   if (venue !== undefined)
     return (
       tooDear(venue.unitPrice) ??
-      input.hooks.onBookCustomVenue({ ...common, venueId: venue.venueId, mode: 'buy' })
+      input.hooks.onBuyVenueTicket({ ...common, venueId: venue.venueId })
     );
   return undefined;
 }
@@ -1005,6 +1005,13 @@ export function execMarketSell(
     case 'reprice':
     case 'withdraw': {
       const offer = offers[args.offer_id!];
+      const venue = commerceFreedomStateOf(input.state.world)?.venues.venues[args.offer_id!];
+      if (venue?.active === true && args.action === 'withdraw')
+        return input.hooks.onCloseCustomVenue({
+          actorId: input.actorId,
+          venueId: venue.venueId,
+          requestId: input.requestId,
+        });
       const changed =
         offer === undefined
           ? input.hooks.onChangeOffering({
@@ -1252,7 +1259,11 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       ...(placeId === undefined ? {} : { placeId }),
       ...asFirm(effectiveEnterpriseId),
     }),
-    `${sellingFirm === undefined ? '' : `以「${sellingFirm.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）`,
+    `${sellingFirm === undefined ? '' : `以「${sellingFirm.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）${
+      sellerStock >= maxQuantity
+        ? ''
+        : `；现在只有 ${Math.floor(sellerStock)} 份现货，没有货的部分表上看不到、别人也买不到`
+    }`,
   );
 }
 

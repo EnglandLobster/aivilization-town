@@ -11,6 +11,8 @@ export type UseSpacePolicy = {
   readonly version: typeof USE_SPACE_POLICY_VERSION;
   /** Satiety points restored by one unit with `nutrition = 1`. */
   readonly nutritionToSatiety: number;
+  /** Goods that feed in a dish and are no meal by themselves: cooking oil. */
+  readonly notEatenAlone?: readonly string[];
   /** Utility points contributed by one unit with `utility = 1`. */
   readonly utilityPointsPerUnit: number;
   /** Service life seconds of a durable with `durability = 1`. */

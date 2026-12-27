@@ -103,6 +103,15 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
     }
   /** The count of an election they stood in, or whose seat they held. */
   | { readonly kind: 'election'; readonly count: PublicOfficeElection; readonly seatsAt: number }
+  /** What an office announced came to nothing, or a payment of it waits for another day. */
+  | {
+      readonly kind: 'announced';
+      readonly text: string;
+      readonly toId?: string;
+      readonly cents?: number;
+      /** It is paid then; absent: it is off. */
+      readonly until?: number;
+    }
   /** What of theirs went bad overnight, as far as it leaves them a portion less. */
   | {
       readonly kind: 'spoiled';
@@ -140,6 +149,7 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly why: 'dividend' | 'capital' | 'closed' | 'payment' | 'partners';
       readonly cents: number;
       readonly goods?: Readonly<Record<string, number>>;
+      readonly note?: string;
     }
   /** A firm of somebody who died is theirs, or theirs and others', and goes on as it stood. */
   | { readonly kind: 'firm-inherited'; readonly firmName: string; readonly runs: boolean }
@@ -324,43 +334,26 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
           },
         ];
       case 'InventoryChanged': {
-        const { agentId, eatenById, itemName, delta } = event.payload;
-        const eaterId = eatenById ?? agentId;
-        const meal: readonly Told[] =
-          commit.capability === 'body.daily-meal' && event.payload.reason === 'eat'
-            ? [
-                {
-                  residentId: eaterId,
-                  result: {
-                    ...of,
-                    id: `${event.id}:ate`,
-                    kind: 'ate',
-                    since: of.at,
-                    goods: { [itemName]: -delta },
-                    cents: spentBy(events, eaterId),
-                  },
-                },
-              ]
-            : [];
-        return eatenById === undefined
-          ? meal
-          : [
-              ...meal,
+        const { agentId, itemName, delta, reason } = event.payload;
+        return commit.capability === 'body.daily-meal' && reason === 'eat'
+          ? [
               {
                 residentId: agentId,
                 result: {
                   ...of,
-                  kind: 'eaten',
-                  byId: eatenById,
-                  commodity: itemName,
-                  quantity: -delta,
+                  id: `${event.id}:ate`,
+                  kind: 'ate',
+                  since: of.at,
+                  goods: { [itemName]: -delta },
+                  cents: spentBy(events, agentId),
                 },
               },
-            ];
+            ]
+          : [];
       }
       case 'ResourceTransferred': {
         const { sourceAgentId, targetAgentId, commodityName, quantity } = event.payload;
-        return event.payload.toCookAtHome === undefined
+        return event.payload.atHome === undefined
           ? []
           : [
               {
@@ -369,13 +362,42 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
                   ...of,
                   kind: 'eaten',
                   byId: targetAgentId,
-                  cooked: true,
+                  ...(event.payload.atHome === 'cook' ? { cooked: true as const } : {}),
                   commodity: commodityName,
                   quantity,
                 },
               },
             ];
       }
+      case 'ResidentPublicGovernanceCommitted':
+        return event.payload.events.flatMap((one): readonly Told[] => {
+          const putOff = one.type === 'PublicOfficePaymentPutOff';
+          if (!putOff && !(one.type === 'PublicOfficeNoticeEnded' && one.outcome === 'lapsed'))
+            return [];
+          const act = state.world.publicGovernance?.authority.offices?.acts[one.actId];
+          if (act === undefined) return [];
+          const { action } = act;
+          const paidTo =
+            action.kind !== 'pay'
+              ? undefined
+              : action.recipient.kind === 'resident'
+                ? action.recipient.id
+                : action.recipient.kind === 'enterprise'
+                  ? state.world.enterprises[action.recipient.id]?.ownerAgentId
+                  : undefined;
+          return [act.holderId, paidTo].map((residentId) => ({
+            residentId,
+            result: {
+              ...of,
+              id: `${event.id}:announced`,
+              kind: 'announced',
+              text: act.text ?? '',
+              ...(action.kind === 'pay' ? { cents: action.amount } : {}),
+              ...(paidTo === undefined ? {} : { toId: paidTo }),
+              ...(putOff ? { until: one.until } : {}),
+            },
+          }));
+        });
       case 'PublicOfficesSettled':
         return event.payload.settlement.elections.flatMap((count): readonly Told[] => {
           const seat = state.world.publicGovernance?.authority.offices?.seats[count.officeId];
@@ -607,11 +629,14 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         ];
       }
       case 'ResidentAgreementSettled': {
-        const { ref: firmId, reason, transfers } = event.payload;
+        const { ref: firmId, reason, transfers, note } = event.payload;
         if (reason === 'firm-payment')
           return transfers.map(({ to, amount }) => ({
             residentId: personOf(state, to),
-            result: fromFirm(firmId, 'payment', amount),
+            result: {
+              ...fromFirm(firmId, 'payment', amount),
+              ...(note === undefined ? {} : { note }),
+            } as ToldResult,
           }));
         return [];
       }
@@ -976,7 +1001,8 @@ export function resultText(
         payment: '付款',
         partners: '退股或改份额',
       };
-      return `${when} 「${result.firmName}」${why[result.why]}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
+      const said = result.note === undefined ? '' : `（${clip(result.note, 60)}）`;
+      return `${when} 「${result.firmName}」${why[result.why]}${said}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
     }
     case 'firm-inherited':
       return `${when} 「${result.firmName}」的老板去世，店传给了你${result.runs ? '，由你来管' : '一份'}，雇的人和账都照旧`;
@@ -1012,6 +1038,15 @@ export function resultText(
     }
     case 'goods-came':
       return `${when} 从口岸买的 ${result.commodity} ×${result.quantity} 到了，在${result.firmName === undefined ? '你手里' : `「${result.firmName}」`}`;
+    case 'announced': {
+      const what =
+        result.cents === undefined
+          ? `公布过的「${clip(result.text, 60)}」`
+          : `镇库拨给${who(result.toId)}的 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元（${clip(result.text, 40)}）`;
+      return result.until === undefined
+        ? `${when} ${what}没有办成，原因见 query_table(topic="gov")；还要办得重新来`
+        : `${when} ${what}今天拨不下了（一天最多拨镇库的一成），排到 ${formatTownClock(result.until, dayMs).label} 付`;
+    }
     case 'election': {
       const { count, seatsAt } = result;
       const title = officeTitle(count.officeId);

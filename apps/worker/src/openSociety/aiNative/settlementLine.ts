@@ -14,6 +14,14 @@ type Account = {
   readonly goods: Readonly<Record<string, number>>;
 };
 
+/** What somebody has, put to use or not: an ebike they ride is still theirs. */
+function withInUse(own: OpenSocietyState['world']['agents'][string]): Account['goods'] {
+  const goods: Record<string, number> = { ...own.inventory };
+  for (const { commodityName, quantity } of own.durableGoods ?? [])
+    goods[commodityName] = (goods[commodityName] ?? 0) + quantity;
+  return goods;
+}
+
 export function accountsOf(state: OpenSocietyState, actorId: string): readonly Account[] {
   const { agents, enterprises } = state.world;
   const own = agents[actorId];
@@ -25,7 +33,7 @@ export function accountsOf(state: OpenSocietyState, actorId: string): readonly A
             id: actorId,
             name: '你',
             cash: own.balance,
-            goods: { ...own.inventory },
+            goods: withInUse(own),
           } satisfies Account,
         ]),
     ...Object.values(enterprises)

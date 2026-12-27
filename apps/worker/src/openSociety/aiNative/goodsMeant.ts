@@ -9,7 +9,7 @@
  */
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { industryStateOf, isTownsOwnGood } from '@aivilization/world';
-import { foodOfTheHome } from '../household/homeTable';
+import { foodWithinReach, goodsOfTheHome, whereItWent } from '../household/homeTable';
 import { labelOfGood } from '../industry/goodNames';
 import { madeGoodFacts } from '../industry/ownRecipes';
 import { goodByAnotherName } from './goodsCover';
@@ -17,7 +17,10 @@ import { liveOfferAvailable, type ToolContext } from './executors/shared';
 import {
   aiErr,
   centsToYuan,
+  dayLengthOfState,
+  formatTownTime,
   placeNameOf,
+  residentNameOf,
   resolveEnterprise,
   resolvePlace,
   resolveResident,
@@ -33,6 +36,8 @@ type Search = {
   readonly shelves: readonly Shelf[];
   readonly part?: true;
   readonly now?: true;
+  /** Any of those called the same will do: the first. */
+  readonly any?: true;
 };
 
 /** The arguments that name goods: alone, in a list, or as the `commodity` of each row of one. */
@@ -107,10 +112,18 @@ function onSale(context: ToolContext, placeRef: unknown): readonly Shelf[] {
   return [at(state.world.agents[context.actorId]?.locationId), at(undefined)];
 }
 
-/** What the family has to eat where somebody is at home. */
+/** What somebody can eat or use where they are: the most of it first, whoever's it is. */
+const withinReach = (context: ToolContext): Shelf =>
+  new Map([
+    ...[...foodWithinReach(context, context.actorId)]
+      .sort((a, b) => b.quantity - a.quantity)
+      .map(({ commodity, quantity }) => [commodity, `这里有 ${amount(quantity)}`] as const),
+    ...stockOf('你手里', context.state.world.agents[context.actorId]?.inventory ?? {}),
+  ]);
+/** What the family has at the home somebody is in. */
 const atHome = (context: ToolContext): Shelf =>
   new Map(
-    foodOfTheHome(context, context.actorId).map(({ commodity, quantity }) => [
+    goodsOfTheHome(context, context.actorId).map(({ commodity, quantity }) => [
       commodity,
       `家里有 ${amount(quantity)}`,
     ]),
@@ -122,7 +135,8 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
   });
   switch (name) {
     case 'eat_or_use':
-      return { shelves: [...mine().shelves.slice(0, 1), atHome(context)], part: true, now: true };
+      // Two dishes of one name are as good as each other to whoever is hungry.
+      return { shelves: [withinReach(context)], part: true, now: true, any: true };
     case 'transfer_pay':
       return { shelves: mine().shelves.slice(0, 1), now: true };
     case 'manage_habit':
@@ -140,7 +154,9 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
         ? { ...mine(args['as_enterprise_id']), now: true }
         : undefined;
     case 'cook_or_craft':
-      return { ...mine(args['firm_id']), now: true };
+      return args['firm_id'] === undefined
+        ? { shelves: [...mine().shelves.slice(0, 1), atHome(context)], now: true }
+        : { ...mine(args['firm_id']), now: true };
     case 'set_shop_policy': {
       if (args['firm_id'] !== undefined) return mine(args['firm_id']);
       return { shelves: mine().shelves.slice(1) };
@@ -161,7 +177,7 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
 }
 
 /** The good meant, or the goods it may be: none, when what is needed now is not there. */
-function goodMeant(context: ToolContext, typed: string, { shelves, part, now }: Search) {
+function goodMeant(context: ToolContext, typed: string, { shelves, part, now, any }: Search) {
   const { world } = context.state;
   const { goods } = industryStateOf(world);
   if (goods[typed] !== undefined || shelves.some((shelf) => shelf.has(typed))) return typed;
@@ -184,13 +200,30 @@ function goodMeant(context: ToolContext, typed: string, { shelves, part, now }: 
       if (now === true && found.length > 0) return [];
     }
   }
-  return found.length === 0 ? typed : found.length === 1 ? found[0]![0] : found;
+  const names = new Set(found.map(([good]) => labelOfGood(world, good)));
+  return found.length === 0
+    ? typed
+    : found.length === 1 || (any === true && names.size === 1)
+      ? found[0]![0]
+      : found;
 }
 
-const noneOfIt = (typed: string): AiToolErr =>
+/** What became of it, where they had it until lately. */
+export const goneText = (context: ToolContext, typed: string): string => {
+  const { state, actorId, manifest } = context;
+  const went = whereItWent(
+    state,
+    actorId,
+    typed,
+    (id) => residentNameOf(state, id, manifest),
+    (at) => formatTownTime(at, context.policies.calendar?.dayLengthMs ?? dayLengthOfState(state)),
+  );
+  return went === undefined ? '' : `${went}。`;
+};
+const noneOfIt = (context: ToolContext, typed: string): AiToolErr =>
   aiErr(
     'none-in-hand',
-    `「${typed}」你这里一份都没有；没有办。`,
+    `「${typed}」你这里一份都没有；没有办。${goneText(context, typed)}`,
     `哪里有卖见 query_table(topic="market", filter="${typed}")；会做的可以用 cook_or_craft 做。`,
   );
 
@@ -244,7 +277,7 @@ export function withGoodsMeant(
         err ??= aiErr('unknown-commodity', `${kind}。没有动手做。`, '换成类名再试。');
       return found;
     }
-    err ??= found.length === 0 ? noneOfIt(value) : whichGood(context, value, found);
+    err ??= found.length === 0 ? noneOfIt(context, value) : whichGood(context, value, found);
     return value;
   };
   const read = { ...args, ...Object.fromEntries(given.map((key) => [key, meant(args[key])])) };

@@ -167,7 +167,12 @@ export function decidePublicCommand(
       type: 'PublicVoteRecorded',
       proposalId: p.id,
       previousRevision: p.revision,
-      vote: { actorId, choice: c.choice, at },
+      vote: {
+        actorId,
+        choice: c.choice,
+        at,
+        ...(c.castBy === undefined ? {} : { castBy: c.castBy }),
+      },
     });
   }
   if (at < p.closesAt) return no(refusal('public-voting-still-open'));

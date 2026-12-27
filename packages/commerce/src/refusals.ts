@@ -26,6 +26,7 @@ declare module '@aivilization/sim-core' {
     'premises-not-held': null;
     'premises-too-small': null;
     'seat-already-sold': null;
+    'already-in-session': { readonly until: number };
     'seller-cannot-buy-own-bundle': null;
     'seller-cannot-buy-own-card': null;
     'seller-paid-required': null;

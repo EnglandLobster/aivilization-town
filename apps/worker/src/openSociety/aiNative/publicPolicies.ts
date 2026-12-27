@@ -8,7 +8,10 @@
 import { wireKey } from './wireFormat';
 import {
   publicParameterRevision,
+  sameSetting,
+  valueAt,
   type PublicAction,
+  type SettingPath,
   type TownRuleEntry,
   type TownRuleValue,
 } from '@aivilization/governance';
@@ -36,6 +39,9 @@ export type PublicPolicy = {
   /** decree: the office holder may set it alone; vote: only residents by vote; fixed: nobody. */
   readonly changedBy: 'decree' | 'vote' | 'fixed';
   readonly kind: PublicAction['kind'];
+  /** Where in the terms of its kind it stands, and that value as it is written here. */
+  readonly path: SettingPath;
+  readonly write: (value: unknown) => string;
   /** The action that sets this policy to what the text says, or what the text should look like. */
   readonly set: (text: string) => ReadValue<PublicAction>;
 };
@@ -59,22 +65,33 @@ const then = <A, B>(read: ReadValue<A>, next: (value: A) => B): ReadValue<B> =>
 function percentPolicy(input: {
   readonly key: string;
   readonly name: string;
-  readonly percent: number;
+  readonly rate: number;
+  /** Percent on the page to one of the rate as the terms have it. */
+  readonly scale?: number;
   readonly max: number;
   readonly kind: PublicAction['kind'];
-  readonly action: (percent: number) => PublicAction;
+  readonly path: SettingPath;
+  readonly action: (rate: number) => PublicAction;
 }): PublicPolicy {
+  const { key, name, rate, scale = 100, max, kind, path, action } = input;
+  const write = (value: unknown) => trimZeros((value as number) * scale);
   return {
-    key: input.key,
-    name: input.name,
-    value: trimZeros(input.percent),
+    key,
+    name,
+    value: write(rate),
     unit: '%',
-    allowed: `0～${input.max}`,
+    allowed: `0～${max}`,
     changedBy: 'decree',
-    kind: input.kind,
-    set: (text) => then(numberIn(text, 0, input.max), input.action),
+    kind,
+    path,
+    write,
+    set: (text) => then(numberIn(text, 0, max), (percent) => action(percent / scale)),
   };
 }
+
+/** What an action changes, said in it, so that whatever else is decided meanwhile stands. */
+const changing = (path: SettingPath, action: PublicAction): PublicAction =>
+  ({ ...action, change: path }) as PublicAction;
 
 function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[] {
   const tax = policies.tax;
@@ -85,8 +102,11 @@ function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[
     ...bracket,
     upToAmount: bracket.upToAmount === null ? null : centsToYuan(bracket.upToAmount),
   }));
-  const setTax = (change: Partial<Extract<PublicAction, { kind: 'set-tax' }>['terms']>) =>
-    ({
+  const setTax = (
+    path: SettingPath,
+    change: Partial<Extract<PublicAction, { kind: 'set-tax' }>['terms']>,
+  ) =>
+    changing(path, {
       kind: 'set-tax',
       expectedRevision: state.world.governance?.revision ?? 0,
       terms: {
@@ -96,36 +116,40 @@ function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[
         ...(dividendTaxRate === undefined ? {} : { dividendTaxRate }),
         ...change,
       },
-    }) as const;
+    });
   return [
     percentPolicy({
       key: 'tax.trade_percent',
       name: '交易税（卖货收入）',
-      percent: tradeTaxRate * 100,
+      rate: tradeTaxRate,
+      path: ['tradeTaxRate'],
       max: 100,
       kind: 'set-tax',
-      action: (percent) => setTax({ tradeTaxRate: percent / 100 }),
+      action: (rate) => setTax(['tradeTaxRate'], { tradeTaxRate: rate }),
     }),
     percentPolicy({
       key: 'tax.dividend_percent',
       name: '分红税',
-      percent: (dividendTaxRate ?? 0) * 100,
+      rate: dividendTaxRate ?? 0,
+      path: ['dividendTaxRate'],
       max: 100,
       kind: 'set-tax',
-      action: (percent) => setTax({ dividendTaxRate: percent / 100 }),
+      action: (rate) => setTax(['dividendTaxRate'], { dividendTaxRate: rate }),
     }),
     ...incomeTaxBrackets.map((bracket, index) => {
+      const path = ['incomeTaxBrackets', index, 'rate'];
       const floor = index === 0 ? 0 : incomeTaxBrackets[index - 1]!.upToAmount;
       return percentPolicy({
         key: `tax.income_bracket_${index + 1}_percent`,
         name: `工资税：日薪 ${floor} 元${bracket.upToAmount === null ? '以上' : `～${bracket.upToAmount} 元`}的部分`,
-        percent: bracket.rate * 100,
+        rate: bracket.rate,
+        path,
         max: 100,
         kind: 'set-tax',
-        action: (percent) =>
-          setTax({
+        action: (rate) =>
+          setTax(path, {
             incomeTaxBrackets: incomeTaxBrackets.map((entry, i) =>
-              i === index ? { ...entry, rate: percent / 100 } : entry,
+              i === index ? { ...entry, rate } : entry,
             ),
           }),
       });
@@ -138,11 +162,12 @@ function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
   if (relief === undefined) return [];
   const { terms, revision } = relief.current;
   const { maxAmount, maxBelow } = relief.policy;
-  const setRelief = (change: Partial<typeof terms>): PublicAction => ({
-    kind: 'set-relief',
-    expectedRevision: revision,
-    terms: { ...terms, amount: centsToYuan(terms.amount), ...change },
-  });
+  const setRelief = (change: Partial<typeof terms>): PublicAction =>
+    changing(Object.keys(change), {
+      kind: 'set-relief',
+      expectedRevision: revision,
+      terms: { ...terms, amount: centsToYuan(terms.amount), ...change },
+    });
   const common = { changedBy: 'decree', kind: 'set-relief' } as const;
   return [
     {
@@ -152,6 +177,8 @@ function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
       value: trimZeros(centsToYuan(terms.amount)),
       unit: '元/人/天',
       allowed: `0～${centsToYuan(maxAmount)}`,
+      path: ['amount'],
+      write: (value) => trimZeros(centsToYuan(value as number)),
       set: (text) =>
         then(numberIn(text, 0, centsToYuan(maxAmount)), (amount) => setRelief({ amount })),
     },
@@ -162,6 +189,8 @@ function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
       value: String(terms.below),
       unit: '点',
       allowed: `0～${maxBelow}`,
+      path: ['below'],
+      write: String,
       set: (text) => then(numberIn(text, 0, maxBelow), (below) => setRelief({ below })),
     },
     {
@@ -171,6 +200,8 @@ function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
       value: terms.axis,
       unit: '',
       allowed: 'satiety | energy | health',
+      path: ['axis'],
+      write: String,
       set: (text) =>
         text === 'satiety' || text === 'energy' || text === 'health'
           ? { value: setRelief({ axis: text }) }
@@ -182,35 +213,41 @@ function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
 function bankPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
   const bank = state.world.publicBank;
   if (bank === undefined) return [];
-  const setBank = (change: Partial<typeof bank.terms>): PublicAction => ({
-    kind: 'set-bank',
-    expectedRevision: bank.revision,
-    terms: { ...bank.terms, ...change },
-  });
+  const setBank = (change: Partial<typeof bank.terms>): PublicAction =>
+    changing(Object.keys(change), {
+      kind: 'set-bank',
+      expectedRevision: bank.revision,
+      terms: { ...bank.terms, ...change },
+    });
   return [
     percentPolicy({
       key: 'bank.deposit_rate_percent',
       name: '镇银行存款年利率',
-      percent: bank.terms.depositDailyInterestRate * DAYS_PER_YEAR * 100,
+      rate: bank.terms.depositDailyInterestRate,
+      scale: DAYS_PER_YEAR * 100,
+      path: ['depositDailyInterestRate'],
       max: 100,
       kind: 'set-bank',
-      action: (percent) => setBank({ depositDailyInterestRate: percent / 100 / DAYS_PER_YEAR }),
+      action: (rate) => setBank({ depositDailyInterestRate: rate }),
     }),
     percentPolicy({
       key: 'bank.loan_rate_percent',
       name: '镇银行贷款年利率',
-      percent: bank.terms.loanDailyInterestRate * DAYS_PER_YEAR * 100,
+      rate: bank.terms.loanDailyInterestRate,
+      scale: DAYS_PER_YEAR * 100,
+      path: ['loanDailyInterestRate'],
       max: 100,
       kind: 'set-bank',
-      action: (percent) => setBank({ loanDailyInterestRate: percent / 100 / DAYS_PER_YEAR }),
+      action: (rate) => setBank({ loanDailyInterestRate: rate }),
     }),
     percentPolicy({
       key: 'bank.reserve_percent',
       name: '镇银行准备金率',
-      percent: bank.terms.reserveRatio * 100,
+      rate: bank.terms.reserveRatio,
+      path: ['reserveRatio'],
       max: 100,
       kind: 'set-bank',
-      action: (percent) => setBank({ reserveRatio: percent / 100 }),
+      action: (reserveRatio) => setBank({ reserveRatio }),
     }),
   ];
 }
@@ -281,10 +318,12 @@ function townRulePolicies({ state, manifest }: PolicyContext): readonly PublicPo
     changedBy:
       rule.changeBy === 'mayor' ? 'decree' : rule.changeBy === 'referendum' ? 'vote' : 'fixed',
     kind: 'set-town-rule',
+    path: ['values', rule.key],
+    write: (value) => ruleValueText(rule, value as TownRuleValue),
     set: (text) =>
       then(readRuleValue(rule, text), (value) => {
         const standing = standingTownRuleTerms(rules, state.world);
-        return {
+        return changing(['values', rule.key], {
           kind: 'set-town-rule',
           expectedRevision: publicParameterRevision(
             authority?.proposals ?? {},
@@ -292,7 +331,7 @@ function townRulePolicies({ state, manifest }: PolicyContext): readonly PublicPo
             authority?.offices?.acts,
           ),
           terms: { ...standing, values: { ...standing.values, [rule.key]: value } },
-        };
+        });
       }),
   }));
 }
@@ -305,6 +344,22 @@ export function publicPolicies(context: PolicyContext): readonly PublicPolicy[] 
     ...bankPolicies(context),
     ...townRulePolicies(context),
   ];
+}
+
+/** What an office has announced and what is not in effect yet: each policy's new value, and when. */
+export function announcedChange(
+  { state }: PolicyContext,
+  { kind, path, write }: PublicPolicy,
+): { readonly value: string; readonly at: number } | undefined {
+  const acts = Object.values(state.world.publicGovernance?.authority.offices?.acts ?? {});
+  const act = acts.find(
+    ({ status, action }) =>
+      status === 'pending-notice' &&
+      sameSetting(action, { kind, change: path } as unknown as PublicAction),
+  );
+  return act?.effectiveAt === undefined || !('terms' in act.action)
+    ? undefined
+    : { value: write(valueAt(act.action.terms, path)), at: act.effectiveAt };
 }
 
 /** The action that sets `key` to `text`, or why it cannot be set to that. */

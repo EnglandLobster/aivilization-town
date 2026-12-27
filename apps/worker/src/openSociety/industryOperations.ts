@@ -15,7 +15,9 @@ import {
   type RefusalReason,
   type StatedRefusal,
 } from '@aivilization/sim-core';
-import { goodsOfTheHome } from './household/homeTable';
+import { takenAtHome } from './household/homeTable';
+import { kitchenOf } from './household/family';
+import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { applyOpenSocietyEffects } from './state';
 import {
   goodCoordinates,
@@ -173,6 +175,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       seed: context.manifest.seed,
       ...(trade === undefined ? {} : { trade }),
       ...(terms.policy.home === undefined ? {} : { home: terms.policy.home }),
+      family: kitchenOf(context.state, context.actorId),
       proficiency: Math.min(1, Math.max(0, step?.output ?? 0.5)),
       nextSequence: context.state.worldSequence + 1,
     });
@@ -184,23 +187,18 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
   while (handled.status === 'rejected') {
     const { reason } = handled;
     if (typeof reason === 'string' || reason.code !== 'goods-short') break;
-    const { commodity, required, available } = (reason as StatedRefusal<'goods-short'>).facts;
-    const has = goodsOfTheHome(state, context.actorId).find((one) => one.commodity === commodity);
-    if (has === undefined) break;
+    const { commodity, required } = (reason as StatedRefusal<'goods-short'>).facts;
+    const short = takenAtHome(
+      { state, policies: context.policies },
+      context.actorId,
+      commodity,
+      required,
+      'cook',
+    );
+    if (short.length === 0) break;
     const events = envelopes(
       { ...context, state, requestId: `${context.requestId}:home:${taken.length}` },
-      [
-        {
-          type: 'ResourceTransferred',
-          payload: {
-            sourceAgentId: has.holderId,
-            targetAgentId: context.actorId,
-            commodityName: commodity,
-            quantity: Math.min(has.quantity, Math.round((required - available) * 1e6) / 1e6),
-            toCookAtHome: true,
-          },
-        },
-      ],
+      short,
     );
     taken.push(...events);
     state = applyOpenSocietyEffects(state, { worldEvents: events });
@@ -243,6 +241,9 @@ function register(context: FeatureOperationContext): FeatureOperationOutcome {
       projection: context.state.world,
       space: terms.useSpace,
       maxDepth: terms.policy.maxDepth,
+      children: kitchenOf(context.state, context.actorId).filter(
+        (id) => legalCapacityOf(context.state, id) !== 'full',
+      ),
       nextSequence: context.state.worldSequence + 1,
     }),
   );

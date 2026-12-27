@@ -15,11 +15,12 @@ import {
   isAgentOnOutwork,
   isResidentPresent,
   type WorldCommandPolicies,
+  type WorldEvent,
 } from '@aivilization/world';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { dispatchOpenWorldCommand } from '../worldTools';
-import { foodOfTheHome } from '../household/homeTable';
+import { dispatchOpenWorldCommand, eatWithinReach } from '../worldTools';
+import { foodWithinReach } from '../household/homeTable';
 import { buyFromLocalFoodCounter } from './localFoodPurchase';
 
 export const DEFAULT_BODY_EAT_SATIETY = 40;
@@ -56,6 +57,16 @@ function preferredEatFoods(state: OpenSocietyState, residentId: string): string[
   return out;
 }
 
+/** What a portion may cost by their eating habit, where it says so. */
+function mostPerPortion(state: OpenSocietyState, residentId: string): number | undefined {
+  const caps = (state.residents[residentId]?.routines ?? []).flatMap(({ status, spec }) =>
+    status === 'active' && spec.kind === 'eat' && spec.maxUnitPrice !== undefined
+      ? [spec.maxUnitPrice]
+      : [],
+  );
+  return caps.length === 0 ? undefined : Math.min(...caps);
+}
+
 type Running = { state: OpenSocietyState; effects: OpenSocietyEffects };
 
 function dispatch(
@@ -69,7 +80,10 @@ function dispatch(
     readonly payload: unknown;
   },
 ): boolean {
-  const events = dispatchOpenWorldCommand({ ...input, state: run.state });
+  return commit(run, dispatchOpenWorldCommand({ ...input, state: run.state }));
+}
+
+function commit(run: Running, events: readonly WorldEvent[]): boolean {
   if (events.some((event) => event.type === 'ActionRejected')) return false;
   const next = { worldEvents: events };
   run.state = applyOpenSocietyEffects(run.state, next);
@@ -85,8 +99,9 @@ function isAgentBlocked(state: OpenSocietyState, actorId: string): boolean {
   if (state.world.transitByAgent?.[actorId] !== undefined) return true;
   if (isAgentOnOutwork(state.world, actorId)) return true;
   if (!isResidentPresent(state.world, actorId)) return true;
+  // Whoever is at work has a bite on the job: the shift goes on.
   const activity = state.world.activityTimeByAgent[actorId];
-  return activity !== undefined && activity.availableAt > now;
+  return activity !== undefined && activity.availableAt > now && activity.activity !== 'labor';
 }
 
 /**
@@ -138,8 +153,6 @@ export function bodyEatForResident(input: {
   const recoveryOf = (commodity: string): number =>
     commoditySatietyRecovery(state.world, recoveryTable, commodity, input.policies.useSpace) ?? 0;
 
-  // All edible goods in the resident's own inventory: active-habit preferences first, then most
-  // filling first (ties by name for determinism).
   const preferred = preferredEatFoods(state, residentId);
   // What they have laid out for sale is for customers, not for the body to help itself to.
   const forSale = new Set(
@@ -148,24 +161,17 @@ export function bodyEatForResident(input: {
       .filter(({ sellerAccount }) => sellerAccount?.kind !== 'enterprise')
       .map(({ commodity }) => commodity),
   );
-  const ownedEdibles = Object.entries(agent.inventory)
-    .filter(([commodity, qty]) => {
-      if (forSale.has(commodity)) return false;
-      const rec = recoveryOf(commodity);
-      if (!(rec > 0) || !(qty > 0)) return false;
-      return qty >= 1 || qty * rec >= MIN_FRACTIONAL_RECOVERY;
-    })
-    .map(([commodity]) => commodity)
-    .sort((a, b) => {
-      const pa = preferred.indexOf(a);
-      const pb = preferred.indexOf(b);
-      if (pa !== -1 || pb !== -1) {
-        if (pa === -1) return 1;
-        if (pb === -1) return -1;
-        return pa - pb;
-      }
-      return recoveryOf(b) - recoveryOf(a) || a.localeCompare(b, 'zh');
-    });
+  // What they have themselves before what the family has at home; then the most filling.
+  const byPreference = ({ commodity }: { readonly commodity: string }) => {
+    const place = preferred.indexOf(commodity);
+    return place === -1 ? preferred.length : place;
+  };
+  const [food] = foodWithinReach(input, residentId)
+    .filter(({ commodity }) => !forSale.has(commodity))
+    .filter(
+      ({ quantity, recovery }) => quantity >= 1 || quantity * recovery >= MIN_FRACTIONAL_RECOVERY,
+    )
+    .sort((a, b) => byPreference(a) - byPreference(b) || a.holderIds.length - b.holderIds.length);
 
   const run: Running = { state, effects: {} };
   const neededFor = (commodity: string) => {
@@ -178,18 +184,15 @@ export function bodyEatForResident(input: {
   };
 
   let outcome: BodyMealOutcome = 'fed';
-  let chosen = ownedEdibles[0];
+  let chosen = food?.commodity;
   let boughtOfferId: string | undefined;
   let boughtSellerId: string | undefined;
   let boughtSellerEnterpriseId: string | undefined;
 
-  // Nothing of their own: at home there may be what the family has.
-  const family = chosen === undefined ? foodOfTheHome(input, residentId)[0] : undefined;
-  chosen ??= family?.commodity;
-
   if (chosen === undefined) {
     // No edible food on hand: buy from a stocked local town counter first (cheapest per satiety,
     // then nearest). Food is ordered from outside only when nobody in town has any.
+    const most = mostPerPortion(run.state, residentId);
     const local = buyFromLocalFoodCounter({
       state: run.state,
       manifest: input.manifest,
@@ -197,6 +200,7 @@ export function bodyEatForResident(input: {
       buyerId: residentId,
       requestId: `${input.requestId}:local`,
       preferredFoods: preferred,
+      ...(most === undefined ? {} : { maxUnitPrice: most }),
       desiredQuantity: (offer) => Math.min(MAX_PORTIONS_PER_MEAL, neededFor(offer.commodity) + 1),
     });
     if (local.status === 'bought') {
@@ -250,22 +254,19 @@ export function bodyEatForResident(input: {
 
   if (chosen === undefined) return { outcome: 'no-food', effects: {}, state: run.state };
 
-  const available = family?.quantity ?? run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
+  const available = food?.quantity ?? run.state.world.agents[residentId]?.inventory[chosen] ?? 0;
   const portions = available >= 1 ? Math.min(neededFor(chosen), Math.floor(available)) : available;
   if (!(portions > 0)) return { outcome: 'no-food', effects: run.effects, state: run.state };
 
-  const ate = dispatch(run, {
+  const meal = eatWithinReach({
+    state: run.state,
     manifest: input.manifest,
     policies: input.policies,
     actorId: residentId,
     requestId: `${input.requestId}:eat`,
-    commandType: 'AgentEat',
-    payload: {
-      commodityName: chosen,
-      quantity: portions,
-      ...(family === undefined ? {} : { fromAgentId: family.holderId }),
-    },
+    payload: { commodityName: chosen, quantity: portions },
   });
+  const ate = commit(run, meal);
   return ate
     ? {
         outcome,

@@ -40,7 +40,7 @@ import {
   type IndustryEventPayloadByType,
 } from '../industryEvents';
 import { allocateMethodInputs } from '../industryFactory';
-import { goodCoordinates, industryStateOf, mayMakeRecipe } from '../industryProjection';
+import { goodCoordinates, industryStateOf, mayMakeRecipe, triedBy } from '../industryProjection';
 import { homeSupplies, stockProfiles, stockTools } from '../industryStock';
 import { makingEndedEvent, makingOf, makingOutcome } from '../making';
 import { goodsUsed } from '../partialWork';
@@ -138,6 +138,8 @@ export type RecipeMakingInput = {
   readonly trade?: string;
   /** What a home has for whoever makes something there for themselves. */
   readonly home?: HomeKitchen;
+  /** Who else lives there: what one of a family has got right, any of them makes again at home. */
+  readonly family?: readonly string[];
   /** The maker's practice in this trade, in [0, 1]. */
   readonly proficiency: number;
   readonly nextSequence: number;
@@ -166,16 +168,26 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
 
   const { what } = payload;
   const repeated = 'recipeId' in what;
-  const record = repeated
+  const cooks = [actorId, ...(firm === undefined ? (input.family ?? []) : [])];
+  const known = repeated
     ? industryStateOf(projection).products.definitions[what.recipeId]
     : undefined;
-  if (repeated && record === undefined) return rejected(refusal('recipe:unknown'));
-  if (record !== undefined && !mayMakeRecipe(projection, actorId, record.definitionId))
-    return rejected(refusal('recipe:not-yours', { registrantId: record.registrantId }));
+  const record =
+    known !== undefined && cooks.some((id) => mayMakeRecipe(projection, id, known.definitionId))
+      ? { ...known.definition, displayName: known.displayName }
+      : repeated && firm === undefined
+        ? triedBy(projection, cooks).find((one) => one.definitionId === what.recipeId)
+        : undefined;
+  if (repeated && record === undefined)
+    return rejected(
+      known === undefined
+        ? refusal('recipe:unknown')
+        : refusal('recipe:not-yours', { registrantId: known.registrantId }),
+    );
   const { label, method, parameters } =
     record === undefined
       ? (what as Exclude<typeof what, { readonly recipeId: string }>)
-      : { label: record.displayName, ...record.definition };
+      : { label: record.displayName, method: record.method, parameters: record.parameters };
   if (!isGoodLabel(label)) return rejected(refusal('recipe:name'));
 
   const place = placeRefusal(projection, actorId, firm);
@@ -325,6 +337,8 @@ export type RecipeRegistrationInput = {
   readonly projection: WorldProjection;
   readonly space: UseSpaceTerms;
   readonly maxDepth: number;
+  /** Children of theirs: what a child got right, a parent registers. */
+  readonly children?: readonly string[];
   readonly nextSequence: number;
 };
 
@@ -367,14 +381,9 @@ export function handleRecipeRegistration(input: RecipeRegistrationInput): Indust
       data: told(label, isPublic),
     };
   }
-  const trial = Object.values(state.trials)
-    .filter(
-      (one) =>
-        one.actorId === actorId &&
-        one.definitionId === payload.recipeId &&
-        one.evaluation.output.quantity > 0,
-    )
-    .sort((a, b) => b.at - a.at || a.trialId.localeCompare(b.trialId, 'en'))[0];
+  const trial = triedBy(projection, [actorId, ...(input.children ?? [])]).find(
+    (one) => one.definitionId === payload.recipeId && one.evaluation.output.quantity > 0,
+  );
   if (trial === undefined) return rejected(refusal('recipe:not-tried'));
   let definition: ProductDefinition;
   try {

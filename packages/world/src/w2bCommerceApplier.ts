@@ -119,6 +119,15 @@ export function sellerParty(state: CommerceFreedomState, bundleId: string): Bund
   return bundle.sellerAccount ?? { kind: 'agent', id: bundle.sellerId };
 }
 
+function withoutTickets(state: CustomVenueState, used: readonly string[]): CustomVenueState {
+  const tickets = { ...state.tickets };
+  for (const id of used) {
+    if (tickets[id] === undefined) throw new Error(`custom-venue-ticket-unknown:${id}`);
+    delete tickets[id];
+  }
+  return { ...state, tickets };
+}
+
 export function applyW2bCommerceEvent(
   projection: WorldProjection,
   event: WorldEvent,
@@ -139,20 +148,17 @@ export function applyW2bCommerceEvent(
       });
     }
     case 'ShopOfferingChanged': {
-      const { kind, id, unitPrice } = event.payload;
+      const change = event.payload;
+      const { id, unitPrice } = change;
       const state = commerceFreedomStateOf(projection);
-      const now = { active: unitPrice !== undefined };
-      if (kind === 'venue') {
+      if (change.kind === 'venue') {
         const venue = state?.venues.venues[id];
         if (venue === undefined) throw new Error(`custom-venue-unknown:${id}`);
         return withCommerce(projection, {
           ...state!,
           venues: {
             ...state!.venues,
-            venues: {
-              ...state!.venues.venues,
-              [id]: { ...venue, ...now, ...(unitPrice === undefined ? {} : { unitPrice }) },
-            },
+            venues: { ...state!.venues.venues, [id]: { ...venue, unitPrice: change.unitPrice } },
           },
         });
       }
@@ -164,7 +170,11 @@ export function applyW2bCommerceEvent(
           ...state!.bundles,
           bundles: {
             ...state!.bundles.bundles,
-            [id]: { ...bundle, ...now, ...(unitPrice === undefined ? {} : { price: unitPrice }) },
+            [id]: {
+              ...bundle,
+              active: unitPrice !== undefined,
+              ...(unitPrice === undefined ? {} : { price: unitPrice }),
+            },
           },
         },
       });
@@ -177,8 +187,48 @@ export function applyW2bCommerceEvent(
       const venues = applyVenueBooking(state.venues, booking);
       if (venues === state.venues)
         throw new Error(`custom-venue-booking-duplicate:${booking.bookingId}`);
-      const next = withCommerce(projection, { ...state, venues });
-      return applyW2bTransfer(next, event.payload.transaction, event.type);
+      if ('transaction' in event.payload)
+        return applyW2bTransfer(
+          withCommerce(projection, { ...state, venues }),
+          event.payload.transaction,
+          event.type,
+        );
+      return withCommerce(projection, {
+        ...state,
+        venues: withoutTickets(venues, [event.payload.ticketId]),
+      });
+    }
+    case 'CustomVenueTicketSold': {
+      const { ticket, transaction } = event.payload;
+      const state = commerceFreedomStateOf(projection);
+      if (state?.venues.venues[ticket.venueId]?.active !== true)
+        throw new Error(`custom-venue-unknown:${ticket.venueId}`);
+      if (state.venues.tickets[ticket.ticketId] !== undefined)
+        throw new Error(`custom-venue-ticket-duplicate:${ticket.ticketId}`);
+      const tickets = { ...state.venues.tickets, [ticket.ticketId]: { ...ticket } };
+      return applyW2bTransfer(
+        withCommerce(projection, { ...state, venues: { ...state.venues, tickets } }),
+        transaction,
+        event.type,
+      );
+    }
+    case 'CustomVenueClosed': {
+      const { venueId, refunds } = event.payload;
+      const state = commerceFreedomStateOf(projection);
+      const venue = state?.venues.venues[venueId];
+      if (state === undefined || venue?.active !== true)
+        throw new Error(`custom-venue-unknown:${venueId}`);
+      const venues = withoutTickets(
+        {
+          ...state.venues,
+          venues: { ...state.venues.venues, [venueId]: { ...venue, active: false } },
+        },
+        refunds.map(({ ticketId }) => ticketId),
+      );
+      return refunds.reduce(
+        (world, { transaction }) => applyW2bTransfer(world, transaction, event.type),
+        withCommerce(projection, { ...state, venues }),
+      );
     }
     case 'BundlePublished': {
       const state = commerceFreedomStateOf(projection) ?? emptyCommerceFreedomState();

@@ -110,6 +110,7 @@ import { withEngineV3, type ScaleEngineV3Switches } from './scaleEngine/policy';
 import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import {
+  commerceFreedomStateOf,
   applyWorldEvent,
   prepareResidentDeath,
   heirsOfTitles,
@@ -219,6 +220,8 @@ import { purseAfter, purseLasts } from './fiscal/publicPurse';
 import { courtSaleEffects, courtSaleOfCase } from './mortgage/courtSale';
 import {
   planBookCustomVenue,
+  planBuyVenueTicket,
+  planCloseCustomVenue,
   planBuyBundle,
   planBuyPrepaidCard,
   planOpenCustomVenue,
@@ -281,7 +284,7 @@ import {
   planTrafficHour,
 } from '@aivilization/world';
 import { shelvedOnArrival } from './enterprise/restockCadence';
-import { formatTownTime } from './aiNative/selfHeal';
+import { placeNameOf, formatTownTime } from './aiNative/selfHeal';
 import { moodSocialByAgent } from './gen2/moodSocial';
 import { buildTownStatsBulletin, formatTownStatsNotice } from './gen2/townStats';
 
@@ -946,23 +949,56 @@ export class OpenSocietyRuntime {
           {
             venueId,
             seat: res.seat,
-            priceCents: res.priceCents,
+            ...(res.priceCents === undefined ? {} : { priceCents: res.priceCents }),
             recovery: res.recovery,
             mode,
           },
         );
-        return aiOk(
-          {
-            venueId,
-            serviceLabel: res.venueLabel,
-            seat: res.seat,
-            priceYuan: centsToYuan(res.priceCents),
-            recovery: res.recovery,
-          },
-          [
-            `已在「${res.venueLabel}」完成到店体验（座位 #${res.seat}，实付 ${centsToYuan(res.priceCents)} 元）`,
-          ],
+        const { recovery, educationGain } = res;
+        const gained = [
+          ...(educationGain > 0 ? [`教育分 +${Math.round(educationGain * 100) / 100}`] : []),
+          `精力 +${Math.round(recovery.fatigueRelief * 10) / 10}`,
+          `心情 +${Math.round(recovery.moodDelta * 10) / 10}`,
+        ].join('、');
+        return aiOk({ venueId, seat: res.seat }, [
+          `在「${res.venueLabel}」待 ${res.minutes} 分钟（座位 #${res.seat}，${
+            res.priceCents === undefined
+              ? '用掉先前付过钱的一次，没有再收'
+              : `实付 ${centsToYuan(res.priceCents)} 元`
+          }）：${gained}`,
+        ]);
+      },
+      onBuyVenueTicket: ({ actorId, venueId, requestId }) => {
+        const { state, manifest } = this;
+        const res = planBuyVenueTicket({ state, manifest, actorId, venueId, requestId });
+        if (res.status !== 'accepted') return explained(res.reason, this.dayLengthMs());
+        this.systemCommit(
+          actorId,
+          requestId,
+          'venue.ticket',
+          { worldEvents: res.events },
+          { venueId, priceCents: res.venue.unitPrice },
         );
+        const { venue, placeId } = res;
+        return aiOk({ venueId }, [
+          `付了 ${centsToYuan(venue.unitPrice)} 元，留下一次「${venue.serviceLabel}」，还没有用：你或住在一起的家人到${placeNameOf(state, placeId)}（go_to(destination="${placeId}")），上课用 health_or_study(action="study", venue_id="${venueId}")，消遣用 sleep_or_rest(action="play", venue_id="${venueId}")，不再收钱`,
+        ]);
+      },
+      onCloseCustomVenue: ({ actorId, venueId, requestId }) => {
+        const { state, manifest } = this;
+        const label = commerceFreedomStateOf(state.world)?.venues.venues[venueId]?.serviceLabel;
+        const res = planCloseCustomVenue({ state, manifest, actorId, venueId, requestId });
+        if (res.status !== 'accepted') return explained(res.reason, this.dayLengthMs());
+        this.systemCommit(
+          actorId,
+          requestId,
+          'venue.close',
+          { worldEvents: res.events },
+          { venueId },
+        );
+        return aiOk({ venueId }, [
+          `撤下了「${label ?? venueId}」${res.refunded === 0 ? '' : `，${res.refunded} 份预付了没用的退了钱`}`,
+        ]);
       },
       onPublishBundle: ({
         actorId,
@@ -1674,6 +1710,25 @@ export class OpenSocietyRuntime {
     );
     return turn;
   }
+  /**
+   * Whether this waking has taken all its steps, asked before a tool begins: what is begun is done
+   * whole, so a word to thirty people reaches all thirty.
+   */
+  private outOfSteps(actorId: string): OpenToolResult | undefined {
+    const turn = this.state.turns[this.state.residents[actorId]?.activeTurnId ?? ''];
+    if (turn === undefined || turn.calls < this.wakeStepGuardrail) return undefined;
+    if (turn.status === 'running')
+      this.systemCommit(
+        actorId,
+        `${turn.id}-budget`,
+        'turn.budget-exhausted',
+        { turns: [{ ...turn, status: 'budget-exhausted' }] },
+        { status: 'budget-exhausted' },
+      );
+    return turn.status === 'running' || turn.status === 'budget-exhausted'
+      ? this.failure('turn-budget-exhausted')
+      : undefined;
+  }
   /** Ends the opportunity, and settles when they wake again. */
   finishTurn(
     actorId: string,
@@ -1994,7 +2049,7 @@ export class OpenSocietyRuntime {
      * `body`: a step of the resident's own body intent, likewise (the allowed set is the body
      * policy's).
      */
-    options: { readonly body?: true } = {},
+    options: { readonly body?: true; readonly withinTool?: true } = {},
   ): OpenToolResult {
     // scale-engine-v3 E3: the decision and the preview of its effects read overlays, not copies;
     // E4: declared resident-keyed events are applied narrowed there too.
@@ -2013,7 +2068,9 @@ export class OpenSocietyRuntime {
     if (isTownTool(request.name)) {
       const turnId = this.state.residents[actorId]!.activeTurnId;
       if (!options.body && (turnId === undefined || this.state.turns[turnId]?.status !== 'running'))
-        return this.failure('no-active-turn');
+        return this.outOfSteps(actorId) ?? this.failure('no-active-turn');
+      const outOfSteps = options.body ? undefined : this.outOfSteps(actorId);
+      if (outOfSteps !== undefined) return outOfSteps;
       const { name, arguments: args } = request;
       this.asked = { requestId: request.requestId, digest: digest({ name, args }) };
       const answer = this.spendingAs(actorId, () =>
@@ -2021,7 +2078,7 @@ export class OpenSocietyRuntime {
           this.toolContext(actorId, request.requestId, this.aiNativeHooks()),
           name,
           args,
-          (child) => this.invoke(actorId, child, options),
+          (child) => this.invoke(actorId, child, { ...options, withinTool: true }),
           () => this.state,
         ),
       );
@@ -2058,15 +2115,9 @@ export class OpenSocietyRuntime {
     const turn = unattended ? undefined : activeTurn;
     if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
-    if (turn !== undefined && turn.calls >= this.wakeStepGuardrail) {
-      this.systemCommit(
-        actorId,
-        `${turn.id}-budget`,
-        'turn.budget-exhausted',
-        { turns: [{ ...turn, status: 'budget-exhausted' }] },
-        { status: 'budget-exhausted' },
-      );
-      return this.failure('turn-budget-exhausted');
+    if (turn !== undefined && !options.withinTool) {
+      const outOfSteps = this.outOfSteps(actorId);
+      if (outOfSteps !== undefined) return outOfSteps;
     }
     let execution: ToolExecution = { data: null, effects: {} };
     let error: RefusalReason | undefined;

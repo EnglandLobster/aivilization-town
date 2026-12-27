@@ -8,11 +8,12 @@ import type { TravelRule } from '../body/bodyTypes';
  */
 export type RoutineSpec =
   | {
-      /** Eat only food the resident already owns; never buys. */
       readonly kind: 'eat';
       readonly whenSatietyBelow: number;
       readonly foods: readonly { readonly commodity: string }[];
       readonly quantityPerMeal: number;
+      /** What a portion may cost where the body has to buy one. */
+      readonly maxUnitPrice?: number;
     }
   | {
       readonly kind: 'sleep';

@@ -26,6 +26,7 @@ import {
 import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
+import { withGoodsBought } from './firmBooks';
 import type { WorldProjection } from './projection';
 import { heldFor, withEntrusted } from './entrusted';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -73,6 +74,8 @@ export type AgreementSettlementPayload = {
     /** Goods into somebody's hands, or out of them, that stay whose they are. */
     | 'entrusted';
   readonly transfers: readonly AgreementSettlementTransfer[];
+  /** What whoever paid it wrote about it. */
+  readonly note?: string;
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];
 };
@@ -106,6 +109,7 @@ function roleOf(
 ): FirmCashRole {
   if (what === 'deposit') return 'held';
   if (what === 'price') return side === 'payer' ? 'purchase' : 'sale';
+  if (reason === 'firm-payment') return 'handed';
   return side === 'payee' && (reason === 'agreement-leg' || reason === 'obligation')
     ? 'sale'
     : 'running';
@@ -382,6 +386,7 @@ export function agreementSettlementEvent(input: {
   }[];
   /** Goods of a firm are what it has in store and on its counters, the store first. */
   readonly goods?: readonly Omit<AgreementSettlementGoods, 'fromCounters'>[];
+  readonly note?: string;
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
@@ -439,6 +444,7 @@ export function agreementSettlement(
       ref: input.ref,
       reason: input.reason,
       transfers,
+      ...(input.note === undefined ? {} : { note: input.note }),
       ...(goods.length === 0 ? {} : { goods }),
     },
   };
@@ -484,7 +490,7 @@ export function agreementSettled(
   );
   if ('refused' in outcome)
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
-  return {
+  const settled: WorldProjection = {
     ...(outcome.entrusted ?? w),
     moneySupply,
     agents: outcome.agents,
@@ -495,6 +501,15 @@ export function agreementSettled(
       ? {}
       : { residentCommerce: outcome.residentCommerce }),
   };
+  // Goods a firm paid for as they came: what a piece cost it.
+  const [only, ...others] = p.goods ?? [];
+  const firmId = parseEnterprisePartyId(only?.to ?? '');
+  const price = p.transfers
+    .filter((t) => t.from === only?.to && whatOf(t.transaction.reason) === 'price')
+    .reduce((sum, t) => sum + t.amount, 0);
+  return only === undefined || others.length > 0 || firmId === undefined || price === 0
+    ? settled
+    : withGoodsBought(settled, firmId, only.commodity, only.quantity, price);
 }
 
 registerWorldEventApplier(applyAgreementSettlementProjection);

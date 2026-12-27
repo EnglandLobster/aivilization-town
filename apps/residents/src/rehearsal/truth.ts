@@ -283,7 +283,7 @@ export function wantOfGoods(input: {
   readonly text: string;
 }): Mismatch[] {
   if (
-    !/没有[^。；\n]{0,24}(?:货|卖|在售|食物|商品|库存)|(?:缺|不够|不足)[^。；\n]{0,12}(?:货|料)/u.test(
+    !/没有[^。；\n]{0,24}(?:货(?!款)|卖|在售|食物|商品|库存)|(?:缺|不够|不足)[^。；\n]{0,12}(?:货|料)/u.test(
       input.text,
     )
   )

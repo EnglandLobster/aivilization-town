@@ -12,12 +12,14 @@ export function restockHint(
   c: QueryContext,
   firm: Pick<EnterpriseState, 'enterpriseId' | 'balance' | 'ownerAgentId' | 'earnedPayroll'>,
   commodity: string,
-  quantity: number,
+  wanted: number,
 ): string {
   const { enterpriseId: id, balance } = firm;
   const ask = outsideAskCents(c, commodity);
   if (ask === undefined)
     return `口岸不卖${commodity}，镇上谁在卖见 query_table(topic="market", filter="${commodity}")`;
+  // The port sells whole units.
+  const quantity = Math.max(1, Math.ceil(wanted));
   // The price shown is rounded to a cent, what is paid is not.
   const affordable = Math.min(quantity, Math.floor(balance / (ask + 0.5)));
   if (affordable >= 1)

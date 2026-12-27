@@ -12,7 +12,10 @@ import {
   type ToolPropertySchema,
 } from '@aivilization/worker';
 import {
+  affairsElsewhereOf,
+  entrustedLots,
   isAgentOnOutwork,
+  livesInTown,
   isResidentPresent,
   BUILDERS_PARTY,
   readCivMigration,
@@ -141,6 +144,7 @@ function idsFor(name: string, { runtime, me, other }: Scene): readonly string[] 
           agreements?.obligations,
           (one) => both.has(one.debtorId) || both.has(one.creditorId),
         ),
+        ...affairsElsewhereOf(world, me).map(({ townId, affair }) => `${townId}/${affair.id}`),
       ];
     case 'accept':
     case 'decline':
@@ -378,6 +382,9 @@ function pending(scene: Scene): Call | undefined {
     const one = agreements!.agreements[id]!;
     return one.counterpartyIds.includes(me) && one.signedIds?.includes(me) !== true;
   });
+  for (const { townId, affair, answered } of affairsElsewhereOf(runtime.state.world, me))
+    if (affair.kind === 'offer' && affair.mine !== true && answered === undefined)
+      asked.push(`${townId}/${affair.id}`);
   const offer = rng.pick(asked);
   if (offer !== undefined && rng.chance(0.75))
     return {
@@ -496,6 +503,121 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
     return writer === undefined
       ? []
       : [[writer, { name: 'talk', args: { to_person: away, text: '你在外面还好吗？' } }]];
+  },
+  // What is theirs goes into somebody's hands, and back out of whoever's it is in.
+  'in other hands': (scene) => {
+    const { runtime, me, other, rng } = scene;
+    const { state } = runtime;
+    const mine = new Set([
+      me,
+      ...firmsOf(state, me).map((one) => `enterprise:${one.enterpriseId}`),
+    ]);
+    const lot = rng.pick(
+      entrustedLots(state.world).filter(
+        ({ ownerId, goods }) => mine.has(ownerId) && goods.held > 0,
+      ),
+    );
+    if (lot !== undefined && rng.chance(0.5))
+      return [
+        [
+          me,
+          {
+            name: 'transfer_pay',
+            args: { to_account: lot.ownerId, commodity: lot.commodity, quantity: lot.goods.held },
+          },
+        ],
+      ];
+    const firm = rng.pick(firmsOf(state, me));
+    const stock = firm?.inventory ?? state.world.agents[me]?.inventory ?? {};
+    const commodity = rng.pick(heldBy(stock));
+    const theirs = rng.pick([...firmsOf(state, other), ...firmsOf(state, me)])?.enterpriseId;
+    if (commodity === undefined) return [];
+    return [
+      [
+        me,
+        {
+          name: 'transfer_pay',
+          args: {
+            to_account: theirs === undefined ? other : `enterprise:${theirs}`,
+            commodity,
+            quantity: Math.max(0.5, Math.floor(stock[commodity]! / rng.int(1, 4))),
+            stays_mine: rng.chance(0.8),
+            ...(firm === undefined ? {} : { as_enterprise_id: firm.enterpriseId }),
+          },
+        },
+      ],
+    ];
+  },
+  // A deal with somebody who lives in another town, when they know one.
+  'deal elsewhere': ({ runtime, me, rng }) => {
+    const { state } = runtime;
+    const to = rng.pick(
+      Object.keys(state.world.agents).filter(
+        (id) => livesInTown(state.world, id) !== undefined && canMessage(state, me, id),
+      ),
+    );
+    const firm = rng.pick(firmsOf(state, me));
+    const commodity = rng.pick(heldBy(firm?.inventory ?? state.world.agents[me]?.inventory));
+    if (to === undefined || commodity === undefined) return [];
+    return [
+      [
+        me,
+        {
+          name: 'propose_agreement',
+          args: {
+            template: 'supply',
+            my_side: rng.chance(0.6) ? 'provide' : 'pay',
+            to_person: to,
+            text: '货车送，行不行？',
+            commodity,
+            quantity: rng.int(1, 4),
+            unit_price_yuan: rng.int(1, 40),
+            due_time: `${rng.int(3, 20)} 小时后`,
+            ...(rng.chance(0.4) ? { every_days: 1, times: 3 } : {}),
+            ...(firm === undefined ? {} : { as_enterprise_id: firm.enterpriseId }),
+          },
+        },
+      ],
+    ];
+  },
+  // Another word on what was signed: less of it, or no more.
+  'second thoughts': ({ runtime: { state }, me, rng }) => {
+    const deal = rng.pick(
+      Object.values(state.agreements?.agreements ?? {}).filter(
+        (one) =>
+          one.status === 'accepted' &&
+          one.counterpartyIds.length === 1 &&
+          [one.proposerId, ...one.counterpartyIds].includes(me),
+      ),
+    );
+    if (deal === undefined) return [];
+    const to = deal.proposerId === me ? deal.counterpartyIds[0]! : deal.proposerId;
+    const time = rng.pick(
+      state.agreements!.openObligations.filter(
+        (id) => state.agreements!.obligations[id]!.source.id === deal.id,
+      ),
+    );
+    const args = {
+      to_person: to,
+      text: '情况变了，改一改。',
+      ref_id: time !== undefined && rng.chance(0.4) ? time : deal.id,
+    };
+    return [
+      [
+        me,
+        {
+          name: 'propose_agreement',
+          args: rng.chance(0.6)
+            ? { template: 'end', ...args }
+            : {
+                template: 'payment',
+                ...args,
+                amount_yuan: rng.int(1, 50),
+                due_time: `${rng.int(5, 60)} 小时后`,
+              },
+        },
+      ],
+    ];
   },
   // Lets a home among ordinary people, for a few days, moves in, or is out of it again.
   'ordinary home': ({ runtime: { state }, me, rng }) => {

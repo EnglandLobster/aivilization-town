@@ -289,7 +289,7 @@ function moveOwnGoods(
       return aiErr(
         'goods-short',
         `${name(lot.holderId)}那里${name(to)}的「${commodity}」只有 ${lot.goods.held}。`,
-        `把 quantity 改成 ${lot.goods.held}。`,
+        `把 quantity 改成 ${Math.floor(lot.goods.held * 100) / 100}。`,
       );
     const together = notTogether(input, lot.holderId, to);
     if (together !== undefined) return together;

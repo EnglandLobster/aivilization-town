@@ -120,7 +120,8 @@ export function entrustedLines(
 ): readonly string[] {
   const mine = new Set(partyIdsFor(state, actorId).filter((id) => id !== TOWN_PARTY));
   const name = namesOf(state, manifest, actorId);
-  const units = (one: number) => String(Math.round(one * 100) / 100);
+  // Never more than there is: what is written here can be asked for.
+  const units = (one: number) => String(Math.floor(one * 100 + 1e-6) / 100);
   return entrustedLots(state.world).flatMap(({ holderId, ownerId, commodity, goods }) => {
     const [theirs, holds] = [mine.has(ownerId), mine.has(holderId)];
     if (!theirs && !holds) return [];

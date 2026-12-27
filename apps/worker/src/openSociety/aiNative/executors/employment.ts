@@ -68,12 +68,6 @@ function postJob(
   const vacancies = input.args.open_slots!;
   const posted = firm.jobPosting?.wageOffer ?? 0;
   const wage = input.args.daily_wage_yuan ?? (posted > 0 ? centsToYuan(posted) : undefined);
-  if (wage === undefined)
-    return aiErr(
-      'missing-argument',
-      '第一次招聘要给出日薪 daily_wage_yuan。',
-      `例如 job_employment(action="post_job", firm_id="${firm.enterpriseId}", open_slots=${Math.max(1, vacancies)}, daily_wage_yuan=168)。`,
-    );
   const job = input.args.occupation_name ?? firm.jobPosting?.occupationName;
   const staff = firm.employeeAgentIds.length;
   // The posting records the head count hired up to; a resident says how many more they want.
@@ -84,6 +78,13 @@ function postJob(
       'workplace-too-small',
       `「${firm.name}」的地方最多装得下 ${holds} 个人做工，已经有 ${staff} 人了。`,
       '换个大些的地方：盖楼，或租空铺（query_table(topic="property")），再用 manage_enterprise(action="move", place_id="<地点ID>") 搬过去。',
+    );
+  // Room first: somewhere nobody can work, no wage is asked about.
+  if (wage === undefined)
+    return aiErr(
+      'missing-argument',
+      '第一次招聘要给出日薪 daily_wage_yuan。',
+      `例如 job_employment(action="post_job", firm_id="${firm.enterpriseId}", open_slots=${Math.max(1, vacancies)}, daily_wage_yuan=168)。`,
     );
   const { work_from: workFrom, work_until: workUntil, text: words } = input.args;
   // What is said again replaces what it said; what is not said stays.

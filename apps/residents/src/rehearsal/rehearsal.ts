@@ -478,13 +478,19 @@ export function playerOf(
     const said = around(because.source, because.written.text);
     const where = because.after === undefined ? '简报' : `${because.after.name} 的回执`;
     const as = `${where}叫人 ${plainly(because.written.text)}`;
+    const mine = resident(actorId);
+    const changed =
+      told.now !== now() ||
+      told.foreign !== runtime.state.revision - mine.ownCommits ||
+      told.acts !== mine.acts;
     if (ok) {
-      if (EMPTY.test(answer)) report('advice', actorId, `${as}，却是空的`, said, answer, call);
+      // A thing they were told of earlier may be gone: the driver quit, and the job with him.
+      if (EMPTY.test(answer) && changed) advice.overtaken[as] = (advice.overtaken[as] ?? 0) + 1;
+      else if (EMPTY.test(answer)) report('advice', actorId, `${as}，却是空的`, said, answer, call);
       else advice.worked += 1;
       return;
     }
     const code = refusalCode(answer) ?? '?';
-    const mine = resident(actorId);
     // What the resident filled in is theirs; that the call takes the argument is the town's word.
     if (because.filled && !/argument|unknown-tool/u.test(code)) return;
     if (because.written.holes.includes('') && code === 'missing-argument') return;
@@ -492,10 +498,6 @@ export function playerOf(
     if (because.refusedFor === code && /到时候再/u.test(nextOf(because.source) ?? '')) return;
     // Shown first what is between them; asked once more, it is done (`highRiskGate.ts`).
     if (code === 'necessary-facts') return;
-    const changed =
-      told.now !== now() ||
-      told.foreign !== runtime.state.revision - mine.ownCommits ||
-      told.acts !== mine.acts;
     // They were told what they are busy with when it began; whether a room is full is seen on going.
     if (
       (changed || ['agent-busy', 'outwork-away', 'place-full'].includes(code)) &&

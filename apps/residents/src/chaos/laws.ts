@@ -522,10 +522,12 @@ const paidFor: Reckoning = async (trial) => {
 
 /** What a resident calls a good: the mark that tells two of a name apart is the town's own. */
 const nameOf = (good: string): string => good.split('#')[0]!;
-const isFood = (trial: Trial, good: string): boolean =>
-  ((industryStateOf(trial.state.world).goods[good]?.coordinates ??
-    trial.runtime.townDefinition.industry?.useSpace.points.find((one) => one.definitionId === good)
-      ?.coordinates)?.['nutrition'] ?? 0) > 0;
+const isFood = ({ runtime, state }: Trial, good: string): boolean => {
+  // The town's own table says what is a meal by itself; what somebody made is what it holds.
+  const listed = runtime.townDefinition.economy.goods.goods.find(({ name }) => name === good);
+  const made = industryStateOf(state.world).goods[good]?.coordinates;
+  return (listed === undefined ? (made?.['nutrition'] ?? 0) : (listed.satiety ?? 0)) > 0;
+};
 
 /** Whatever somebody has: they put it up for sale, somebody else buys it by its name and uses it. */
 const goodsMove: Reckoning = async (trial, rng) => {

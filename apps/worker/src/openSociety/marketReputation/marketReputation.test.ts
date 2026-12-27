@@ -416,6 +416,19 @@ describe('Batch B4: market reputation feed, custom venues, bundles & prepaid car
     );
     expect(twice.error).toBe('already-in-session');
 
+    // Its owner asks another price for it from now on.
+    const dearer = callAi(
+      rt,
+      ownerId,
+      'market_sell',
+      { action: 'reprice', offer_id: opened.venue_id, unit_price_yuan: 21 },
+      'b4-venue-reprice',
+    );
+    expect(dearer.ok, JSON.stringify(dearer)).toBe(true);
+    expect(commerceFreedomStateOf(rt.state.world)!.venues.venues[opened.venue_id]!.unitPrice).toBe(
+      2_100,
+    );
+
     // Its owner takes it down; whoever paid ahead and has not been has the money back.
     const ahead = callAi(
       rt,

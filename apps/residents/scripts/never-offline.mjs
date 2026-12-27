@@ -148,7 +148,6 @@ export const NEVER_OFFLINE = [
       'CommodityConsumed',
       'ConstructionStarted',
       'CustomVenueOpened',
-      'CustomVenueRepriced',
       'CustomVenueSessionBooked',
       'DepositChanged',
       'DevelopmentPermitApplied',
@@ -199,6 +198,11 @@ export const NEVER_OFFLINE = [
     why: '要有人买了自办的课先留着，店主又把课停掉：排练里没人这样做；marketReputation.test.ts 走过买票、停课和退票',
     sometimes: true,
     what: ['CustomVenueTicketSold', 'CustomVenueClosed'],
+  },
+  {
+    why: '排练里没人撤回报名、给自办的课和套餐改价；verify:loops 的 public-post 走过撤回，marketReputation.test.ts 走过改价',
+    sometimes: true,
+    what: ['JobApplicationWithdrawn', 'ShopOfferingChanged'],
   },
   {
     why: '排着队的公款到了日子，当天的钱又先开了工程，才再往后排；publicLife.test.ts 走过',

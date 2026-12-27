@@ -1047,6 +1047,10 @@ const WORDS: Dictionary = {
   },
   'not-a-final-good': { message: '这不是能直接用掉的东西。' },
   'not-edible': { message: '这不能吃。' },
+  'not-eaten-alone': {
+    message: '这是做菜的料，不能空口吃。',
+    next: '在家和别的料一起下锅：cook_or_craft(action="try", ...)。',
+  },
   'not-in-one-place': ({ residentId }) => ({
     message: '当面交东西，两个人要在同一个地方。',
     next: `先去找对方：go_to(destination="${residentId}")。`,

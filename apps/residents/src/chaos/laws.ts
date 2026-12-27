@@ -523,6 +523,8 @@ const paidFor: Reckoning = async (trial) => {
 /** What a resident calls a good: the mark that tells two of a name apart is the town's own. */
 const nameOf = (good: string): string => good.split('#')[0]!;
 const isFood = (trial: Trial, good: string): boolean =>
+  // What only goes into dishes is used by cooking.
+  trial.runtime.townDefinition.industry?.useSpacePolicy?.notEatenAlone?.includes(good) !== true &&
   ((industryStateOf(trial.state.world).goods[good]?.coordinates ??
     trial.runtime.townDefinition.industry?.useSpace.points.find((one) => one.definitionId === good)
       ?.coordinates)?.['nutrition'] ?? 0) > 0;

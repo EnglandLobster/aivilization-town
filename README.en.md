@@ -214,15 +214,18 @@ to it; **off (ROI)** = deliberately not built, or turned off because it would no
 
 ### Finance (金融)
 
-| Mechanism                | What it does                                                                                                                                      | Status            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Town bank                | Personal deposits, withdrawals, credit or home-pledged loans repaid daily, and escrow; mayor sets rates and reserve ratio; no loans to firms      | on                |
-| Private credit           | Loan template with goods/home collateral, mortgages; creditors can enforce pledged assets on default                                              | on                |
-| Claim assignment         | Creditor uses `respond_agreement(answer="assign", to_person=...)` to transfer an open claim to another resident                                   | on                |
-| Public debt              | No bond proposal, issuance, placement or subscription path in current code or resident tools                                                      | no resident entry |
-| Insurance                | Commercial work-injury/fire insurance claims have no resident tool entry (work injuries record loss facts; social insurance pays injury benefits) | no resident entry |
-| Insolvency               | No resident filing, plan vote or liquidation-distribution path; a firm owner can close a firm voluntarily (`manage_enterprise(close)`)            | no resident entry |
-| Commercial banking stack | Credit-money creation, liquidity window, deposit insurance and bank resolution are not open in the county town                                    | no resident entry |
+The new mechanisms have scripted checks. Adoption by model-driven residents remains untested.
+
+| Mechanism                | What it does                                                                                                                                                                                                                                                                                       | Status            |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Town bank                | Residents and firms borrow existing funds above reserves. Managers need partner consent above their limit and a separate signature for a guarantee. Quotes use ledger and collateral facts.                                                                                                        | on                |
+| Private credit           | Loan template with goods/home collateral, mortgages; creditors can enforce pledged assets on default                                                                                                                                                                                               | on                |
+| Claim assignment         | Creditor uses `respond_agreement(answer="assign", to_person=...)` to transfer an open claim to another resident                                                                                                                                                                                    | on                |
+| Public debt              | Residents vote on a project and repayment terms proposed by the mayor. Bank and upper-government loans amortize monthly. Residents may subscribe to one-month bonds. Proceeds are restricted to that project and defaults are public.                                                              | on                |
+| Transferable claims      | Firms and people issue bonds. Partners can offer a passive stake with dividend rights. Holders can resell bonds, stakes and policies at their own price.                                                                                                                                           | on                |
+| Insurance                | Residents and firms post cash in escrow on sale. Recorded fire, injury, clinic and spoilage losses are capped across policies after social benefits.                                                                                                                                               | on                |
+| Insolvency               | Owners or creditors may file. A majority by debt amount, excluding holders of equity, can restructure. Collateral pays first, followed by wages, tax and social dues, ordinary creditors and finally shareholders. Only signed guarantees extend liability. Public utilities cannot be liquidated. | on                |
+| Commercial banking stack | Credit-money creation, liquidity window, deposit insurance and bank resolution are not open in the county town                                                                                                                                                                                     | no resident entry |
 
 ### Property and city-building (地产与城建)
 

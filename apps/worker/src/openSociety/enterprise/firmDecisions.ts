@@ -10,6 +10,7 @@ import {
   decisionProblem,
   dividedBy,
   holdersOf,
+  managingPartnersOf,
   sharesOf,
   unpaidEarnedCents,
   profitIn,
@@ -71,8 +72,9 @@ export function signersFor(
   });
   if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
     return { refused: problem };
-  if (decision.act === 'partners') return others([...holdersOf(enterprise), ...named]);
-  return problem === undefined ? [] : others(holdersOf(enterprise));
+  if (decision.act === 'partners')
+    return others([...managingPartnersOf(enterprise), ...(decision.managingIds ?? named)]);
+  return problem === undefined ? [] : others(managingPartnersOf(enterprise));
 }
 
 export function firmDecide(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -212,6 +214,7 @@ const ACTS: Acts = {
       enterpriseId,
       rows,
       managerId,
+      ...(decision.managingIds === undefined ? {} : { managingIds: decision.managingIds }),
       ...(soloLimit === undefined ? {} : { soloLimit }),
       signedBy,
       eventAt: (payload) =>
@@ -285,9 +288,24 @@ const ACTS: Acts = {
       0,
     );
     const short = Math.ceil(owed - steps.firm(enterpriseId).balance);
-    const by = (cents: number) => dividedBy(cents, sharesOf(steps.firm(enterpriseId)));
+    const firmNow = steps.firm(enterpriseId);
+    const by = (cents: number) => dividedBy(cents, sharesOf(firmNow));
+    // Passive shareholders only lose what they put in: managing partners carry any shortfall.
+    const managing = managingPartnersOf(firmNow);
+    const managingShareSum = managing.reduce(
+      (sum, id) => sum + (firmNow.ownershipShares?.[id] ?? 0),
+      0,
+    );
+    const byManaging = (cents: number) =>
+      dividedBy(
+        cents,
+        managing.map((id) => ({
+          id,
+          share: (firmNow.ownershipShares?.[id] ?? 0) / managingShareSum,
+        })),
+      );
     if (short > 0)
-      for (const { id, amount } of by(short)) {
+      for (const { id, amount } of byManaging(short)) {
         if (amount === 0) continue;
         if ((steps.state.world.agents[id]?.balance ?? 0) < amount)
           throw new ToolRefusal(refusal('partner-short-of-money', { personId: id }));
@@ -326,6 +344,7 @@ const ACTS: Acts = {
             partyId,
             headId,
             divide: by,
+            divideDebt: byManaging,
             at: steps.state.world.clock.now,
           });
     if (passed.length > 0) steps.add({ agreementEvents: passed });

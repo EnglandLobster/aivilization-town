@@ -165,7 +165,7 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
       const { template, my_side: side, to_person: to } = args as ToolArgs<'propose_agreement'>;
       // A loan is pledged for by whoever borrows; goods are handed over by whoever provides them.
       const theirs = template === 'loan' || side === 'pay';
-      if (!theirs) return mine(args['as_enterprise_id']);
+      if (!theirs || to === undefined) return mine(args['as_enterprise_id']);
       const other = resolveResident(context.state, to, { manifest: context.manifest });
       return other.ok
         ? { shelves: holdingsOf(context, other.id, args['their_enterprise_id']) }

@@ -3,7 +3,7 @@
  * Each ends when all of them sign. Whoever wants out and gets no answer sues, and the ruling stands
  * for the signatures that are missing: the same act is carried out, by the same rules.
  */
-import { freeCash, holdersOf, largestOf, sharesOf } from '@aivilization/enterprise';
+import { freeCash, largestOf, managingPartnersOf, sharesOf } from '@aivilization/enterprise';
 import { FIRM_DECISION, type FirmDecision } from '../enterprise/firmDecision';
 import { firmDuesCents } from '../enterprise/firmDues';
 import { activePartnershipsOf } from '../household/householdRegistry';
@@ -43,7 +43,7 @@ export function bondsBetween(
       .filter(
         (firm) =>
           firm.status === 'active' &&
-          [filerId, respondentId].every((id) => holdersOf(firm).includes(id)),
+          [filerId, respondentId].every((id) => managingPartnersOf(firm).includes(id)),
       )
       .map((firm): Bond => {
         const before = sharesOf(firm);

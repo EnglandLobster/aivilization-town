@@ -229,6 +229,7 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^piecework-bonus:/u, '计件奖金'],
   [/^outwork-wage$/u, '外出打工的工钱'],
   [/^agreement-deposit$/u, '押金'],
+  [/^agreement-claim$/u, '凭证款'],
   [/^agreement-case$/u, '判决的赔付'],
   [/upkeep/u, '住处的维护费'],
   [/^sector-subsidy$/u, '行业补贴'],
@@ -259,7 +260,8 @@ export function purposeOfReason(reason: string, eventType: string): PaymentPurpo
   if (r.includes('rent') || r.includes('upkeep')) return 'rent';
   if (r.includes('medical') || r.includes('clinic')) return 'medical';
   if (r.includes('study')) return 'tuition';
-  if (r.includes('obligation') || r.includes('case') || r.includes('loan')) return 'debt';
+  if (r.includes('obligation') || r.includes('case') || r.includes('loan') || r.includes('claim'))
+    return 'debt';
   if (
     r.includes('trade') ||
     /purchase|sale|price/u.test(r) ||

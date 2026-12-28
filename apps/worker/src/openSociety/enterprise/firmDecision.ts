@@ -23,6 +23,8 @@ export type FirmDecision = { readonly enterpriseId: string } & (
       readonly act: 'partners';
       /** Who held what when this was written: a table for other holders is not this one. */
       readonly before: readonly Share[];
+      /** Who manages after (passive holders outside it); absent: unchanged or all holders. */
+      readonly managingIds?: readonly string[];
     })
   /** `to` as money is paid in this town: a person, `enterprise:<id>` or `public`. */
   | { readonly act: 'pay'; readonly to: string; readonly cents: number; readonly purpose?: string }

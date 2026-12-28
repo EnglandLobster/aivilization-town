@@ -112,6 +112,11 @@ export type EnterpriseState = {
   /** Who holds it, as fractions of 1 (`partners.ts`); absent: whoever runs it, alone. */
   readonly ownershipShares?: Readonly<Record<string, number>>;
   /**
+   * Managing partners who decide for the firm and sign its changes; passive shareholders hold a
+   * share of profit and loss only and never sign. Absent: every holder is a managing partner.
+   */
+  readonly managingIds?: readonly string[];
+  /**
    * Held by several: the most whoever runs it pays out at a time without everybody's signature, in
    * cents. Absent: no limit. 0: nobody acts alone (a purse kept together).
    */

@@ -949,7 +949,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(owner, 'manage_enterprise', {
         action: 'found',
         firm_name: '来去铺',
-        amount_yuan: shopRentCents(runtime.state.world,vacant!)/100+10,
+        amount_yuan: 1_000,
         place_id: placeId,
         industry_tag: 'retail',
       });
@@ -962,8 +962,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const heard = (id: string) => ctx.brief(id);
       const job = (by: string, args: Record<string, unknown>) =>
         ctx.mustOk(by, 'job_employment', { firm_id: firmId, ...args });
-      const hire = async () => {
-        await job(owner, { action: 'hire', employee_id: hand, daily_wage_yuan: 120 });
+      const hire = async (wage = 120) => {
+        await job(owner, { action: 'hire', employee_id: hand, daily_wage_yuan: wage });
         const { id } = contracts().at(-1)!;
         await ctx.mustOk(hand, 'respond_agreement', { ref_id: id, answer: 'accept' });
         need(staff().includes(hand), 'signed, and not on the staff');
@@ -986,13 +986,20 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       };
 
-      const first = await hire();
+      // Two hours at this wage cost more than the shop has left after its first rent.
+      const first = await hire(3_200);
       await job(owner, { action: 'post_job', open_slots: 1, daily_wage_yuan: 120 });
-      // The shop cannot hand out the money it owes in rent. Ten yuan left
-      // after the first rent is deliberately too little to pay the whole shift.
-      const {balance}=firm();
-      const drain=await ctx.call(owner,'manage_enterprise',{action:'dividend',firm_id:firmId,amount_yuan:balance/100});
-      need(!drain.ok&&drain.content.includes('firm-owes-first')&&firm().balance===balance,'owner took the rent before closing');
+      // The shop cannot pay next month's rent out as a dividend.
+      const { balance } = firm();
+      const drain = await ctx.call(owner, 'manage_enterprise', {
+        action: 'dividend',
+        firm_id: firmId,
+        amount_yuan: balance / 100,
+      });
+      need(
+        !drain.ok && drain.content.includes('firm-owes-first') && firm().balance === balance,
+        'owner took the rent before closing',
+      );
       await ctx.mustOk(hand, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
       ctx.advance(2 * HOUR_MS);
       const owed = firm().wageArrears ?? 0;
@@ -1062,7 +1069,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       await job(hand, { action: 'leave' });
       const last = await hire();
-      await ctx.mustOk(owner,'transfer_pay',{to_account:`enterprise:${firmId}`,amount_yuan:1000});
+      await ctx.mustOk(owner, 'transfer_pay', {
+        to_account: `enterprise:${firmId}`,
+        amount_yuan: 1000,
+      });
       await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });
       nothingLeft(last, 'firm-closed');
       need(heard(hand).includes('关门了'), 'nobody told them the shop closed');

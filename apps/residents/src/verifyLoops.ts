@@ -5619,25 +5619,15 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const need = (ok: boolean, what: string) => {
         if (!ok) throw new Error(what);
       };
-      const pool = buildersIn(runtime.manifest);
-      const owner = mustHave(pool[0], 'builder missing');
-      const outsider = mustHave(pool[1], 'builder 2 missing');
-      const [vacant] = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!);
-      const placeId = mustHave(vacant, 'no vacant shopfront').placeId;
-      await ctx.fundFromRichest(owner, 5_000);
-      await ctx.goToAndArrive(owner, placeId);
-      await ctx.mustOk(owner, 'manage_enterprise', {
-        action: 'found',
-        firm_name: '到期转清算铺',
-        amount_yuan: 2_000,
-        place_id: placeId,
-        industry_tag: 'retail',
-      });
-      const firmId = mustHave(
-        Object.values(world().enterprises).find((e) => e.name === '到期转清算铺'),
-        'expiry firm missing',
-      ).enterpriseId;
+      // Unlike a just-founded shop, this opening business owns depreciating equipment.
+      const firmId = 'tofu';
       const firm = () => world().enterprises[firmId]!;
+      const owner = String(firm().ownerAgentId);
+      const outsider = mustHave(
+        buildersIn(runtime.manifest).find((id) => id !== owner),
+        'payee missing',
+      );
+      need((firm().equipmentValue ?? 0) > 0, 'nothing to sell on liquidation');
       const firmParty = enterprisePartyId(firmId);
       await ctx.mustOk(owner, 'bank_account', {
         action: 'borrow',
@@ -5668,6 +5658,23 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       for (let i = 0; i < 12 && firm().status !== 'closed'; i += 1) ctx.advance(HOUR_MS);
       need(firm().status === 'closed', 'expired unapproved plan did not liquidate firm');
       need(firm().bankruptcy?.outcome === 'liquidated', 'expired case outcome not liquidation');
+      const sold = runtime.journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .flatMap((event) =>
+          event.type === 'FirmEquipmentDisposed' && event.payload.enterpriseId === firmId
+            ? [event.payload]
+            : [],
+        );
+      need(
+        sold.length === 1 && sold[0]!.proceedsCents > 0 && firm().equipmentValue === 0,
+        'equipment was not sold exactly once',
+      );
+      const report = mustHave(firm().bankruptcy?.liquidation, 'liquidation report missing');
+      need(
+        report.totalRealizedCents >= sold[0]!.proceedsCents &&
+          report.totalPaidToCreditorsCents >= sold[0]!.proceedsCents,
+        'equipment sale missing from creditor payments',
+      );
       for (const loan of Object.values(world().bank!.loans))
         if (loan.borrowerAgentId === firmParty)
           need(

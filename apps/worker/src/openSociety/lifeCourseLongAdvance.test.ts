@@ -86,7 +86,9 @@ describe('life course across months', () => {
       expect(types).toContain('ResidentBorn');
       expect(types).toContain('GuardianshipEstablished');
       expect(types).toContain('ResidentRetired');
-      expect(types.filter((type) => type === 'TransferSchedulePosted').length).toBeGreaterThan(1);
+      expect(types.filter((type) => type === 'SocialInsuranceBenefitPaid').length).toBeGreaterThan(
+        1,
+      );
       // Every due pregnancy became a body; the population did not shrink.
       expect(Object.keys(runtime.state.world.agents).length).toBeGreaterThan(initialAgents);
       expect(runtime.state.lifeCourse?.births).toBeDefined();

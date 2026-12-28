@@ -14,6 +14,7 @@ import { withPractice } from '../workPractice';
 import type { ResidentLaborTerms } from '../residentLaborModel';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import { applyEarnedCompensationProof } from '../earnedCompensation';
+import { readSocialInsuranceState, writeSocialInsuranceState } from '../socialInsurance';
 import { assertResidentLaborConfiguration } from '../residentLabor';
 import { applyEarnedWageEstatePayment } from '../earnedWageEstate';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
@@ -165,7 +166,13 @@ export function applyResidentLaborProjection(
     )
       throw Error('labor-effect-authority-mismatch');
   }
-  const { enterprise, paidCents, withheld, tax } = applyEarnedCompensationProof({
+  const {
+    enterprise: afterPayroll,
+    paidCents,
+    withheld,
+    tax,
+    social,
+  } = applyEarnedCompensationProof({
     enterprise: initialEnterprise,
     claimId: s.id,
     actorId: s.actorId,
@@ -173,6 +180,7 @@ export function applyResidentLaborProjection(
     previousWithheldCents: state.withheldCentsBySession[s.id] ?? 0,
     payload: p,
     transactionId: `${e.id}:pay`,
+    paySocial: a !== undefined,
     ...(p.labor
       ? {
           work: {
@@ -187,6 +195,10 @@ export function applyResidentLaborProjection(
       : {}),
   });
   if (tax && w.treasury === undefined) throw Error('labor-tax-treasury-required');
+  const enterprise =
+    social !== undefined && social.employerPaidCents > 0
+      ? { ...afterPayroll, balance: afterPayroll.balance - social.employerPaidCents }
+      : afterPayroll;
   // firm-production-v1: a start records its recipe; each settlement's goods are what the recipe,
   // the firm's stock and the work settled make (recomputed here: the record must say exactly so).
   if (p.recipe !== undefined) {
@@ -301,7 +313,7 @@ export function applyResidentLaborProjection(
     agents: a
       ? cowSet('agents', w.agents, s.actorId, {
           ...a,
-          balance: a.balance + (paidCents - tax),
+          balance: a.balance + (paidCents - tax - (social?.employeeCents ?? 0)),
         })
       : w.agents,
     ...(residentExits ? { residentExits } : {}),
@@ -316,10 +328,28 @@ export function applyResidentLaborProjection(
       ...(lineBySession === undefined ? {} : { lineBySession }),
     },
   };
+  let workedWithSocial: WorldProjection = worked;
+  if (social !== undefined) {
+    const si = readSocialInsuranceState(w);
+    const personalContributedCents = { ...si.personalContributedCents };
+    if (social.employeeCents > 0)
+      personalContributedCents[s.actorId] =
+        (personalContributedCents[s.actorId] ?? 0) + social.employeeCents;
+    const firmArrearsCents = { ...si.firmArrearsCents };
+    if (social.employerOwedCents > 0)
+      firmArrearsCents[s.enterpriseId] =
+        (firmArrearsCents[s.enterpriseId] ?? 0) + social.employerOwedCents;
+    workedWithSocial = writeSocialInsuranceState(worked, {
+      ...si,
+      balanceCents: si.balanceCents + social.employeeCents + social.employerPaidCents,
+      personalContributedCents,
+      firmArrearsCents,
+    });
+  }
   const nextWorld = withPractice(
     old === undefined
-      ? worked
-      : withWorkTime(worked, {
+      ? workedWithSocial
+      : withWorkTime(workedWithSocial, {
           enterpriseId: s.enterpriseId,
           laborId: s.id,
           from: old.settledAt,

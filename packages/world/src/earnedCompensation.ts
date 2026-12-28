@@ -7,7 +7,11 @@ import {
   type EarnedPayrollEvent,
   type EnterpriseState,
 } from '@aivilization/enterprise';
-import { earnedLaborWithholding, type EarnedLaborCompensation } from '@aivilization/society';
+import {
+  earnedLaborWithholding,
+  socialPaymentDelta,
+  type EarnedLaborCompensation,
+} from '@aivilization/society';
 import { asAgentId } from '@aivilization/sim-core';
 import { laborPaymentTransaction } from './residentLaborAccounting';
 import { assertMoneySupplyDelta, type AccountingTransaction } from '@aivilization/economy';
@@ -20,11 +24,59 @@ export type EarnedWorkFact = {
   readonly elapsedMs: number;
   readonly ended: boolean;
 };
+export type EarnedCompensationSocial = {
+  readonly employeeCents: number;
+  readonly employerPaidCents: number;
+  readonly employerOwedCents: number;
+};
+
 export type EarnedCompensationPayload = {
   readonly payroll: readonly EarnedPayrollEvent[];
   readonly withheldCents: number;
   readonly transactions: readonly AccountingTransaction[];
+  readonly social?: EarnedCompensationSocial;
 };
+
+function computeSocial(input: {
+  readonly terms: EarnedLaborCompensation;
+  readonly claimPaidCents: number;
+  readonly paidCents: number;
+  readonly taxCents: number;
+  readonly enterpriseCashCents: number;
+  readonly paySocial: boolean;
+}): EarnedCompensationSocial | undefined {
+  if ((input.terms.employeeSocialCents ?? 0) === 0 && (input.terms.employerSocialCents ?? 0) === 0)
+    return undefined;
+  if (!input.paySocial || input.paidCents === 0)
+    return { employeeCents: 0, employerPaidCents: 0, employerOwedCents: 0 };
+  const delta = socialPaymentDelta({
+    terms: input.terms,
+    previousPaidCents: input.claimPaidCents - input.paidCents,
+    paymentGrossCents: input.paidCents,
+    paymentTaxCents: input.taxCents,
+  });
+  const employerPaidCents = Math.min(
+    delta.employerCents,
+    Math.max(0, Math.floor(input.enterpriseCashCents)),
+  );
+  return {
+    employeeCents: delta.employeeCents,
+    employerPaidCents,
+    employerOwedCents: delta.employerCents - employerPaidCents,
+  };
+}
+
+function socialEqual(
+  a: EarnedCompensationSocial | undefined,
+  b: EarnedCompensationSocial | undefined,
+): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a.employeeCents === b.employeeCents &&
+    a.employerPaidCents === b.employerPaidCents &&
+    a.employerOwedCents === b.employerOwedCents
+  );
+}
 
 /** Check persisted facts against the caller's source proof; never requote historical wages or tax. */
 export function applyEarnedCompensationProof(input: {
@@ -36,6 +88,7 @@ export function applyEarnedCompensationProof(input: {
   readonly payload: EarnedCompensationPayload;
   readonly transactionId: string;
   readonly work?: EarnedWorkFact;
+  readonly paySocial?: boolean;
 }) {
   let enterprise = input.enterprise,
     paidCents = 0,
@@ -79,12 +132,29 @@ export function applyEarnedCompensationProof(input: {
   if (input.payload.withheldCents !== withheld || withheld < input.previousWithheldCents)
     throw Error('labor-withholding-proof-mismatch');
   const tax = withheld - input.previousWithheldCents;
+  const social = computeSocial({
+    terms: input.terms,
+    claimPaidCents: claim.paidCents,
+    paidCents,
+    taxCents: tax,
+    enterpriseCashCents: enterprise.balance,
+    paySocial: input.paySocial !== false,
+  });
+  if (!socialEqual(input.payload.social, social)) throw Error('labor-social-proof-mismatch');
   const expected = laborPaymentTransaction({
     transactionId: input.transactionId,
     enterpriseId: enterprise.enterpriseId,
     actorId: input.actorId,
     paidCents,
     taxCents: tax,
+    ...(social === undefined
+      ? {}
+      : {
+          social: {
+            employeeCents: social.employeeCents,
+            employerPaidCents: social.employerPaidCents,
+          },
+        }),
   });
   const actual = input.payload.transactions;
   if (
@@ -106,7 +176,7 @@ export function applyEarnedCompensationProof(input: {
   )
     throw Error('labor-accounting-proof-mismatch');
   for (const transaction of actual) assertMoneySupplyDelta({ transaction, moneySupplyDelta: 0 });
-  return { enterprise, paidCents, withheld, tax };
+  return { enterprise, paidCents, withheld, tax, social };
 }
 /** Shared financial orchestration; each caller must supply its own authoritative body/source proof. */
 export function decideEarnedCompensation(input: {
@@ -117,6 +187,7 @@ export function decideEarnedCompensation(input: {
   readonly pay: boolean;
   readonly transactionId: string;
   readonly work?: EarnedWorkFact;
+  readonly paySocial?: boolean;
 }) {
   let enterprise = input.enterprise;
   const payroll: EarnedPayrollEvent[] = [];
@@ -170,15 +241,32 @@ export function decideEarnedCompensation(input: {
   if (!claim) throw Error('earned-wage-claim-missing');
   const withheldCents = earnedLaborWithholding(input.terms, claim.paidCents);
   const taxCents = withheldCents - input.previouslyWithheldCents;
+  const social = computeSocial({
+    terms: input.terms,
+    claimPaidCents: claim.paidCents,
+    paidCents,
+    taxCents,
+    enterpriseCashCents: enterprise.balance,
+    paySocial: input.paySocial !== false,
+  });
   return {
     payroll,
     withheldCents,
+    ...(social === undefined ? {} : { social }),
     transactions: laborPaymentTransaction({
       transactionId: input.transactionId,
       enterpriseId: enterprise.enterpriseId,
       actorId: claim.actorId,
       paidCents,
       taxCents,
+      ...(social === undefined
+        ? {}
+        : {
+            social: {
+              employeeCents: social.employeeCents,
+              employerPaidCents: social.employerPaidCents,
+            },
+          }),
     }),
   };
 }

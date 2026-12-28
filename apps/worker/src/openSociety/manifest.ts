@@ -37,6 +37,7 @@ import {
 import {
   assertResidentRestTimeCompatibility,
   applyWorldEvent,
+  socialInsuranceTermsOf,
   initialStandingCropsState,
   writeStandingCrops,
 } from '@aivilization/world';
@@ -231,7 +232,8 @@ export function openWorldPolicies(
       ),
     ),
   );
-  return composed;
+  const socialInsurance = socialInsuranceTermsOf(definition, world);
+  return socialInsurance === undefined ? composed : { ...composed, socialInsurance };
 }
 export function serializableWorldPolicy(
   seed: string,

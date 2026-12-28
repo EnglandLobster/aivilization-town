@@ -123,17 +123,6 @@ export type ResidentLaborCapacityChangedPayload = {
   readonly at: number;
 };
 
-/** A scheduled external transfer (a pension benefit) paid to a town account. */
-export type TransferSchedulePostedEventPayload = {
-  readonly scheduleId: string;
-  readonly kind: 'pension';
-  readonly beneficiaryId: string;
-  readonly period: string;
-  readonly amount: number;
-  readonly at: number;
-  readonly transaction?: AccountingTransaction;
-};
-
 /** A classified subsidy was refused because its named budget account could not cover it. */
 export type SectorSubsidyRefusedEventPayload = {
   readonly industryTag: string;
@@ -287,7 +276,6 @@ export const W2A_EVENT_TYPES = [
   'GuardianshipEstablished',
   'PregnancyStarted',
   'ResidentLaborCapacityChanged',
-  'TransferSchedulePosted',
   'NetworkConnectionOpened',
   'NetworkUsageBilled',
   'NetworkRationed',
@@ -317,7 +305,6 @@ export type W2AEventPayloadByType = {
   readonly GuardianshipEstablished: LifeCourseEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly ResidentLaborCapacityChanged: ResidentLaborCapacityChangedPayload;
-  readonly TransferSchedulePosted: TransferSchedulePostedEventPayload;
   readonly NetworkConnectionOpened: NetworkEventPayload;
   readonly NetworkUsageBilled: NetworkEventPayload;
   readonly NetworkRationed: NetworkEventPayload;

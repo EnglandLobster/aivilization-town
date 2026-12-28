@@ -142,6 +142,13 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       /** What of the debt it did not cover. */
       readonly stillOwedCents?: number;
     })
+  | {
+      readonly kind: 'social-insurance';
+      readonly what: string;
+      readonly cents: number;
+      readonly topUpCents: number;
+      readonly owedCents: number;
+    }
   /** Money or goods out of a firm that came to them, by whoever's hand. */
   | {
       readonly kind: 'from-firm';
@@ -800,6 +807,39 @@ const rulingsOf = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly
     }));
   });
 
+/** Social insurance benefits and arrears paid from the fund, in words the beneficiary can read. */
+function socialInsuranceOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
+  const at = state.world.clock.now;
+  return (commit.worldEvents ?? []).flatMap((event, index): readonly Told[] => {
+    if (event.type !== 'SocialInsuranceBenefitPaid') return [];
+    const p = event.payload;
+    const what =
+      p.kind === 'medical'
+        ? '社保医疗报销'
+        : p.kind === 'work-injury'
+          ? '社保工伤待遇'
+          : p.kind === 'disability'
+            ? '丧失劳动能力补助'
+            : p.kind === 'pension'
+              ? '养老金'
+              : '社保欠付补发';
+    return [
+      {
+        residentId: p.residentId,
+        result: {
+          id: `${commit.requestId}:si:${index}`,
+          at,
+          kind: 'social-insurance' as const,
+          what,
+          cents: p.amount,
+          topUpCents: p.topUpCents,
+          owedCents: p.owedCents,
+        },
+      },
+    ];
+  });
+}
+
 /** What was paid without their hand, for whoever paid it and whoever got it. */
 function paymentsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const at = state.world.clock.now;
@@ -902,6 +942,7 @@ export function recordResultsToTell(
     changed = true;
   }
   for (const { residentId, result } of [
+    ...socialInsuranceOf(state, commit),
     ...paymentsOf(state, commit),
     ...landlordsChanged(state, commit),
     ...rulingsOf(state, commit),
@@ -910,7 +951,11 @@ export function recordResultsToTell(
     ...debtsPassed(state, commit),
     ...resultsOf(state, commit),
   ]) {
-    if (residentId === undefined || residentId === commit.actorId) continue;
+    if (
+      residentId === undefined ||
+      (residentId === commit.actorId && result.kind !== 'social-insurance')
+    )
+      continue;
     const resident = state.residents[residentId];
     if (resident === undefined) continue;
     const turn =
@@ -1137,6 +1182,16 @@ export function resultText(
       return `${when} ${who(result.debtorId)}不在了，留下的钱还完了能还的，欠你的还差 ${yuanForDisplay(result.cents).toLocaleString('en-US')} 元（${result.ref}），到此了结`;
     case 'paid':
       return paidText(state, actorId, result, dayMs, who);
+    case 'social-insurance': {
+      const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
+      const head =
+        result.cents > 0
+          ? `${result.what} ${yuan(result.cents)}已到账`
+          : `${result.what}这次没能付出现金`;
+      const top = result.topUpCents > 0 ? `（镇库给社保补了 ${yuan(result.topUpCents)}）` : '';
+      const owed = result.owedCents > 0 ? `；社保账还欠你 ${yuan(result.owedCents)}，以后补发` : '';
+      return `${when} ${head}${top}${owed}`;
+    }
   }
 }
 

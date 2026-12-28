@@ -8,6 +8,7 @@ export function quoteWorldLaborCompensation(input: {
   quotedWage: number;
   wageSource: ResidentLaborTerms['wageSource'];
   tax?: TaxPolicy;
+  socialInsurance?: { readonly employeeRate: number; readonly employerRate: number };
 }): ResidentLaborTerms {
   return {
     ...quoteEarnedLaborCompensation({
@@ -15,6 +16,7 @@ export function quoteWorldLaborCompensation(input: {
       laborSeconds: input.durationMs / 1000,
       pay: input.configuration.pay,
       ...(input.tax ? { tax: input.tax } : {}),
+      ...(input.socialInsurance ? { social: input.socialInsurance } : {}),
     }),
     wageSource: input.wageSource,
   };

@@ -13,6 +13,7 @@ import {
 import { applyOpenLaborProjection } from './openLabor';
 import type { OpenLaborPolicy, PhysicalHousingRestPolicy } from '@aivilization/society';
 import type { TownRulesState } from './townRules';
+import type { SocialInsuranceState } from './socialInsurance';
 import {
   applyHousingOccupancyProjection,
   advanceHousingOccupancyRevision,
@@ -367,6 +368,7 @@ export type WorldProjection = {
   readonly marketDay?: MarketDayState;
   /** town-rules-v1: current values of the definition's generic town rule entries. */
   readonly townRules?: TownRulesState;
+  readonly socialInsurance?: SocialInsuranceState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;

@@ -90,12 +90,10 @@ import {
   type FeatureOperationOutcome,
   envelopes,
 } from './featureOperations';
-import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
-import { createDefinitionPensionPort } from './visitors/pensionPort';
+import { openingAgeDays } from './lifeCourseRuntime';
 import { checkpointLifeCourse } from './lifeCourse/service';
 import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 import { birthResidentId, completeBirth } from '@aivilization/society';
-import { pensionCohortFor } from '@aivilization/economy';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
@@ -116,12 +114,14 @@ import {
   heirsOfTitles,
   prepareResidentEstateSettlement,
   residentsDueToDie,
-  transferScheduleProjectionOf,
+  readSocialInsuranceState,
+  socialInsuranceBenefitEvent,
+  socialInsuranceTermsOf,
+  PENSION_PERIOD_MS,
   handleLowCashReminderScanCommand,
   handleCharterIssueGrantCommand,
   readAgentLaborCapacity,
   residentCommerceEvent,
-  planPensionTransfer,
   readInterTownTradeState,
 } from '@aivilization/world';
 import { decideInformationCommand } from '@aivilization/information';
@@ -3339,9 +3339,6 @@ export class OpenSocietyRuntime {
       simulationId: this.manifest.simulationId,
       requestId,
       nextSequence: this.state.worldSequence + 1,
-      pension: createDefinitionPensionPort({
-        schedule: (this.pensionSchedule ??= pensionScheduleForTerms(policy.terms)),
-      }),
       // A founding resident's measured age is their opening age plus the whole days since the
       // opening: without the elapsed days nobody founded with the town would ever cross a stage,
       // brain or retirement threshold.
@@ -3445,43 +3442,41 @@ export class OpenSocietyRuntime {
         unreadMessageIds: [],
       });
     }
-    // Periodic pension: every schedule boundary at or after retirement and at or before now is
-    // paid once, keyed by (schedule, period, beneficiary) in the committed projection.
-    const schedule = (this.pensionSchedule ??= pensionScheduleForTerms(policy.terms));
-    const postings = transferScheduleProjectionOf(this.state.world)?.postings ?? {};
-    for (const record of Object.values(checkpoint.state.retirements).sort((a, b) =>
-      a.residentId.localeCompare(b.residentId, 'en'),
-    )) {
-      if (record.pensionElsewhere === true) continue;
-      if (this.state.world.agents[record.residentId] === undefined) continue;
-      const cohort = pensionCohortFor({
-        schedule,
-        insuranceClass: 'standard',
-        ageDays: record.ageDays,
-      });
-      if (cohort === undefined) continue;
-      const periodMs = cohort.periodDays * 86_400_000;
-      for (let index = 0; index < 240; index += 1) {
-        const dueAt = record.retiredAt + index * periodMs;
-        if (dueAt > at) break;
-        const plan = planPensionTransfer({
-          schedule,
-          scheduleId: record.pensionScheduleId,
-          residentId: record.residentId,
-          insuranceClass: 'standard',
-          ageDays: record.ageDays,
-          retiredAt: record.retiredAt,
-          at: dueAt,
-          projection: this.state.world,
-          simulationId: this.manifest.simulationId,
-          requestId: `${requestId}:pension:${record.residentId}:${index}`,
-          nextSequence: this.state.worldSequence + 1 + events.length,
-        });
-        if (!plan.accepted) continue;
-        const period = plan.event.payload.period;
-        const key = `${record.pensionScheduleId}|${period}|${record.residentId}`;
-        if (postings[key] !== undefined) continue;
-        events.push(plan.event);
+    // Periodic pension: every 30-day period from retirement to now, paid once from social
+    // insurance (treasury top-up within its cash, shortfall booked as owed). `pensionSettledIndex`
+    // in the committed projection dedupes across checkpoints and replays.
+    const socialTerms = socialInsuranceTermsOf(definition, this.state.world);
+    if (socialTerms !== undefined && socialTerms.pensionMonthlyCents > 0) {
+      let payoutWorld = this.state.world;
+      for (const event of events) payoutWorld = applyWorldEvent(payoutWorld, event);
+      for (const record of Object.values(checkpoint.state.retirements).sort((a, b) =>
+        a.residentId.localeCompare(b.residentId, 'en'),
+      )) {
+        if (record.pensionElsewhere === true) continue;
+        if (payoutWorld.agents[record.residentId] === undefined) continue;
+        const maxIndex = Math.floor((at - record.retiredAt) / PENSION_PERIOD_MS);
+        const lastSettled =
+          readSocialInsuranceState(payoutWorld).pensionSettledIndex[record.residentId] ?? -1;
+        for (
+          let index = Math.max(0, lastSettled + 1);
+          index <= maxIndex && index <= lastSettled + 240;
+          index += 1
+        ) {
+          const benefit = socialInsuranceBenefitEvent({
+            world: payoutWorld,
+            benefitId: `pension:${record.residentId}:${index}`,
+            eventId: `${requestId}:social-pension:${record.residentId}:${index}`,
+            simulationId: this.manifest.simulationId,
+            sequence: this.state.worldSequence + 1 + events.length,
+            at,
+            kind: 'pension',
+            residentId: record.residentId,
+            benefitCents: socialTerms.pensionMonthlyCents,
+            pensionSettledIndex: index,
+          });
+          payoutWorld = applyWorldEvent(payoutWorld, benefit);
+          events.push(benefit);
+        }
       }
     }
     if (events.length === 0 && newResidents.length === 0) return;
@@ -3499,7 +3494,10 @@ export class OpenSocietyRuntime {
         events: events.map((event) => event.type),
         births: events.filter((event) => event.type === 'ResidentBorn').length,
         retirements: events.filter((event) => event.type === 'ResidentRetired').length,
-        pensions: events.filter((event) => event.type === 'TransferSchedulePosted').length,
+        pensions: events.filter(
+          (event) =>
+            event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'pension',
+        ).length,
       },
     );
   }
@@ -4813,7 +4811,6 @@ export class OpenSocietyRuntime {
    * them (`WorldCommandPolicies` is readonly).
    */
   private countyAgeDays?: ReturnType<typeof openingAgeDays>;
-  private pensionSchedule?: ReturnType<typeof pensionScheduleForTerms>;
   private readonly policiesByWorld = new WeakMap<WorldProjection, WorldCommandPolicies>();
   private policiesFor(world: WorldProjection) {
     let policies = this.policiesByWorld.get(world);

@@ -52,11 +52,3 @@ export function decideRetirement(input: {
     },
   };
 }
-
-/**
- * The first instant a pension transfer under a schedule is due: the retirement instant itself. A
- * schedule decides later periods; this module only proves the port is triggered no earlier.
- */
-export function pensionScheduleTriggeredAt(record: RetirementRecord): number {
-  return record.retiredAt;
-}

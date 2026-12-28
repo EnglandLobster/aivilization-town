@@ -235,6 +235,15 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^sector-subsidy$/u, '行业补贴'],
   [/^definition-transfer-superior-grant$/u, '上级拨款'],
   [/^superior-advance/u, '上级垫的钱'],
+  [/^social-insurance-contribution/u, '社保个人缴费'],
+  [/^social-insurance-employer-contribution/u, '社保单位缴费'],
+  [/^social-insurance-firm-arrears/u, '社保单位欠费补缴'],
+  [/^social-insurance-medical/u, '社保医疗报销'],
+  [/^social-insurance-work-injury/u, '社保工伤待遇'],
+  [/^social-insurance-disability/u, '丧失劳动能力补助'],
+  [/^social-insurance-pension/u, '社保养老金'],
+  [/^social-insurance-arrears/u, '社保欠付补发'],
+  [/^social-insurance-treasury-top-up/u, '镇库补贴社保'],
   [/tax/u, '税'],
 ];
 
@@ -501,6 +510,7 @@ export function ledgerPartyOfAccount(accountId: string, sector: string): LedgerP
     return { kind: 'resident', id: accountId.slice('agent:'.length) };
   if (sector === 'enterprise' && accountId.startsWith('enterprise:'))
     return { kind: 'enterprise', id: accountId.slice('enterprise:'.length) };
+  if (sector === 'social-insurance') return { kind: 'public', id: 'social-insurance' };
   if (sector === 'treasury' || accountId === 'treasury:public-treasury')
     return { kind: 'public', id: 'public' };
   if (sector === 'public-service') return { kind: 'service', id: accountId };

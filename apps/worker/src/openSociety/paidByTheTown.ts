@@ -49,6 +49,7 @@ const NOT_DUE: ReadonlySet<string> = new Set<WorldEvent['type']>([
   'ResidentArrivedFromTown',
   'TownMailSent',
   'TownMailCame',
+  'SocialInsuranceBenefitPaid',
 ]);
 
 function partyOf(accountId: string, sector: string): string {

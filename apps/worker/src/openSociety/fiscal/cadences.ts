@@ -53,6 +53,10 @@ import {
   type WorldEvent,
   type WorldProjection,
   TOWN_PARTY,
+  readSocialInsuranceState,
+  socialInsuranceBenefitEvent,
+  socialInsuranceFirmArrearsEvent,
+  socialInsuranceTermsOf,
 } from '@aivilization/world';
 import { periodLabel } from '../city/cityState';
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
@@ -785,6 +789,53 @@ export function advanceFiscalCadences(input: {
             boundary,
             `sector-subsidy:${period}:${firm.enterpriseId}`,
           );
+      }
+    }
+
+    // Social insurance daily accounts: collect employer arrears from firm cash first, then pay down
+    // benefit arrears owed to residents. Both run on the threaded `world` inside `emit`, so no firm
+    // or the fund itself is ever overdrawn and no money is created.
+    if (socialInsuranceTermsOf(definition, world) !== undefined) {
+      for (const firmId of Object.keys(readSocialInsuranceState(world).firmArrearsCents).sort()) {
+        const firmEvent = socialInsuranceFirmArrearsEvent({
+          world,
+          firmId,
+          eventId: `cadence:si-firm:${dayIndex}:${firmId}`,
+          simulationId: input.manifest.simulationId,
+          sequence: input.state.worldSequence + 1 + worldEvents.length,
+          at: boundary,
+        });
+        if (firmEvent !== undefined)
+          emit(
+            'SocialInsuranceFirmPaid',
+            firmEvent.payload,
+            boundary,
+            `si-firm:${dayIndex}:${firmId}`,
+          );
+      }
+      for (const residentId of Object.keys(
+        readSocialInsuranceState(world).owedBenefitCents,
+      ).sort()) {
+        if (world.agents[residentId] === undefined) continue;
+        const owed = readSocialInsuranceState(world).owedBenefitCents[residentId] ?? 0;
+        if (owed <= 0) continue;
+        const benefit = socialInsuranceBenefitEvent({
+          world,
+          benefitId: `social-arrears:${dayIndex}:${residentId}`,
+          eventId: `cadence:si-arrears:${dayIndex}:${residentId}`,
+          simulationId: input.manifest.simulationId,
+          sequence: input.state.worldSequence + 1 + worldEvents.length,
+          at: boundary,
+          kind: 'arrears',
+          residentId,
+          benefitCents: 0,
+        });
+        emit(
+          'SocialInsuranceBenefitPaid',
+          benefit.payload,
+          boundary,
+          `si-arrears:${dayIndex}:${residentId}`,
+        );
       }
     }
   }

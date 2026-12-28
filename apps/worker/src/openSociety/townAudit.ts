@@ -1,7 +1,11 @@
 import { commerceEscrowBalance } from '@aivilization/commerce';
 import { estateCashBalance } from '@aivilization/economy';
 import { logisticsBountyEscrowBalance, publicLaborEscrowBalance } from '@aivilization/society';
-import { residentStudyEscrowBalance, w3PropertyHeldMoney } from '@aivilization/world';
+import {
+  readSocialInsuranceState,
+  residentStudyEscrowBalance,
+  w3PropertyHeldMoney,
+} from '@aivilization/world';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import type { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
@@ -18,6 +22,7 @@ export function domesticMoney({ world }: Pick<OpenSocietyState, 'world'>): numbe
     sum(Object.values(world.agents), (agent) => agent.balance) +
     sum(Object.values(world.enterprises), (enterprise) => enterprise.balance) +
     (world.treasury ?? 0) +
+    readSocialInsuranceState(world).balanceCents +
     (world.bank?.balance ?? 0) +
     (world.residentExits ? estateCashBalance(world.residentExits.cash) : 0) +
     sum(Object.values(world.publicBudget?.serviceBalances ?? {}), (balance) => balance) +

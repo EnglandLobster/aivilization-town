@@ -22,6 +22,7 @@ export function partyNameOf(
     return firm === undefined ? id : `${firm.name}（${id}）`;
   }
   if (id === TOWN_PARTY || id === 'public') return '镇公共账户';
+  if (id === 'social-insurance' || id === 'social-insurance:town') return '社保账户';
   if (id === BUILDERS_PARTY) return '开发商';
   const display = residentIdentity(state, manifest, id)?.displayName;
   return display === undefined || display === id ? id : `${display}（${id}）`;
@@ -45,7 +46,7 @@ export function ledgerPartyName(
     case 'enterprise':
       return partyNameOf(state, manifest, `enterprise:${party.id}`);
     case 'public':
-      return '镇公共账户';
+      return party.id === 'social-insurance' ? '社保账户' : '镇公共账户';
     case 'service':
       return OUTSIDE[party.id] ?? '镇上的公共服务';
     case 'other':

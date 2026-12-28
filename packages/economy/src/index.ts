@@ -34,7 +34,6 @@ export * from './sectorTax';
 export * from './townTerms';
 export * from './attributeSpace';
 export * from './balanceOfPayments';
-export * from './pensionSchedules';
 
 // W2b Wave 0 contracts (RFC W2b §7): statistics, external insurance, BoP v3, regenerating stock.
 export * from './statistics/publicStatistics';

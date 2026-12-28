@@ -37,8 +37,13 @@ import {
   sharesOf,
   siteOnParcel,
   secondsOnFoot,
+  isSocialInsuranceInsured,
+  readSocialInsuranceState,
   sectorTaxScheduleOf,
+  socialInsuranceTermsOf,
+  townDefinitionReference,
   trafficOf,
+  SOCIAL_INSURANCE_ACCOUNT_ID,
   serviceStateOf,
   settlementOf,
   vacantShopfronts,
@@ -983,10 +988,32 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const owed = firm().wageArrears ?? 0;
       need(owed > 0, 'no wages are owed');
       const before = [ctx.balanceOf(owner), ctx.balanceOf(hand)];
+      const commitsBeforePay = ctx.runtime.journal.commits.length;
       await ctx.mustOk(owner, 'transfer_pay', { to_account: hand, amount_yuan: owed / 100 });
+      const payLaborEvents = ctx.runtime.journal.commits
+        .slice(commitsBeforePay)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter((event) => event.type === 'ResidentLaborCommitted');
+      const payLaborTxs = payLaborEvents.flatMap((event) =>
+        event.type === 'ResidentLaborCommitted' ? event.payload.transactions : [],
+      );
+      const grossPaidInTransfer = payLaborEvents
+        .flatMap((event) => (event.type === 'ResidentLaborCommitted' ? event.payload.payroll : []))
+        .filter((e) => e.type === 'EnterpriseEarnedWagePaid')
+        .reduce((sum, e) => sum + (e.type === 'EnterpriseEarnedWagePaid' ? e.amountCents : 0), 0);
+      const taxInTransfer = payLaborTxs
+        .flatMap((tx) => tx.entries)
+        .filter((entry) => entry.account.accountId === 'treasury:public-treasury')
+        .reduce((sum, entry) => sum + entry.amount, 0);
+      const socialInTransfer = payLaborTxs
+        .filter((tx) => tx.reason === 'social-insurance-contribution')
+        .reduce((sum, tx) => sum + (tx.entries[1]?.amount ?? 0), 0);
+      const handNetDelta = ctx.balanceOf(hand) - before[1]!;
       need(
-        before[0]! - ctx.balanceOf(owner) === owed && ctx.balanceOf(hand) - before[1]! === owed,
-        'the owner paid something else than what was owed',
+        before[0]! - ctx.balanceOf(owner) === owed &&
+          handNetDelta + taxInTransfer + socialInTransfer === owed &&
+          grossPaidInTransfer === owed,
+        `wage paid from owner's pocket did not conserve gross = net + tax + personal social: owner paid ${before[0]! - ctx.balanceOf(owner)}, net ${handNetDelta}, tax ${taxInTransfer}, social ${socialInTransfer}, owed ${owed}`,
       );
       need((firm().wageArrears ?? 0) === 0, 'paid, and still owed');
 
@@ -3872,6 +3899,420 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(
         govAfter.content.includes('行业月税'),
         `treasury books do not name sector-tax income: ${govAfter.content}`,
+      );
+    },
+  },
+  {
+    id: 'social-insurance-wages-and-care',
+    domain: 'employment-business',
+    description:
+      'Long-term shop wage splits personal and employer social insurance into the separate fund with moneySupply unchanged; uninsured pays full clinic fee with no social payout, insured gets reimbursed',
+    town: (manifest) => {
+      const ids = Object.keys(manifest.initialWorld.agents).sort();
+      const docId = ids.at(-1)!;
+      return {
+        ...manifest,
+        initialWorld: {
+          ...manifest.initialWorld,
+          agents: {
+            ...manifest.initialWorld.agents,
+            [docId]: { ...manifest.initialWorld.agents[docId]!, job: '医生' },
+          },
+        },
+      };
+    },
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const doctorStaffId = Object.values(world().agents).find(
+        (a) => a.job === '医生' || a.job === '护士',
+      )?.agentId;
+      need(doctorStaffId !== undefined, 'no doctor or nurse on books for the clinic');
+      const ids = ctx.wakeableIds.filter((id) => id !== String(doctorStaffId));
+      const founder = ids[0]!;
+      const worker = ids[1]!;
+      const bystander = ids.find(
+        (id) =>
+          id !== founder &&
+          id !== worker &&
+          Object.values(world().enterprises).every(
+            (f) => !f.employeeAgentIds.map(String).includes(id),
+          ),
+      )!;
+      need(bystander !== undefined, 'no non-employed resident for negative case');
+      need(!isSocialInsuranceInsured(world(), bystander), 'bystander unexpectedly insured');
+
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      await ctx.fundFromRichest(founder, 2_500);
+      if (world().agents[founder]?.job !== null && world().agents[founder]?.job !== undefined)
+        await ctx.mustOk(founder, 'job_employment', { action: 'leave' });
+      await ctx.goToAndArrive(founder, shop.placeId);
+      await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '社保验证铺',
+        amount_yuan: 1_500,
+        place_id: shop.placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = Object.values(world().enterprises).find(
+        (one) => one.ownerAgentId === founder && one.name === '社保验证铺',
+      )!.enterpriseId;
+      await ctx.mustOk(founder, 'job_employment', {
+        action: 'post_job',
+        firm_id: firmId,
+        open_slots: 1,
+        daily_wage_yuan: 120,
+      });
+      if (world().agents[worker]?.job !== null && world().agents[worker]?.job !== undefined)
+        await ctx.mustOk(worker, 'job_employment', { action: 'leave' });
+      await ctx.mustOk(worker, 'job_employment', { action: 'apply', firm_id: firmId });
+      need(
+        world().enterprises[firmId]!.employeeAgentIds.map(String).includes(worker),
+        'worker not on shop roster',
+      );
+
+      const gov = await ctx.mustOk(founder, 'query_table', { topic: 'gov' });
+      need(
+        /^social_ins\.employee_rate\t/mu.test(gov.content) &&
+          /^social_ins\.employer_rate\t/mu.test(gov.content),
+        `social insurance parameters missing from gov table: ${gov.content.slice(0, 2000)}`,
+      );
+      need(isSocialInsuranceInsured(world(), worker), 'shop employee should be insured');
+
+      await ctx.goToAndArrive(worker, shop.placeId);
+      const beforeFund = readSocialInsuranceState(world()).balanceCents;
+      const beforePersonal =
+        readSocialInsuranceState(world()).personalContributedCents[worker] ?? 0;
+      const commitsBeforeWage = runtime.journal.commits.length;
+      await ctx.mustOk(worker, 'work_shift', { action: 'start', firm_id: firmId, hours: 4 });
+      ctx.advance(HOUR_MS);
+      await ctx.mustOk(worker, 'work_shift', { action: 'stop' });
+
+      const newEvents = runtime.journal.commits
+        .slice(commitsBeforeWage)
+        .flatMap((commit) => commit.worldEvents ?? []);
+      const laborEvents = newEvents.filter((event) => event.type === 'ResidentLaborCommitted');
+      const socialParts = laborEvents.map((event) =>
+        event.type === 'ResidentLaborCommitted' && event.payload.social !== undefined
+          ? event.payload.social
+          : { employeeCents: 0, employerPaidCents: 0, employerOwedCents: 0 },
+      );
+      const sumEmpSocial = socialParts.reduce((sum, part) => sum + part.employeeCents, 0);
+      const sumErSocial = socialParts.reduce((sum, part) => sum + part.employerPaidCents, 0);
+      need(
+        sumEmpSocial > 0 && sumErSocial > 0,
+        `both personal and employer shares should be paid in cash: ${JSON.stringify(laborEvents.map((e) => e.payload.transactions))}`,
+      );
+      const laborTxs = laborEvents.flatMap((event) =>
+        event.type === 'ResidentLaborCommitted' ? event.payload.transactions : [],
+      );
+      const sumAccount = (accountId: string) =>
+        laborTxs
+          .flatMap((tx) => tx.entries)
+          .filter((entry) => entry.account.accountId === accountId)
+          .reduce((sum, entry) => sum + entry.amount, 0);
+      const fundDelta = readSocialInsuranceState(world()).balanceCents - beforeFund;
+      need(
+        fundDelta === sumEmpSocial + sumErSocial &&
+          fundDelta === sumAccount(SOCIAL_INSURANCE_ACCOUNT_ID),
+        `social fund delta ${fundDelta} != personal ${sumEmpSocial} + employer ${sumErSocial} or ledger ${sumAccount(SOCIAL_INSURANCE_ACCOUNT_ID)}`,
+      );
+      need(
+        (readSocialInsuranceState(world()).personalContributedCents[worker] ?? 0) -
+          beforePersonal ===
+          sumEmpSocial,
+        'personal contribution total not recorded for worker',
+      );
+      const grossWagePaid = laborEvents
+        .flatMap((event) => (event.type === 'ResidentLaborCommitted' ? event.payload.payroll : []))
+        .filter((e) => e.type === 'EnterpriseEarnedWagePaid')
+        .reduce((sum, e) => sum + (e.type === 'EnterpriseEarnedWagePaid' ? e.amountCents : 0), 0);
+      const treasuryIn = laborTxs
+        .flatMap((tx) => tx.entries)
+        .filter((entry) => entry.account.accountId === 'treasury:public-treasury')
+        .reduce((sum, entry) => sum + entry.amount, 0);
+      const workerNet = sumAccount(`agent:${worker}`);
+      need(
+        workerNet + treasuryIn + sumEmpSocial === grossWagePaid && grossWagePaid > 0,
+        `wage split does not conserve: net ${workerNet} + tax ${treasuryIn} + social ${sumEmpSocial} != gross ${grossWagePaid}`,
+      );
+      need(
+        laborTxs.every((tx) => tx.entries.every((entry) => entry.account.sector !== 'external')),
+        'wage or social payment crossed the town boundary',
+      );
+
+      // Medical: uninsured bystander pays full clinic fee with zero reimbursement; insured worker
+      // is reimbursed by social insurance and both ledger/brief say so.
+      const clinicLoc = Object.values(world().locations).find((loc) => loc.kind === 'healthcare');
+      need(clinicLoc !== undefined, 'town has no clinic location');
+      const clinicPlaceId = clinicLoc!.locationId;
+
+      await ctx.goToAndArrive(bystander, clinicPlaceId);
+      const byBefore = ctx.balanceOf(bystander);
+      const commitsBeforeBy = runtime.journal.commits.length;
+      await ctx.mustOk(bystander, 'health_or_study', { action: 'doctor', hours: 1 });
+      const byAfter = ctx.balanceOf(bystander);
+      const byEvents = runtime.journal.commits
+        .slice(commitsBeforeBy)
+        .flatMap((commit) => commit.worldEvents ?? []);
+      need(
+        !byEvents.some(
+          (event) =>
+            event.type === 'SocialInsuranceBenefitPaid' && event.payload.residentId === bystander,
+        ),
+        'uninsured bystander received social medical benefit',
+      );
+      const byLedgerDelta = byEvents
+        .flatMap((event) =>
+          'transaction' in event.payload && event.payload.transaction
+            ? [event.payload.transaction]
+            : [],
+        )
+        .flatMap((tx) => tx.entries)
+        .filter((entry) => entry.account.accountId === `agent:${bystander}`)
+        .reduce((sum, entry) => sum + entry.amount, 0);
+      need(byAfter - byBefore === byLedgerDelta && byAfter < byBefore, 'bystander paid full fee');
+
+      ctx.advance(2 * HOUR_MS);
+      await ctx.goToAndArrive(worker, clinicPlaceId);
+      const wBefore = ctx.balanceOf(worker);
+      const commitsBeforeW = runtime.journal.commits.length;
+      await ctx.mustOk(worker, 'health_or_study', { action: 'doctor', hours: 1 });
+      const wAfter = ctx.balanceOf(worker);
+      const wEvents = runtime.journal.commits
+        .slice(commitsBeforeW)
+        .flatMap((commit) => commit.worldEvents ?? []);
+      const medEvents = wEvents.filter(
+        (event) => event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'medical',
+      );
+      need(medEvents.length === 1, `expected one medical benefit, got ${medEvents.length}`);
+      const med = medEvents[0]!;
+      need(med.type === 'SocialInsuranceBenefitPaid', 'wrong medical event');
+      if (med.type !== 'SocialInsuranceBenefitPaid') return;
+      need(
+        med.payload.benefitCents > 0 && med.payload.amount > 0,
+        'medical reimbursement not paid',
+      );
+      const wLedgerDelta = wEvents
+        .flatMap((event) => {
+          const txsHere: unknown[] = [];
+          if ('transaction' in event.payload && event.payload.transaction)
+            txsHere.push(event.payload.transaction);
+          if ('topUpTransaction' in event.payload && event.payload.topUpTransaction)
+            txsHere.push(event.payload.topUpTransaction);
+          return txsHere;
+        })
+        .flatMap(
+          (tx) => (tx as { entries: { account: { accountId: string }; amount: number }[] }).entries,
+        )
+        .filter((entry) => entry.account.accountId === `agent:${worker}`)
+        .reduce((sum, entry) => sum + entry.amount, 0);
+      need(wAfter - wBefore === wLedgerDelta, 'worker clinic balance delta != fee + reimbursement');
+      ctx.advance(2 * HOUR_MS);
+      const workerBrief = ctx.brief(worker);
+      need(
+        workerBrief.includes('社保医疗报销'),
+        `insured worker not told of medical reimbursement: ${workerBrief}`,
+      );
+      need(
+        !((readSocialInsuranceState(world()).personalContributedCents[bystander] ?? 0) > 0),
+        'unemployed bystander was forced to contribute',
+      );
+    },
+  },
+  {
+    id: 'social-insurance-injury-and-pension',
+    domain: 'employment-business',
+    description:
+      'Mayor decrees pension benefit by public decision; covered work injury pays injury and incapacity grants from social fund; retired gets domestic pension while younger non-retired gets none',
+    town: (manifest) => {
+      const def = manifest.townDefinition!;
+      const hazard = def.w2b!.hazard!;
+      const workInjury = {
+        ...hazard.workInjury,
+        baseRatePpm: 1_000_000,
+        minRatePpm: 1_000_000,
+        maxRatePpm: 1_000_000,
+        severity: [
+          { band: 'severe' as const, weightPpm: 999_996 },
+          { band: 'catastrophic' as const, weightPpm: 4 },
+        ],
+      };
+      const townDefinition = {
+        ...def,
+        w2b: { ...def.w2b!, hazard: { ...hazard, workInjury } },
+      };
+      return {
+        ...manifest,
+        townDefinition,
+        provenance: {
+          ...manifest.provenance,
+          townDefinition: townDefinitionReference(townDefinition),
+        },
+      };
+    },
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      need(runtime.state.lifeCourse !== undefined, 'life course must be enabled for pension');
+      const lcState = runtime.state.lifeCourse!;
+      const approxAge = (id: string) => {
+        const st = lcState.residents[id]!;
+        return st.measuredAgeDays ?? (world().clock.now - st.bornAtMs) / DAY_MS;
+      };
+      const ids = ctx.wakeableIds;
+      const elderId = [...ids].sort((a, b) => approxAge(b) - approxAge(a))[0]!;
+      const mayor = world().publicGovernance!.authority.offices!.seats.mayor?.holder?.residentId;
+      need(mayor !== undefined, 'no mayor in office');
+      const worker = ids.find(
+        (id) => id !== elderId && id !== mayor && approxAge(id) < approxAge(elderId) - 365,
+      );
+      need(worker !== undefined, 'no younger worker candidate');
+      const workerId = worker!;
+
+      // Public decision changes pension benefit: non-office resident refused, mayor sets 200 yuan.
+      const refused = await ctx.call(workerId, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'social_ins.pension_monthly',
+        policy_value: '200',
+      });
+      need(!refused.ok, 'non-office resident decreed pension benefit');
+      await ctx.mustOk(mayor!, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'social_ins.pension_monthly',
+        policy_value: '200',
+        text: '提高养老待遇',
+      });
+      for (let hours = 0; hours < 48; hours += 2) {
+        if (socialInsuranceTermsOf(runtime.townDefinition, world())?.pensionMonthlyCents === 20_000)
+          break;
+        ctx.advance(2 * HOUR_MS);
+      }
+      need(
+        socialInsuranceTermsOf(runtime.townDefinition, world())?.pensionMonthlyCents === 20_000,
+        'pension benefit decree not in force',
+      );
+      need(
+        runtime.state.lifeCourse!.retirements[elderId] !== undefined ||
+          (() => {
+            ctx.advance(6 * HOUR_MS);
+            return runtime.state.lifeCourse!.retirements[elderId] !== undefined;
+          })(),
+        'elder past default retirement age did not retire',
+      );
+
+      // Pension paid by domestic transfer from social insurance account (no external mint).
+      const pensionEvents = () =>
+        runtime.journal.commits
+          .flatMap((commit) => commit.worldEvents ?? [])
+          .filter(
+            (event) =>
+              event.type === 'SocialInsuranceBenefitPaid' &&
+              event.payload.kind === 'pension' &&
+              event.payload.residentId === elderId,
+          );
+      ctx.advance(HOUR_MS);
+      const elderPensions = pensionEvents();
+      need(elderPensions.length > 0, 'no pension benefit posted for retiree');
+      for (const ev of elderPensions) {
+        if (ev.type !== 'SocialInsuranceBenefitPaid') continue;
+        const tx = ev.payload.transaction;
+        if (ev.payload.amount > 0) {
+          need(
+            tx !== undefined &&
+              tx.entries.some(
+                (entry) =>
+                  entry.account.accountId === SOCIAL_INSURANCE_ACCOUNT_ID && entry.amount < 0,
+              ) &&
+              tx.entries.every((entry) => entry.account.sector !== 'external'),
+            'pension must come from social-insurance domestic account, not external mint',
+          );
+        }
+      }
+      const elderBrief = ctx.brief(elderId);
+      need(elderBrief.includes('养老金'), `retiree is not told of pension: ${elderBrief}`);
+      need(
+        runtime.state.lifeCourse!.retirements[workerId] === undefined &&
+          !runtime.journal.commits
+            .flatMap((commit) => commit.worldEvents ?? [])
+            .some(
+              (event) =>
+                event.type === 'SocialInsuranceBenefitPaid' &&
+                event.payload.kind === 'pension' &&
+                event.payload.residentId === workerId,
+            ),
+        'younger non-retired worker must not draw pension',
+      );
+
+      // Firm work and hazard: covered worker injured on the job receives work-injury and disability benefits.
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      const founder = ids.find((id) => id !== workerId && id !== elderId && id !== mayor)!;
+      await ctx.fundFromRichest(founder, 2_500);
+      if (world().agents[founder]?.job !== null && world().agents[founder]?.job !== undefined)
+        await ctx.mustOk(founder, 'job_employment', { action: 'leave' });
+      await ctx.goToAndArrive(founder, shop.placeId);
+      await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '工伤验证铺',
+        amount_yuan: 1_500,
+        place_id: shop.placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = Object.values(world().enterprises).find(
+        (one) => one.ownerAgentId === founder && one.name === '工伤验证铺',
+      )!.enterpriseId;
+      await ctx.mustOk(founder, 'job_employment', {
+        action: 'post_job',
+        firm_id: firmId,
+        open_slots: 1,
+        daily_wage_yuan: 120,
+      });
+      if (world().agents[workerId]?.job !== null && world().agents[workerId]?.job !== undefined)
+        await ctx.mustOk(workerId, 'job_employment', { action: 'leave' });
+      await ctx.mustOk(workerId, 'job_employment', { action: 'apply', firm_id: firmId });
+      await ctx.goToAndArrive(workerId, shop.placeId);
+      await ctx.mustOk(workerId, 'work_shift', { action: 'start', firm_id: firmId, hours: 4 });
+      ctx.advance(HOUR_MS);
+      await ctx.mustOk(workerId, 'work_shift', { action: 'stop' });
+
+      const nextMidnight = (Math.floor(world().clock.now / DAY_MS) + 1) * DAY_MS;
+      ctx.advance(nextMidnight + HOUR_MS - world().clock.now);
+
+      const siBenefits = runtime.journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter(
+          (event) =>
+            event.type === 'SocialInsuranceBenefitPaid' && event.payload.residentId === workerId,
+        );
+      const injuryBenefits = siBenefits.filter(
+        (event) =>
+          event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'work-injury',
+      );
+      const disabilityBenefits = siBenefits.filter(
+        (event) =>
+          event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'disability',
+      );
+      need(injuryBenefits.length > 0, 'covered work injury got no work-injury benefit');
+      need(disabilityBenefits.length > 0, 'severe work injury got no incapacity grant');
+      const terms = socialInsuranceTermsOf(runtime.townDefinition, world())!;
+      need(
+        disabilityBenefits.every(
+          (event) =>
+            event.type === 'SocialInsuranceBenefitPaid' &&
+            event.payload.benefitCents === terms.disabilityGrantCents,
+        ),
+        'disability grant amount differs from definition terms',
+      );
+      const workerBrief = ctx.brief(workerId);
+      need(
+        workerBrief.includes('工伤') && workerBrief.includes('丧失劳动能力'),
+        `worker not told of injury and incapacity benefits: ${workerBrief}`,
       );
     },
   },

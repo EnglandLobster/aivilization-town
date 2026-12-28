@@ -177,12 +177,14 @@ export function residentLaborCommit(
             )
           : undefined
       : undefined;
+  const departed = !w.agents[session.actorId];
   const compensation = decideEarnedCompensation({
     enterprise,
     claimId: session.id,
     terms,
     previouslyWithheldCents: state.withheldCentsBySession[session.id] ?? 0,
     pay: input.pay,
+    paySocial: !departed,
     transactionId: `${id}:pay`,
     ...(input.labor
       ? {
@@ -197,7 +199,6 @@ export function residentLaborCommit(
         }
       : {}),
   });
-  const departed = !w.agents[session.actorId];
   const verified = departed
     ? applyEarnedCompensationProof({
         enterprise,
@@ -207,6 +208,7 @@ export function residentLaborCommit(
         previousWithheldCents: state.withheldCentsBySession[session.id] ?? 0,
         payload: compensation,
         transactionId: `${id}:pay`,
+        paySocial: false,
         ...(input.labor
           ? {
               work: {
@@ -513,6 +515,9 @@ export function handleResidentLabor(input: {
             ? 'initial-wage-regime'
             : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
+        ...(input.policies.socialInsurance
+          ? { socialInsurance: input.policies.socialInsurance }
+          : {}),
       });
       if (terms.taxCents && w.treasury === undefined)
         throw new RefusedError('labor-tax-treasury-required');

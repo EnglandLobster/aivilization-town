@@ -43,6 +43,7 @@ export * from './useSpace';
 export * from './ports';
 export * from './projectionDraft';
 export * from './handlers/sectorTax';
+export * from './socialInsurance';
 export {
   clinicOnCallRoster,
   clinicStaffOnDuty,
@@ -63,7 +64,6 @@ export * from './handlers/environmentField';
 export * from './bApplier';
 export * from './uApplier';
 export * from './vApplier';
-export * from './handlers/pensionTransfers';
 export * from './handlers/sectorSubsidy';
 
 export * from './residentPublicGovernance';

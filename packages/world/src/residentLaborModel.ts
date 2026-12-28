@@ -1,3 +1,4 @@
+import type { EarnedCompensationSocial } from './earnedCompensation';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { Requirement } from '@aivilization/industry';
 import type { EarnedWageEstatePayment } from './earnedWageEstate';
@@ -75,6 +76,7 @@ export type ResidentLaborPayload = {
   readonly payroll: readonly EarnedPayrollEvent[];
   readonly withheldCents: number;
   readonly transactions: readonly AccountingTransaction[];
+  readonly social?: EarnedCompensationSocial;
   /** firm-production-v1, on a session's start: the recipe it makes. */
   readonly recipe?: FirmRecipe;
   /** On the start of a shift that waits for materials: the line it is to make. */

@@ -10,6 +10,7 @@ import type {
   LaborPayPolicy,
   OccupationCatalog,
   ResidentMoodSocialInputs,
+  SocialInsuranceTerms,
 } from '@aivilization/society';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
 import type { OutsidePort } from '@aivilization/economy';
@@ -142,6 +143,8 @@ export { handleAdvanceSimulationTimeCommand } from './handlers/timeAdvance';
 export { handleAgentChooseResidenceCommand } from './handlers/housing';
 
 export type WorldCommandPolicies = WorldEconomicPolicies & {
+  /** Social insurance rates and benefits in force (definition town rules + committed decisions). */
+  readonly socialInsurance?: SocialInsuranceTerms;
   /** The town's shops to let (town data); absent: any workplace is free to use. */
   readonly shopfronts?: readonly ShopfrontTerms[];
   readonly randomSeed?: string;
@@ -549,6 +552,9 @@ export function dispatchWorldCommand(input: DispatchWorldCommandInput): WorldEve
         ...(input.policies.seeDoctor.clinic === undefined
           ? {}
           : { clinic: input.policies.seeDoctor.clinic }),
+        ...(input.policies.socialInsurance === undefined
+          ? {}
+          : { socialInsurance: input.policies.socialInsurance }),
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),

@@ -95,6 +95,9 @@ export const EARNED_LABOR_WITHHOLDING_VERSION = 'labor-reference-period-withhold
 export type EarnedLaborCompensation = {
   readonly grossCents: number;
   readonly taxCents: number;
+  /** Reference-period social-insurance amounts; absent on non-covered labor. */
+  readonly employeeSocialCents?: number;
+  readonly employerSocialCents?: number;
   readonly taxPolicyVersion: string;
   readonly withholdingVersion: typeof EARNED_LABOR_WITHHOLDING_VERSION;
 };
@@ -105,22 +108,45 @@ export function quoteEarnedLaborCompensation(input: {
   readonly laborSeconds: number;
   readonly pay: LaborPayPolicy;
   readonly tax?: TaxPolicy;
+  readonly social?: {
+    readonly employeeRate: number;
+    readonly employerRate: number;
+  };
 }): EarnedLaborCompensation {
   const grossCents = roundCents(calculateLaborPay(input.quotedWage, input.laborSeconds, input.pay));
   const referenceGross = roundCents(input.quotedWage);
   const referenceTax = input.tax
     ? roundCents(evaluateIncomeTax({ wageAmount: input.quotedWage, policy: input.tax }))
     : 0;
+  if (input.social !== undefined)
+    for (const rate of [input.social.employeeRate, input.social.employerRate])
+      if (!Number.isFinite(rate) || rate < 0 || rate > 1)
+        throw Error('invalid-social-insurance-rate');
+  const taxCents =
+    referenceGross === 0 ? 0 : cumulativeUnitAllocation(grossCents, referenceTax, referenceGross);
   if (
     ![grossCents, referenceGross, referenceTax].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     (input.quotedWage > 0 && referenceGross === 0) ||
     referenceTax > referenceGross
   )
     throw Error('invalid-earned-labor-compensation');
+  const employeeSocialCents =
+    input.social === undefined
+      ? undefined
+      : Math.min(
+          Math.round(input.quotedWage * input.social.employeeRate),
+          Math.max(0, referenceGross - referenceTax),
+        );
+  const employerSocialCents =
+    input.social === undefined
+      ? undefined
+      : Math.round(input.quotedWage * input.social.employerRate);
   return {
     grossCents,
-    taxCents:
-      referenceGross === 0 ? 0 : cumulativeUnitAllocation(grossCents, referenceTax, referenceGross),
+    taxCents,
+    ...(employeeSocialCents === undefined || employerSocialCents === undefined
+      ? {}
+      : { employeeSocialCents, employerSocialCents }),
     taxPolicyVersion: input.tax?.policyVersion ?? 'no-income-tax',
     withholdingVersion: EARNED_LABOR_WITHHOLDING_VERSION,
   };
@@ -142,4 +168,37 @@ export function earnedLaborWithholding(
   return terms.grossCents === 0
     ? 0
     : cumulativeUnitAllocation(terms.taxCents, paidCents, terms.grossCents);
+}
+
+/** Cumulative social contributions at cumulative gross paid, split for one payment so net pay never goes below zero. */
+export function socialPaymentDelta(input: {
+  readonly terms: EarnedLaborCompensation;
+  readonly previousPaidCents: number;
+  readonly paymentGrossCents: number;
+  readonly paymentTaxCents: number;
+}): { readonly employeeCents: number; readonly employerCents: number } {
+  const { terms, previousPaidCents, paymentGrossCents, paymentTaxCents } = input;
+  const { grossCents } = terms;
+  const employeeRef = terms.employeeSocialCents ?? 0;
+  const employerRef = terms.employerSocialCents ?? 0;
+  if (grossCents === 0 || (employeeRef === 0 && employerRef === 0) || paymentGrossCents === 0)
+    return { employeeCents: 0, employerCents: 0 };
+  if (
+    ![previousPaidCents, paymentGrossCents, paymentTaxCents].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) ||
+    paymentTaxCents > paymentGrossCents
+  )
+    throw Error('invalid-social-payment-input');
+  const currentPaid = previousPaidCents + paymentGrossCents;
+  const cumEmp =
+    cumulativeUnitAllocation(employeeRef, currentPaid, grossCents) -
+    cumulativeUnitAllocation(employeeRef, previousPaidCents, grossCents);
+  const cumEr =
+    cumulativeUnitAllocation(employerRef, currentPaid, grossCents) -
+    cumulativeUnitAllocation(employerRef, previousPaidCents, grossCents);
+  return {
+    employeeCents: Math.max(0, Math.min(cumEmp, paymentGrossCents - paymentTaxCents)),
+    employerCents: Math.max(0, cumEr),
+  };
 }

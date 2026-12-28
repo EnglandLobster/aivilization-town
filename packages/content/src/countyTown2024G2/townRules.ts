@@ -1,6 +1,6 @@
 /**
- * `town-rules-v1` entries for `county-town-2024-g2`: market day, stall fee, stall places and the
- * outlying-villages crowd base/multiplier. They are generic town-rule entries, so the mayor changes
+ * `town-rules-v1` entries for `county-town-2024-g2`: market day, stall fee, land, growth, bus,
+ * social insurance rates and benefits. They are generic town-rule entries, so the mayor changes
  * them through the ordinary `set-town-rule` act and feature code reads the current value through
  * `marketCalendarScheduleOf`; other lines can add their own entries (gambling limits, parcel fees)
  * to the same table without a new action type.
@@ -116,6 +116,82 @@ export const townRulesOf = (place: number, busHeadway: number): TownRulesTerms =
       kind: 'integer',
       defaultValue: 30_000,
       bounds: { min: 10_000, max: 100_000 },
+      changeBy: 'mayor',
+    },
+    // 2024 rates from specs/data/snapshot-2024-calibration.md §8: employee pension 8% + medical 2%
+    // = 10%; employer pension 16% + medical ~6% + work injury ~0.5% rounded to 22% (§8 employer
+    // medical and injury shares are estimates). Outpatient reimbursement share (50%), work-injury
+    // share of recorded valuation (100%), 45-day incapacity threshold and 300-yuan grant, and the
+    // 150-yuan monthly pension (2024 urban-rural resident basic pension floor was 123 yuan/month after
+    // the 20-yuan national raise; 150 is a town assumption above that floor) are explicit assumptions
+    // where snapshot-2024-calibration.md lists no benefit figure.
+    {
+      key: 'social_ins.employeeRate',
+      label: '社保个人缴工资百分之几',
+      description:
+        '店里名册上的雇工发工资时，从本人税前工资扣的社保比例（%）；不在店名册受雇的人不扣。',
+      kind: 'integer',
+      defaultValue: 10,
+      bounds: { min: 0, max: 50 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.employerRate',
+      label: '社保店里另缴工资百分之几',
+      description:
+        '店里在税前工资之外另缴的社保比例（%），进同一个社保账；店里付完工资现金不够缴时记欠缴，以后补收，不把店账扣成负数。',
+      kind: 'integer',
+      defaultValue: 22,
+      bounds: { min: 0, max: 50 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.medicalReimburseRate',
+      label: '社保报销门诊诊费百分之几',
+      description:
+        '参保人（店里在册雇工或缴过个人社保的人）在镇卫生院看诊后，社保账按诊费这个比例补给本人；0 为不报销。',
+      kind: 'integer',
+      defaultValue: 50,
+      bounds: { min: 0, max: 100 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.workInjuryPayRate',
+      label: '社保工伤按损失估值赔百分之几',
+      description:
+        '参保人工伤后，社保账按工伤记录的医疗误工估值赔付的比例（%）；没参保的人不从社保领。',
+      kind: 'integer',
+      defaultValue: 100,
+      bounds: { min: 0, max: 100 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.disabilityMinIncapacityDays',
+      label: '工伤失能补助的起算天数',
+      description:
+        '工伤按伤势表不能满负荷干活的天数达到这个数，另算丧失劳动能力，发一次性补助（默认 45 天对应重伤、特重伤）。',
+      kind: 'integer',
+      defaultValue: 45,
+      bounds: { min: 1, max: 365 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.disabilityGrant',
+      label: '丧失劳动能力一次性补助（元）',
+      description: '达到起算天数的参保人工伤，另发的一次性补助，发一次不重复发。',
+      kind: 'cents',
+      defaultValue: 30_000,
+      bounds: { min: 0, max: 10_000_000 },
+      changeBy: 'mayor',
+    },
+    {
+      key: 'social_ins.pensionMonthly',
+      label: '养老金每 30 天发多少（元）',
+      description:
+        '已退休且养老金不在外镇领的本镇居民，每 30 天从社保账领多少元；0 为不发。以上各项社保待遇都先从社保账付，不够由镇库在自有现金内补，还不够记成社保欠付、以后补发，不凭空出钱。',
+      kind: 'cents',
+      defaultValue: 15_000,
+      bounds: { min: 0, max: 10_000_000 },
       changeBy: 'mayor',
     },
   ],

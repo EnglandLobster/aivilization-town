@@ -148,6 +148,7 @@ function statisticsSectorOf(sector: string): StatisticsSector | undefined {
       return 'financial-corporations';
     case 'treasury':
     case 'public-service':
+    case 'social-insurance':
       return 'government';
     case 'external':
       return 'rest-of-world';

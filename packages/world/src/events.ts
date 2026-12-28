@@ -32,6 +32,10 @@ import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/s
 import type { ResidentLogisticsPayload } from './residentLogistics';
 import type { AgreementSettlementPayload } from './agreementSettlement';
 import type { ClinicFeeChargedPayload } from './clinicCare';
+import type {
+  SocialInsuranceBenefitPaidPayload,
+  SocialInsuranceFirmPaidPayload,
+} from './socialInsurance';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
@@ -1135,6 +1139,8 @@ export type WorldEventPayloadByType = {
   readonly ResidentAgreementSettled: AgreementSettlementPayload;
   /** town-clinic-v1 (gen2): a consultation's fee into the treasury. */
   readonly ClinicFeeCharged: ClinicFeeChargedPayload;
+  readonly SocialInsuranceBenefitPaid: SocialInsuranceBenefitPaidPayload;
+  readonly SocialInsuranceFirmPaid: SocialInsuranceFirmPaidPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

@@ -12,7 +12,6 @@ import {
   birthResidentId,
   decidePregnancy,
   decideRetirement,
-  pensionScheduleTriggeredAt,
   residentAgeDays,
   residentBrainProfile,
   residentStage,
@@ -30,7 +29,6 @@ import {
 import { activePartnersOf } from '../household/householdRegistry';
 import type { HouseholdRegistryState } from '../household/householdTypes';
 import { applyLifeCourseWorldEvent } from './ledger';
-import type { PensionSchedulePort, PensionTransfer } from './pensionPort';
 import type { LifeCourseV2Policy } from './policy';
 
 type StartPregnancyCommand = {
@@ -112,7 +110,6 @@ type LifeCourseCheckpointInput = {
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-  readonly pension: PensionSchedulePort;
   /**
    * A measured age for a resident whose birth precedes simulation time 0 (a founded elder). Absent
    * keeps the ledger's own `bornAtMs` derivation.
@@ -123,7 +120,6 @@ type LifeCourseCheckpointInput = {
 type LifeCourseCheckpointOutcome = {
   readonly state: LifeCourseState;
   readonly events: readonly WorldEvent[];
-  readonly pensionDue: readonly PensionTransfer[];
   readonly birthsDue: readonly {
     readonly pregnancyId: string;
     readonly residentId: string;
@@ -145,7 +141,6 @@ export function checkpointLifeCourse(
 ): LifeCourseCheckpointOutcome {
   let state = input.state;
   const events: WorldEvent[] = [];
-  const pensionDue: PensionTransfer[] = [];
   const append = (event: WorldEvent) => {
     events.push(event);
     state = applyLifeCourseWorldEvent(state, event);
@@ -252,12 +247,6 @@ export function checkpointLifeCourse(
             },
           }),
         );
-        pensionDue.push(
-          ...input.pension.dueTransfers(
-            state.retirements[residentId]!,
-            pensionScheduleTriggeredAt(state.retirements[residentId]!),
-          ),
-        );
       }
     }
   }
@@ -276,7 +265,7 @@ export function checkpointLifeCourse(
       guardianId: pregnancy.partnerIds.find(atHome)!,
       at: pregnancy.dueAt,
     }));
-  return { state, events, pensionDue, birthsDue };
+  return { state, events, birthsDue };
 }
 
 function adultAge(state: LifeCourseState): number {

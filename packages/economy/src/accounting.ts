@@ -7,6 +7,7 @@ export type EconomicAccountSector =
   | 'estate'
   | 'treasury'
   | 'public-service'
+  | 'social-insurance'
   | 'bank'
   | 'market'
   | 'external'
@@ -39,6 +40,7 @@ export const CIRCULATING_MONEY_SECTORS: ReadonlySet<EconomicAccountSector> = new
   'estate',
   'treasury',
   'public-service',
+  'social-insurance',
   'bank',
 ]);
 

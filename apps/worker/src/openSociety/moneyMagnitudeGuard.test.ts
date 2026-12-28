@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
-import { DEFAULT_PENSION_SCHEDULE, MONEY_UNIT, pensionBenefitAmount } from '@aivilization/economy';
+import { defaultTownRuleValues } from '@aivilization/governance';
+import { MONEY_UNIT } from '@aivilization/economy';
 import { PUBLIC_OFFICES_POLICY } from '@aivilization/governance';
 import {
   DEFAULT_BIRTH_POLICY,
@@ -21,12 +22,14 @@ import {
   TOWN_LOGISTICS_POLICY,
 } from '@aivilization/society';
 import { forEachCommittedRecord } from './journal';
-import { pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createTownManifest, townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
-import { createDefinitionPensionPort } from './visitors/pensionPort';
 
 const YUAN = 100;
+const pensionMonthlyDefaultForSelfCheck = () =>
+  defaultTownRuleValues(countyTownG2DefinitionFor(150).gen2!.townRules!)[
+    'social_ins.pensionMonthly'
+  ] as number;
 
 /**
  * Assert that `cents` lies inside `[minYuan, maxYuan]` (in cents), AND that the band itself rejects
@@ -122,43 +125,15 @@ const HEAVY_MATERIALS_AND_DURABLES = new Set([
 ]);
 
 describe('money-cents-v1 realistic-magnitude CI guard', () => {
-  test('pensions: default schedule, life-course port, and live county-g2 elder payout are in realistic yuan (100–160 元/月)', () => {
-    expect(DEFAULT_PENSION_SCHEDULE.cohorts.length).toBeGreaterThanOrEqual(2);
-    for (const cohort of DEFAULT_PENSION_SCHEDULE.cohorts) {
-      expectRealisticYuan(`${cohort.cohortId}.baseAmount`, cohort.baseAmount, 50, 5_000);
-      expectRealisticYuan(`${cohort.cohortId}.ageBonusPerYear`, cohort.ageBonusPerYear, 0.5, 100);
-      expectRealisticYuan(`${cohort.cohortId}.maximumAgeBonus`, cohort.maximumAgeBonus, 10, 2_000);
-      const atRetirement = pensionBenefitAmount(cohort, cohort.minimumAgeDays);
-      const atAge85 = pensionBenefitAmount(cohort, 85 * 365);
-      expectRealisticYuan(`${cohort.cohortId}@60yo`, atRetirement, 50, 5_000);
-      expectRealisticYuan(`${cohort.cohortId}@85yo`, atAge85, 50, 5_000);
-    }
-
-    // Track V definition pension port returns realistic cents from DEFAULT_PENSION_SCHEDULE.
-    const defPort = createDefinitionPensionPort();
-    const defDue = defPort.dueTransfers(
-      {
-        version: 'retirement-v1',
-        residentId: 'r-check',
-        retiredAt: 0,
-        ageDays: 60 * 365,
-        pensionScheduleId: DEFAULT_PENSION_SCHEDULE.scheduleId,
-        status: 'retired',
-      },
-      0,
-    );
-    expect(defDue).toHaveLength(1);
-    expectRealisticYuan('visitors.pensionPort.default', defDue[0]!.amount, 50, 5_000);
-
-    // Runtime county-g2 schedule adapter preserves realistic cents.
+  test('pensions: definition social-insurance pension terms and live county-g2 postings are in realistic yuan', () => {
     const g2 = countyTownG2DefinitionFor(150);
-    const runtimeSchedule = pensionScheduleForTerms(g2.w2!.lifeCourse);
-    for (const cohort of runtimeSchedule.cohorts) {
-      expectRealisticYuan(`county-g2:${cohort.cohortId}.baseAmount`, cohort.baseAmount, 50, 5_000);
-    }
+    const rules = g2.gen2!.townRules!;
+    const defaults = defaultTownRuleValues(rules);
+    const pensionMonthly = defaults['social_ins.pensionMonthly'] as number;
+    const disabilityGrant = defaults['social_ins.disabilityGrant'] as number;
+    expectRealisticYuan('county-g2:pensionMonthly', pensionMonthly, 50, 5_000);
+    expectRealisticYuan('county-g2:disabilityGrant', disabilityGrant, 50, 5_000);
 
-    // End-to-end live check: founding county-g2 (40) and advancing 1 hour posts realistic pensions
-    // (120–160 元 per elder, NOT 1.20–1.60 元).
     const dir = mkdtempSync(join(tmpdir(), 'money-magnitude-pension-'));
     try {
       const manifest = createTownManifest({
@@ -170,18 +145,25 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       try {
         const res = runtime.advanceTime(3_600_000, 'pension-check-1h');
         expect(res.ok).toBe(true);
-        const pensionAmounts: number[] = [];
+        let pensionCount = 0;
+        let pensionPaid = 0;
         forEachCommittedRecord(dir, (record) => {
           for (const event of record.worldEvents ?? []) {
-            if (event.type === 'TransferSchedulePosted' && event.payload.kind === 'pension') {
-              pensionAmounts.push(event.payload.amount);
+            if (event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'pension') {
+              pensionCount += 1;
+              pensionPaid += event.payload.amount;
+              expectRealisticYuan(
+                'county-g2:live-pension-benefitCents',
+                event.payload.benefitCents,
+                50,
+                5_000,
+              );
+              expect(event.payload.amount).toBeLessThanOrEqual(event.payload.benefitCents);
             }
           }
         });
-        expect(pensionAmounts.length).toBeGreaterThan(0);
-        for (const amount of pensionAmounts) {
-          expectRealisticYuan('county-g2:live-pension-posting', amount, 50, 5_000);
-        }
+        expect(pensionCount).toBeGreaterThan(0);
+        expect(pensionPaid).toBeGreaterThan(0);
       } finally {
         runtime.close();
       }
@@ -189,7 +171,6 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   test('runtime defaults & domain policy caps are in realistic cents (not yuan)', () => {
     expectRealisticYuan(
       'DEFAULT_BIRTH_POLICY.gestationCostPerDay',
@@ -420,7 +401,7 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
   });
 
   test('guard self-check: 100x under-scaled (yuan) or over-scaled values always trip the assertion', () => {
-    const base = DEFAULT_PENSION_SCHEDULE.cohorts[0]!.baseAmount;
+    const base = pensionMonthlyDefaultForSelfCheck();
     expect(() => expectRealisticYuan('pension-in-yuan', base / 100, 50, 4_500)).toThrow();
     expect(() => expectRealisticYuan('pension-double-cents', base * 100, 50, 4_500)).toThrow();
   });

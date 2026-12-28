@@ -253,8 +253,9 @@ export function monthOf(root: string): MonthBooks {
         );
         break;
       }
-      case 'TransferSchedulePosted':
-        paid('养老金（每 30 天）', [event.payload.beneficiaryId], at, event.payload.amount);
+      case 'SocialInsuranceBenefitPaid':
+        if (event.payload.kind === 'pension')
+          paid('养老金（每 30 天）', [event.payload.residentId], at, event.payload.amount);
         break;
       case 'PublicReliefSettled': {
         const { payments } = event.payload.settlement;
@@ -499,7 +500,7 @@ export function monthOf(root: string): MonthBooks {
       外来客人花的: abroad('visitorSpendInflowCents'),
       客人救急: abroad('rescueSpendInflowCents'),
       外出打工挣回: abroad('outworkRemittanceInflowCents'),
-      '上级拨款、汇款、养老金': abroad('fiscalTransferInflowCents'),
+      上级拨款: abroad('fiscalTransferInflowCents'),
       '别的进项（邻镇、搬来的人）': abroad('otherInflowCents'),
       口岸进货: -abroad('portImportOutflowCents'),
       网购: -abroad('onlineImportOutflowCents'),

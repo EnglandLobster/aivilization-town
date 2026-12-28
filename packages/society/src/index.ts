@@ -28,6 +28,7 @@ export * from './serviceQuality';
 export * from './social';
 export * from './tax';
 export * from './wage';
+export * from './socialInsurance';
 export * from './welfare';
 
 export * from './residentRhythm';

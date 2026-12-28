@@ -1,10 +1,9 @@
 /**
  * `life-course-v2` at the runtime (integration wiring, W2a batch 3).
  *
- * Track P delivered the age laws, the ledger fold and a pension trigger seam; Track V delivered the
- * real schedule and payout handler. This module holds the pieces the runtime's checkpoint needs: a
- * county-v2 town's initial life-course ledger, the opening's measured ages and the definition's
- * pension schedule (the checkpoint itself is Track P's `checkpointLifeCourse`).
+ * The life-course ledger fold and retirement facts. This module holds what the runtime's checkpoint
+ * needs: a county-v2 town's initial life-course ledger and the opening's measured ages (pensions are
+ * paid from social insurance on their own terms).
  *
  * A town founded with elders has births before simulation time 0, which the ledger refuses to
  * represent as a negative `bornAtMs`; the opening's measured age therefore travels on the
@@ -12,7 +11,6 @@
  *
  * It adds no fact of its own: retirements and pension postings are existing event types.
  */
-import { DEFAULT_PENSION_SCHEDULE, type PensionSchedule } from '@aivilization/economy';
 import {
   applyLifeCourseFact,
   initialLifeCourseState,
@@ -28,20 +26,6 @@ import { lifeCourseV2PolicyOf } from './lifeCourse/policy';
 
 /** The gestation (days) the county opening's `elapsedDays` were measured against. */
 const OPENING_GESTATION_DAYS = 280;
-
-/** The county schedule: the default cohorts under the definition's own schedule id. */
-export function pensionScheduleForTerms(terms: LifeCourseTerms): PensionSchedule {
-  const scheduleId = terms.retirement.pensionScheduleId;
-  if (scheduleId === DEFAULT_PENSION_SCHEDULE.scheduleId) return DEFAULT_PENSION_SCHEDULE;
-  return {
-    ...DEFAULT_PENSION_SCHEDULE,
-    scheduleId,
-    cohorts: DEFAULT_PENSION_SCHEDULE.cohorts.map((cohort) => ({
-      ...cohort,
-      cohortId: `${scheduleId}-${cohort.insuranceClass}`,
-    })),
-  };
-}
 
 /** The initial ledger, with the opening residents' stages; absent when the feature is off. */
 export function initialLifeCourseStateFor(

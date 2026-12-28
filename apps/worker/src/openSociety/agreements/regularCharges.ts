@@ -104,8 +104,6 @@ export function recurringEvent(w: WorldProjection, event: WorldEvent): Recurring
       return event.payload.kind === 'remittance'
         ? { everyMs: MONTH_MS, nextAt: event.payload.at + MONTH_MS }
         : undefined;
-    case 'TransferSchedulePosted':
-      return { everyMs: MONTH_MS, nextAt: event.payload.at + MONTH_MS };
     case 'LoanInstallmentCollected':
       return {
         everyMs: DAY_MS,

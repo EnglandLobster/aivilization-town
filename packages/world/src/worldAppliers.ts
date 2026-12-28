@@ -28,6 +28,7 @@ import './interTownTradeApplier';
 import './interTownMigrationApplier';
 import './agreementSettlement';
 import './clinicCareApplier';
+import './socialInsuranceApplier';
 import './gen2DomainApplier';
 // Industry S2: transformation trials and product definitions.
 import './industryApplier';

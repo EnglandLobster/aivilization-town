@@ -10,6 +10,8 @@ import {
   type MedicalTreatmentCostPolicy,
   type ResidentMoodPolicy,
   type ResidentialPhysiologyCapPolicy,
+  medicalReimbursementCents,
+  type SocialInsuranceTerms,
 } from '@aivilization/society';
 import { assertAgentEatPayload, assertAgentSeeDoctorPayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -17,7 +19,8 @@ import { goodCoordinates } from '../industryProjection';
 import { clinicFeePayload } from '../clinicCare';
 import { effectiveClinicCapacity } from '../publicInfra';
 import type { WorldAgentState, WorldProjection } from '../projection';
-import { resolveAgentResidenceLocationId } from '../projection';
+import { applyWorldEvent, resolveAgentResidenceLocationId } from '../projection';
+import { isSocialInsuranceInsured, socialInsuranceBenefitEvent } from '../socialInsurance';
 import { readOutworkByAgent } from '../outwork';
 import {
   makeAgentActivityTimeCommittedEvent,
@@ -285,6 +288,8 @@ export function handleAgentSeeDoctorCommand(input: {
   readonly mood?: ResidentMoodPolicy;
   /** town-clinic-v1: care only at a clinic with its staff there, the fee into the treasury. */
   readonly clinic?: ClinicTerms;
+  /** Social insurance medical reimbursement terms (definition + committed decisions). */
+  readonly socialInsurance?: SocialInsuranceTerms;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -345,7 +350,33 @@ export function handleAgentSeeDoctorCommand(input: {
       amount: treatmentCost.amount,
     });
     if (typeof fee === 'string') return rejectCommand(input, 'AgentSeeDoctor', fee);
-    events.push(makeEvent(input, events.length, 'ClinicFeeCharged', fee));
+    const feeEvent = makeEvent(input, events.length, 'ClinicFeeCharged', fee);
+    events.push(feeEvent);
+    const socialTerms = input.socialInsurance;
+    if (
+      socialTerms !== undefined &&
+      socialTerms.medicalReimburseRate > 0 &&
+      isSocialInsuranceInsured(input.projection, agent.agentId)
+    ) {
+      const benefitCents = medicalReimbursementCents(fee.amount, socialTerms);
+      if (benefitCents > 0) {
+        const afterFee = applyWorldEvent(input.projection, feeEvent);
+        events.push(
+          socialInsuranceBenefitEvent({
+            world: afterFee,
+            benefitId: `medical:${input.command.id}`,
+            eventId: `${input.command.id}:event:${events.length}`,
+            simulationId: input.command.simulationId,
+            sequence: input.nextSequence + events.length,
+            at: input.command.issuedAt,
+            kind: 'medical',
+            residentId: agent.agentId,
+            benefitCents,
+            commandId: input.command.id,
+          }),
+        );
+      }
+    }
   } else if (treatmentCost.status === 'charged') {
     events.push(
       makeEvent(input, events.length, 'MedicalTreatmentCharged', {

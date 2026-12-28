@@ -20,7 +20,12 @@
  */
 import { createHash } from 'node:crypto';
 import { asAgentId, createEventEnvelope, refusalLine } from '@aivilization/sim-core';
-import { DEFAULT_INJURY_TERMS, INJURY_HEALTH_MAX, injuryConsequence } from '@aivilization/society';
+import {
+  DEFAULT_INJURY_TERMS,
+  INJURY_HEALTH_MAX,
+  injuryConsequence,
+  workInjuryBenefitsCents,
+} from '@aivilization/society';
 import {
   applyWorldEvent,
   commerceFreedomStateOf,
@@ -41,6 +46,9 @@ import {
   type WorkSession,
   type WorldEvent,
   type WorldProjection,
+  isSocialInsuranceInsured,
+  socialInsuranceBenefitEvent,
+  socialInsuranceTermsOf,
 } from '@aivilization/world';
 import { workLeftMs } from '@aivilization/premises';
 import { publishedParcel } from './parcels';
@@ -361,6 +369,44 @@ export function advanceBlockIICadences(input: {
           world = applyWorldEvent(world, physiologyEvent);
           events.push(physiologyEvent);
         }
+        const siTerms = socialInsuranceTermsOf(definition, world);
+        if (siTerms !== undefined && lossPayload.loss.cause === 'work-injury')
+          for (const injury of lossPayload.loss.injuries) {
+            if (
+              world.agents[injury.residentId] === undefined ||
+              !isSocialInsuranceInsured(world, injury.residentId)
+            )
+              continue;
+            const { workInjuryCents, disabilityCents } = workInjuryBenefitsCents({
+              replacementValueCents:
+                lossPayload.loss.injuries.length > 0
+                  ? Math.round(lossPayload.loss.replacementValue / lossPayload.loss.injuries.length)
+                  : 0,
+              incapacityDays: injuryConsequence(injury.severity, DEFAULT_INJURY_TERMS)
+                .incapacityDays,
+              terms: siTerms,
+            });
+            for (const [kind, benefitCents] of [
+              ['work-injury', workInjuryCents],
+              ['disability', disabilityCents],
+            ] as const) {
+              if (benefitCents <= 0) continue;
+              const benefit = socialInsuranceBenefitEvent({
+                world,
+                benefitId: `${fact.key}:${kind}:${injury.residentId}`,
+                eventId: `cadence:${fact.key}:si-${kind}:${injury.residentId}`,
+                simulationId: input.manifest.simulationId,
+                sequence: input.state.worldSequence + 1 + events.length,
+                at: fact.at,
+                kind,
+                residentId: injury.residentId,
+                benefitCents,
+                commandId: `cadence:${fact.key}`,
+              });
+              world = applyWorldEvent(world, benefit);
+              events.push(benefit);
+            }
+          }
         return;
       }
     }

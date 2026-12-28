@@ -8,6 +8,9 @@ import {
   mayVote,
   readMarketDayState,
   readPublicInfraState,
+  readSocialInsuranceState,
+  isSocialInsuranceInsured,
+  socialInsuranceTermsOf,
 } from '@aivilization/world';
 import { buildCaseJudgeDossier, buildPublicDishonestRegistry } from '../../justiceCredit';
 import { votingFactsOf } from '../../newcomers/votingStandings';
@@ -203,6 +206,27 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
               }),
         };
 
+  const siTerms = socialInsuranceTermsOf(input.manifest.townDefinition, w);
+  const si = readSocialInsuranceState(w);
+  const pct = (rate: number) => Math.round(rate * 10_000) / 100;
+  const sumValues = (map: Readonly<Record<string, number>>) =>
+    Object.values(map).reduce((total, value) => total + value, 0);
+  const socialInsuranceSummary =
+    siTerms === undefined
+      ? undefined
+      : {
+          balanceYuan: centsToYuan(si.balanceCents),
+          owedTotalYuan: centsToYuan(sumValues(si.owedBenefitCents)),
+          firmArrearsTotalYuan: centsToYuan(sumValues(si.firmArrearsCents)),
+          rule: `在店名册受雇的人发工资时个人扣 ${pct(siTerms.employeeRate)}%、店里另缴 ${pct(siTerms.employerRate)}%，都进独立的社保账；参保人（在店名册受雇或缴过个人社保）门诊诊费社保报 ${pct(siTerms.medicalReimburseRate)}%（诊所费仍先全额付进镇库，社保另补给本人）；参保人工伤按损失估值赔 ${pct(siTerms.workInjuryPayRate)}%，失能天数达 ${siTerms.disabilityMinIncapacityDays} 天另发一次性补助 ${centsToYuan(siTerms.disabilityGrantCents)} 元；退休且不在外镇领养老金的每 30 天发养老金 ${centsToYuan(siTerms.pensionMonthlyCents)} 元。社保待遇先从社保账付，不够由镇库在自有现金内补，还不够记成社保欠付、以后补发；店里单位缴费现金不够记欠缴、以后补收。比例和待遇见本表里社保类的规则项，可用 decree 或 propose_bill 改。`,
+          mine: {
+            insured: isSocialInsuranceInsured(w, actorId),
+            personalContributedYuan: centsToYuan(si.personalContributedCents[actorId] ?? 0),
+            owedToYouYuan: centsToYuan(si.owedBenefitCents[actorId] ?? 0),
+            retired: state.lifeCourse?.retirements[actorId] !== undefined,
+          },
+        };
+
   // Somebody who moved here reads what their vote still waits for.
   const votingTerms = input.manifest.townDefinition?.w3?.votingQualification;
   const votingFacts = votingFactsOf(state, actorId, input.policies);
@@ -259,6 +283,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
     topic: 'gov',
     asOf: formatTownTime(w.clock.now, dayMs),
     treasuryBalanceYuan: centsToYuan(treasuryCents),
+    ...(socialInsuranceSummary === undefined ? {} : { socialInsurance: socialInsuranceSummary }),
     ...(purseText === undefined ? {} : { publicMoney: purseText }),
     ...(ordinary === undefined ? {} : { ordinaryPeople: ordinary }),
     ...(streets === undefined ? {} : { streets }),

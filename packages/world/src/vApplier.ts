@@ -1,32 +1,16 @@
 /**
- * What the town pays people by a schedule (a pension) and industries by its tax law:
- * - a scheduled pension transfer, paid from the outside pension fund and raising the supply by
- *   exactly the transfer; and a classified subsidy, a domestic transfer that must never overdraft
- *   its named budget account and never moves the supply.
+ * Classified sector subsidies, domestic transfers that must never overdraw their named budget
+ * account and never move the supply.
  *
  * Registration is a side effect of importing this module; `worldAppliers.ts` imports it, so
  * `projection.ts` is never edited for a new family (RFC §8). Every slice is optional and is created
  * only by this family's events, so a legacy town's snapshot and bytes are untouched.
  */
 import { applyEnterpriseCommerceCash } from '@aivilization/enterprise';
-import { assertMoneySupplyDelta, calculateCirculatingMoneyDelta } from '@aivilization/economy';
+import { calculateCirculatingMoneyDelta } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { registerWorldEventApplier } from './applierRegistry';
-
-/** One committed scheduled transfer (a pension benefit). */
-export type TransferScheduleProjectionRecord = {
-  readonly scheduleId: string;
-  readonly kind: 'pension';
-  readonly beneficiaryId: string;
-  readonly period: string;
-  readonly amount: number;
-  readonly at: number;
-};
-
-export type TransferScheduleProjectionState = {
-  readonly postings: Readonly<Record<string, TransferScheduleProjectionRecord>>;
-};
 
 /** Committed subsidy facts: what was paid and what was refused, keyed by tag|period|recipient. */
 export type SectorSubsidyProjectionState = {
@@ -36,7 +20,6 @@ export type SectorSubsidyProjectionState = {
 
 /** The optional Track V slices; absence is the feature-off state. */
 export type VProjectionSlice = {
-  readonly w2aTransferSchedule?: TransferScheduleProjectionState;
   readonly w2aSectorSubsidies?: SectorSubsidyProjectionState;
 };
 
@@ -93,46 +76,6 @@ function creditDomestic(
     };
   }
   throw new Error(`v-unsupported-account-sector:${sector}`);
-}
-
-function applyTransferSchedulePosted(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'TransferSchedulePosted' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.kind !== 'pension') throw new Error('v-transfer-kind');
-  if (payload.at !== event.occurredAt) throw new Error('v-transfer-instant');
-  const scheduleId = requireName(payload.scheduleId, 'schedule');
-  const beneficiaryId = requireName(payload.beneficiaryId, 'beneficiary');
-  if (!isName(payload.period)) throw new Error('v-transfer-period');
-  if (!isPositive(payload.amount)) throw new Error('v-transfer-amount');
-  if (payload.transaction === undefined) throw new Error('v-transfer-missing-transaction');
-  assertMoneySupplyDelta({ transaction: payload.transaction, moneySupplyDelta: payload.amount });
-  const target = payload.transaction.entries.find(
-    (entry) => entry.account.accountId === `agent:${beneficiaryId}`,
-  );
-  if (target === undefined || target.amount !== payload.amount)
-    throw new Error('v-transfer-beneficiary-mismatch');
-  const credited = creditDomestic(projection, beneficiaryId, payload.amount, 'agent');
-  const state = asV(projection).w2aTransferSchedule ?? { postings: {} };
-  const key = `${scheduleId}|${payload.period}|${beneficiaryId}`;
-  return {
-    ...credited,
-    moneySupply: projection.moneySupply + payload.amount,
-    w2aTransferSchedule: {
-      postings: {
-        ...state.postings,
-        [key]: {
-          scheduleId,
-          kind: 'pension',
-          beneficiaryId,
-          period: payload.period,
-          amount: payload.amount,
-          at: payload.at,
-        },
-      },
-    },
-  } as VProjection;
 }
 
 function applySectorSubsidyPaid(
@@ -203,8 +146,6 @@ export function applyVisitorProjectionEvent(
   event: WorldEvent,
 ): WorldProjection | undefined {
   switch (event.type) {
-    case 'TransferSchedulePosted':
-      return applyTransferSchedulePosted(projection, event);
     case 'SectorSubsidyPaid':
       return applySectorSubsidyPaid(projection, event);
     case 'SectorSubsidyRefused':
@@ -212,13 +153,6 @@ export function applyVisitorProjectionEvent(
     default:
       return undefined;
   }
-}
-
-/** The committed transfer-schedule slice, or `undefined` while no benefit has been paid. */
-export function transferScheduleProjectionOf(
-  projection: WorldProjection,
-): TransferScheduleProjectionState | undefined {
-  return asV(projection).w2aTransferSchedule;
 }
 
 registerWorldEventApplier(applyVisitorProjectionEvent);

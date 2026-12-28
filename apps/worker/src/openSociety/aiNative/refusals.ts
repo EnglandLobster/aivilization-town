@@ -105,6 +105,78 @@ const HIRE_REFUSED: Partial<Record<string, Words>> = {
 };
 
 const WORDS: Dictionary = {
+  'cert:unknown': {
+    message: '没有这张凭证编号。',
+    next: '公开在售的凭证见 query_table(topic="certificates")，你的持仓见 query_table(topic="certificates", scope="mine")。',
+  },
+  'cert:bad-terms': ({ field }) => ({
+    message: `发凭证或挂转手单的「${field}」这项条款不合格。`,
+    next:
+      field === 'share_percent'
+        ? 'share_percent 写每份占股百分之几，全部放出合计不超过 50%，且管事合伙人还剩得下股份。'
+        : field === 'deposit_yuan'
+          ? '保单必须写每份押多少现金（deposit_yuan 大于 0）；债券不押现金可写 0。'
+          : '核对份数（正整数，一批最多 100 份）、每份价格（大于 0）、到期日和发售截止（发售截止要早于债券还款日）。',
+  }),
+  'cert:offer-closed': ({ offerUntil }, say) => ({
+    message: `这批发售到 ${say.endTime(offerUntil)} 已经截止，不能再按发行价买。`,
+    next: '看看别人挂出的转手单：query_table(topic="certificates")。',
+  }),
+  'cert:units-short': ({ left, asked }) => ({
+    message: `份数不够：现在能买或能卖的只有 ${left} 份，你要的是 ${asked} 份。`,
+    next: '把 quantity 改小一点再试，或者看别的挂单。',
+  }),
+  'cert:own-offer': {
+    message: '不能买自己发的凭证，也不能买自己挂出的转手单。',
+    next: '想收回自己挂的单就撤单：market_sell(action="withdraw", offer_id="<挂单号>")。',
+  },
+  'cert:price-above-cap': ({ priceCents, maxCents }, say) => ({
+    message: `每份卖 ${say.yuan(priceCents)}，高于你的上限 ${say.yuan(maxCents)}，没有买。`,
+    next: '接受现价就把 max_price_yuan 改大，或者不买。',
+  }),
+  'cert:collateral-short': ({ needCents, freeCents }, say) => ({
+    message: `押着的钱不够：按条款这批保单要押够 ${say.yuan(needCents)}，现在能动用做抵押的只有 ${say.yuan(freeCents)}，所以没有卖出。`,
+    next: '卖保单的人要先在自己的账户里留足押的钱（现金扣除其他保单押注后的余额要够押注总额）；押多少在购买页看得到。',
+  }),
+  'cert:not-seller': {
+    message: '这个转手单不是你挂的，只有挂单人能改价或撤回。',
+  },
+  'cert:ask-closed': {
+    message: '这张转手单已经成交完或撤下了。',
+    next: '其他还在卖的转手单见 query_table(topic="certificates")。',
+  },
+  'cert:share-pool-short': ({ needBps, haveBps }) => ({
+    message: `管事合伙人能拿出的股份不够：这次要放出 ${needBps / 100}%，管事合伙人一共只占 ${haveBps / 100}%。`,
+    next: '少放出一些份额（调小 quantity 或 share_percent），或者保留足够店主自己经营的股份。',
+  }),
+  'cert:town-mayor-only': {
+    message: '只有现任镇长能代表镇上公开发债。',
+    next: '店或个人发债不用镇长：不填 to_person 或填自己的店号 as_enterprise_id。',
+  },
+  'cert:bond-needs-vote': ({ billId }) => ({
+    message: `镇子发债要先经居民表决通过：编号 ${billId} 的议案不存在，或还没有通过。`,
+    next: '先用 civic_governance(action="propose_bill", …) 提议案写明用途和额度，等大家投票通过后再发。',
+  }),
+  'cert:purpose-not-voted': {
+    message: '发债写明的用途和表决通过的议案用途对不上，不能随便挪用名义。',
+    next: '把 text 写成表决通过议案里写明的用途，或重新提一个写明用途的议案。',
+  },
+  'cert:not-holder': {
+    message: '你手里没有这份保单，不能替别人理赔。',
+    next: '你自己的凭证见 query_table(topic="certificates", scope="mine")。',
+  },
+  'cert:already-compensated': {
+    message: '这笔损失已经赔过，或者全镇所有保单赔给这笔损失的钱已经够损失本身了，不能再多赔。',
+    next: '保期内若发生别的损失，等事实入账后再申请，或到柜台查自己的赔付记录。',
+  },
+  'cert:loss-not-covered': {
+    message: '这笔损失不在保期内，或者是在买这份保单之前发生的，不能赔。',
+    next: '只能赔买之后、保障期内新发生且已入账的损失；保障时间见 query_table(topic="certificates", scope="mine")。',
+  },
+  'cert:loss-not-verifiable': ({ issuerId, amountCents }, say) => ({
+    message: `账本里没有查到能自动赔的事实记录。按保单保额算下来最多 ${say.yuan(amountCents)}，说不清的损失不自动赔。`,
+    next: `先和承保人商量；谈不拢就上法院：court_case(action="file", against="${issuerId}", text="<发生了什么损失、保单号、要赔多少>")，法官会查事实判。`,
+  }),
   ...same(
     [
       'remedies-required',

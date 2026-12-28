@@ -820,6 +820,10 @@ type Succession = {
   /** Who takes what cannot be divided. */
   readonly headId: string;
   readonly divide: (cents: number) => readonly { readonly id: string; readonly amount: number }[];
+  /** How money the party owes is split, when different from what they are owed (a closed firm). */
+  readonly divideDebt?: (
+    cents: number,
+  ) => readonly { readonly id: string; readonly amount: number }[];
   readonly at: number;
 };
 
@@ -831,7 +835,7 @@ type Succession = {
  */
 function sidePassed(
   state: AgreementsState,
-  { partyId, headId, divide, at }: Succession,
+  { partyId, headId, divide, divideDebt, at }: Succession,
   passes: (one: Obligation) => boolean,
   answersForAll: boolean,
 ): AgreementEvent[] {
@@ -844,10 +848,12 @@ function sidePassed(
     const owes = one.debtorId === partyId;
     const parts =
       content.kind === 'money' && !isBeforeAJudge(state, one) && !securityFor(state, id)
-        ? divide(content.amountCents).map(({ id: holder, amount }) => ({
-            holder,
-            content: { ...content, amountCents: amount },
-          }))
+        ? (owes && divideDebt !== undefined ? divideDebt : divide)(content.amountCents).map(
+            ({ id: holder, amount }) => ({
+              holder,
+              content: { ...content, amountCents: amount },
+            }),
+          )
         : [{ holder: headId, content }];
     const [only] = parts;
     if (parts.length !== 1 || only!.holder === (owes ? one.creditorId : one.debtorId))

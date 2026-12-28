@@ -99,7 +99,9 @@ export type AgreedMoney =
   /** The price of goods or work the agreement was about. */
   | 'price'
   /** A deposit, given to keep or given back. */
-  | 'deposit';
+  | 'deposit'
+  /** A certificate's borrowing, repayment or claim payout: a balance-sheet flow, not firm trade. */
+  | 'claim';
 
 /** What it is to a firm: what an agreement has it paid is for its goods, work or rooms. */
 function roleOf(
@@ -107,7 +109,7 @@ function roleOf(
   what: AgreedMoney | undefined,
   side: 'payer' | 'payee',
 ): FirmCashRole {
-  if (what === 'deposit') return 'held';
+  if (what === 'deposit' || what === 'claim') return 'held';
   if (what === 'price') return side === 'payer' ? 'purchase' : 'sale';
   if (reason === 'firm-payment') return 'handed';
   return side === 'payee' && (reason === 'agreement-leg' || reason === 'obligation')
@@ -116,12 +118,12 @@ function roleOf(
 }
 const reasonOf = (reason: string, what: AgreedMoney | undefined): string =>
   `agreement-${what ?? reason}`;
-const whatOf = (reason: string): AgreedMoney | undefined =>
-  reason === reasonOf('', 'price')
-    ? 'price'
-    : reason === reasonOf('', 'deposit')
-      ? 'deposit'
-      : undefined;
+const whatOf = (reason: string): AgreedMoney | undefined => {
+  if (reason === reasonOf('', 'price')) return 'price';
+  if (reason === reasonOf('', 'deposit')) return 'deposit';
+  if (reason === reasonOf('', 'claim')) return 'claim';
+  return undefined;
+};
 
 const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 const refused = (reason: RefusalReason) => ({ refused: reason });

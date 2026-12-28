@@ -181,6 +181,8 @@ export function settleLegs(input: {
   readonly isPrice?: true;
   /** Every leg of the agreement (a property pledge's lien carries what it secures). */
   readonly agreementLegs?: readonly AgreementLeg[];
+  /** Overrides the `what` label of money legs (a certificate's claim flows are not sales). */
+  readonly moneyWhat?: 'price' | 'deposit' | 'claim';
 }): {
   readonly effects: OpenSocietyEffects;
   /** What each institution act returned, in leg order. */
@@ -203,9 +205,11 @@ export function settleLegs(input: {
             amountCents: leg.amountCents,
             ...(leg.deposit !== undefined
               ? { what: 'deposit' as const }
-              : input.isPrice === true
-                ? { what: 'price' as const }
-                : {}),
+              : input.moneyWhat !== undefined
+                ? { what: input.moneyWhat }
+                : input.isPrice === true
+                  ? { what: 'price' as const }
+                  : {}),
           },
         ]
       : [],
@@ -418,7 +422,11 @@ export function performObligation(input: {
     throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
   const settle = (legs: readonly AgreementLeg[], paid: boolean) =>
     settleLegs({
-      ...(content.kind === 'deed' ? { isPrice: true as const } : {}),
+      ...(content.kind === 'deed'
+        ? { isPrice: true as const }
+        : o.source.kind === 'certificate'
+          ? { moneyWhat: 'claim' as const }
+          : {}),
       state: input.state,
       manifest: input.manifest,
       legs,

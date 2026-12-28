@@ -4,6 +4,8 @@
 import { firmDuesCents } from '../../enterprise/firmDues';
 import {
   activeDelegatedManagerIds,
+  managingPartnersOf,
+  passiveShareholdersOf,
   activePayrollReserveCents,
   earnedPayrollArrears,
   heldBySeveral,
@@ -192,10 +194,18 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 id,
                 name: residentNameOf(state, id, input.manifest),
                 sharePercent: percentOf(share),
+                ...(passiveShareholdersOf(firm).length === 0
+                  ? {}
+                  : { managing: managingPartnersOf(firm).includes(id) }),
               })),
-              decides: nobodyActsAlone(firm)
-                ? '一起管的钱：每次动钱都要全员签'
-                : `日常由 ${residentNameOf(state, firm.ownerAgentId, input.manifest)} 管${firm.soloLimit === undefined ? '' : `，一次最多付 ${centsToYuan(firm.soloLimit)} 元，再多要全员签`}；换人、改份额、散伙要全员签`,
+              decides:
+                passiveShareholdersOf(firm).length > 0
+                  ? `日常与换人、改管事份额、散伙由管事合伙人定（${managingPartnersOf(firm)
+                      .map((id) => residentNameOf(state, id, input.manifest))
+                      .join('、')}）；只出钱的股东不参与管理、不签字，分红按份额、最多赔掉出资`
+                  : nobodyActsAlone(firm)
+                    ? '一起管的钱：每次动钱都要全员签'
+                    : `日常由 ${residentNameOf(state, firm.ownerAgentId, input.manifest)} 管${firm.soloLimit === undefined ? '' : `，一次最多付 ${centsToYuan(firm.soloLimit)} 元，再多要全员签`}；换人、改份额、散伙要全员签`,
             }
           : {}),
         ...(activeManagerIds.length === 0

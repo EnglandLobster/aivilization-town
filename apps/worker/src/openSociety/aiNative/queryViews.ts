@@ -4,6 +4,7 @@
 import type { ToolInput } from './executors/shared';
 import { aiOk, type AiToolResult } from './selfHeal';
 import { queryAgreements } from './views/agreements';
+import { queryCertificates } from './views/certificates';
 import { queryBusiness } from './views/business';
 import { queryCalendar, queryGov } from './views/gov';
 import { queryJobs } from './views/jobs';
@@ -53,6 +54,8 @@ function queryTopic(input: AiQueryInput, args: AiQueryArgs): unknown {
       return queryBank(input, args);
     case 'agreements':
       return queryAgreements(input, args);
+    case 'certificates':
+      return queryCertificates(input, args);
     case 'messages':
       return queryMessages(input, args);
     case 'board':

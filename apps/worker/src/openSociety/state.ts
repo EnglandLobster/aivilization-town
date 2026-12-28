@@ -1,4 +1,5 @@
-import { applyAgreementEvents, withStay } from '@aivilization/agreements';
+import { applyAgreementEvents, withStay, withVerifiableLosses } from '@aivilization/agreements';
+import { verifiableLossesOf } from './agreements/certificateLosses';
 import { appendAgreementEventHistory } from './agreementEventHistory';
 import { foundingHabitDrafts } from './routines/foundingHabits';
 import { foundingAgreementsState } from './gen2/openingObligations';
@@ -635,6 +636,8 @@ function applyUnorderedSocietyEffects(
       world.clock.now,
     );
   }
+  if (agreements?.certificates !== undefined && (effects.worldEvents?.length ?? 0) > 0)
+    agreements = withVerifiableLosses(agreements, verifiableLossesOf(world, effects.worldEvents!));
   // Who was at the place of a job they promised, and when, is a fact both sides of it can read.
   if (agreements !== undefined)
     for (const { residentId, locationId, ...stay } of stays)

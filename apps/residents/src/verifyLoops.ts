@@ -30,6 +30,8 @@ import {
   freightFor,
   heldFor,
   holdersOf,
+  managingPartnersOf,
+  dividedBy,
   industryStateOf,
   isMarketDayIndex,
   marketCalendarScheduleOf,
@@ -5516,7 +5518,817 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       ctx.assertNoMoneyFromOutside(before, 'memory-and-habits');
     },
   },
+  {
+    id: 'bond-offer-resale-default',
+    domain: 'commerce',
+    description:
+      'A firm issues a public bond series, outsiders buy, one resells part and the maturity pays whoever holds it then; a personal bond left short defaults and its holder sues or assigns it',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const seriesOf = () => runtime.state.agreements?.certificates?.series ?? {};
+      const asksOf = () => runtime.state.agreements?.certificates?.asks ?? {};
+      const ag = () => runtime.state.agreements!;
+      const firm = () => runtime.state.world.enterprises['noodle-shop']!;
+      const manager = String(firm().ownerAgentId);
+      const coManager = holdersOf(firm()).find((id) => id !== manager)!;
+      const people = buildersIn(runtime.manifest).filter(
+        (id) => id !== manager && id !== coManager,
+      );
+      const [buyer, buyer2, debtor, poor] = [people[0]!, people[1]!, people[2]!, people[3]!] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      for (const id of [buyer, buyer2, debtor]) await ctx.fundFromRichest(id, 2_000);
+
+      // A firm bond is proposed by its manager and takes effect only when the other managing partner signs.
+      await ctx.mustOk(manager, 'propose_agreement', {
+        template: 'bond',
+        as_enterprise_id: 'noodle-shop',
+        quantity: 6,
+        amount_yuan: 100,
+        repay_yuan: 108,
+        deposit_yuan: 20,
+        due_time: '3 天后',
+        text: '借钱备料修面坊',
+      });
+      const offerAg = Object.values(ag().agreements).find(
+        (a) =>
+          a.status === 'open' &&
+          a.proposerId === manager &&
+          a.legs.some((l) => l.kind === 'act' && l.operation === 'cert.issue'),
+      );
+      need(offerAg !== undefined, 'firm bond offering did not wait for partner signature');
+      need(Object.keys(seriesOf()).length === 0, 'bond series appeared before signatures');
+      await ctx.mustOk(coManager, 'respond_agreement', {
+        ref_id: offerAg!.id,
+        answer: 'accept',
+      });
+      const s1 = Object.values(seriesOf()).find((s) => s.kind === 'bond')!;
+      need(
+        s1.issuerId === `enterprise:${firm().enterpriseId}` && s1.unitsSold === 0,
+        'bad series1',
+      );
+
+      // Price cap and public listing: nobody buys above their cap; buyer sees issuer facts.
+      const capped = await ctx.call(buyer, 'market_buy', {
+        item_or_offer_id: s1.id,
+        quantity: 2,
+        max_price_yuan: 90,
+      });
+      need(!capped.ok, 'bought bond above max_price_yuan cap');
+      const table = await ctx.mustOk(buyer, 'query_table', {
+        topic: 'certificates',
+        scope: 'open',
+      });
+      need(table.content.includes(s1.id), 'public bond offering missing from certificates table');
+
+      // Buyer buys 4 units: money to firm at once, 4 open bond obligations in buyer's name.
+      const b0 = ctx.balanceOf(buyer);
+      const f0 = firm().balance;
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: s1.id, quantity: 4 });
+      need(
+        b0 - ctx.balanceOf(buyer) === 40_000,
+        `buyer paid wrong sum: ${b0 - ctx.balanceOf(buyer)}`,
+      );
+      need(firm().balance - f0 === 40_000, 'firm did not receive bond proceeds');
+      need(seriesOf()[s1.id]!.unitsSold === 4, 'unitsSold not updated');
+
+      // Resale: seller lists 2 of 4 at 105, cannot oversell; buyer2 buys 1, then seller withdraws rest.
+      await ctx.mustOk(buyer, 'market_sell', {
+        action: 'list',
+        offer_id: s1.id,
+        quantity: 2,
+        unit_price_yuan: 105,
+      });
+      const ask1 = Object.values(asksOf()).find(
+        (a) => a.seriesId === s1.id && a.status === 'open',
+      )!;
+      const overList = await ctx.call(buyer, 'market_sell', {
+        action: 'list',
+        offer_id: s1.id,
+        quantity: 3,
+        unit_price_yuan: 105,
+      });
+      need(!overList.ok, 'seller listed more bond units than unlisted');
+      const notHolder = await ctx.call(poor, 'market_sell', {
+        action: 'list',
+        offer_id: s1.id,
+        quantity: 1,
+        unit_price_yuan: 105,
+      });
+      need(!notHolder.ok, 'non-holder listed bond units they do not own');
+
+      const sellerB0 = ctx.balanceOf(buyer);
+      const b2B0 = ctx.balanceOf(buyer2);
+      await ctx.mustOk(buyer2, 'market_buy', { item_or_offer_id: ask1.id, quantity: 1 });
+      need(ctx.balanceOf(buyer) - sellerB0 === 10_500, 'resale seller did not receive 105 yuan');
+      need(b2B0 - ctx.balanceOf(buyer2) === 10_500, 'resale buyer did not pay 105 yuan');
+      const heldBy = (who: string) =>
+        Object.values(ag().obligations).filter(
+          (o) =>
+            o.source.kind === 'certificate' &&
+            o.source.id === s1.id &&
+            (o.status === 'open' || o.status === 'defaulted') &&
+            o.creditorId === who,
+        );
+      need(heldBy(buyer).length === 3 && heldBy(buyer2).length === 1, 'creditorIds not swapped');
+
+      await ctx.mustOk(buyer, 'market_sell', { action: 'withdraw', offer_id: ask1.id });
+      need(asksOf()[ask1.id]!.status === 'withdrawn', 'ask not withdrawn');
+
+      // At maturity the town pays the CURRENT holders in full (buyer 3 units, buyer2 1 unit).
+      const dueAt1 = s1.dueAt!;
+      if (firm().balance < 60_000) {
+        const donor = ctx.wakeableIds
+          .filter((id) => id !== manager && ctx.balanceOf(id) > 100_000)
+          .sort((a, b) => ctx.balanceOf(b) - ctx.balanceOf(a))[0]!;
+        await ctx.mustOk(donor, 'transfer_pay', {
+          to_account: `enterprise:${firm().enterpriseId}`,
+          amount_yuan: 1_000,
+        });
+      }
+      ctx.advance(Math.max(0, dueAt1 - runtime.state.world.clock.now + HOUR_MS));
+      const allBond1 = Object.values(ag().obligations).filter(
+        (o) => o.source.kind === 'certificate' && o.source.id === s1.id,
+      );
+      need(allBond1.length === 4, 'wrong number of unit obligations for series1');
+      for (const o of allBond1)
+        need(o.status === 'fulfilled', `bond unit ${o.id} not fulfilled at maturity: ${o.status}`);
+      const ledgerB2 = await ctx.mustOk(buyer2, 'query_table', {
+        topic: 'ledger',
+        scope: 'mine',
+      });
+      const unitB2 = allBond1.find((o) => o.creditorId === buyer2)!;
+      need(unitB2 !== undefined, 'buyer2 unit missing');
+      need(
+        JSON.stringify(ledgerB2.content).includes(unitB2.id) ||
+          JSON.stringify(ledgerB2).includes(unitB2.id),
+        `buyer2 ledger lacks bond unit repayment ${unitB2.id}`,
+      );
+
+      // Personal bond whose issuer spends the proceeds: default fact after grace, then suit and assignment.
+      await ctx.mustOk(debtor, 'propose_agreement', {
+        template: 'bond',
+        quantity: 2,
+        amount_yuan: 100,
+        repay_yuan: 120,
+        due_time: '1 天后',
+        text: '个人短期周转',
+      });
+      const s2 = Object.values(seriesOf()).find((s) => s.issuerId === debtor)!;
+      need(s2 !== undefined, 'personal bond did not open publicly without counterparty signature');
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: s2.id, quantity: 2 });
+      const cashDebtor = ctx.balanceOf(debtor);
+      await ctx.mustOk(debtor, 'transfer_pay', {
+        to_account: buyer2,
+        amount_yuan: Math.floor(cashDebtor / 100) - 2,
+      });
+      need(ctx.balanceOf(debtor) < 300, 'debtor was not left short of money');
+      const s2Record = seriesOf()[s2.id]!;
+      const graceMs =
+        runtime.manifest.townDefinition!.gen2!.agreements!.defaultGraceHours * HOUR_MS;
+      ctx.advance(
+        Math.max(0, s2Record.dueAt! - runtime.state.world.clock.now + graceMs + 2 * HOUR_MS),
+      );
+      const s2Obs = Object.values(ag().obligations)
+        .filter((o) => o.source.kind === 'certificate' && o.source.id === s2.id)
+        .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      need(s2Obs.length === 2, 'series2 obligations missing');
+      for (const o of s2Obs)
+        need(o.status === 'defaulted' && o.defaultedAt !== undefined, `${o.id} did not default`);
+      const openTable = await ctx.mustOk(buyer, 'query_table', {
+        topic: 'certificates',
+        scope: 'all',
+        filter: s2.id,
+      });
+      need(openTable.content.includes(s2.id), 'defaulted series not shown');
+
+      await ctx.mustOk(buyer, 'court_case', {
+        action: 'file',
+        against: s2Obs[0]!.id,
+        text: '债券到期未还，要求还本付息',
+      });
+      need(
+        Object.values(ag().cases).some(
+          (kase) =>
+            kase.status === 'open' &&
+            kase.subject.kind === 'obligation' &&
+            kase.subject.id === s2Obs[0]!.id,
+        ),
+        'holder could not sue on defaulted bond unit',
+      );
+      await ctx.mustOk(buyer, 'respond_agreement', {
+        ref_id: s2Obs[1]!.id,
+        answer: 'assign',
+        to_person: buyer2,
+      });
+      need(ag().obligations[s2Obs[1]!.id]!.creditorId === buyer2, 'defaulted claim not assigned');
+    },
+  },
+  {
+    id: 'passive-shareholders',
+    domain: 'employment-business',
+    description:
+      'Managing partners sign an outside passive share offering; a passive holder gets dividends by share without signing, cannot run or close the firm, and resells units to another buyer',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const ag = () => runtime.state.agreements!;
+      const seriesOf = () => ag().certificates?.series ?? {};
+      const asksOf = () => ag().certificates?.asks ?? {};
+      const [a, m, b, d] = [0, 1, 2, 3].map((i) => buildersIn(runtime.manifest)[i]!) as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      for (const id of [a, m, b, d]) {
+        await ctx.fundFromRichest(id, 3_000);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+
+      await ctx.mustOk(a, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '合资分红铺',
+        industry_tag: 'retail',
+        amount_yuan: 2_000,
+        partners: [
+          { person: a, amount_yuan: 2_000, share_percent: 50 },
+          { person: m, amount_yuan: 2_000, share_percent: 50 },
+        ],
+        run_by: a,
+        solo_limit_yuan: 50,
+      });
+      const foundAg = Object.values(ag().agreements).find(
+        (x) =>
+          x.status === 'open' &&
+          x.proposerId === a &&
+          x.legs.some(
+            (l) =>
+              l.kind === 'act' &&
+              l.operation === 'firm.decide' &&
+              (l.payload as { name?: string }).name === '合资分红铺',
+          ),
+      )!;
+      await ctx.mustOk(m, 'respond_agreement', { ref_id: foundAg.id, answer: 'accept' });
+      const firmId = Object.values(runtime.state.world.enterprises).find(
+        (e) => e.name === '合资分红铺',
+      )!.enterpriseId;
+      const firm = () => runtime.state.world.enterprises[firmId]!;
+
+      // Offering 4 passive units of 5% each is offered to managing partner m (and only m) to sign.
+      await ctx.mustOk(a, 'propose_agreement', {
+        template: 'share',
+        as_enterprise_id: firmId,
+        quantity: 4,
+        share_percent: 5,
+        amount_yuan: 300,
+        text: '放出两成只分红份额',
+      });
+      const shareAg = Object.values(ag().agreements).find(
+        (x) =>
+          x.status === 'open' &&
+          x.proposerId === a &&
+          x.legs.some((l) => l.kind === 'act' && l.operation === 'cert.issue'),
+      )!;
+      need(shareAg !== undefined, 'share offering was not gated on managing partner signature');
+      await ctx.mustOk(m, 'respond_agreement', { ref_id: shareAg.id, answer: 'accept' });
+      const s = Object.values(seriesOf()).find((one) => one.kind === 'share')!;
+
+      const b0 = ctx.balanceOf(b);
+      const firmCash0 = firm().balance;
+      await ctx.mustOk(b, 'market_buy', { item_or_offer_id: s.id, quantity: 2 });
+      need(b0 - ctx.balanceOf(b) === 60_000, 'passive buyer paid wrong amount');
+      need(firm().balance - firmCash0 === 60_000, 'firm did not receive passive share money');
+      need(Math.abs(shareOf(firm(), b) - 0.1) < 1e-9, `passive share wrong: ${shareOf(firm(), b)}`);
+      const mgmtOf = () => managingPartnersOf(firm());
+      need(!mgmtOf().includes(b), 'passive shareholder became managing partner');
+
+      // Passive holder cannot close the firm or pay dividends, nor must they sign manager decisions.
+      const bClose = await ctx.call(b, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      need(!bClose.ok, 'passive shareholder closed the firm');
+      const bDiv = await ctx.call(b, 'manage_enterprise', {
+        action: 'dividend',
+        firm_id: firmId,
+        amount_yuan: 10,
+      });
+      need(!bDiv.ok, 'passive shareholder ordered a dividend alone');
+
+      const beforeDivShares = sharesOf(firm());
+      const bBeforeDiv = ctx.balanceOf(b);
+      await ctx.mustOk(a, 'manage_enterprise', {
+        action: 'dividend',
+        firm_id: firmId,
+        amount_yuan: 200,
+      });
+      const divAg = Object.values(ag().agreements).find(
+        (x) =>
+          x.status === 'open' &&
+          x.legs.some(
+            (l) =>
+              l.kind === 'act' &&
+              l.operation === 'firm.decide' &&
+              (l.payload as { act?: string }).act === 'dividend',
+          ),
+      )!;
+      need(divAg !== undefined, 'dividend above solo limit did not ask managing partner');
+      need(
+        divAg.counterpartyIds.length === 1 && divAg.counterpartyIds[0] === m,
+        `dividend asked wrong signers: ${divAg.counterpartyIds}`,
+      );
+      const bTrySign = await ctx.call(b, 'respond_agreement', {
+        ref_id: divAg.id,
+        answer: 'accept',
+      });
+      need(!bTrySign.ok, 'passive shareholder signed a managing partner agreement');
+      await ctx.mustOk(m, 'respond_agreement', { ref_id: divAg.id, answer: 'accept' });
+      const expectedB = dividedBy(200_00, beforeDivShares).find((p) => p.id === b)!.amount;
+      need(
+        ctx.balanceOf(b) - bBeforeDiv === expectedB,
+        `passive dividend mismatch: ${ctx.balanceOf(b) - bBeforeDiv} vs ${expectedB}`,
+      );
+
+      // Secondary resale of 1 passive unit from b to d: shares, money and lots all move together.
+      await ctx.mustOk(b, 'market_sell', {
+        action: 'list',
+        offer_id: s.id,
+        quantity: 1,
+        unit_price_yuan: 350,
+      });
+      const ask = Object.values(asksOf()).find((x) => x.seriesId === s.id && x.status === 'open')!;
+      const bBeforeSale = ctx.balanceOf(b);
+      const dBeforeBuy = ctx.balanceOf(d);
+      const firmCashBeforeResale = firm().balance;
+      await ctx.mustOk(d, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
+      need(ctx.balanceOf(b) - bBeforeSale === 35_000, 'passive seller proceeds wrong');
+      need(dBeforeBuy - ctx.balanceOf(d) === 35_000, 'resale buyer cost wrong');
+      need(firm().balance === firmCashBeforeResale, 'secondary share sale moved firm cash');
+      need(Math.abs(shareOf(firm(), b) - 0.05) < 1e-9, 'seller firm share not reduced');
+      need(Math.abs(shareOf(firm(), d) - 0.05) < 1e-9, 'resale buyer firm share not added');
+      const sumShares = sharesOf(firm()).reduce((sum, one) => sum + one.share, 0);
+      need(Math.abs(sumShares - 1) < 1e-9, `ownership shares no longer add to 1: ${sumShares}`);
+      need(!mgmtOf().includes(d), 'resale buyer became managing partner');
+
+      const oversell = await ctx.call(b, 'market_sell', {
+        action: 'list',
+        offer_id: s.id,
+        quantity: 3,
+        unit_price_yuan: 350,
+      });
+      need(!oversell.ok, 'passive holder listed more units than held');
+
+      // Closing the firm too is signed by managing partners only, never passive holders b or d.
+      await ctx.mustOk(a, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      const closeAg = Object.values(ag().agreements).find(
+        (x) =>
+          x.status === 'open' &&
+          x.proposerId === a &&
+          x.legs.some(
+            (l) =>
+              l.kind === 'act' &&
+              l.operation === 'firm.decide' &&
+              (l.payload as { act?: string }).act === 'close',
+          ),
+      )!;
+      need(closeAg !== undefined, 'firm close did not go to managing partner signature');
+      need(
+        closeAg.counterpartyIds.length === 1 && closeAg.counterpartyIds[0] === m,
+        `close asked wrong signers: ${closeAg.counterpartyIds}`,
+      );
+      await ctx.mustOk(a, 'respond_agreement', {
+        ref_id: closeAg.id,
+        answer: 'withdraw',
+      });
+    },
+  },
+  {
+    id: 'town-bond-vote',
+    domain: 'governance-court',
+    description:
+      'Town bonds need a mayor and an approved public bill with matching stated purpose; residents buy, resell, and treasury pays the current holders in full at maturity',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const ag = () => runtime.state.agreements!;
+      const proposals = () => runtime.state.world.publicGovernance!.authority.proposals;
+      const mayor = ctx.adult(7);
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'stand',
+        office: 'mayor',
+        text: '主持公共工程',
+      });
+      await ctx.mustOk(ctx.adult(8), 'vote', { candidate_id: mayor });
+      const isMayor = () =>
+        runtime.state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId ===
+        mayor;
+      for (let hours = 0; hours < 96 && !isMayor(); hours += 6) ctx.advance(6 * HOUR_MS);
+      need(isMayor(), 'mayor not elected for town bond loop');
+
+      const early = await ctx.call(mayor, 'propose_agreement', {
+        template: 'bond',
+        to_person: 'public',
+        ref_id: 'bill-none',
+        quantity: 5,
+        amount_yuan: 100,
+        repay_yuan: 105,
+        due_time: '2 天后',
+        text: '修桥工程',
+      });
+      need(!early.ok, 'town bond issued without approved bill');
+
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'propose_bill',
+        policy_key: 'market.stall_fee',
+        policy_value: '4',
+        text: '修桥工程专款',
+      });
+      const proposal = Object.values(proposals()).find((p) => p.text.includes('修桥工程专款'))!;
+      need(proposal !== undefined, 'bill not proposed');
+      for (const voter of proposal.procedure.electorate)
+        await ctx.call(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
+      ctx.advance(Math.max(0, proposal.closesAt - runtime.state.world.clock.now + HOUR_MS));
+      const voted = proposals()[proposal.id]!;
+      need(
+        voted.status === 'approved' || voted.status === 'executed',
+        `bill not approved: ${voted.status}`,
+      );
+
+      const nonMayor = ctx.adult(9);
+      const byNonMayor = await ctx.call(nonMayor, 'propose_agreement', {
+        template: 'bond',
+        to_person: 'public',
+        ref_id: proposal.id,
+        quantity: 5,
+        amount_yuan: 100,
+        repay_yuan: 105,
+        due_time: '2 天后',
+        text: '修桥工程',
+      });
+      need(!byNonMayor.ok, 'non-mayor issued a town bond');
+
+      const mismatched = await ctx.call(mayor, 'propose_agreement', {
+        template: 'bond',
+        to_person: 'public',
+        ref_id: proposal.id,
+        quantity: 5,
+        amount_yuan: 100,
+        repay_yuan: 105,
+        due_time: '2 天后',
+        text: '盖酒楼',
+      });
+      need(!mismatched.ok, 'town bond purpose differed from voted purpose');
+
+      await ctx.mustOk(mayor, 'propose_agreement', {
+        template: 'bond',
+        to_person: 'public',
+        ref_id: proposal.id,
+        quantity: 5,
+        amount_yuan: 100,
+        repay_yuan: 105,
+        due_time: '2 天后',
+        text: '修桥工程',
+      });
+      const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
+      need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
+
+      const buyer = ctx.adult(10);
+      const holder2 = ctx.adult(11);
+      await ctx.fundFromRichest(buyer, 2_000);
+      await ctx.fundFromRichest(holder2, 2_000);
+      const treasury0 = runtime.state.world.treasury!;
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
+      need(
+        runtime.state.world.treasury! - treasury0 === 30_000,
+        'bond proceeds did not go to treasury',
+      );
+
+      await ctx.mustOk(buyer, 'market_sell', {
+        action: 'list',
+        offer_id: series.id,
+        quantity: 1,
+        unit_price_yuan: 104,
+      });
+      const ask = Object.values(ag().certificates!.asks).find(
+        (a) => a.seriesId === series.id && a.status === 'open',
+      )!;
+      await ctx.mustOk(holder2, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
+
+      const dueAt = series.dueAt!;
+      ctx.advance(Math.max(0, dueAt - runtime.state.world.clock.now + HOUR_MS));
+      const units = Object.values(ag().obligations).filter(
+        (o) => o.source.kind === 'certificate' && o.source.id === series.id,
+      );
+      need(units.length === 3, 'expected 3 town bond units');
+      for (const o of units)
+        need(
+          o.status === 'fulfilled',
+          `town bond ${o.id} not paid in full at maturity: ${o.status}`,
+        );
+      const toBuyer2 = units.filter((o) => o.creditorId === holder2);
+      need(toBuyer2.length === 1, 'maturity creditor was not the current holder');
+      const ledger = await ctx.mustOk(holder2, 'query_table', { topic: 'ledger', scope: 'mine' });
+      need(ledger.content.includes(toBuyer2[0]!.id), 'holder2 ledger lacks the bond repayment');
+    },
+  },
+  {
+    id: 'policy-underwrite-claim-cap',
+    domain: 'commerce',
+    description:
+      'Insurance on the same certificate series: cash collateral gates sales, verifiable losses pay automatically capped at the loss across policies, post-loss purchase never pays for the old loss, claims and defaults are ordinary debts and policies resell',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const ag = () => runtime.state.agreements!;
+      const certs = () => ag().certificates!;
+      const people = buildersIn(runtime.manifest);
+      const insA = people[0]!;
+      const insB = people[1]!;
+      const insC = people[2]!;
+      const holder = people[3]!;
+      const late = people[4]!;
+      const poorIns = people[5]!;
+      const seriesObl = (id: string) =>
+        Object.values(ag().obligations)
+          .filter((o) => o.source.kind === 'certificate' && o.source.id === id)
+          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      const untilGoodsLossFor = (person: string, known: ReadonlySet<string>) => {
+        for (let i = 0; i < 24 * 8; i += 1) {
+          const loss = certs().lossFacts.find(
+            (l) =>
+              l.kind === 'goods' &&
+              !known.has(l.id) &&
+              l.subjectIds.includes(person) &&
+              l.amountCents > 0,
+          );
+          if (loss !== undefined) return loss;
+          ctx.advance(30 * 60_000);
+        }
+        throw new Error('expected a verifiable goods spoilage loss did not happen');
+      };
+
+      // Two policies from different insurers for the same person.
+      await ctx.mustOk(insA, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 1,
+        payout_yuan: 3,
+        cover_for: 'goods',
+        deposit_yuan: 5,
+        until_time: '10 天后',
+        text: '菜货损保单甲',
+      });
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 1,
+        payout_yuan: 6,
+        cover_for: 'goods',
+        deposit_yuan: 5,
+        until_time: '10 天后',
+        text: '菜货损保单乙',
+      });
+      const seriesA = Object.values(certs().series).find((s) => s.text === '菜货损保单甲')!;
+      const seriesB = Object.values(certs().series).find((s) => s.text === '菜货损保单乙')!;
+
+      // Insurer offering far more than its locked cash reserve can cover cannot sell it.
+      await ctx.mustOk(insC, 'propose_agreement', {
+        template: 'policy',
+        quantity: 2,
+        amount_yuan: 5,
+        payout_yuan: 50000,
+        cover_for: 'goods',
+        deposit_yuan: 50000,
+        until_time: '10 天后',
+        text: '天文保额试探保单',
+      });
+      const tooBig = Object.values(certs().series).find((s) => s.text === '天文保额试探保单')!;
+      const holderB0 = ctx.balanceOf(holder);
+      const noSale = await ctx.call(holder, 'market_buy', {
+        item_or_offer_id: tooBig.id,
+        quantity: 1,
+      });
+      need(
+        !noSale.ok && noSale.content.includes('押'),
+        `undercollateralized policy sold: ${noSale.content}`,
+      );
+      need(certs().series[tooBig.id]!.unitsSold === 0, 'unitsSold rose on refused policy');
+      need(ctx.balanceOf(holder) === holderB0, 'money moved on refused policy purchase');
+
+      const openView = await ctx.mustOk(holder, 'query_table', {
+        topic: 'certificates',
+        scope: 'open',
+        filter: seriesA.id,
+      });
+      need(
+        openView.content.includes('collateral_locked_yuan'),
+        'policy collateral fact not shown to buyer',
+      );
+
+      await ctx.mustOk(holder, 'market_buy', { item_or_offer_id: seriesA.id, quantity: 1 });
+      await ctx.mustOk(holder, 'market_buy', { item_or_offer_id: seriesB.id, quantity: 1 });
+      const noLossYet = await ctx.call(holder, 'respond_agreement', {
+        ref_id: seriesB.id,
+        answer: 'claim',
+      });
+      need(!noLossYet.ok, 'claim paid with no loss on the ledger');
+
+      // A real spoilage loss after purchase: two policies together pay exactly the loss, never more.
+      await ctx.fromPort(holder, { 蔬菜: 30 });
+      const knownBefore = new Set(certs().lossFacts.map((l) => l.id));
+      const loss = untilGoodsLossFor(holder, knownBefore);
+      const forThisLoss = [...seriesObl(seriesA.id), ...seriesObl(seriesB.id)].filter(
+        (o) => o.lossId === loss.id,
+      );
+      const expectedTotal = Math.min(300 + 600, loss.amountCents);
+      const sumObl = forThisLoss.reduce(
+        (sum, o) => sum + (o.content.kind === 'money' ? o.content.amountCents : 0),
+        0,
+      );
+      need(forThisLoss.length > 0, 'no claim obligations for the spoilage loss');
+      need(
+        forThisLoss.every((o) => o.status === 'fulfilled'),
+        `claim obligations not paid in full: ${forThisLoss.map((o) => o.status).join(',')}`,
+      );
+      need(
+        sumObl === expectedTotal && sumObl <= loss.amountCents,
+        `two policies paid ${sumObl}, expected cap ${expectedTotal} for loss value ${loss.amountCents}`,
+      );
+      need(
+        certs().lossPaidCents[loss.id] === sumObl,
+        'global loss compensation ledger differs from paid claims',
+      );
+
+      // Asking again for the same loss does not pay a second time.
+      const again = await ctx.call(holder, 'respond_agreement', {
+        ref_id: seriesA.id,
+        answer: 'claim',
+      });
+      need(!again.ok, 'second claim on already compensated loss paid again');
+
+      // Policy units themselves are transferable on the same resale rails.
+      await ctx.mustOk(holder, 'market_sell', {
+        action: 'list',
+        offer_id: seriesA.id,
+        quantity: 1,
+        unit_price_yuan: 2,
+      });
+      const polAsk = Object.values(certs().asks).find(
+        (a) => a.seriesId === seriesA.id && a.status === 'open',
+      )!;
+      await ctx.fundFromRichest(poorIns, 500);
+      const hbSale = ctx.balanceOf(holder);
+      const rbBuy = ctx.balanceOf(poorIns);
+      await ctx.mustOk(poorIns, 'market_buy', { item_or_offer_id: polAsk.id, quantity: 1 });
+      need(ctx.balanceOf(holder) - hbSale === 200, 'policy resale price not paid to seller');
+      need(rbBuy - ctx.balanceOf(poorIns) === 200, 'policy resale buyer not charged');
+      need(
+        certs().series[seriesA.id]!.lots.some((l) => l.holderId === poorIns && l.units === 1),
+        'resold policy units did not land in new holder lots',
+      );
+
+      // Bought AFTER a loss already happened: the old loss never pays; a new loss after buying does.
+      await ctx.fromPort(late, { 蔬菜: 30 });
+      const lateKnown = new Set(certs().lossFacts.map((l) => l.id));
+      untilGoodsLossFor(late, lateKnown);
+      await ctx.mustOk(insA, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 2,
+        payout_yuan: 50,
+        cover_for: 'goods',
+        deposit_yuan: 20,
+        until_time: '10 天后',
+        text: '后买的保单丙',
+      });
+      const seriesLate = Object.values(certs().series).find((s) => s.text === '后买的保单丙')!;
+      await ctx.mustOk(late, 'market_buy', {
+        item_or_offer_id: seriesLate.id,
+        quantity: 2,
+      });
+      const oldClaim = await ctx.call(late, 'respond_agreement', {
+        ref_id: seriesLate.id,
+        answer: 'claim',
+      });
+      need(!oldClaim.ok, 'policy bought after loss paid for that old loss');
+      ctx.advance(2 * HOUR_MS);
+      need(
+        seriesObl(seriesLate.id).length === 0,
+        'auto-payout paid a loss that happened before purchase',
+      );
+
+      const afterBuyKnown = new Set(certs().lossFacts.map((l) => l.id));
+      untilGoodsLossFor(late, afterBuyKnown);
+      const lateClaims = seriesObl(seriesLate.id).filter(
+        (o) => o.creditorId === late && o.status === 'fulfilled',
+      );
+      need(
+        lateClaims.length > 0,
+        `new loss after purchase was not auto-paid: ${seriesObl(seriesLate.id).map((o) => o.status)}`,
+      );
+
+      // Non-verifiable claim (fire policy with no fire loss on ledger): never auto-paid, refusal names court.
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 3,
+        amount_yuan: 2,
+        payout_yuan: 100,
+        cover_for: 'fire',
+        deposit_yuan: 50,
+        until_time: '10 天后',
+        text: '火灾保单测说不清的损失',
+      });
+      const fireSeries = Object.values(certs().series).find(
+        (s) => s.text === '火灾保单测说不清的损失',
+      )!;
+      await ctx.mustOk(late, 'market_buy', { item_or_offer_id: fireSeries.id, quantity: 1 });
+      const fireClaim = await ctx.call(late, 'respond_agreement', {
+        ref_id: fireSeries.id,
+        answer: 'claim',
+      });
+      need(
+        !fireClaim.ok &&
+          (fireClaim.content.includes('法院') || fireClaim.content.includes('court_case')),
+        `unverifiable claim was not routed to agreement/court: ${fireClaim.content}`,
+      );
+      need(
+        seriesObl(fireSeries.id).length === 0,
+        'non-verifiable claim created an automatic payout obligation',
+      );
+
+      // Insurer squanders its cash after selling: unpaid claim defaults like an ordinary debt and is sued on.
+      await ctx.fromPort(holder, { 蔬菜: 30 });
+      await ctx.fundFromRichest(insB, 500);
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 4,
+        amount_yuan: 2,
+        payout_yuan: 30,
+        cover_for: 'goods',
+        deposit_yuan: 20,
+        until_time: '10 天后',
+        text: '赔付违约测试保单',
+      });
+      const seriesC = Object.values(certs().series).find((s) => s.text === '赔付违约测试保单')!;
+      await ctx.mustOk(holder, 'market_buy', {
+        item_or_offer_id: seriesC.id,
+        quantity: 1,
+      });
+      const insBNow = ctx.balanceOf(insB);
+      await ctx.mustOk(insB, 'transfer_pay', {
+        to_account: insA,
+        amount_yuan: insBNow / 100,
+      });
+      need(ctx.balanceOf(insB) === 0, 'insurer was not drained to zero cash');
+      let claimOb: string | undefined;
+      for (let i = 0; i < 24 * 10 && claimOb === undefined; i += 1) {
+        ctx.advance(30 * 60_000);
+        claimOb = seriesObl(seriesC.id).find((o) => o.creditorId === holder)?.id;
+      }
+      need(claimOb !== undefined, 'no claim obligation created for underfunded insurer');
+      for (let i = 0; i < 24 * 8; i += 1) {
+        if (ag().obligations[claimOb!]!.status === 'defaulted') break;
+        ctx.advance(30 * 60_000);
+      }
+      const defaultedClaim = ag().obligations[claimOb!]!;
+      need(
+        defaultedClaim.status === 'defaulted' && defaultedClaim.defaultedAt !== undefined,
+        `unpaid policy claim did not default: ${defaultedClaim.status}`,
+      );
+      await ctx.mustOk(holder, 'court_case', {
+        action: 'file',
+        against: defaultedClaim.id,
+        text: '保险赔付逾期不付，按普通债追讨',
+      });
+      need(
+        Object.values(ag().cases).some(
+          (k) =>
+            k.status === 'open' &&
+            k.subject.kind === 'obligation' &&
+            k.subject.id === defaultedClaim.id,
+        ),
+        'policyholder could not sue on defaulted insurance payout',
+      );
+    },
+  },
 ];
+
+function shareOf(
+  firm: { ownershipShares?: Readonly<Record<string, number>>; ownerAgentId: string },
+  id: string,
+): number {
+  return firm.ownershipShares?.[id] ?? (firm.ownerAgentId === id ? 1 : 0);
+}
 
 export async function runVerifyLoops(
   options: {

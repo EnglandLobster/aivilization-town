@@ -7,6 +7,7 @@ import {
   heldBySeveral,
   largestOf,
   nobodyActsAlone,
+  passiveShareholdersOf,
   percentOf,
   sharesOf,
   type PartnerChange,
@@ -35,6 +36,7 @@ type Args = ToolArgs<'manage_enterprise'>;
 type Table = {
   readonly rows: readonly PartnerChange[];
   readonly managerId: string;
+  readonly managingIds?: readonly string[];
   readonly soloLimit?: number;
 };
 type Read = ({ readonly ok: true } & Table) | { readonly ok: false; readonly err: AiToolErr };
@@ -76,12 +78,15 @@ function readTable(input: ToolContext, args: Args, firm: Firm | undefined): Read
     });
   }
   const now = new Map((firm === undefined ? [] : sharesOf(firm)).map((one) => [one.id, one.share]));
+  const passive = new Set(firm === undefined ? [] : passiveShareholdersOf(firm));
+  const fixedPassive = new Set([...passive].filter((id) => !named.has(id)));
+  const fixedPercent = [...fixedPassive].reduce((sum, id) => sum + (now.get(id) ?? 0) * 100, 0);
   const ids = [...new Set([...now.keys(), ...named.keys()])].sort();
   const weight = (id: string) =>
     firm === undefined ? (named.get(id)?.paysInCents ?? 0) : (now.get(id) ?? 0);
   const written = ids.flatMap((id) => named.get(id)?.percent ?? []);
-  const leftPercent = 100 - written.reduce((sum, one) => sum + one, 0);
-  const unnamed = ids.filter((id) => named.get(id)?.percent === undefined);
+  const leftPercent = 100 - fixedPercent - written.reduce((sum, one) => sum + one, 0);
+  const unnamed = ids.filter((id) => named.get(id)?.percent === undefined && !fixedPassive.has(id));
   const without = unnamed.find((id) => weight(id) === 0);
   const nothingLeft = leftPercent < 1e-6;
   if (without !== undefined || leftPercent < -1e-6 || nothingLeft !== (unnamed.length === 0))
@@ -98,7 +103,9 @@ function readTable(input: ToolContext, args: Args, firm: Firm | undefined): Read
   const theirs = unnamed.reduce((sum, id) => sum + weight(id), 0);
   const rows = ids.map((id) => ({
     id,
-    share: (named.get(id)?.percent ?? (leftPercent * weight(id)) / theirs) / 100,
+    share: fixedPassive.has(id)
+      ? (now.get(id) ?? 0)
+      : (named.get(id)?.percent ?? (leftPercent * weight(id)) / theirs) / 100,
     paysInCents: named.get(id)?.paysInCents ?? 0,
     takesCents: named.get(id)?.takesCents ?? 0,
   }));
@@ -112,7 +119,19 @@ function readTable(input: ToolContext, args: Args, firm: Firm | undefined): Read
     managerId = largestOf(rows).id;
   const soloLimit =
     args.solo_limit_yuan === undefined ? firm?.soloLimit : cents(args.solo_limit_yuan);
-  return { ok: true, rows, managerId, ...(soloLimit === undefined ? {} : { soloLimit }) };
+  const managingIds =
+    firm === undefined || passive.size === 0
+      ? undefined
+      : rows
+          .filter(({ id, share }) => share > 0 && (!passive.has(id) || id === managerId))
+          .map(({ id }) => id);
+  return {
+    ok: true,
+    rows,
+    managerId,
+    ...(managingIds === undefined ? {} : { managingIds }),
+    ...(soloLimit === undefined ? {} : { soloLimit }),
+  };
 }
 
 const yuan = (cents: number) => `${centsToYuan(cents)} 元`;
@@ -136,7 +155,11 @@ function tableText(input: ToolContext, table: Table): string {
       : soloLimit === 0
         ? '。谁都不能单独动，每次动钱都要全员签'
         : `。日常由 ${who(managerId)} 管${soloLimit === undefined ? '' : `，一次最多付 ${yuan(soloLimit)}，再多要全员签`}；换人、改份额、散伙要全员签`;
-  return `${people.join('，')}${runs}${holding === 1 ? '' : '。分红、散伙和欠债都按份额'}`;
+  const passiveNote =
+    table.managingIds === undefined
+      ? ''
+      : `（管事合伙人 ${table.managingIds.length} 人签这些决定；只出钱的股东不签、最多赔掉出资，分红与余钱仍按份额）`;
+  return `${people.join('，')}${runs}${holding === 1 ? '' : '。分红、散伙和欠债都按份额'}${passiveNote}`;
 }
 
 const whoIn = (input: ToolContext) => (id: string) =>
@@ -237,7 +260,12 @@ export function changePartners(
   return decideOrOffer(
     input,
     call,
-    { act: 'partners', enterpriseId: firm.enterpriseId, before: sharesOf(firm), ...held },
+    {
+      act: 'partners',
+      enterpriseId: firm.enterpriseId,
+      before: sharesOf(firm),
+      ...held,
+    },
     terms,
     `办好了。${terms}`,
   );

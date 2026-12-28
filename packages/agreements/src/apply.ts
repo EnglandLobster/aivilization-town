@@ -1,4 +1,9 @@
-import type { AgreementEvent, AgreementsState, Stay } from './model';
+import {
+  EMPTY_CERTIFICATES_STATE,
+  type AgreementEvent,
+  type AgreementsState,
+  type Stay,
+} from './model';
 
 const withOpen = (list: readonly string[], id: string, open: boolean): readonly string[] => {
   const has = list.includes(id);
@@ -15,6 +20,34 @@ export function applyAgreementEvent(
   event: AgreementEvent,
 ): AgreementsState {
   switch (event.type) {
+    case 'CertificateChanged': {
+      const base = state.certificates ?? EMPTY_CERTIFICATES_STATE;
+      const c = event.certificate;
+      return {
+        ...state,
+        certificates: { ...base, series: { ...base.series, [c.id]: c } },
+      };
+    }
+    case 'CertificateAskChanged': {
+      const base = state.certificates ?? EMPTY_CERTIFICATES_STATE;
+      const ask = event.ask;
+      return {
+        ...state,
+        certificates: { ...base, asks: { ...base.asks, [ask.id]: ask } },
+      };
+    }
+    case 'CertificateClaimRecorded': {
+      const base = state.certificates ?? EMPTY_CERTIFICATES_STATE;
+      const c = event.certificate;
+      return {
+        ...state,
+        certificates: {
+          ...base,
+          series: { ...base.series, [c.id]: c },
+          lossPaidCents: { ...base.lossPaidCents, [event.lossId]: event.totalForLossCents },
+        },
+      };
+    }
     case 'AgreementChanged': {
       const a = event.agreement;
       return {

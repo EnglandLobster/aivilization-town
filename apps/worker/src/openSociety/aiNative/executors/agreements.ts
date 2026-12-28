@@ -52,6 +52,7 @@ import { askedFor, BUILDERS_NAME, houseNamed, isBuilders } from '../../housing/o
 import { townShopLeases } from '../../housing/townLeases';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
 import { execFulfillOrder } from './trade';
+import { offerCertificate } from './certificates';
 
 /** Which argument carries each value a town's agreement template asks for. */
 export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propose_agreement'>>> = {
@@ -78,15 +79,24 @@ export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const several = input.args.template === 'joint';
   const same = saidTwice(input);
   if (same !== undefined) return same;
+  if (
+    input.args.template === 'bond' ||
+    input.args.template === 'share' ||
+    input.args.template === 'policy'
+  )
+    return offerCertificate(input, call);
+  if (input.args.to_person === undefined)
+    return aiErr('missing-argument', '没写跟谁签。', '在 to_person 写上对方。');
+  const toPersonGiven = input.args.to_person;
+  const several = input.args.template === 'joint';
   // The town's places are let by whoever acts for it.
   const mayor = townRepresentativeOf(input.state.world);
   const args =
-    input.args.template === 'rent' && isTheTown(input.args.to_person) && mayor !== undefined
+    input.args.template === 'rent' && isTheTown(toPersonGiven) && mayor !== undefined
       ? { ...input.args, to_person: mayor }
-      : input.args;
+      : { ...input.args, to_person: toPersonGiven };
   if (isBuilders(args.to_person)) return offerToBuilders(input, call);
   if (args.template === 'end' && isTheTown(args.to_person)) return giveBackTownShop(input);
   const found = peopleNamed(input, args.to_person);
@@ -651,7 +661,7 @@ function answerElsewhere(
       featureCall(call, 'affair.pay', { affairId: affair.id }),
       `把 ${centsToYuan(affair.amountCents)} 元汇去${town}，到了这笔就结清`,
     );
-  if (answer === 'pay' || answer === 'assign' || answer === 'enforce')
+  if (answer === 'pay' || answer === 'assign' || answer === 'enforce' || answer === 'claim')
     return aiErr(
       'affair-not-from-here',
       `${affair.id} 是在${town}签的，这件事要到那边办。`,
@@ -777,6 +787,11 @@ export function execRespondAgreement(
     }
     case 'withdraw': {
       return wrapResult(call('agreements.withdraw', { ref }), `撤回约定 ${ref}`);
+    }
+    case 'claim': {
+      const result = featureCall(call, 'cert.claim', { ref });
+      const data = (result.data ?? {}) as { readonly summary?: string };
+      return wrapResult(result, data.summary ?? `保单 ${ref} 理赔已办理`);
     }
     case 'pay':
       return performance(call('obligations.settle', { ref }), `履行义务 ${ref}`);

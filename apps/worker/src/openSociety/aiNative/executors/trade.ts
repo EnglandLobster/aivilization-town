@@ -59,6 +59,7 @@ import {
 } from '../selfHeal';
 import { toHaveItMade } from '../../agreements/entrusted';
 import { actingFirm, heldBy, notYours, runBy } from './enterprise';
+import { buyCertificateInMarket, sellCertificateMarket } from './certificates';
 import { payFromFirm } from './firmHolders';
 import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
@@ -514,6 +515,8 @@ const tellTrade: typeof wrapResult = (result, effect, next) =>
 export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCallFn): AiToolResult {
   const { item_or_offer_id: item, max_price_yuan: maxPriceYuan, place_id: place } = input.args;
   const quantity = input.args.quantity ?? 1;
+  const certBuy = buyCertificateInMarket(input, call);
+  if (certBuy !== undefined) return certBuy;
   const firm = firmActedFor(input, input.args.as_enterprise_id);
   if (!firm.ok) return firm.err;
   const asEnterpriseId = firm.id;
@@ -1003,9 +1006,12 @@ export function execMarketSell(
   const offers = input.state.world.residentCommerce?.offers ?? {};
   switch (args.action) {
     case 'list':
+      if (args.offer_id !== undefined) return sellCertificateMarket(input, call);
       return args.bundle_items === undefined ? listGoods(input, call) : listBundle(input);
     case 'reprice':
     case 'withdraw': {
+      if (input.state.agreements?.certificates?.asks[args.offer_id!] !== undefined)
+        return sellCertificateMarket(input, call);
       const offer = offers[args.offer_id!];
       const venue = commerceFreedomStateOf(input.state.world)?.venues.venues[args.offer_id!];
       if (venue?.active === true && args.action === 'withdraw')

@@ -33,6 +33,10 @@ import { haveChild, marry, part } from './household/couples';
 import { landGrant } from './property/land';
 import { FIRM_DECISION } from './enterprise/firmDecision';
 import { firmDecide } from './enterprise/firmDecisions';
+import {
+  CERTIFICATE_FEATURE_OPERATIONS,
+  runCertificateFeatureOperation,
+} from './agreements/certificateTools';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { stableJson } from './jsonCommitments';
 import { propertyName } from './housing/homeNames';
@@ -52,6 +56,7 @@ export const BATCH4_FEATURE_OPERATIONS = [
   'couple.part',
   'utility.connect',
   FIRM_DECISION,
+  ...CERTIFICATE_FEATURE_OPERATIONS,
 ] as const;
 export type Batch4FeatureOperation = (typeof BATCH4_FEATURE_OPERATIONS)[number];
 
@@ -191,6 +196,7 @@ function actSummary(
     `${propertyName(state.world, definition, String(id))}（${String(id)}）`;
   // The acts a menu starts read as words in the other side's waiting line, not as JSON.
   if (operation === FIRM_DECISION) return String(payload['summary']);
+  if (operation === 'cert.issue') return `发行凭证：${String(payload['text'] ?? '')}`;
   if (operation === 'couple.marry') return '结为夫妻';
   if (operation === 'couple.child') return '要一个孩子';
   if (operation === 'couple.part') return '两人离婚';
@@ -412,6 +418,13 @@ const OPERATIONS: Readonly<
   'couple.part': part,
   'utility.connect': utilityConnect,
   [FIRM_DECISION]: firmDecide,
+  'cert.issue': (c) => runCertificateFeatureOperation('cert.issue', c),
+  'cert.buy': (c) => runCertificateFeatureOperation('cert.buy', c),
+  'cert.list': (c) => runCertificateFeatureOperation('cert.list', c),
+  'cert.reprice': (c) => runCertificateFeatureOperation('cert.reprice', c),
+  'cert.unlist': (c) => runCertificateFeatureOperation('cert.unlist', c),
+  'cert.buy-ask': (c) => runCertificateFeatureOperation('cert.buy-ask', c),
+  'cert.claim': (c) => runCertificateFeatureOperation('cert.claim', c),
 };
 
 /** Runs one batch-4 operation; the caller has already checked that its mechanism is enabled. */

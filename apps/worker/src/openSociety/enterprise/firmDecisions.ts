@@ -10,6 +10,7 @@ import {
   decisionProblem,
   dividedBy,
   holdersOf,
+  managingPartnersOf,
   sharesOf,
   unpaidEarnedCents,
   profitIn,
@@ -91,8 +92,9 @@ export function signersFor(
   });
   if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
     return { refused: problem };
-  if (decision.act === 'partners') return others([...holdersOf(enterprise), ...named]);
-  return problem === undefined ? [] : others(holdersOf(enterprise));
+  if (decision.act === 'partners')
+    return others([...managingPartnersOf(enterprise), ...(decision.managingIds ?? named)]);
+  return problem === undefined ? [] : others(managingPartnersOf(enterprise));
 }
 
 export function firmDecide(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -232,6 +234,7 @@ const ACTS: Acts = {
       enterpriseId,
       rows,
       managerId,
+      ...(decision.managingIds === undefined ? {} : { managingIds: decision.managingIds }),
       ...(soloLimit === undefined ? {} : { soloLimit }),
       signedBy,
       eventAt: (payload) =>
@@ -433,6 +436,7 @@ const ACTS: Acts = {
             partyId,
             headId,
             divide: by,
+            divideDebt: byManaging,
             at: steps.state.world.clock.now,
           });
     if (passed.length > 0) steps.add({ agreementEvents: passed });

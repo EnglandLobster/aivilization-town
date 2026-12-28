@@ -240,7 +240,15 @@ export type Obligation = {
    * firm still owed somebody when they left it for good (`wage`, by its claim).
    */
   readonly source: {
-    readonly kind: 'agreement' | 'case' | 'opening' | 'lease' | 'utility' | 'support' | 'wage';
+    readonly kind:
+      | 'agreement'
+      | 'case'
+      | 'opening'
+      | 'lease'
+      | 'utility'
+      | 'support'
+      | 'wage'
+      | 'certificate';
     readonly id: string;
   };
   readonly debtorId: string;
@@ -259,6 +267,8 @@ export type Obligation = {
   readonly defaultedAt?: number;
   /** Earlier creditors, oldest first (an assignment moves the claim, not the debt). */
   readonly assignedFrom?: readonly string[];
+  /** A policy claim payout: the committed verifiable loss (`lossFacts` id) it compensates. */
+  readonly lossId?: string;
 };
 
 export type CaseRemedy =
@@ -364,7 +374,26 @@ export type CaseChange = 'passed' | 'filed' | 'referred' | 'answered' | 'ruled' 
 export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 
 /** Each event carries the whole record after the change. */
+export type CertificateEvent =
+  | {
+      readonly type: 'CertificateChanged';
+      readonly change: 'issued' | 'bought' | 'listed' | 'withdrawn' | 'resold' | 'closed';
+      readonly certificate: Certificate;
+    }
+  | {
+      readonly type: 'CertificateAskChanged';
+      readonly change: 'listed' | 'repriced' | 'bought' | 'withdrawn' | 'filled';
+      readonly ask: CertificateAsk;
+    }
+  | {
+      readonly type: 'CertificateClaimRecorded';
+      readonly certificate: Certificate;
+      readonly lossId: string;
+      readonly totalForLossCents: number;
+    };
+
 export type AgreementEvent =
+  | CertificateEvent
   | {
       readonly type: 'AgreementChanged';
       readonly change: AgreementChange;
@@ -403,6 +432,104 @@ export type AgreementEvent =
       readonly security: SecurityRight;
     };
 
+export type CertificateKind = 'bond' | 'share' | 'policy';
+export type CoverKind = 'fire' | 'injury' | 'illness' | 'goods';
+
+/** Units of a share or policy series one party holds (bond units are their obligations). */
+export type CertificateLot = {
+  readonly id: string;
+  readonly holderId: string;
+  readonly units: number;
+  /** When this holder got these units: a policy never covers a loss before this. */
+  readonly since: number;
+  /** Loss fact ids this lot has already claimed on. */
+  readonly claimed?: readonly string[];
+};
+
+export type CertificateTrade = {
+  readonly at: number;
+  readonly unitPriceCents: number;
+  readonly units: number;
+  readonly kind: 'issue' | 'resale';
+};
+
+/**
+ * A transferable claim series (`certificates-v1`): a bond, a passive share offering or an insurance
+ * policy. One record of terms, issuer collateral per unit, holdings and the last few trades. Its
+ * cashflows are real obligations (`source.kind: 'certificate'`) or firm shares, never a side ledger.
+ */
+export type Certificate = {
+  readonly id: string;
+  readonly kind: CertificateKind;
+  /** Party that owes the bond or stands behind the policy, or `enterprise:<id>` issuing shares. */
+  readonly issuerId: string;
+  readonly text: string;
+  /** Price (or premium) of one unit when bought from the issuer. */
+  readonly priceCents: number;
+  readonly unitsTotal: number;
+  readonly unitsSold: number;
+  readonly offerUntil: number;
+  readonly status: 'open' | 'closed';
+  readonly createdAt: number;
+  readonly closedAt?: number;
+  /** Cash collateral locked on the issuer per unit sold (derived reserve on their balance). */
+  readonly depositCents: number;
+  /** Bond: what one unit pays at `dueAt`. */
+  readonly repayCents?: number;
+  readonly dueAt?: number;
+  /** Share: the firm and how many basis points of its ownership one unit carries. */
+  readonly enterpriseId?: string;
+  readonly shareBps?: number;
+  /** Policy: covered verifiable loss kind, payout per unit per loss, and end of cover. */
+  readonly coverFor?: CoverKind;
+  readonly payoutCents?: number;
+  readonly coverUntil?: number;
+  readonly claimCount: number;
+  readonly lotCount: number;
+  readonly lots: readonly CertificateLot[];
+  readonly trades: readonly CertificateTrade[];
+  /** Town bond: the voted purpose and the approved proposal authorizing it. */
+  readonly purpose?: string;
+  readonly billId?: string;
+};
+
+/** Units a holder put up for resale at an ask price, or a slice of it still for sale. */
+export type CertificateAsk = {
+  readonly id: string;
+  readonly seriesId: string;
+  readonly sellerId: string;
+  readonly units: number;
+  readonly unitPriceCents: number;
+  /** Bond unit obligations locked into this listing while it is open. */
+  readonly obligationIds: readonly string[];
+  readonly createdAt: number;
+  readonly status: 'open' | 'filled' | 'withdrawn';
+};
+
+/** A loss already on the town's own ledgers, in the terms a policy can be paid on. */
+export type VerifiableLoss = {
+  readonly id: string;
+  readonly kind: CoverKind;
+  readonly subjectIds: readonly string[];
+  readonly at: number;
+  readonly amountCents: number;
+};
+
+export type CertificatesState = {
+  readonly series: Readonly<Record<string, Certificate>>;
+  readonly asks: Readonly<Record<string, CertificateAsk>>;
+  /** By verifiable loss id: how much of its loss all policies together have already claimed. */
+  readonly lossPaidCents: Readonly<Record<string, number>>;
+  readonly lossFacts: readonly VerifiableLoss[];
+};
+
+export const EMPTY_CERTIFICATES_STATE: CertificatesState = {
+  series: {},
+  asks: {},
+  lossPaidCents: {},
+  lossFacts: [],
+};
+
 export type AgreementsState = {
   readonly agreements: Readonly<Record<string, Agreement>>;
   readonly obligations: Readonly<Record<string, Obligation>>;
@@ -414,6 +541,8 @@ export type AgreementsState = {
   /** Security rights; absent on a state that never had one. */
   readonly securities?: Readonly<Record<string, SecurityRight>>;
   readonly openSecurities?: readonly string[];
+  /** Transferable certificate series, resale asks and loss facts; absent until first issued. */
+  readonly certificates?: CertificatesState;
   /** By obligation: the past stays of its debtor at the place an unfinished deed is done. */
   readonly attendance?: Readonly<Record<string, readonly Stay[]>>;
 };

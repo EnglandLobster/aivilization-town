@@ -32,6 +32,7 @@ export function townSpendable(state: OpenSocietyState, definition: TownDefinitio
 export const isTownDebt = (o: Obligation, definition: TownDefinition): boolean =>
   o.debtorId === TOWN &&
   o.content.kind === 'money' &&
+  o.source.kind !== 'certificate' &&
   definition.gen2?.agreements?.townDebt !== undefined;
 
 /** One installment of a town debt at its instant: paid in full, in part, or postponed. */

@@ -302,7 +302,16 @@ function writeTownStory(input: { readonly root: string; readonly out: string }) 
           `案子 ${one.id} ${CASE_CHANGES[change] ?? change}｜${who(one.filerId)} 告 ${who(one.respondentId)}：“${oneLine(text ?? '', 600)}”`,
           [one.id, one.subject.kind === 'wrong' ? '' : one.subject.id.replace(/\.\d+$/u, '')],
         );
-      } else
+      } else if (event.type === 'CertificateChanged') {
+        const c = event.certificate;
+        if (event.change === 'issued' || event.change === 'bought' || event.change === 'resold')
+          fact(
+            commit.at,
+            [c.issuerId],
+            `凭证 ${c.id}（${c.kind}）${event.change}：${c.text}，每份 ${yuan(c.priceCents)}，已发 ${c.unitsSold}/${c.unitsTotal} 份`,
+            [c.id],
+          );
+      } else if (event.type === 'SecurityChanged')
         fact(
           commit.at,
           [event.security.grantorId, event.security.holderId],

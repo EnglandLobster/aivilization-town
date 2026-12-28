@@ -39,6 +39,22 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     feature: 'shared-firms-v1',
     description: 'What the holders of a firm decide together, or its one holder alone.',
   },
+  ...(
+    [
+      'cert.issue',
+      'cert.buy',
+      'cert.list',
+      'cert.reprice',
+      'cert.unlist',
+      'cert.buy-ask',
+      'cert.claim',
+    ] as const
+  ).map((name) => ({
+    name,
+    feature: 'agreements-v1',
+    description:
+      'Issue or trade a transferable certificate series (bond, passive share or policy).',
+  })),
   w2bOperation(
     'market.stall',
     'market-calendar-v1',

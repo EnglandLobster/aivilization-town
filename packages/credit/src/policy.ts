@@ -110,11 +110,66 @@ function assertPositiveFinite(value: number, name: string): void {
   }
 }
 
+export type FirmCreditTerms = {
+  readonly maxLoanCents: number;
+  readonly unsecuredMaxLoanCents: number;
+  readonly maxOpenLoans: number;
+  readonly maxLtvRatio: number;
+  readonly termDays: number;
+  readonly unsecuredSpreadDailyRate: number;
+  readonly ltvSpreadSteps: readonly {
+    readonly maxLtv: number;
+    readonly dailySpread: number;
+  }[];
+  readonly existingDebtSpreadSteps: readonly {
+    readonly minExistingDebtCents: number;
+    readonly dailySpread: number;
+  }[];
+  readonly delinquentSpreadDailyRate: number;
+};
+
+export type PublicBorrowingTerms = {
+  readonly monthLengthMs: number;
+  readonly maxTermMonths: number;
+  readonly maxTownBankPrincipalCents: number;
+  readonly superiorDailyInterestRate: number;
+  readonly superiorMaxPrincipalCents: number;
+};
+
 /** The credit part of a town definition: the town bank's rates, limits and reserve ratio. */
 export type CreditTerms = {
   readonly bank: CreditPolicy;
+  readonly firm: FirmCreditTerms;
+  readonly publicBorrowing: PublicBorrowingTerms;
 };
 
 export function assertCreditTerms(terms: CreditTerms): void {
   validateCreditPolicy(terms.bank);
+  const f = terms.firm;
+  assertPositiveFinite(f.maxLoanCents, 'firm.maxLoanCents');
+  assertPositiveFinite(f.unsecuredMaxLoanCents, 'firm.unsecuredMaxLoanCents');
+  assertPositiveInteger(f.maxOpenLoans, 'firm.maxOpenLoans');
+  assertNonNegativeFinite(f.maxLtvRatio, 'firm.maxLtvRatio');
+  if (f.maxLtvRatio > 1) throw new Error('firm.maxLtvRatio must be in [0, 1]');
+  assertPositiveInteger(f.termDays, 'firm.termDays');
+  assertNonNegativeFinite(f.unsecuredSpreadDailyRate, 'firm.unsecuredSpreadDailyRate');
+  assertNonNegativeFinite(f.delinquentSpreadDailyRate, 'firm.delinquentSpreadDailyRate');
+  for (const step of f.ltvSpreadSteps)
+    assertNonNegativeFinite(step.dailySpread, 'firm.ltvSpreadSteps.dailySpread');
+  if (f.ltvSpreadSteps.length === 0) throw new Error('firm.ltvSpreadSteps must not be empty');
+  for (const step of f.existingDebtSpreadSteps)
+    assertNonNegativeFinite(step.dailySpread, 'firm.existingDebtSpreadSteps.dailySpread');
+  if (f.existingDebtSpreadSteps.length === 0)
+    throw new Error('firm.existingDebtSpreadSteps must not be empty');
+  const p = terms.publicBorrowing;
+  assertPositiveFinite(p.monthLengthMs, 'publicBorrowing.monthLengthMs');
+  assertPositiveInteger(p.maxTermMonths, 'publicBorrowing.maxTermMonths');
+  assertPositiveFinite(p.maxTownBankPrincipalCents, 'publicBorrowing.maxTownBankPrincipalCents');
+  assertNonNegativeFinite(p.superiorDailyInterestRate, 'publicBorrowing.superiorDailyInterestRate');
+  assertPositiveFinite(p.superiorMaxPrincipalCents, 'publicBorrowing.superiorMaxPrincipalCents');
+}
+
+function assertPositiveInteger(value: number, name: string): void {
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new Error(`${name} must be a positive integer`);
 }

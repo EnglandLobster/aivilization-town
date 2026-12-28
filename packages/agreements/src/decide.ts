@@ -1929,3 +1929,112 @@ export function enforceSecurity(input: {
   }
   return { ok: true, events, security: enforced };
 }
+
+/**
+ * A firm is liquidated: its remaining money and non-money obligations end — `fulfilled` for those
+ * the estate paid in full, `discharged` by the liquidation for what the waterfall left unpaid.
+ * What others owed the firm passes to `headId` (self-owed parts end), agreements with it end,
+ * securities on it are released and open cases pass to `headId`. Nothing is moved to holders as
+ * personal debt: limited recourse ends at the liquidation distribution.
+ */
+export function liquidateFirmAgreements(
+  state: AgreementsState,
+  input: {
+    readonly partyId: string;
+    readonly headId: string;
+    readonly at: number;
+    readonly fulfilledObligationIds: ReadonlySet<string>;
+  },
+): AgreementEvent[] {
+  const { partyId, headId, at, fulfilledObligationIds } = input;
+  const events: AgreementEvent[] = [];
+  for (const id of [...state.openObligations].sort((a, b) => a.localeCompare(b, 'en'))) {
+    const o = state.obligations[id]!;
+    if (o.debtorId !== partyId && o.creditorId !== partyId) continue;
+    if (o.debtorId === partyId) {
+      events.push(
+        fulfilledObligationIds.has(o.id)
+          ? obligationFulfilled(o, at, 'auto')
+          : {
+              type: 'ObligationChanged',
+              change: 'discharged',
+              obligation: { ...o, status: 'discharged', closedAt: at },
+              by: 'liquidation',
+            },
+      );
+      continue;
+    }
+    if (o.debtorId === headId) {
+      events.push({
+        type: 'ObligationChanged',
+        change: 'discharged',
+        obligation: { ...o, status: 'discharged', closedAt: at },
+        by: 'liquidation',
+      });
+    } else {
+      events.push({
+        type: 'ObligationChanged',
+        change: 'passed',
+        fromId: partyId,
+        obligation: { ...o, creditorId: headId },
+      });
+    }
+  }
+  const firmDebtIds = new Set(
+    Object.values(state.obligations)
+      .filter((o) => o.debtorId === partyId)
+      .map((o) => o.id),
+  );
+  for (const id of [...(state.openSecurities ?? [])].sort((a, b) => a.localeCompare(b, 'en'))) {
+    const r = state.securities![id]!;
+    if (
+      r.grantorId !== partyId &&
+      r.holderId !== partyId &&
+      !r.secures.some((one) => firmDebtIds.has(one))
+    )
+      continue;
+    events.push({
+      type: 'SecurityChanged',
+      change: 'released',
+      security: { ...r, status: 'released', closedAt: at },
+    });
+  }
+  const agreements = Object.values(state.agreements)
+    .filter(
+      (one) =>
+        (one.status === 'open' || one.status === 'accepted') &&
+        (agreementParties(one).includes(partyId) ||
+          one.legs.some(
+            (leg) => 'from' in leg && 'to' in leg && (leg.from === partyId || leg.to === partyId),
+          )),
+    )
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  for (const one of agreements) {
+    if (one.status !== 'open') {
+      events.push(agreementEnded(one, { at, why: 'firm-closed' }));
+    } else {
+      const lapsed: Agreement = { ...one, status: 'expired', decidedAt: at };
+      events.push({ type: 'AgreementChanged', change: 'expired', agreement: lapsed });
+    }
+  }
+  for (const id of [...state.openCases].sort((a, b) => a.localeCompare(b, 'en'))) {
+    const c = state.cases[id]!;
+    if (c.filerId !== partyId && c.respondentId !== partyId) continue;
+    const filerId = c.filerId === partyId ? headId : c.filerId;
+    const respondentId = c.respondentId === partyId ? headId : c.respondentId;
+    events.push(
+      filerId === respondentId
+        ? {
+            type: 'CaseChanged',
+            change: 'withdrawn',
+            case: { ...c, status: 'withdrawn', filerId, respondentId },
+          }
+        : {
+            type: 'CaseChanged',
+            change: 'passed',
+            case: { ...c, filerId, respondentId },
+          },
+    );
+  }
+  return events;
+}

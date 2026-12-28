@@ -1,6 +1,7 @@
 import { yuanForDisplay } from '@aivilization/economy';
 import type { Obligation } from '@aivilization/agreements';
-import { netOpenJobSlots } from '@aivilization/enterprise';
+import { holdersOf, netOpenJobSlots } from '@aivilization/enterprise';
+import { firmIdOfBorrower, outstandingLoanDebt } from '@aivilization/credit';
 import { PAYMENT_PURPOSE_LABELS, type InterTownOrder } from '@aivilization/commerce';
 import { officeTitle } from './publicOfficesView';
 import type { PublicOfficeElection } from '@aivilization/governance';
@@ -17,6 +18,7 @@ import {
   isAlive,
   parseEnterprisePartyId,
   readInterTownTradeState,
+  unplacedStartupFallbackPlace,
   type RecipeMakingEndedPayload,
   type WorldEvent,
   type WorldProjection,
@@ -160,6 +162,7 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
     }
   /** A firm of somebody who died is theirs, or theirs and others', and goes on as it stood. */
   | { readonly kind: 'firm-inherited'; readonly firmName: string; readonly runs: boolean }
+  | { readonly kind: 'credit'; readonly text: string }
   /** A dealing with a neighbour town came through, or came back. */
   | {
       readonly kind: 'with-town';
@@ -332,7 +335,160 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       cents,
       ...(Object.keys(goods).length === 0 ? {} : { goods }),
     });
+    const forPeople = (ids: readonly (string | undefined)[], text: string): readonly Told[] => {
+      const unique = [...new Set(ids.filter((id): id is string => id !== undefined))];
+      return unique.map((residentId) => ({
+        residentId,
+        result: { ...of, id: `${of.id}:${residentId}`, kind: 'credit' as const, text },
+      }));
+    };
     switch (event.type) {
+      case 'LoanIssued': {
+        const p = event.payload;
+        const firmId = firmIdOfBorrower(p.borrowerAgentId);
+        if (firmId === undefined) return [];
+        const firm = state.world.enterprises[firmId];
+        if (firm === undefined) return [];
+        const g = p.guarantorId;
+        const coll =
+          p.collateral === undefined
+            ? '无抵押'
+            : p.collateral.kind === 'property'
+              ? `抵押房产 ${p.collateral.propertyId}`
+              : p.collateral.kind === 'equipment'
+                ? '抵押店里设备'
+                : `抵押存货 ${p.collateral.commodity}×${p.collateral.quantity}`;
+        return forPeople(
+          holdersOf(firm).map(String),
+          `你的店「${firm.name}」从镇银行借了 ${yuanForDisplay(p.principal)} 元（编号 ${p.loanId}，年息约 ${(p.dailyInterestRate * 365 * 100).toFixed(2)}%，${p.termDays} 天期，${coll}），钱已进店账，由店还。${g === undefined ? '店还不上默认只到店的资产。' : `担保人 ${g} 一起签了字：抵押处置后仍还不上的部分由担保人承担。`}`,
+        );
+      }
+      case 'LoanInstallmentCollected': {
+        const p = event.payload;
+        const firmId = firmIdOfBorrower(p.borrowerAgentId);
+        if (firmId === undefined) return [];
+        const firm = state.world.enterprises[firmId];
+        if (firm === undefined || (p.missedPayments === 0 && p.status !== 'repaid')) return [];
+        const who = [
+          ...holdersOf(firm).map(String),
+          ...(p.status === 'repaid' ? [] : [state.world.bank?.loans[p.loanId]?.guarantorId]),
+        ];
+        const text =
+          p.status === 'repaid'
+            ? `你的店「${firm.name}」的镇银行贷款 ${p.loanId} 已还清。`
+            : p.status === 'defaulted'
+              ? `你的店「${firm.name}」的镇银行贷款 ${p.loanId} 连着 ${p.missedPayments} 期没还够，已违约：还欠 ${yuanForDisplay(Math.ceil(outstandingLoanDebt(state.world.bank!.loans[p.loanId]!)))} 元；银行会按抵押和担保追偿（只追店和签了字的担保人）。`
+              : `你的店「${firm.name}」的贷款 ${p.loanId} 这期没还够（已扣 ${yuanForDisplay(p.cashPaid)} 元），连着第 ${p.missedPayments} 期；有逾期后店再借新贷款会按公开逾期条款加息。`;
+        return forPeople(who, text);
+      }
+      case 'LoanAssumed': {
+        const p = event.payload;
+        const firmId = firmIdOfBorrower(p.borrowerAgentId);
+        const firmName = firmId === undefined ? '' : (state.world.enterprises[firmId]?.name ?? '');
+        return forPeople(
+          [p.heirAgentId],
+          `你担保的${firmName === '' ? '一笔' : `「${firmName}」`}银行贷款 ${p.loanId} 在店财产处置后仍未还清的部分，现转由你承担：剩余欠款记在你名下的这笔银行贷款里，可用银行还款入口偿还（银行也会按规则处置）；未结清前会影响你自己的借款。`,
+        );
+      }
+      case 'EnterpriseBankruptcyChanged': {
+        const p = event.payload;
+        const bk = p.bankruptcy;
+        if (p.notice === undefined) return [];
+        const firm = state.world.enterprises[p.enterpriseId];
+        const firmName = firm?.name ?? p.enterpriseId;
+        if (p.notice === 'opened' && bk.plan !== undefined) {
+          const voters = [...new Set(bk.claims.map((c) => c.voterId))];
+          return voters.map((residentId) => {
+            const myOwed = bk.claims
+              .filter((c) => c.voterId === residentId)
+              .reduce((sum, c) => sum + c.amountCents, 0);
+            const text = `「${firmName}」破产重整案（案件号 ${bk.caseId}）待债主表决：拟将非工钱债延期 ${bk.plan!.extendDays} 天、减免 ${bk.plan!.reducePercent}%（欠薪不打折）。按欠款金额计票，全部债主欠款额过半同意才生效；你名下对应债权约 ${yuanForDisplay(myOwed)} 元。你同意就调用 respond_agreement(ref_id="${bk.caseId}", answer="accept")，不同意调用 respond_agreement(ref_id="${bk.caseId}", answer="decline")。`;
+            return {
+              residentId,
+              result: {
+                ...of,
+                id: `${of.id}:${residentId}`,
+                kind: 'credit' as const,
+                text,
+              },
+            };
+          });
+        }
+        const recipients = [
+          ...new Set([
+            ...bk.claims.map((c) => c.voterId),
+            ...(firm === undefined ? [] : holdersOf(firm).map(String)),
+          ]),
+        ];
+        return forPeople(
+          recipients,
+          `「${firmName}」破产重整案（${bk.caseId}）已获欠款额过半债主同意并生效：非工钱债延期 ${bk.plan?.extendDays ?? 0} 天、减免 ${bk.plan?.reducePercent ?? 0}%（欠薪不打折），店继续经营。新欠款和到期日见银行与约定表。`,
+        );
+      }
+      case 'EnterpriseLiquidated': {
+        const p = event.payload;
+        const rep = p.bankruptcy.liquidation;
+        if (rep === undefined) return [];
+        const firm = state.world.enterprises[p.enterpriseId];
+        const firmName = firm?.name ?? p.enterpriseId;
+        const classWords = (cls: string) =>
+          cls === 'wages' ? '工钱' : cls === 'tax-social' ? '欠税社保' : '普通债';
+        const holders = firm === undefined ? [] : holdersOf(firm).map(String);
+        const residentCreditors = rep.payouts
+          .map((row) => row.creditorId)
+          .filter((id) => state.world.agents[id] !== undefined);
+        const recipients = [...new Set([...residentCreditors, ...holders])].filter(
+          (id) => state.world.agents[id] !== undefined,
+        );
+        return recipients.map((residentId) => {
+          const mine = rep.payouts.filter((row) => row.creditorId === residentId);
+          const owed = mine.reduce((s, row) => s + row.owedCents, 0);
+          const paid = mine.reduce((s, row) => s + row.paidCents, 0);
+          const short = mine.reduce((s, row) => s + row.shortfallCents, 0);
+          const eq = rep.residualToHolders.find((r) => r.agentId === residentId)?.cents ?? 0;
+          const isHolder = holders.includes(residentId);
+          const rowText =
+            mine.length === 0
+              ? ''
+              : mine.length === 1
+                ? `你应得 ${yuanForDisplay(owed)} 元（${classWords(mine[0]!.class)}），实得 ${yuanForDisplay(paid)} 元，少了 ${yuanForDisplay(short)} 元`
+                : `你的各项债权合计应得 ${yuanForDisplay(owed)} 元、实得 ${yuanForDisplay(paid)} 元、少了 ${yuanForDisplay(short)} 元（${mine.map((row) => `${classWords(row.class)}实得 ${yuanForDisplay(row.paidCents)}`).join('，')}）`;
+          const eqText = isHolder
+            ? `${rowText === '' ? '' : '；'}你作为出资人按份额分到剩余 ${yuanForDisplay(eq)} 元`
+            : '';
+          const tail =
+            short > 0 ? '。没分到的部分按破产清偿规矩了结（有担保的银行贷款差额另见担保责任）' : '';
+          return {
+            residentId,
+            result: {
+              ...of,
+              id: `${of.id}:${residentId}`,
+              kind: 'credit' as const,
+              text: `「${firmName}」破产清算已按次序分完（抵押→工钱→欠税社保→普通债主→出资人份额）：${rowText}${eqText}${tail}；明细见银行表。`,
+            },
+          };
+        });
+      }
+      case 'TownBorrowingSettled': {
+        const s = event.payload.settlement;
+        const b = s.nextLoan;
+        const mayorId =
+          state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId;
+        if (s.missed)
+          return forPeople(
+            Object.keys(state.world.agents),
+            `公开违约：镇子为工程「${b.project}」借的款（${b.loanId}）本期到期未足额还上，镇库实际只付了 ${yuanForDisplay(s.paidCents)} 元。现在累计违约 ${b.missedPayments} 期，还欠本金加利息约 ${yuanForDisplay(Math.ceil(b.outstandingPrincipalCents + b.accruedInterestCents))} 元；详表人人可查（政务表）。`,
+          );
+        if (b.status === 'repaid')
+          return forPeople(
+            Object.keys(state.world.agents),
+            `镇子为工程「${b.project}」借的款（${b.loanId}）已全部还清，最后一期从镇库付了 ${yuanForDisplay(s.paidCents)} 元。`,
+          );
+        return forPeople(
+          [mayorId],
+          `镇子工程借款（${b.loanId}，工程 ${b.project}）本期已从镇库还 ${yuanForDisplay(s.paidCents)} 元，还欠本金加利息约 ${yuanForDisplay(Math.ceil(b.outstandingPrincipalCents + b.accruedInterestCents))} 元；下期还款日期见政务表。`,
+        );
+      }
       case 'RecipeMakingEnded':
         return [
           {
@@ -1020,6 +1176,8 @@ export function resultText(
     return partyId === actorId ? '你' : `${nameOf(partyId)}（${partyId}）`;
   };
   switch (result.kind) {
+    case 'credit':
+      return `${when} ${result.text}`;
     case 'making':
       return `${when} ${makingEndText(result.end)}`;
     case 'exam':
@@ -1153,15 +1311,21 @@ export function resultText(
     }
     case 'job-taken':
       return `${when} ${who(result.workerId)}看了招工牌，来「${state.world.enterprises[result.enterpriseId]?.name ?? result.enterpriseId}」上班了：做${result.job}，一天 ${yuanForDisplay(result.dailyCents)} 元；牌子上还招 ${result.stillOpen} 人`;
-    case 'job-over':
+    case 'job-over': {
+      const firm = state.world.enterprises[result.enterpriseId];
+      const canHireAgain =
+        firm !== undefined &&
+        (firm.placeId !== undefined ||
+          unplacedStartupFallbackPlace(state.world, firm.enterpriseId) !== undefined);
       return `${when} ${jobOverText(
         result,
         actorId,
         who,
-        state.world.enterprises[result.enterpriseId]?.employeeAgentIds.some(
-          (id) => String(id) === result.workerId,
-        ),
+        firm?.employeeAgentIds.some((id) => String(id) === result.workerId) ?? false,
+        canHireAgain,
+        firm?.bankruptcy?.outcome === 'liquidated',
       )}`;
+    }
     case 'landlord-changed': {
       const to = who(result.toId);
       return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
@@ -1202,6 +1366,9 @@ export function jobOverText(
   who: (partyId: string) => string,
   /** They are on the staff again by the time this is read. */
   isBack = false,
+  /** The firm has a place to work at now (`firm.placeId` or the owner's home). */
+  canHireAgain = true,
+  firmLiquidated = false,
 ): string {
   const { workerId, enterpriseId, firmName, why, words, ref, owedCents } = over;
   const mine = workerId === actorId;
@@ -1217,14 +1384,17 @@ export function jobOverText(
   };
   const ended = how[why] ?? `${worker}不再在「${firmName}」上班`;
   if (isBack) return `${ended}；后来又回来了，现在是店里的人`;
-  const owed =
-    owedCents > 0
+  const owed = firmLiquidated
+    ? '工钱已按破产清算分配发放，分不足的部分按破产清偿规矩核销（实得和差额见清算明细）'
+    : owedCents > 0
       ? `还欠工钱 ${yuanForDisplay(owedCents)} 元，店里一有钱就自动补上`
       : '工钱已经付清';
   const next =
     mine || why === 'firm-closed' || why === 'party-gone' || why === 'retired'
       ? ''
-      : `；要再用：job_employment(action="hire", firm_id="${enterpriseId}", employee_id="${workerId}")`;
+      : canHireAgain
+        ? `；要再用：job_employment(action="hire", firm_id="${enterpriseId}", employee_id="${workerId}")`
+        : '；店眼下没有铺面或住处，有了地方才能再用人';
   return `${ended}。${mine ? '' : '已不在店里的名册上，'}${ref === undefined ? '' : `合同 ${ref} 和`}去那里上班的习惯一起停了；${owed}${next}`;
 }
 

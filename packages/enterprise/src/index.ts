@@ -9,6 +9,7 @@ export * from './organization';
 export * from './insiders';
 export * from './liquidation';
 export * from './closureTax';
+export * from './bankruptcy';
 export * from './partners';
 export * from './lifecycleReminder';
 export * from './lowCashReminder';

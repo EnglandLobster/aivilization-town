@@ -174,6 +174,8 @@ export function decideChangePartners(input: {
       if (!Number.isSafeInteger(cents) || cents < 0) return rejected('partners:amount');
   const paidIn = rows.reduce((sum, row) => sum + row.paysInCents, 0);
   const takenOut = rows.reduce((sum, row) => sum + row.takesCents, 0);
+  if (takenOut > 0 && e.bankruptcy !== undefined && e.bankruptcy.phase !== 'done')
+    return rejected(refusal('bankruptcy-in-progress', { caseId: e.bankruptcy.caseId }));
   if (takenOut > 0 && takenOut > freeCash(e) + paidIn)
     return rejected(refusal('partners:takes-above-cash', { cashCents: freeCash(e) + paidIn }));
   return {

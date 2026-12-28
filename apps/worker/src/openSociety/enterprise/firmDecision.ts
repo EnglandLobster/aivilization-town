@@ -27,5 +27,13 @@ export type FirmDecision = { readonly enterpriseId: string } & (
   /** `to` as money is paid in this town: a person, `enterprise:<id>` or `public`. */
   | { readonly act: 'pay'; readonly to: string; readonly cents: number; readonly purpose?: string }
   | { readonly act: 'dividend'; readonly cents: number }
+  | {
+      readonly act: 'borrow';
+      readonly cents: number;
+      readonly collateralRef?: string;
+      readonly collateralQuantity?: number;
+      readonly guarantorId?: string;
+    }
+  | { readonly act: 'loan_repay'; readonly cents: number; readonly loanId?: string }
   | { readonly act: 'close' }
 );

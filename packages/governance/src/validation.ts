@@ -156,6 +156,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-sector-tax',
           'set-town-rule',
           'set-state-owned',
+          'town-borrow',
         ].includes(a),
       ),
   );
@@ -241,6 +242,33 @@ function assertPublicPaymentRecipient(r: PublicPaymentRecipient) {
 /** Grant and shape of an action; catalog membership is `assertPublicActionForTown`'s, at decision time. */
 export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGrant) {
   require(grant.actions.includes(a.kind));
+  if (a.kind === 'town-borrow') {
+    keys(a, [
+      'kind',
+      'lenderKind',
+      'project',
+      'amountCents',
+      'monthlyPaymentCents',
+      'termMonths',
+      'dailyInterestRate',
+      'repaymentSource',
+    ]);
+    require(
+      publicId(a.lenderKind) &&
+        publicText(a.project) &&
+        Number.isSafeInteger(a.amountCents) &&
+        a.amountCents > 0 &&
+        Number.isSafeInteger(a.monthlyPaymentCents) &&
+        a.monthlyPaymentCents > 0 &&
+        Number.isSafeInteger(a.termMonths) &&
+        a.termMonths >= 1 &&
+        typeof a.dailyInterestRate === 'number' &&
+        Number.isFinite(a.dailyInterestRate) &&
+        a.dailyInterestRate >= 0 &&
+        publicText(a.repaymentSource, 500),
+    );
+    return;
+  }
   if (a.kind === 'pay') {
     keys(a, ['kind', 'source', 'recipient', 'amount', 'purpose']);
     require(!!grant.payments);

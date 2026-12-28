@@ -23,11 +23,22 @@ import type {
   EnterprisePartnersChanged,
   JobPostingWords,
 } from '@aivilization/enterprise';
-import type { PublicBankChanged } from '@aivilization/credit';
+import type {
+  FirmLoanCollateral,
+  LoanRateBreakdownItem,
+  PublicBankChanged,
+} from '@aivilization/credit';
 import type { PublicOfficesSettledPayload } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
 import type { SuperiorAdvanceSettledPayload } from './superiorAdvance';
+import type { FirmEquipmentDisposedPayload } from './firmCredit';
+import type { EnterpriseBankruptcyChangedPayload, EnterpriseLiquidatedPayload } from './bankruptcy';
+import type {
+  TownBorrowingSettledPayload,
+  TownBorrowStartCommit,
+  TownProjectFundDrawnPayload,
+} from './publicBorrowing';
 import type { LogisticsTermsChanged, PublicReliefChanged } from '@aivilization/society';
 import type { ResidentLogisticsPayload } from './residentLogistics';
 import type { AgreementSettlementPayload } from './agreementSettlement';
@@ -648,6 +659,29 @@ export type LoanIssuedPayload = {
   readonly bankPreviousBalance: number;
   readonly bankNextBalance: number;
   readonly policyVersion: string;
+  readonly collateral?: FirmLoanCollateral;
+  readonly guarantorId?: string;
+  readonly rateBreakdown?: readonly LoanRateBreakdownItem[];
+};
+
+export type LoanAssumedPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly heirAgentId: AgentId;
+  readonly assumedAt: number;
+};
+
+export type LoanDebtAdjustedPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly adjustedAt: number;
+  readonly principalAfter: number;
+  readonly interestAfter: number;
+  readonly termDaysAfter: number;
+  readonly missedPaymentsAfter: number;
+  readonly statusAfter: 'active' | 'defaulted' | 'repaid' | 'written-off';
+  readonly reason: string;
+  readonly collateralEnforcedAt?: number;
 };
 
 /**
@@ -1131,6 +1165,7 @@ export type WorldEventPayloadByType = {
     readonly reliefChange?: PublicReliefChanged;
     /** town-logistics-v1: `set-logistics`, or invalidating an act that set it. */
     readonly logisticsChange?: LogisticsTermsChanged;
+    readonly townBorrow?: TownBorrowStartCommit;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicOfficeAppointed: PublicOfficeAppointedPayload;
@@ -1249,6 +1284,13 @@ export type WorldEventPayloadByType = {
     readonly TrafficHourBegan: TrafficHourBeganPayload;
     readonly LandPriced: LandPricedPayload;
     readonly SuperiorAdvanceSettled: SuperiorAdvanceSettledPayload;
+    readonly TownBorrowingSettled: TownBorrowingSettledPayload;
+    readonly TownProjectFundDrawn: TownProjectFundDrawnPayload;
+    readonly LoanAssumed: LoanAssumedPayload;
+    readonly LoanDebtAdjusted: LoanDebtAdjustedPayload;
+    readonly FirmEquipmentDisposed: FirmEquipmentDisposedPayload;
+    readonly EnterpriseBankruptcyChanged: EnterpriseBankruptcyChangedPayload;
+    readonly EnterpriseLiquidated: EnterpriseLiquidatedPayload;
     readonly FreightArrived: FreightArrivedPayload;
   };
 

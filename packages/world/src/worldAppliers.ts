@@ -7,6 +7,9 @@
  */
 import './w1Applier';
 import './superiorAdvance';
+import './publicBorrowing';
+import './firmCredit';
+import './bankruptcy';
 import './gApplier';
 import './bApplier';
 import './handlers/lifeCourse';

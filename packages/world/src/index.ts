@@ -44,6 +44,9 @@ export * from './ports';
 export * from './projectionDraft';
 export * from './handlers/sectorTax';
 export * from './socialInsurance';
+export * from './publicBorrowing';
+export * from './firmCredit';
+export * from './bankruptcy';
 export {
   clinicOnCallRoster,
   clinicStaffOnDuty,

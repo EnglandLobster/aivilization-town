@@ -393,7 +393,8 @@ export type AgreementEvent =
         | 'security'
         | 'unpaid'
         | 'party-gone'
-        | 'agreed';
+        | 'agreed'
+        | 'liquidation';
     }
   | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
   | {

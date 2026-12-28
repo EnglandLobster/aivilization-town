@@ -119,6 +119,16 @@ export type AiNativeHooks = {
     readonly amountCents: number;
     readonly requestId: string;
   }) => AiToolResult;
+  /** Firm bankruptcy: open a case (restructure plan or direct liquidation) or vote on a plan. */
+  readonly onFirmBankruptcy: (input: {
+    readonly action: 'open' | 'vote';
+    readonly firmId: string;
+    readonly actorId: string;
+    readonly extendDays?: number;
+    readonly reducePercent?: number;
+    readonly choice?: 'yes' | 'no';
+    readonly requestId: string;
+  }) => AiToolResult;
   /** Batch B3: immediate money-conserving forced enforcement after a court ruling commits. */
   readonly onAfterCaseRule: (input: {
     readonly actorId: string;
@@ -198,6 +208,7 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly target: string;
     readonly maxBudgetCents: number;
+    readonly projectLoanId?: string;
     readonly note?: string;
     readonly requestId: string;
   }) => AiToolResult;

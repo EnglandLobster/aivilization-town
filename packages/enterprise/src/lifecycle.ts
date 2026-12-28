@@ -28,6 +28,9 @@ export function evaluateEnterpriseLifecycle(input: {
   if (isStateOwnedEnterprise(enterprise)) {
     return { events: [], dividendPayments: [] };
   }
+  if (enterprise.bankruptcy !== undefined && enterprise.bankruptcy.phase !== 'done') {
+    return { events: [], dividendPayments: [] };
+  }
   const events: EnterpriseDomainEvent[] = [];
 
   const dividend = input.policy.dividend;

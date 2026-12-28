@@ -12,6 +12,8 @@ import {
   normalizeBankState,
   totalDeposits,
   type BankState,
+  type FirmLoanCollateral,
+  type LoanRateBreakdownItem,
   type LoanState,
 } from './model';
 import { resolveCreditLimit, validateCreditPolicy, type CreditPolicy } from './policy';
@@ -30,6 +32,9 @@ export type CreditDomainEvent =
       readonly dailyInterestRate: number;
       readonly termDays: number;
       readonly issuedAt: number;
+      readonly collateral?: FirmLoanCollateral;
+      readonly guarantorId?: string;
+      readonly rateBreakdown?: readonly LoanRateBreakdownItem[];
     }
   | {
       /**
@@ -252,6 +257,9 @@ export function applyCreditDomainEvent(
         lastAccrualAt: event.issuedAt,
         missedPayments: 0,
         status: 'active',
+        ...(event.collateral === undefined ? {} : { collateral: event.collateral }),
+        ...(event.guarantorId === undefined ? {} : { guarantorId: event.guarantorId }),
+        ...(event.rateBreakdown === undefined ? {} : { rateBreakdown: event.rateBreakdown }),
       };
       return normalizeBankState({
         ...current,

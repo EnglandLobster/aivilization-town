@@ -731,6 +731,30 @@ export function execRespondAgreement(
       call,
     );
   }
+  const bankruptcyFirm = Object.values(input.state.world.enterprises).find(
+    (e) => e.bankruptcy !== undefined && e.bankruptcy.caseId === ref,
+  );
+  if (bankruptcyFirm !== undefined) {
+    if (bankruptcyFirm.bankruptcy!.phase !== 'reorganizing')
+      return aiErr(
+        'bankruptcy-plan-closed',
+        `破产案件 ${ref} 的重整表决已经结束，当前不能再投票。`,
+        '表决结果和清偿分配见 query_table(topic="bank")。',
+      );
+    if (answer !== 'accept' && answer !== 'decline')
+      return aiErr(
+        'bankruptcy-plan-vote-choice',
+        '重整方案只能投赞成或反对。',
+        `赞成用 respond_agreement(ref_id="${ref}", answer="accept")，反对用 answer="decline"。`,
+      );
+    return input.hooks.onFirmBankruptcy({
+      action: 'vote',
+      firmId: bankruptcyFirm.enterpriseId,
+      actorId: input.actorId,
+      choice: answer === 'accept' ? 'yes' : 'no',
+      requestId: input.requestId,
+    });
+  }
   switch (answer) {
     case 'accept': {
       const result = call('agreements.respond', { ref, answer });

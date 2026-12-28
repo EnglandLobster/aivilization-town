@@ -1,5 +1,6 @@
 import type { Inventory } from '@aivilization/economy';
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
+import type { FirmBankruptcy } from './bankruptcy';
 import {
   assertEarnedPayrollState,
   earnedPayrollArrears,
@@ -169,6 +170,8 @@ export type EnterpriseState = {
   readonly ownership?: EnterpriseOwnership;
   /** Declarative pricing & restock policy (`enterprise-policy-v1`); absent on legacy snapshots. */
   readonly operatingPolicy?: EnterpriseOperatingPolicy;
+  /** Formal bankruptcy case record (open case or last resolution report); absent if none. */
+  readonly bankruptcy?: FirmBankruptcy;
 };
 
 export function isStateOwnedEnterprise(state: Pick<EnterpriseState, 'ownership'>): boolean {

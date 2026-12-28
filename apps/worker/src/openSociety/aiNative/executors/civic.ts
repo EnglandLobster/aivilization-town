@@ -1,6 +1,7 @@
 /**
  * Executors of public life: `vote` and `civic_governance`.
  */
+import { refusal } from '@aivilization/sim-core';
 import { officeTitle } from '../../publicOfficesView';
 import { officeRefusal } from '../../gen2/townVoice';
 import {
@@ -11,16 +12,31 @@ import {
   type PublicVote,
 } from '@aivilization/governance';
 import { householdVoting } from '../../gen2/townVoice';
-import { mayVote, parsePublicInfraTarget } from '@aivilization/world';
+import {
+  decideTownBorrowStart,
+  SUPERIOR_LENDER,
+  TOWN_BANK_LENDER,
+  totalDeposits,
+} from '@aivilization/credit';
+import {
+  isPublicWorkProject,
+  mayVote,
+  parsePublicInfraTarget,
+  publicServiceBalance,
+  PUBLIC_INFRA_SPECS,
+  townBorrowingList,
+} from '@aivilization/world';
 import { freshId } from '../../mechanicalArguments';
 import { purseAfter, reliefTermsText } from '../../fiscal/publicPurse';
 import { policyChange } from '../publicPolicies';
 import {
   aiErr,
   aiOk,
+  centsToYuan,
   type AiToolErr,
   type AiToolResult,
   dayLengthOfState,
+  explained,
   formatTownTime,
   refusedFor,
   residentNameOf,
@@ -127,6 +143,8 @@ export function execCivicGovernance(
         ),
       );
     }
+    case 'propose_borrow':
+      return proposeTownBorrow(input, call);
     case 'decree': {
       const change = policyChange(input, args.policy_key!, args.policy_value!);
       if (!change.ok) return change.err;
@@ -404,11 +422,19 @@ function publicSpend(input: ToolInput<'civic_governance'>, call: AiNativeCallFn)
   const target = input.args.to_account!;
   const amountYuan = input.args.amount_yuan!;
   const text = input.args.text;
-  if (parsePublicInfraTarget(target) !== undefined) {
+  const infraTarget = parsePublicInfraTarget(target);
+  if (infraTarget !== undefined) {
+    // A construction loan for this public work pays from its ring-fenced project fund first.
+    const matchingLoan = townBorrowingList(input.state.world).find(
+      (loan) =>
+        loan.project === infraTarget &&
+        publicServiceBalance(input.state.world, loan.projectFundService) > 0,
+    );
     return input.hooks.onPublicInfraUpgrade({
       actorId: input.actorId,
       target,
       maxBudgetCents: yuanToCents(amountYuan)!,
+      ...(matchingLoan === undefined ? {} : { projectLoanId: matchingLoan.loanId }),
       ...(text === undefined ? {} : { note: text }),
       requestId: input.requestId,
     });
@@ -449,6 +475,71 @@ function publicPayment(input: ToolContext, target: string, amountYuan: number, p
     purpose,
   } satisfies PublicAction;
   return { ok: true as const, name: party?.name ?? target, action };
+}
+
+/** Mayor proposes a public-work loan; residents' ballot approves or rejects it. */
+function proposeTownBorrow(
+  input: ToolInput<'civic_governance'>,
+  call: AiNativeCallFn,
+): AiToolResult {
+  const mayorId =
+    input.state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId;
+  if (mayorId !== input.actorId)
+    return explained(refusal('public-office-holder-required'), dayLengthOfState(input.state));
+  const definitionTerms = input.manifest.townDefinition?.credit.publicBorrowing;
+  const policy = input.policies.credit;
+  if (definitionTerms === undefined || policy === undefined)
+    return aiErr(
+      'bank-unavailable',
+      '本镇没有开启镇银行公共借款条款。',
+      '见 query_table(topic="bank")。',
+    );
+  const targetId = parsePublicInfraTarget(input.args.project);
+  const lenderKind = input.args.lender ?? TOWN_BANK_LENDER;
+  const principalCents = yuanToCents(input.args.amount_yuan)!;
+  const monthlyPaymentCents = yuanToCents(input.args.monthly_payment_yuan)!;
+  const repaymentSource = input.args.text!.trim();
+  if (repaymentSource.length === 0)
+    return aiErr(
+      'missing-argument',
+      '没写靠什么还这笔借款。',
+      'text 写明还款来源（如镇库税收或专项收入）。',
+    );
+  const project = targetId ?? input.args.project!;
+  const pre = decideTownBorrowStart({
+    loanId: `preview:${input.requestId}`,
+    lenderKind,
+    project,
+    principalCents,
+    monthlyPaymentCents,
+    repaymentSource,
+    purpose: repaymentSource,
+    at: input.state.world.clock.now,
+    bankBalanceCents: input.state.world.bank?.balance ?? 0,
+    totalDepositsCents:
+      input.state.world.bank === undefined ? 0 : totalDeposits(input.state.world.bank),
+    reserveRatio: policy.reserveRatio,
+    policyDailyInterestRate: policy.loanDailyInterestRate,
+    terms: definitionTerms,
+    validProject: isPublicWorkProject,
+  });
+  if (pre.status === 'rejected') return explained(pre.reason, dayLengthOfState(input.state));
+  const b = pre.borrowing;
+  const spec = PUBLIC_INFRA_SPECS[b.project as keyof typeof PUBLIC_INFRA_SPECS];
+  const lenderLabel = lenderKind === SUPERIOR_LENDER ? '上级政府' : '镇银行';
+  const annualPct = (b.dailyInterestRate * 365 * 100).toFixed(2);
+  const text = `镇长提案：向${lenderLabel}借款 ${centsToYuan(b.principalCents)} 元，专修「${spec?.label ?? b.project}」（${b.project}），年息约 ${annualPct}%，每月从镇库还 ${centsToYuan(b.monthlyPaymentCents)} 元，预计 ${b.termMonths} 个月还清；还款来源：${repaymentSource}。本金只进本工程专户、专款专用，不能拿来发工资或救济；到期镇库付不出即记公开违约。`;
+  const action: PublicAction = {
+    kind: 'town-borrow',
+    lenderKind,
+    project: b.project,
+    amountCents: b.principalCents,
+    monthlyPaymentCents: b.monthlyPaymentCents,
+    termMonths: b.termMonths,
+    dailyInterestRate: b.dailyInterestRate,
+    repaymentSource,
+  };
+  return proposeBill(input, call, action, text);
 }
 
 /** The residents pay by vote what no office may: whoever holds one is paid back this way too. */

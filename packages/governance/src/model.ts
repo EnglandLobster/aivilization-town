@@ -93,6 +93,20 @@ export type PublicAction =
       readonly reason: string;
     }
   | {
+      /**
+       * Town borrows for one named construction project: principal ring-fenced to the project's
+       * budget account, monthly repayment from the treasury. Passed by residents' ballot.
+       */
+      readonly kind: 'town-borrow';
+      readonly lenderKind: string;
+      readonly project: string;
+      readonly amountCents: number;
+      readonly monthlyPaymentCents: number;
+      readonly termMonths: number;
+      readonly dailyInterestRate: number;
+      readonly repaymentSource: string;
+    }
+  | {
       /** One whole transfer of existing public money at execution; purpose is attributed text with no effect. */
       readonly kind: 'pay';
       readonly source: PublicMoneyAccount;

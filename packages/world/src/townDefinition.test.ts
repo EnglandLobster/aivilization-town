@@ -17,7 +17,10 @@ describe('assertTownDefinition', () => {
       assertTownDefinition({
         ...village,
         id: 'village',
-        credit: { bank: { ...village.credit.bank, loanDailyInterestRate: 0.0001 } },
+        credit: {
+          ...village.credit,
+          bank: { ...village.credit.bank, loanDailyInterestRate: 0.0001 },
+        },
       }),
     ).not.toThrow();
   });
@@ -71,7 +74,23 @@ describe('assertTownDefinition', () => {
       'invalid-town-definition:society:invalid-society-terms:wage-max-short-term-adjustment',
     );
     expect(() =>
-      assertTownDefinition({ ...v0, credit: { bank: { ...v0.credit.bank, policyVersion: ' ' } } }),
+      assertTownDefinition({
+        ...v0,
+        credit: { ...v0.credit, bank: { ...v0.credit.bank, policyVersion: ' ' } },
+      }),
+    ).toThrow(/^invalid-town-definition:credit:/);
+  });
+
+  test('credit terms check firm and public borrowing terms too', () => {
+    const v0 = copy();
+    expect(() =>
+      assertTownDefinition({
+        ...v0,
+        credit: {
+          ...v0.credit,
+          publicBorrowing: { ...v0.credit.publicBorrowing, maxTermMonths: 0 },
+        },
+      }),
     ).toThrow(/^invalid-town-definition:credit:/);
     expect(() => assertTownDefinition({ ...v0, id: '' })).toThrow('invalid-town-definition:id');
     expect(() =>

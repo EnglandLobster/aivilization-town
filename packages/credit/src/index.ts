@@ -5,4 +5,6 @@ export * from './policy';
 export * from './publicBank';
 export * from './credit';
 export * from './liquidAssets';
+export * from './firmCredit';
+export * from './publicBorrowing';
 export type * from './refusals';

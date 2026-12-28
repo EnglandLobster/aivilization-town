@@ -62,6 +62,7 @@ export function seedPublicGovernance(
         ...(options.sectorTax === true ? (['set-sector-tax'] as const) : []),
         ...(options.townRules === true ? (['set-town-rule'] as const) : []),
         ...(options.stateOwned === true ? (['set-state-owned'] as const) : []),
+        'town-borrow',
       ],
     },
     {

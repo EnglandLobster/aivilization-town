@@ -1,4 +1,5 @@
 import { formatYuan } from '@aivilization/economy';
+import { firmBorrowerId, outstandingLoanDebt } from '@aivilization/credit';
 import { closureInventoryValue } from '../townSafeguards';
 import { firmHasWorkUnderWay } from '../making';
 import {
@@ -180,6 +181,8 @@ export function payDividendRefusal(input: {
     return refusal('enterprise-closed');
   if (isStateOwnedEnterprise(enterprise))
     return refusal('state-owned-enterprise-no-private-dividend');
+  if (enterprise.bankruptcy !== undefined && enterprise.bankruptcy.phase !== 'done')
+    return refusal('bankruptcy-in-progress', { caseId: enterprise.bankruptcy.caseId });
   if (
     charterSuspendsActor({
       projection: input.projection,
@@ -228,6 +231,22 @@ export function closeEnterpriseRefusal(input: {
   if (enterprise === undefined || enterprise.status === 'closed')
     return refusal('enterprise-closed');
   if (isStateOwnedEnterprise(enterprise)) return refusal('state-owned-enterprise-cannot-close');
+  const firmBankLoanOwed =
+    input.isLeaving === undefined
+      ? Object.values(input.projection.bank?.loans ?? {}).reduce(
+          (sum, loan) =>
+            loan.borrowerAgentId === firmBorrowerId(input.enterpriseId) &&
+            (loan.status === 'active' || loan.status === 'defaulted')
+              ? sum + outstandingLoanDebt(loan)
+              : sum,
+          0,
+        )
+      : 0;
+  if (firmBankLoanOwed > 1e-6)
+    return refusal('firm-close-insolvent', {
+      owedCents: Math.ceil(firmBankLoanOwed),
+      cashCents: Math.floor(enterprise.balance),
+    });
   if (
     charterSuspendsActor({
       projection: input.projection,

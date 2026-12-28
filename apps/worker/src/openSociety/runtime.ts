@@ -5,6 +5,14 @@ import {
   decideTownBankMortgageBorrow,
   settleMortgages,
 } from './mortgage';
+import { settleFirmBankLoansNow } from './mortgage/firmLoans';
+import { townBorrowingPaymentsEffects } from './publicBorrowingCadence';
+import {
+  expiredBankruptcyFirmIds,
+  planExpiredBankruptcyLiquidation,
+  planOpenFirmBankruptcy,
+  planVoteFirmBankruptcyPlan,
+} from './enterprise/bankruptcy';
 import { isAttentionWake, isEventWake, messageWakeAt, residentBusyUntil } from './attention';
 import { executeBodyTool } from './body/bodyTools';
 import {
@@ -1294,6 +1302,46 @@ export class OpenSocietyRuntime {
           ],
         );
       },
+      onFirmBankruptcy: ({
+        action,
+        firmId,
+        actorId,
+        extendDays,
+        reducePercent,
+        choice,
+        requestId,
+      }) => {
+        const common = {
+          state: this.state,
+          manifest: this.manifest,
+          policies: this.policies(),
+          requestId,
+        };
+        const planned =
+          action === 'open'
+            ? planOpenFirmBankruptcy({
+                ...common,
+                actorId,
+                enterpriseId: firmId,
+                ...(extendDays === undefined ? {} : { extendDays }),
+                ...(reducePercent === undefined ? {} : { reducePercent }),
+              })
+            : planVoteFirmBankruptcyPlan({
+                ...common,
+                actorId,
+                enterpriseId: firmId,
+                choice: choice ?? 'no',
+              });
+        if (!planned.ok) return explained(planned.reason, this.dayLengthMs());
+        this.systemCommit(
+          actorId,
+          requestId,
+          `bankruptcy.${action}`,
+          planned.effects,
+          planned.data,
+        );
+        return aiOk(planned.data, [...planned.lines]);
+      },
       onAfterCaseRule: ({ actorId, caseId, requestId }) => {
         const enforced = buildPostRulingEnforcementEffects({
           state: this.state,
@@ -1329,7 +1377,14 @@ export class OpenSocietyRuntime {
           `向法院买下 ${propertyName(state.world, manifest.townDefinition, sale.record.propertyId)}，付了 ${centsToYuan(sale.askCents)} 元，产权归你`,
         ]);
       },
-      onPublicInfraUpgrade: ({ actorId, target, maxBudgetCents, note, requestId }) => {
+      onPublicInfraUpgrade: ({
+        actorId,
+        target,
+        maxBudgetCents,
+        projectLoanId,
+        note,
+        requestId,
+      }) => {
         const state = this.state;
         const handled = planPublicInfraUpgrade({
           state,
@@ -1337,6 +1392,7 @@ export class OpenSocietyRuntime {
           actorId,
           rawTarget: target,
           maxBudgetCents,
+          ...(projectLoanId === undefined ? {} : { projectLoanId }),
           ...(note === undefined ? {} : { note }),
           requestId,
           nextSequence: state.worldSequence + 1,
@@ -1382,7 +1438,7 @@ export class OpenSocietyRuntime {
             materials: handled.materials,
           },
           [
-            `「${handled.label}」第 ${handled.nextTier} 档扩容已付款开工，材料在路上，约 ${formatTownTime(handled.expectedAt, this.dayLengthMs())} 到齐，到齐即完工（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，邻镇采购连运费 ${centsToYuan(handled.nextDoorSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元）。${purseAfter(state, { onceCents: handled.totalSpendCents })}`,
+            `「${handled.label}」第 ${handled.nextTier} 档扩容已付款开工，材料在路上，约 ${formatTownTime(handled.expectedAt, this.dayLengthMs())} 到齐，到齐即完工（+${handled.deltaCapacity} ${handled.unitLabel}；本地采购 ${centsToYuan(handled.localSpendCents)} 元，邻镇采购连运费 ${centsToYuan(handled.nextDoorSpendCents)} 元，口岸进口 ${centsToYuan(handled.importSpendCents)} 元，合计支出 ${centsToYuan(handled.totalSpendCents)} 元${handled.projectFundSpentCents !== undefined ? `，全部由本工程借款专户支付，不动镇库` : ''}）。${handled.projectFundSpentCents !== undefined ? '' : purseAfter(state, { onceCents: handled.totalSpendCents })}`,
             ...(handled.insiders.length === 0 ? [] : [insidersText(state.world, handled.insiders)]),
           ],
         );
@@ -4207,8 +4263,51 @@ export class OpenSocietyRuntime {
       policies: this.policies(),
       requestId,
     });
+    if (effects !== undefined)
+      this.systemCommit('system', requestId, 'system.mortgages', effects, { at: now });
+    this.settleFirmBankLoans();
+    this.settleTownBorrowings();
+    this.settleExpiredBankruptcies();
+  }
+  private settleExpiredBankruptcies(): void {
+    for (const enterpriseId of expiredBankruptcyFirmIds(this.state)) {
+      const { now } = this.state.world.clock;
+      const requestId = `bankruptcy-expiry-${enterpriseId}-${now}-${this.state.revision}`;
+      const effects = planExpiredBankruptcyLiquidation({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        requestId,
+        enterpriseId,
+      });
+      if (effects !== undefined)
+        this.systemCommit('system', requestId, 'system.bankruptcy-expiry', effects, {
+          enterpriseId,
+        });
+    }
+  }
+  private settleFirmBankLoans(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `firm-loans-${now}-${this.state.revision}`;
+    const effects = settleFirmBankLoansNow({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
     if (effects === undefined) return;
-    this.systemCommit('system', requestId, 'system.mortgages', effects, { at: now });
+    this.systemCommit('system', requestId, 'system.firm-loans', effects, { at: now });
+  }
+  private settleTownBorrowings(): void {
+    const { now } = this.state.world.clock;
+    const requestId = `town-borrowings-${now}-${this.state.revision}`;
+    const effects = townBorrowingPaymentsEffects({
+      state: this.state,
+      manifest: this.manifest,
+      requestId,
+    });
+    if (effects === undefined) return;
+    this.systemCommit('system', requestId, 'system.town-borrowings', effects, { at: now });
   }
   private settleAgreements(): void {
     if (this.state.agreements === undefined) return;

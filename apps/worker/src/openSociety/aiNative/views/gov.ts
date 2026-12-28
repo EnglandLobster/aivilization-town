@@ -11,6 +11,8 @@ import {
   readSocialInsuranceState,
   isSocialInsuranceInsured,
   socialInsuranceTermsOf,
+  publicServiceBalance,
+  townBorrowingList,
 } from '@aivilization/world';
 import { buildCaseJudgeDossier, buildPublicDishonestRegistry } from '../../justiceCredit';
 import { votingFactsOf } from '../../newcomers/votingStandings';
@@ -320,6 +322,40 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       bestElsewhereYuan: one.elsewhereCents === undefined ? null : centsToYuan(one.elsewhereCents),
     })),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
+    townBorrowings: townBorrowingList(w).map((b) => ({
+      loanId: b.loanId,
+      lender: b.lenderKind === 'superior' ? '上级政府' : '镇银行',
+      project: b.project,
+      originalPrincipalYuan: centsToYuan(b.principalCents),
+      outstandingPrincipalYuan: centsToYuan(b.outstandingPrincipalCents),
+      accruedInterestYuan: centsToYuan(b.accruedInterestCents),
+      annualRatePct: Math.round(b.dailyInterestRate * 365 * 10000) / 100,
+      monthlyPaymentYuan: centsToYuan(b.monthlyPaymentCents),
+      nextPaymentAt: formatTownTime(b.nextPaymentAt, dayMs),
+      paidInstallments: b.paidInstallments,
+      missedPayments: b.missedPayments,
+      status:
+        b.status === 'defaulted' ? '已公开违约' : b.status === 'repaid' ? '已还清' : '按期还款中',
+      defaultedAt: b.defaultedAt === undefined ? null : formatTownTime(b.defaultedAt, dayMs),
+      projectFundBalanceYuan: centsToYuan(publicServiceBalance(w, b.projectFundService)),
+      repaymentSource: b.repaymentSource,
+      purpose: b.purpose,
+    })),
+    publicBorrowingTerms:
+      input.manifest.townDefinition === undefined
+        ? undefined
+        : {
+            maxTermMonths: input.manifest.townDefinition.credit.publicBorrowing.maxTermMonths,
+            monthDays:
+              input.manifest.townDefinition.credit.publicBorrowing.monthLengthMs / 86_400_000,
+            superiorAnnualRatePct:
+              Math.round(
+                input.manifest.townDefinition.credit.publicBorrowing.superiorDailyInterestRate *
+                  365 *
+                  10000,
+              ) / 100,
+            hint: '镇长用 civic_governance(action="propose_borrow", amount_yuan=<元>, monthly_payment_yuan=<元>, project="road", text="<靠什么还>") 提议工程借款，居民用 vote 表决；lender 可选 town-bank 或 superior。专户的钱只能投对应工程。',
+          },
     wholeTownWithOutside: wholeTownWithOutside(state),
   };
 }

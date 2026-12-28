@@ -701,7 +701,10 @@ const WORDS: Dictionary = {
     next: '欠你的工钱见 query_table(topic="jobs", scope="mine")。',
   },
   'agent is not an enterprise employee': { message: '这个人不是这家企业的员工。' },
-  'state-owned-enterprise-cannot-close': { message: '国营企业不能由个人关掉。' },
+  'state-owned-enterprise-cannot-close': {
+    message:
+      '国营企业（含水电公用事业）不能关门，也不能被破产清算；经营亏损由镇财政按兜底制度承担。',
+  },
   'enterprise-earned-obligations-require-settlement': {
     message: '还欠着员工工资，不能关门。',
     next: '先用 manage_enterprise(action="fund", amount_yuan=<元>) 把钱补上，发清工资再关。',
@@ -1117,6 +1120,74 @@ const WORDS: Dictionary = {
     message: `你已经有 ${open} 笔没还清的贷款，不能再借。`,
     next: '先还款：bank_account(action="repay", amount_yuan=<元>)。',
   }),
+  'firm-credit-limit': ({ requestedCents, maxCents }, { yuan }) => ({
+    message: `这笔店贷款要 ${yuan(requestedCents)}，超过这类借款的上限 ${yuan(maxCents)}（无抵押额度更低）。`,
+    next: '少借一些或加抵押物；额度与利率见 query_table(topic="bank")。',
+  }),
+  'firm-loan-above-collateral': ({ requestedCents, maxCents, collateralValueCents }, { yuan }) => ({
+    message: `抵押物估值 ${yuan(collateralValueCents)}，最多抵押贷 ${yuan(maxCents)}，你要借 ${yuan(requestedCents)}。`,
+    next: '少借一些，或先 bank_account(action="quote", amount_yuan=<元>) 看能贷多少、利率多少。',
+  }),
+  'bank-reserve-short': ({ requestedCents, lendableCents, reserveRatioBps }) => ({
+    message: `受银行存款准备金约束（准备金率 ${(reserveRatioBps / 100).toFixed(2)}%），现在最多可贷 ${lendableCents / 100} 元，不够借 ${requestedCents / 100} 元。`,
+    next: '把金额降到可贷额度内，或等镇上存款增加后再借；当前可贷额见 query_table(topic="bank")。',
+  }),
+  'firm-collateral-not-available': ({ collateral }) => ({
+    message: `「${collateral}」不能作这笔店贷款的抵押：不在店或老板名下、已经押出去，或店里没有这份存货或设备。`,
+    next: '名下房产查 query_table(topic="property")，店里存货与设备查 query_table(topic="business", scope="mine")。',
+  }),
+  'public-loan-payment-too-small': (
+    { monthlyPaymentCents, minMonthlyPaymentCents, maxTermMonths },
+    { yuan },
+  ) => ({
+    message: `每月还 ${yuan(monthlyPaymentCents)} 太少，在 ${maxTermMonths} 个月上限内还不清；每月至少还约 ${yuan(minMonthlyPaymentCents)}。`,
+    next: '提高 monthly_payment_yuan（每月还款元数），或改由上级出借。',
+  }),
+  'public-loan-project-invalid': ({ project }) => ({
+    message: `借款工程「${project}」不是本镇写明的公共工程。`,
+    next: 'project 可选：road、clinic、water-works、power-station（公路、诊所、水厂、供电扩容）。',
+  }),
+  'public-loan-lender-invalid': ({ lender }) => ({
+    message: `出借方「${lender}」不对。`,
+    next: 'lender 填 town-bank（镇银行）或 superior（上级政府）。',
+  }),
+  'public-loan-above-limit': ({ requestedCents, maxCents }, { yuan }) => ({
+    message: `这笔借款 ${yuan(requestedCents)} 超过该出借方的额度上限 ${yuan(maxCents)}。`,
+    next: '减少 amount_yuan 再提交表决。',
+  }),
+  'guarantor-invalid': ({ guarantorId }) => ({
+    message: `担保人「${guarantorId}」不合适：要是另一位在镇居民，不能由借款经办人自己担保自己。`,
+    next: '换一位愿意签字的居民作担保人，或不填 guarantor_id（不填就只有店担责）。',
+  }),
+  'firm-close-insolvent': ({ owedCents, cashCents }, { yuan }) => ({
+    message: `店还有银行贷款或欠款没付清（债约 ${yuan(owedCents)}，店账现金只有 ${yuan(cashCents)}）；普通关门不能把债丢下或把货分走躲债。`,
+    next: '有钱就先还清，或走正式破产：manage_enterprise(action="bankrupt", firm_id="<店>")（清算按抵押、工钱、税社保、普通债、份额分，或提延期/减免方案请债主表决）。',
+  }),
+  'bankruptcy-in-progress': ({ caseId }) => ({
+    message: `这家店已在破产程序里（案件 ${caseId}），不能走普通关门、分红或抽钱出来躲债。`,
+    next: '案件进展、债权名单和方案票数见 query_table(topic="bank")；方案在表决期就由债主用原表决入口投票。',
+  }),
+  'bankruptcy-not-creditor-voter': ({ caseId }) => ({
+    message: `重整方案只由本案列明的债主按欠款金额投票，你不在这份债权名单里（案件 ${caseId}）。`,
+    next: '债权名单、你的票权和已投比例见 query_table(topic="bank")。',
+  }),
+  'bankruptcy-plan-not-open': ({ caseId }) => ({
+    message: `破产案件 ${caseId} 的重整方案现在不在表决期（可能已过了期限或已有结果）。`,
+    next: '最新状态和清算分配结果见 query_table(topic="bank")；谈不成会自动或按申请进入清算。',
+  }),
+  'bankruptcy-not-insolvent': ({ liabilitiesCents, assetsCents, overdueCents }, { yuan }) => ({
+    message: `账上事实不够破产条件：账上负债约 ${yuan(liabilitiesCents)}，可变现资产约 ${yuan(assetsCents)}，到期未付欠款 ${yuan(overdueCents)}。`,
+    next: '要有到期还不上（或逾期贷款）或欠的比有的多，才立得了破产案；店里账务见 query_table(topic="business", scope="mine")。',
+  }),
+  'bankruptcy-not-party': ({ enterpriseId }) => ({
+    message: `你不是店 ${enterpriseId} 的负责人、合伙人或债主，不能替它提破产。`,
+    next: '店主/管事人、合伙人或店老板可提：manage_enterprise(action="bankrupt", firm_id="<店>")；重整加延期或减免参数。',
+  }),
+  'bankruptcy-no-plan-terms': {
+    message:
+      '重整条款没写好：延期天数或减少欠款比例不能都不写（也不能全是 0），减免比例要小于 100%，且要有非工钱的债主欠款。',
+    next: '例如延期一个月并减两成债：manage_enterprise(action="bankrupt", firm_id="<店>", extend_days=30, reduce_percent=20)。',
+  },
   'job-named-as-a-public-post': ({ occupation }) => ({
     message: `「${occupation}」是镇上的公职，店里雇人不能叫这个名字。`,
     next: '在 occupation_name 里写这份活实际做什么，如 "看门保洁"。',

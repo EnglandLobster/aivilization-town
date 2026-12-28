@@ -1109,7 +1109,14 @@ export function resultText(
     case 'job-taken':
       return `${when} ${who(result.workerId)}看了招工牌，来「${state.world.enterprises[result.enterpriseId]?.name ?? result.enterpriseId}」上班了：做${result.job}，一天 ${yuanForDisplay(result.dailyCents)} 元；牌子上还招 ${result.stillOpen} 人`;
     case 'job-over':
-      return `${when} ${jobOverText(result, actorId, who)}`;
+      return `${when} ${jobOverText(
+        result,
+        actorId,
+        who,
+        state.world.enterprises[result.enterpriseId]?.employeeAgentIds.some(
+          (id) => String(id) === result.workerId,
+        ),
+      )}`;
     case 'landlord-changed': {
       const to = who(result.toId);
       return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
@@ -1138,6 +1145,8 @@ export function jobOverText(
   over: Omit<Extract<ToldResult, { kind: 'job-over' }>, 'id' | 'at' | 'kind'>,
   actorId: string,
   who: (partyId: string) => string,
+  /** They are on the staff again by the time this is read. */
+  isBack = false,
 ): string {
   const { workerId, enterpriseId, firmName, why, words, ref, owedCents } = over;
   const mine = workerId === actorId;
@@ -1151,6 +1160,8 @@ export function jobOverText(
     'firm-closed': `「${firmName}」关门了，${worker}在那里的活也结束了`,
     'party-gone': `${worker}不在镇上了，「${firmName}」少了这个人`,
   };
+  const ended = how[why] ?? `${worker}不再在「${firmName}」上班`;
+  if (isBack) return `${ended}；后来又回来了，现在是店里的人`;
   const owed =
     owedCents > 0
       ? `还欠工钱 ${yuanForDisplay(owedCents)} 元，店里一有钱就自动补上`
@@ -1159,7 +1170,7 @@ export function jobOverText(
     mine || why === 'firm-closed' || why === 'party-gone' || why === 'retired'
       ? ''
       : `；要再用：job_employment(action="hire", firm_id="${enterpriseId}", employee_id="${workerId}")`;
-  return `${how[why] ?? `${worker}不再在「${firmName}」上班`}。${mine ? '' : '已不在店里的名册上，'}${ref === undefined ? '' : `合同 ${ref} 和`}去那里上班的习惯一起停了；${owed}${next}`;
+  return `${ended}。${mine ? '' : '已不在店里的名册上，'}${ref === undefined ? '' : `合同 ${ref} 和`}去那里上班的习惯一起停了；${owed}${next}`;
 }
 
 /** The agreement a firm hired somebody under, while it stands. */

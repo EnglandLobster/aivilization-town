@@ -1009,10 +1009,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       nothingLeft(again, 'resigned');
       need(heard(owner).includes('家里有事'), 'the owner was not told');
       // Whoever left of their own accord comes back by the posting, and the owner hears of it.
-      await job(owner, { action: 'post_job', open_slots: 1, daily_wage_yuan: 120 });
+      await job(owner, { action: 'post_job', open_slots: 2, daily_wage_yuan: 120 });
       await job(hand, { action: 'apply' });
       need(staff().includes(hand), 'the posting did not take them');
       need(heard(owner).includes('看了招工牌'), 'the owner was not told who came');
+      // Gone and back before the owner looks: they read how it stands, not whom to hire again.
+      await job(hand, { action: 'leave' });
+      await job(hand, { action: 'apply' });
+      const reads = heard(owner);
+      need(
+        staff().includes(hand) && reads.includes('后来又回来了') && !reads.includes('要再用'),
+        `the owner is told to hire again somebody who is back: ${reads}`,
+      );
       await job(hand, { action: 'leave' });
       const last = await hire();
       await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });

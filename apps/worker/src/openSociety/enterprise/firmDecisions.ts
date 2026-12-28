@@ -42,6 +42,7 @@ import { mergeStepEffects, performObligation } from '../agreements/settlement';
 import { stableJson } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { firmDuesCents } from './firmDues';
+import { planFirmLoanRepay, planFirmLoanWorldEvents } from '../mortgage/firmLoans';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand, worldExperiences } from '../worldTools';
@@ -59,6 +60,25 @@ export function signersFor(
   if (decision.act === 'found') return others(named);
   const enterprise = state.world.enterprises[decision.enterpriseId];
   if (enterprise === undefined) return { refused: refusal('enterprise-closed') };
+  if (decision.act === 'borrow') {
+    if (String(enterprise.ownerAgentId) !== actorId)
+      return { refused: refusal('enterprise-owner-only') };
+    if (enterprise.status === 'closed') return { refused: refusal('enterprise is closed') };
+    const problem = decisionProblem({
+      enterprise,
+      actorId,
+      outCents: decision.cents,
+    });
+    if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
+      return { refused: problem };
+    const holders = problem === undefined ? [] : holdersOf(enterprise);
+    const guarantor = decision.guarantorId;
+    if (guarantor !== undefined) {
+      if (guarantor === actorId || state.world.agents[guarantor] === undefined)
+        return { refused: refusal('guarantor-invalid', { guarantorId: guarantor }) };
+    }
+    return others([...holders, ...(guarantor === undefined ? [] : [guarantor])]);
+  }
   // Money to one of them, or what they all put in, is never one's own word: whoever runs it would
   // pay themselves.
   const toHolder =
@@ -259,6 +279,54 @@ const ACTS: Acts = {
     if (!decided.accepted) throw new ToolRefusal(decided.reason);
     steps.add({ worldEvents: [decided.event] });
     return {};
+  },
+
+  borrow(steps, { enterpriseId, cents, collateralRef, collateralQuantity, guarantorId }) {
+    const plan = planFirmLoanWorldEvents({
+      state: steps.state,
+      manifest: steps.context.manifest,
+      policies: steps.context.policies,
+      firm: steps.firm(enterpriseId),
+      principalCents: cents,
+      ...(collateralRef === undefined ? {} : { collateralRef }),
+      ...(collateralQuantity === undefined ? {} : { collateralQuantity }),
+      ...(guarantorId === undefined ? {} : { guarantorId }),
+      requestId: steps.id(),
+      nextSequence: steps.state.worldSequence + 1,
+    });
+    if (!plan.ok) throw new ToolRefusal(plan.reason);
+    steps.add({ worldEvents: plan.events });
+    return {
+      loanId: plan.loanId,
+      principalCents: plan.principalCents,
+      dailyInterestRate: plan.dailyInterestRate,
+      termDays: plan.termDays,
+      collateralValueCents: plan.collateralValueCents,
+      ...(plan.guarantorId === undefined ? {} : { guarantorId: plan.guarantorId }),
+    };
+  },
+
+  loan_repay(steps, { enterpriseId, cents, loanId }) {
+    const plan = planFirmLoanRepay({
+      state: steps.state,
+      manifest: steps.context.manifest,
+      policies: steps.context.policies,
+      firm: steps.firm(enterpriseId),
+      ...(loanId === undefined ? {} : { loanId }),
+      amountCents: cents,
+      requestId: steps.id(),
+      nextSequence: steps.state.worldSequence + 1,
+    });
+    if (!plan.ok) throw new ToolRefusal(plan.reason);
+    steps.add({ worldEvents: plan.events });
+    return {
+      loanId: plan.loanId,
+      paidCents: plan.paidCents,
+      interestPaidCents: plan.interestPaidCents,
+      principalPaidCents: plan.principalPaidCents,
+      remainingDebtCents: plan.remainingDebtCents,
+      status: plan.status,
+    };
   },
 
   dividend(steps, { enterpriseId, cents }, signedBy) {

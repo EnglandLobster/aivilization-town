@@ -3,11 +3,12 @@ import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
   economicAccount,
-  type EconomicAccountSector,
+  type EconomicAccount,
 } from '@aivilization/economy';
 import {
   applyCreditEvent,
   CREDIT_RISK_POLICY,
+  firmIdOfBorrower,
   type CreditEvent,
   TOWN_BANK_ACCOUNT_OWNER_ID,
 } from '@aivilization/credit';
@@ -33,45 +34,74 @@ function applyCreditProjectionEventUnchecked(
   switch (event.type) {
     case 'LoanIssued': {
       assertBankTransfer(event, 'bank', event.payload.borrowerAgentId, event.payload.principal);
-      return updateAgent(
-        applyBankEvent(projection, {
-          type: 'LoanIssued',
-          loanId: event.payload.loanId,
-          borrowerAgentId: event.payload.borrowerAgentId,
-          principal: event.payload.principal,
-          dailyInterestRate: event.payload.dailyInterestRate,
-          termDays: event.payload.termDays,
-          issuedAt: event.payload.issuedAt,
-        }),
-        event.payload.borrowerAgentId,
-        (agent) => ({ ...agent, balance: event.payload.borrowerNextBalance }),
-      );
+      const nextBank = applyBankEvent(projection, {
+        type: 'LoanIssued',
+        loanId: event.payload.loanId,
+        borrowerAgentId: event.payload.borrowerAgentId,
+        principal: event.payload.principal,
+        dailyInterestRate: event.payload.dailyInterestRate,
+        termDays: event.payload.termDays,
+        issuedAt: event.payload.issuedAt,
+        ...(event.payload.collateral === undefined ? {} : { collateral: event.payload.collateral }),
+        ...(event.payload.guarantorId === undefined
+          ? {}
+          : { guarantorId: event.payload.guarantorId }),
+        ...(event.payload.rateBreakdown === undefined
+          ? {}
+          : { rateBreakdown: event.payload.rateBreakdown }),
+      });
+      if (firmIdOfBorrower(event.payload.borrowerAgentId) !== undefined)
+        return moveCash(nextBank, event.payload.borrowerAgentId, event.payload.principal);
+      return updateAgent(nextBank, event.payload.borrowerAgentId, (agent) => ({
+        ...agent,
+        balance: event.payload.borrowerNextBalance,
+      }));
     }
     case 'LoanRepaid': {
       if (event.payload.paidAmount > 0) {
         assertBankTransfer(event, 'agent', event.payload.borrowerAgentId, event.payload.paidAmount);
       }
-      return updateAgent(
-        applyBankEvent(projection, {
-          type: 'LoanRepaid',
-          loanId: event.payload.loanId,
-          borrowerAgentId: event.payload.borrowerAgentId,
-          settledAt: event.payload.settledAt,
-          interestAccrued: event.payload.interestAccrued,
-          paidAmount: event.payload.paidAmount,
-          interestPaid: event.payload.interestPaid,
-          principalPaid: event.payload.principalPaid,
-          missedPayments: event.payload.missedPayments,
-          status: event.payload.status,
-        }),
-        event.payload.borrowerAgentId,
-        (agent) => ({ ...agent, balance: event.payload.borrowerNextBalance }),
-      );
+      const nextBank = applyBankEvent(projection, {
+        type: 'LoanRepaid',
+        loanId: event.payload.loanId,
+        borrowerAgentId: event.payload.borrowerAgentId,
+        settledAt: event.payload.settledAt,
+        interestAccrued: event.payload.interestAccrued,
+        paidAmount: event.payload.paidAmount,
+        interestPaid: event.payload.interestPaid,
+        principalPaid: event.payload.principalPaid,
+        missedPayments: event.payload.missedPayments,
+        status: event.payload.status,
+      });
+      if (firmIdOfBorrower(event.payload.borrowerAgentId) !== undefined)
+        return moveCash(nextBank, event.payload.borrowerAgentId, -event.payload.paidAmount);
+      return updateAgent(nextBank, event.payload.borrowerAgentId, (agent) => ({
+        ...agent,
+        balance: event.payload.borrowerNextBalance,
+      }));
     }
     case 'LoanDefaulted': {
       if (event.payload.paidAmount > 0) {
         assertBankTransfer(event, 'agent', event.payload.borrowerAgentId, event.payload.paidAmount);
       }
+      if (firmIdOfBorrower(event.payload.borrowerAgentId) !== undefined)
+        return moveCash(
+          applyBankEvent(projection, {
+            type: 'LoanDefaulted',
+            loanId: event.payload.loanId,
+            borrowerAgentId: event.payload.borrowerAgentId,
+            defaultedAt: event.payload.defaultedAt,
+            interestAccrued: event.payload.interestAccrued,
+            paidAmount: event.payload.paidAmount,
+            interestPaid: event.payload.interestPaid,
+            principalPaid: event.payload.principalPaid,
+            missedPayments: event.payload.missedPayments,
+            outstandingPrincipal: event.payload.outstandingPrincipal,
+            outstandingInterest: event.payload.outstandingInterest,
+          }),
+          event.payload.borrowerAgentId,
+          -event.payload.paidAmount,
+        );
       return updateAgent(
         applyBankEvent(projection, {
           type: 'LoanDefaulted',
@@ -209,6 +239,16 @@ function applyCreditProjectionEventUnchecked(
         outstandingPrincipal: event.payload.outstandingPrincipal,
         outstandingInterest: event.payload.outstandingInterest,
       });
+    case 'LoanAssumed':
+      return applyBankEvent(projection, {
+        type: 'LoanAssumed',
+        ...event.payload,
+      });
+    case 'LoanDebtAdjusted':
+      return applyBankEvent(projection, {
+        type: 'LoanDebtAdjusted',
+        ...event.payload,
+      });
     case 'TimeWeightedDepositInterestPaid': {
       const p = event.payload;
       assertRiskPolicy(p.riskPolicyVersion);
@@ -240,9 +280,23 @@ function assertRiskPolicy(version: string): void {
   if (version !== CREDIT_RISK_POLICY.version) throw Error('unsupported-credit-risk-policy');
 }
 
-/** A wallet moved by exactly the bank's cash leg (never by an audit field of the payload). */
+/** A wallet or firm account moved by exactly the bank's cash leg (never by an audit field). */
 function moveCash(projection: WorldProjection, agentId: AgentId, delta: number): WorldProjection {
   if (delta === 0) return projection;
+  const firmId = firmIdOfBorrower(agentId);
+  if (firmId !== undefined) {
+    const firm = projection.enterprises[firmId];
+    if (firm === undefined) throw new Error(`credit cash leg unknown firm ${firmId}`);
+    const balance = firm.balance + delta;
+    if (balance < -1e-9) throw new Error(`credit cash leg overdraws firm ${firmId}`);
+    return {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, firmId, {
+        ...firm,
+        balance: Math.max(0, balance),
+      }),
+    };
+  }
   return updateAgent(projection, agentId, (agent) => {
     const balance = agent.balance + delta;
     if (balance < -1e-9) throw Error(`credit cash leg overdraws ${agentId}`);
@@ -255,24 +309,26 @@ function applyBankEvent(projection: WorldProjection, event: CreditEvent): WorldP
   return { ...projection, bank: applyCreditEvent(projection.bank, event) };
 }
 
+function borrowerAccount(borrowerAgentId: AgentId): EconomicAccount {
+  const firmId = firmIdOfBorrower(borrowerAgentId);
+  return firmId === undefined
+    ? economicAccount('agent', borrowerAgentId)
+    : economicAccount('enterprise', firmId);
+}
+
 function assertBankTransfer(
   event: WorldEvent,
   fromSector: 'agent' | 'bank',
-  agentId: AgentId,
+  borrowerAgentId: AgentId,
   amount: number,
 ): void {
-  const toSector: EconomicAccountSector = fromSector === 'agent' ? 'bank' : 'agent';
+  const bankAccount = economicAccount('bank', TOWN_BANK_ACCOUNT_OWNER_ID);
+  const other = borrowerAccount(borrowerAgentId);
   const transaction = createMoneyTransfer({
     transactionId: event.id,
     reason: `bank-${event.type}`,
-    from:
-      fromSector === 'agent'
-        ? economicAccount('agent', agentId)
-        : economicAccount('bank', TOWN_BANK_ACCOUNT_OWNER_ID),
-    to:
-      toSector === 'bank'
-        ? economicAccount('bank', TOWN_BANK_ACCOUNT_OWNER_ID)
-        : economicAccount('agent', agentId),
+    from: fromSector === 'agent' ? other : bankAccount,
+    to: fromSector === 'bank' ? other : bankAccount,
     amount,
   });
   // Both accounts are in circulation, so banking never moves the money supply.

@@ -198,6 +198,7 @@ export type AiNativeHooks = {
     readonly actorId: string;
     readonly target: string;
     readonly maxBudgetCents: number;
+    readonly projectLoanId?: string;
     readonly note?: string;
     readonly requestId: string;
   }) => AiToolResult;

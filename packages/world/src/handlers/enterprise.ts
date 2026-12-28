@@ -1,4 +1,5 @@
 import { formatYuan } from '@aivilization/economy';
+import { firmBorrowerId, outstandingLoanDebt } from '@aivilization/credit';
 import { closureInventoryValue } from '../townSafeguards';
 import { firmHasWorkUnderWay } from '../making';
 import {
@@ -228,6 +229,19 @@ export function closeEnterpriseRefusal(input: {
   if (enterprise === undefined || enterprise.status === 'closed')
     return refusal('enterprise-closed');
   if (isStateOwnedEnterprise(enterprise)) return refusal('state-owned-enterprise-cannot-close');
+  const firmBankLoanOwed = Object.values(input.projection.bank?.loans ?? {}).reduce(
+    (sum, loan) =>
+      loan.borrowerAgentId === firmBorrowerId(input.enterpriseId) &&
+      (loan.status === 'active' || loan.status === 'defaulted')
+        ? sum + outstandingLoanDebt(loan)
+        : sum,
+    0,
+  );
+  if (firmBankLoanOwed > 1e-6)
+    return refusal('firm-close-insolvent', {
+      owedCents: Math.ceil(firmBankLoanOwed),
+      cashCents: Math.floor(enterprise.balance),
+    });
   if (
     charterSuspendsActor({
       projection: input.projection,

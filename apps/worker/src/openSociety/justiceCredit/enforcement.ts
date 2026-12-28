@@ -180,7 +180,7 @@ export function buildCaseJudgeDossier(input: {
   };
 }
 
-function referenceUnitPriceCents(
+export function referenceUnitPriceCents(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   policies: WorldCommandPolicies,

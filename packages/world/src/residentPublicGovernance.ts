@@ -68,6 +68,8 @@ import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideTownRuleAction, type TownRulesTerms } from './townRules';
 import { decideLogisticsAction } from './residentLogistics';
+import { decideTownBorrowAction, type TownBorrowStartCommit } from './publicBorrowing';
+import type { PublicBorrowingTerms } from '@aivilization/credit';
 
 type Context = {
   readonly projection: WorldProjection;
@@ -94,6 +96,8 @@ type Context = {
   readonly voters?: () => readonly string[];
   /** town-rules-v1: the definition's rule entries (bounds and keys). */
   readonly townRules?: TownRulesTerms;
+  /** public-borrowing-v1: the definition's public borrowing terms. */
+  readonly publicBorrowing?: PublicBorrowingTerms;
 };
 const no = (reason: RefusalReason) => ({ accepted: false as const, reason });
 /**
@@ -152,6 +156,7 @@ type PublicEffects = {
   bankChange?: PublicBankChanged;
   reliefChange?: PublicReliefChanged;
   logisticsChange?: LogisticsTermsChanged;
+  townBorrow?: TownBorrowStartCommit;
 };
 function decidePublicEffects(
   input: Context,
@@ -238,6 +243,21 @@ function decidePublicEffects(
     const d = decideStateOwnedAction(input.projection, proposal);
     if (!d.accepted) return { accepted: false, reason: d.reason };
   }
+  if (action.kind === 'town-borrow') {
+    if (input.publicBorrowing === undefined) return no('public-borrowing-not-enabled');
+    const bankTerms = input.projection.publicBank?.terms;
+    if (bankTerms === undefined) return no('bank-unavailable');
+    const d = decideTownBorrowAction({
+      projection: input.projection,
+      proposal,
+      eventId,
+      reserveRatio: bankTerms.reserveRatio,
+      policyDailyInterestRate: bankTerms.loanDailyInterestRate,
+      terms: input.publicBorrowing,
+    });
+    if (!d.accepted) return no(d.reason);
+    effects.townBorrow = d.commit;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -259,6 +279,7 @@ function effectsPayload(effects: PublicEffects) {
     ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
     ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
     ...(effects.logisticsChange ? { logisticsChange: effects.logisticsChange } : {}),
+    ...(effects.townBorrow ? { townBorrow: effects.townBorrow } : {}),
   };
 }
 function committed(

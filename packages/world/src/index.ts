@@ -43,6 +43,8 @@ export * from './useSpace';
 export * from './ports';
 export * from './projectionDraft';
 export * from './handlers/sectorTax';
+export * from './publicBorrowing';
+export * from './firmCredit';
 export {
   clinicOnCallRoster,
   clinicStaffOnDuty,

@@ -40,5 +40,10 @@ declare module '@aivilization/sim-core' {
     'own-earned-wage-required': null;
     'enterprise-is-closed': null;
     'capital-out-of-range': { readonly fromCents: number; readonly toCents: number };
+    /** Firm owes money or loans it cannot pay in full; ordinary closure would leave them behind. */
+    'firm-close-insolvent': {
+      readonly owedCents: number;
+      readonly cashCents: number;
+    };
   }
 }

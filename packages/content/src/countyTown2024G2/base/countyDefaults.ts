@@ -24,6 +24,36 @@ import {
 
 const survival = aivilizationSurvivalTimePolicyDefaults;
 
+/** Town-bank lending to firms: mayor's loan rate is the floor; spreads read ledger facts only. */
+export const COUNTY_FIRM_CREDIT_TERMS: TownDefinition['credit']['firm'] = deepFreeze({
+  maxLoanCents: 30_000_000,
+  unsecuredMaxLoanCents: 8_000_000,
+  maxOpenLoans: 3,
+  maxLtvRatio: 0.7,
+  termDays: 365,
+  unsecuredSpreadDailyRate: 0.04 / 365,
+  ltvSpreadSteps: [
+    { maxLtv: 0.35, dailySpread: 0 },
+    { maxLtv: 0.55, dailySpread: 0.012 / 365 },
+    { maxLtv: 0.7, dailySpread: 0.025 / 365 },
+  ],
+  existingDebtSpreadSteps: [
+    { minExistingDebtCents: 0, dailySpread: 0 },
+    { minExistingDebtCents: 5_000_000, dailySpread: 0.012 / 365 },
+    { minExistingDebtCents: 15_000_000, dailySpread: 0.025 / 365 },
+  ],
+  delinquentSpreadDailyRate: 0.05 / 365,
+});
+
+export const COUNTY_PUBLIC_BORROWING_TERMS: TownDefinition['credit']['publicBorrowing'] =
+  deepFreeze({
+    monthLengthMs: 30 * 86_400_000,
+    maxTermMonths: 36,
+    maxTownBankPrincipalCents: 30_000_000,
+    superiorDailyInterestRate: 0.035 / 365,
+    superiorMaxPrincipalCents: 80_000_000,
+  });
+
 export type CountyBaseDefaults = Pick<
   TownDefinition,
   'economy' | 'enterprise' | 'credit' | 'society' | 'features'
@@ -60,7 +90,11 @@ export const COUNTY_BASE_DEFAULTS: CountyBaseDefaults = deepFreeze({
       },
     },
   },
-  credit: { bank: aivilizationCreditPolicyDefaults },
+  credit: {
+    bank: aivilizationCreditPolicyDefaults,
+    firm: COUNTY_FIRM_CREDIT_TERMS,
+    publicBorrowing: COUNTY_PUBLIC_BORROWING_TERMS,
+  },
   society: {
     occupations: V0_OCCUPATIONS,
     physiology: {

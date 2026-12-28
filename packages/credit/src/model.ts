@@ -41,8 +41,22 @@ export type DepositAccrualState = {
 
 export type LoanStatus = 'active' | 'repaid' | 'defaulted' | 'written-off';
 
+/** What a firm bank loan pledges; enforcement and liquidation value and sell this. */
+export type FirmLoanCollateral =
+  | { readonly kind: 'property'; readonly propertyId: string }
+  | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
+  | { readonly kind: 'equipment'; readonly valueCents: number };
+
+export type LoanRateBreakdownItem = {
+  readonly reason: 'base' | 'unsecured' | 'collateral' | 'existing-debt' | 'delinquent';
+  readonly dailyRateAdd: number;
+  /** The ledger fact the item read: LTV ratio or existing debt cents. */
+  readonly basisValue?: number;
+};
+
 export type LoanState = {
   readonly loanId: LoanId;
+  /** Debtor account party: a resident's ID or `enterprise:<id>` for a firm's loan. */
   readonly borrowerAgentId: AgentId;
   /** Outstanding (unpaid) principal. */
   readonly principal: number;
@@ -58,6 +72,13 @@ export type LoanState = {
   /** Consecutive daily settlements whose due payment was not fully covered. */
   readonly missedPayments: number;
   readonly status: LoanStatus;
+  readonly collateral?: FirmLoanCollateral;
+  /** Another resident who co-signed to answer for the unpaid balance. */
+  readonly guarantorId?: string;
+  /** Public ledger-fact pricing terms fixed at issuance. */
+  readonly rateBreakdown?: readonly LoanRateBreakdownItem[];
+  /** When collateral on this loan was already enforced after default; absent: not yet. */
+  readonly collateralEnforcedAt?: number;
 };
 
 export type CreditHistory = {
@@ -235,6 +256,15 @@ export function assertValidLoanState(loan: LoanState): void {
   }
   if (!Number.isInteger(loan.missedPayments) || loan.missedPayments < 0) {
     throw new Error('loan missedPayments must be a non-negative integer');
+  }
+  if (loan.guarantorId !== undefined && loan.guarantorId.trim().length === 0) {
+    throw new Error('loan guarantorId must not be empty');
+  }
+  if (loan.rateBreakdown !== undefined) {
+    for (const item of loan.rateBreakdown) {
+      if (!Number.isFinite(item.dailyRateAdd) || item.dailyRateAdd < 0)
+        throw new Error('loan rateBreakdown dailyRateAdd must be non-negative finite');
+    }
   }
 }
 

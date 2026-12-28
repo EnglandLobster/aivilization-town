@@ -120,6 +120,9 @@ export function executePublicGovernanceTool(
     ...(m.townDefinition?.gen2?.townRules === undefined
       ? {}
       : { townRules: m.townDefinition.gen2.townRules }),
+    ...(m.townDefinition === undefined
+      ? {}
+      : { publicBorrowing: m.townDefinition.credit.publicBorrowing }),
     actorId: actor,
     command,
     ...(voice === undefined ? {} : { voters: voice.voters }),

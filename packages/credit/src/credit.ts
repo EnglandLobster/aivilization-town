@@ -153,12 +153,30 @@ export type CreditExtendedDomainEvent =
       readonly outstandingInterest: number;
     }
   | {
-      /** Whoever inherits the house pledged for a loan owes what is left of it. */
+      /** Whoever inherits or guarantees the loan owes what is left of it. */
       readonly type: 'LoanAssumed';
       readonly loanId: LoanId;
       readonly borrowerAgentId: AgentId;
       readonly heirAgentId: AgentId;
       readonly assumedAt: number;
+    }
+  | {
+      /**
+       * Pure book adjustment from an approved restructuring or a liquidation: reduces principal
+       * and/or interest without moving cash (cash was collected by its own events), may extend
+       * `termDays` and resume an active loan, or close the remaining debt as `written-off`.
+       */
+      readonly type: 'LoanDebtAdjusted';
+      readonly loanId: LoanId;
+      readonly borrowerAgentId: AgentId;
+      readonly adjustedAt: number;
+      readonly principalAfter: number;
+      readonly interestAfter: number;
+      readonly termDaysAfter: number;
+      readonly missedPaymentsAfter: number;
+      readonly statusAfter: 'active' | 'defaulted' | 'repaid' | 'written-off';
+      readonly reason: string;
+      readonly collateralEnforcedAt?: number;
     }
   | {
       /**
@@ -739,6 +757,45 @@ export function applyCreditEvent(state: BankState | undefined, event: CreditEven
         loans: {
           ...current.loans,
           [event.loanId]: { ...loan, borrowerAgentId: event.heirAgentId },
+        },
+      });
+    }
+    case 'LoanDebtAdjusted': {
+      const current = requireState(state, event.type);
+      const loan = current.loans[event.loanId];
+      if (loan === undefined || loan.borrowerAgentId !== event.borrowerAgentId)
+        throw new Error(`loan to adjust is not on the book ${event.loanId}`);
+      for (const value of [event.principalAfter, event.interestAfter]) {
+        if (!Number.isFinite(value) || value < -CREDIT_AMOUNT_EPSILON || value > 1e15)
+          throw new Error(`invalid adjusted loan balance on ${event.loanId}`);
+      }
+      if (!Number.isInteger(event.termDaysAfter) || event.termDaysAfter < 1)
+        throw new Error(`invalid adjusted loan term on ${event.loanId}`);
+      if (!Number.isInteger(event.missedPaymentsAfter) || event.missedPaymentsAfter < 0)
+        throw new Error(`invalid adjusted missed payments on ${event.loanId}`);
+      if (loan.status === 'repaid' || loan.status === 'written-off')
+        throw new Error(`cannot adjust closed loan ${event.loanId}`);
+      const closed = event.statusAfter === 'repaid' || event.statusAfter === 'written-off';
+      const principal = Math.max(0, event.principalAfter);
+      const interest = Math.max(0, event.interestAfter);
+      if (closed && (principal > CREDIT_AMOUNT_EPSILON || interest > CREDIT_AMOUNT_EPSILON))
+        throw new Error(`closed loan ${event.loanId} still carries debt after adjustment`);
+      return normalizeBankState({
+        ...current,
+        loans: {
+          ...current.loans,
+          [event.loanId]: {
+            ...loan,
+            principal,
+            accruedInterest: interest,
+            termDays: event.termDaysAfter,
+            missedPayments: event.missedPaymentsAfter,
+            status: event.statusAfter,
+            lastAccrualAt: event.adjustedAt,
+            ...(event.collateralEnforcedAt === undefined
+              ? {}
+              : { collateralEnforcedAt: event.collateralEnforcedAt }),
+          },
         },
       });
     }

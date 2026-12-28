@@ -32,6 +32,7 @@ import { applyReliefAction } from '../publicRelief';
 import { applyStateOwnedGovernanceTerms } from '../stateOwned';
 import { writeTownRule } from '../townRules';
 import { applyLogisticsAction } from '../residentLogistics';
+import { applyTownBorrowStart, decideTownBorrowAction } from '../publicBorrowing';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -221,6 +222,8 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-relief-effect');
     if (!!e.payload.logisticsChange !== (p?.action.kind === 'set-logistics'))
       throw Error('unapproved-public-logistics-effect');
+    if (!!e.payload.townBorrow !== (p?.action.kind === 'town-borrow'))
+      throw Error('unapproved-town-borrow-effect');
     const effectIds =
       first.type === 'PublicOfficeActed'
         ? first.act.effectIds
@@ -275,6 +278,28 @@ export function applyResidentPublicGovernanceProjection(
     } else if (p.action.kind === 'set-state-owned') {
       if (effectSecond || e.payload.policyChange) throw Error('public-parameter-effect-mismatch');
       next = applyStateOwnedGovernanceTerms(w, p.action.terms, first.at, actorId);
+    } else if (p.action.kind === 'town-borrow') {
+      const bankTerms = w.publicBank?.terms;
+      if (
+        effectSecond ||
+        e.payload.policyChange ||
+        e.payload.employmentChange ||
+        e.payload.housingChange ||
+        !e.payload.townBorrow ||
+        bankTerms === undefined ||
+        e.payload.townBorrow.transaction.transactionId !== e.id
+      )
+        throw Error('town-borrow-effect-mismatch');
+      const expected = decideTownBorrowAction({
+        projection: w,
+        proposal: p,
+        eventId: e.id,
+        reserveRatio: bankTerms.reserveRatio,
+        policyDailyInterestRate: bankTerms.loanDailyInterestRate,
+        terms: e.payload.townBorrow.terms,
+      });
+      if (!expected.accepted) throw Error('town-borrow-decision-refused');
+      next = applyTownBorrowStart(w, e.payload.townBorrow, expected.commit);
     } else if (command && 'expectedRevision' in p.action) {
       const common = {
         governancePolicyVersion: current.institutionPolicy.policyVersion,

@@ -18,6 +18,7 @@
 import { createHash } from 'node:crypto';
 import { BUY_FROM } from '@aivilization/enterprise';
 import { HOUSE_KINDS } from '@aivilization/premises';
+import { PUBLIC_INFRA_TARGET_IDS } from '@aivilization/world';
 
 type StringSchema = {
   readonly type: 'string';
@@ -316,7 +317,7 @@ export const TOWN_TOOLS = [
   {
     name: 'cook_or_craft',
     description:
-      'Cook a dish or make a thing by a recipe of your own, at home (it has stove, knife and power) or at your firm. A firm makes its usual products with work_shift.',
+      'Cook or make a recipe at home or your firm. A firm makes its line with work_shift.',
     parameters: {
       type: 'object',
       properties: {
@@ -324,7 +325,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['try', 'register', 'make'],
           description:
-            'try: something new, once; it may fail and use up the materials. make: again what you or your family got right. register: put it in your name for your firm, rename or open it (adults)',
+            'try: new recipe, once; may fail. make: again what worked. register: save your recipe (adults)',
         },
         recipe_name: { type: 'string', maxLength: 24, description: 'What you call it' },
         materials: {
@@ -332,7 +333,7 @@ export const TOWN_TOOLS = [
           minItems: 1,
           maxItems: 8,
           items: GOODS_ITEM,
-          description: 'What goes in (try). For food, only edible things',
+          description: 'Ingredients (try)',
         },
         method: {
           type: 'string',
@@ -631,7 +632,7 @@ export const TOWN_TOOLS = [
           type: 'string',
           enum: ['apply', 'leave', 'claim_wage', 'post_job', 'hire', 'layoff'],
           description:
-            'apply: you are in at once where a job is advertised, else the owner has to agree. hire: they have to agree; for your own staff, new terms',
+            'apply: in at once if posted, else owner agrees. hire: they agree; staff new terms',
         },
         firm_id: { ...FIRM, description: 'The firm (default: your job, or the one firm you run)' },
         public_post: {
@@ -656,7 +657,7 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_enterprise',
     description:
-      'Found a firm or a common purse, alone or with partners; change its partners, close it, move it, set what it makes, put money in, take it out. What takes every partner is offered to them to sign.',
+      'Found a firm or purse, change partners, close, move, set line, fund or pay dividend. Matters of the firm go to all partners to sign.',
     parameters: {
       type: 'object',
       properties: {
@@ -674,8 +675,7 @@ export const TOWN_TOOLS = [
         occupation_name: { type: 'string', description: 'What its staff do (found)' },
         place_id: {
           ...PLACE,
-          description:
-            'Your own or rented building, or a shop the town lets by the month (found/move; none: sell at the market)',
+          description: 'Own/rented building or town shop (found/move)',
         },
         recipe_id: { type: 'string', description: 'Recipe of the trade, or your own (set_line)' },
         amount_yuan: {
@@ -776,7 +776,7 @@ export const TOWN_TOOLS = [
             'divorce',
           ],
           description:
-            'loan: you lend now. payment: you pay later, once or regularly. sale: you hand over goods now. supply: goods later, once or regularly, paid as they arrive. paid_task: work, paid when the payer confirms it. rent: a place or beds for a time, theirs or yours. end: call off a deal or lease, or one time of it. promise: you do something unpaid. joint: fixed sums among several; to share profit by parts, manage_enterprise found.',
+            'loan: lend now. payment: pay later. sale: goods now. supply: goods later, paid on delivery. paid_task: work paid when confirmed. rent: place/beds for a time. end: call off deal/lease. promise: unpaid act. joint: sums among several (shares: manage_enterprise found).',
         },
         to_person: {
           type: 'string',
@@ -786,7 +786,7 @@ export const TOWN_TOOLS = [
         text: {
           type: 'string',
           maxLength: 400,
-          description: 'The offer in plain Chinese, said or sent to them at once',
+          description: 'Offer words in plain Chinese',
         },
         my_side: {
           type: 'string',
@@ -816,13 +816,12 @@ export const TOWN_TOOLS = [
         task: {
           type: 'string',
           maxLength: 300,
-          description:
-            'paid_task (default: text)/promise: what will be done. meet: where, what for',
+          description: 'paid_task/promise/meet: what (and where) for',
         },
         due_time: {
           type: 'string',
           description:
-            'When paid (back), delivered, done or met, or first so, e.g. 第 7 天 18:00, 3 天后. sale: only if they pay later. rent: when it begins. Default: payment now, paid_task 7 days',
+            'When (or first), e.g. 第 7 天 18:00. sale: if paid later. rent: start. Default: now, paid_task 7 days',
         },
         every_days: {
           ...COUNT,
@@ -906,7 +905,7 @@ export const TOWN_TOOLS = [
             'build_contract',
           ],
           description:
-            'house_types: what can be built for so many people and so much money. build: with a crew of your own, which buys and works as you set here. build_contract: offer a firm the whole job at a price; the mayor does so for the town on land nobody holds. Either also goes on with an unfinished building. permit_decide: for the officer in charge',
+            'house_types: options. build: own crew. build_contract: a firm builds (mayor: town land); also continues unfinished work. permit_decide: officer',
         },
         parcel_id: { type: 'string' },
         house_type: { type: 'string', description: 'ID or name' },
@@ -929,8 +928,7 @@ export const TOWN_TOOLS = [
         firm_id: { ...FIRM, description: 'The firm that is to build it (build_contract)' },
         price_yuan: {
           ...YUAN,
-          description:
-            'Price of the job (build_contract), or your bid (land_grant; default: as asked)',
+          description: 'Job price or land bid (default: asked)',
         },
         advance_yuan: { ...YUAN, description: 'Part paid in advance (build_contract)' },
         due_time: { type: 'string', description: 'Finished by, e.g. 20 天后 (build_contract)' },
@@ -972,7 +970,7 @@ export const TOWN_TOOLS = [
   {
     name: 'bank_account',
     description:
-      'Save, withdraw, borrow and repay at the town bank. Also holds escrow between residents.',
+      'Save, withdraw, borrow, quote or repay at the town bank (personal or firm). Escrow too.',
     parameters: {
       type: 'object',
       properties: {
@@ -982,6 +980,7 @@ export const TOWN_TOOLS = [
             'deposit',
             'withdraw',
             'borrow',
+            'quote',
             'repay',
             'escrow_lock',
             'escrow_release',
@@ -989,10 +988,16 @@ export const TOWN_TOOLS = [
           ],
         },
         amount_yuan: YUAN,
+        firm_id: { type: 'string', description: 'Firm borrower (borrow/repay/quote)' },
         collateral_id: {
           type: 'string',
-          description: 'Property or parcel you pledge (borrow)',
+          description: 'Property ID, goods name or equipment mark (borrow/quote)',
         },
+        collateral_quantity: {
+          type: 'number',
+          description: 'Units of goods pledged; default all',
+        },
+        guarantor_id: { ...PERSON, description: 'Co-signer liable for unpaid loan (borrow)' },
         loan_id: { type: 'string', description: 'Loan to repay (default: oldest)' },
         to_person: { ...PERSON, description: 'Beneficiary (escrow_lock)' },
         escrow_id: { type: 'string', description: 'Escrow (release/settle)' },
@@ -1025,7 +1030,7 @@ export const TOWN_TOOLS = [
   {
     name: 'civic_governance',
     description:
-      'Stand in elections, propose bills, petition; office holders act with decree and public_spend. Policies and their keys are in query_table(topic="gov").',
+      'Elections, bills, petitions; officers decree or public_spend. Policy keys: query_table(topic="gov").',
     parameters: {
       type: 'object',
       properties: {
@@ -1035,6 +1040,7 @@ export const TOWN_TOOLS = [
             'stand',
             'withdraw_candidacy',
             'propose_bill',
+            'propose_borrow',
             'object_bill',
             'decree',
             'public_spend',
@@ -1042,7 +1048,7 @@ export const TOWN_TOOLS = [
             'petition_overturn',
           ],
           description:
-            'propose_bill: residents vote on a policy change or a payment from the treasury. decree: the mayor changes a policy',
+            'propose_bill: vote policy or pay. propose_borrow: mayor loan for project. decree: mayor policy',
         },
         office: {
           type: 'string',
@@ -1065,10 +1071,25 @@ export const TOWN_TOOLS = [
         },
         to_account: {
           type: 'string',
-          description: 'Who is paid: resident, firm or public project',
+          description: 'Who is paid, or public work (public_spend)',
         },
-        amount_yuan: { ...YUAN, description: 'Money paid' },
-        text: { type: 'string', maxLength: 1000, description: 'Your reason or statement' },
+        amount_yuan: { ...YUAN, description: 'Money paid or borrowed' },
+        monthly_payment_yuan: { type: 'number', description: 'Monthly repayment (propose_borrow)' },
+        project: {
+          type: 'string',
+          enum: PUBLIC_INFRA_TARGET_IDS,
+          description: 'Public work funded (propose_borrow)',
+        },
+        lender: {
+          type: 'string',
+          enum: ['town-bank', 'superior'],
+          description: 'Lender: town-bank or superior (propose_borrow)',
+        },
+        text: {
+          type: 'string',
+          maxLength: 1000,
+          description: 'Reason, or repayment source (propose_borrow)',
+        },
       },
       required: ['action'],
       additionalProperties: false,
@@ -1399,8 +1420,15 @@ export const TOOL_ACTIONS: ActionTable = {
     actions: {
       deposit: { required: ['amount_yuan'], optional: ['purpose'] },
       withdraw: { required: ['amount_yuan'] },
-      borrow: { required: ['amount_yuan'], optional: ['collateral_id', 'purpose'] },
-      repay: { required: ['amount_yuan'], optional: ['loan_id'] },
+      borrow: {
+        required: ['amount_yuan'],
+        optional: ['collateral_id', 'collateral_quantity', 'firm_id', 'guarantor_id', 'purpose'],
+      },
+      quote: {
+        required: ['amount_yuan'],
+        optional: ['collateral_id', 'collateral_quantity', 'firm_id'],
+      },
+      repay: { required: ['amount_yuan'], optional: ['loan_id', 'firm_id'] },
       escrow_lock: { required: ['amount_yuan', 'to_person'], optional: ['purpose'] },
       escrow_release: { required: ['escrow_id'] },
       escrow_settle: { required: ['escrow_id'] },
@@ -1413,6 +1441,10 @@ export const TOOL_ACTIONS: ActionTable = {
       withdraw_candidacy: { optional: ['office'] },
       propose_bill: {
         optional: ['policy_key', 'policy_value', 'to_account', 'amount_yuan', 'text'],
+      },
+      propose_borrow: {
+        required: ['amount_yuan', 'monthly_payment_yuan', 'project', 'text'],
+        optional: ['lender'],
       },
       object_bill: { required: ['bill_id', 'text'] },
       decree: { required: ['policy_key', 'policy_value'], optional: ['text'] },

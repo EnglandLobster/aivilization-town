@@ -11,7 +11,11 @@
 import { COUNTY_SCHOOLING } from './schooling';
 import type { FeatureTerms, InstitutionTerms, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
-import { COUNTY_BASE_DEFAULTS } from './countyDefaults';
+import {
+  COUNTY_BASE_DEFAULTS,
+  COUNTY_FIRM_CREDIT_TERMS,
+  COUNTY_PUBLIC_BORROWING_TERMS,
+} from './countyDefaults';
 import { COUNTY_CATALOG_GOODS, COUNTY_CATALOG_GOOD_SPECS } from './catalog';
 import { COUNTY_RESIDENTIAL_UPGRADE_TERMS, COUNTY_RESIDENTIAL_UPKEEP_COSTS } from './housing';
 import { COUNTY_CAPACITY_TERMS } from './premises';
@@ -113,6 +117,8 @@ export function countyTownV2DefinitionOf(
         baseLoanLimit: 3_000_000,
         source,
       },
+      firm: COUNTY_FIRM_CREDIT_TERMS,
+      publicBorrowing: COUNTY_PUBLIC_BORROWING_TERMS,
     },
     society: {
       ...v0.society,

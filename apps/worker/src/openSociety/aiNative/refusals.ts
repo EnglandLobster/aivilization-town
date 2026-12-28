@@ -1117,6 +1117,49 @@ const WORDS: Dictionary = {
     message: `你已经有 ${open} 笔没还清的贷款，不能再借。`,
     next: '先还款：bank_account(action="repay", amount_yuan=<元>)。',
   }),
+  'firm-credit-limit': ({ requestedCents, maxCents }, { yuan }) => ({
+    message: `这笔店贷款要 ${yuan(requestedCents)}，超过这类借款的上限 ${yuan(maxCents)}（无抵押额度更低）。`,
+    next: '少借一些或加抵押物；额度与利率见 query_table(topic="bank")。',
+  }),
+  'firm-loan-above-collateral': ({ requestedCents, maxCents, collateralValueCents }, { yuan }) => ({
+    message: `抵押物估值 ${yuan(collateralValueCents)}，最多抵押贷 ${yuan(maxCents)}，你要借 ${yuan(requestedCents)}。`,
+    next: '少借一些，或先 bank_account(action="quote", amount_yuan=<元>) 看能贷多少、利率多少。',
+  }),
+  'bank-reserve-short': ({ requestedCents, lendableCents, reserveRatioBps }) => ({
+    message: `受银行存款准备金约束（准备金率 ${(reserveRatioBps / 100).toFixed(2)}%），现在最多可贷 ${lendableCents / 100} 元，不够借 ${requestedCents / 100} 元。`,
+    next: '把金额降到可贷额度内，或等镇上存款增加后再借；当前可贷额见 query_table(topic="bank")。',
+  }),
+  'firm-collateral-not-available': ({ collateral }) => ({
+    message: `「${collateral}」不能作这笔店贷款的抵押：不在店或老板名下、已经押出去，或店里没有这份存货或设备。`,
+    next: '名下房产查 query_table(topic="property")，店里存货与设备查 query_table(topic="business", scope="mine")。',
+  }),
+  'public-loan-payment-too-small': (
+    { monthlyPaymentCents, minMonthlyPaymentCents, maxTermMonths },
+    { yuan },
+  ) => ({
+    message: `每月还 ${yuan(monthlyPaymentCents)} 太少，在 ${maxTermMonths} 个月上限内还不清；每月至少还约 ${yuan(minMonthlyPaymentCents)}。`,
+    next: '提高 monthly_payment_yuan（每月还款元数），或改由上级出借。',
+  }),
+  'public-loan-project-invalid': ({ project }) => ({
+    message: `借款工程「${project}」不是本镇写明的公共工程。`,
+    next: 'project 可选：road、clinic、water-works、power-station（公路、诊所、水厂、供电扩容）。',
+  }),
+  'public-loan-lender-invalid': ({ lender }) => ({
+    message: `出借方「${lender}」不对。`,
+    next: 'lender 填 town-bank（镇银行）或 superior（上级政府）。',
+  }),
+  'public-loan-above-limit': ({ requestedCents, maxCents }, { yuan }) => ({
+    message: `这笔借款 ${yuan(requestedCents)} 超过该出借方的额度上限 ${yuan(maxCents)}。`,
+    next: '减少 amount_yuan 再提交表决。',
+  }),
+  'guarantor-invalid': ({ guarantorId }) => ({
+    message: `担保人「${guarantorId}」不合适：要是另一位在镇居民，不能由借款经办人自己担保自己。`,
+    next: '换一位愿意签字的居民作担保人，或不填 guarantor_id（不填就只有店担责）。',
+  }),
+  'firm-close-insolvent': ({ owedCents, cashCents }, { yuan }) => ({
+    message: `店还欠着银行贷款（尚欠约 ${yuan(owedCents)}），店账现金只有 ${yuan(cashCents)}；普通关门不能把债丢下。`,
+    next: '先从店账还款：bank_account(action="repay", firm_id="<店>", amount_yuan=<元>)，或走破产程序。',
+  }),
   'job-named-as-a-public-post': ({ occupation }) => ({
     message: `「${occupation}」是镇上的公职，店里雇人不能叫这个名字。`,
     next: '在 occupation_name 里写这份活实际做什么，如 "看门保洁"。',

@@ -32,6 +32,9 @@ import {
   readInterTownTradeState,
   readPublicInfraState,
   readStateOwnedState,
+  publicServiceBalance,
+  townBorrowingsOf,
+  townProjectFundDrawnTransaction,
   type InsiderCompared,
   type ProcurementAllocation,
   type PublicInfraImportPurchase,
@@ -386,6 +389,8 @@ export type PublicInfraPlanResult =
       readonly insiders: readonly InsiderCompared[];
       readonly materials: Readonly<Record<string, number>>;
       readonly remainingDailyCapCents: number;
+      /** Set when paid out of a town loan's ring-fenced project fund. */
+      readonly projectFundSpentCents?: number;
     }
   | {
       readonly ok: false;
@@ -404,6 +409,7 @@ export function planPublicInfraUpgrade(input: {
   readonly actorId: string;
   readonly rawTarget: string;
   readonly maxBudgetCents?: number;
+  readonly projectLoanId?: string;
   readonly note?: string;
   readonly requestId: string;
   readonly nextSequence: number;
@@ -451,21 +457,37 @@ export function planPublicInfraUpgrade(input: {
     };
   }
 
-  // 3. Treasury balance & combined daily fiscal cap check.
-  const treasuryCents = freeTreasuryCents(w);
-  const today = publicMoneyToday(w);
-  const remainingCapCents = Math.max(
-    0,
-    today === undefined ? treasuryCents : today.capCents - today.paidCents,
-  );
+  // 3. Treasury balance & combined daily fiscal cap check, or a loan's ring-fenced project account.
+  const borrowedLoan =
+    input.projectLoanId === undefined ? undefined : townBorrowingsOf(w).loans[input.projectLoanId];
+  if (
+    input.projectLoanId !== undefined &&
+    (borrowedLoan === undefined || borrowedLoan.project !== targetId)
+  )
+    return {
+      ok: false,
+      error: 'public-project-loan-mismatch',
+      message: '这笔工程借款专户不是给这一项工程的，专款不能挪用到别的工程。',
+    };
+  const projectFundCents =
+    borrowedLoan === undefined
+      ? undefined
+      : publicServiceBalance(w, borrowedLoan.projectFundService);
+  const treasuryCents = projectFundCents ?? freeTreasuryCents(w);
+  const today = projectFundCents === undefined ? publicMoneyToday(w) : undefined;
+  const remainingCapCents =
+    projectFundCents ??
+    Math.max(0, today === undefined ? treasuryCents : today.capCents - today.paidCents);
   const roomAgain =
-    today?.next === undefined
-      ? ''
-      : `，${formatTownTime(today.next.at, dayLengthOfState(state))} 起又能拨 ${toYuan(today.next.cents)} 元`;
+    projectFundCents !== undefined
+      ? '（来自本工程借款专户）'
+      : today?.next === undefined
+        ? ''
+        : `，${formatTownTime(today.next.at, dayLengthOfState(state))} 起又能拨 ${toYuan(today.next.cents)} 元`;
   const budgetCap =
     input.maxBudgetCents !== undefined
       ? Math.min(treasuryCents, input.maxBudgetCents)
-      : Math.min(treasuryCents, remainingCapCents);
+      : (projectFundCents ?? Math.min(treasuryCents, remainingCapCents));
 
   // 4. Real material procurement via shared `planMarketProcurement` (local counters first).
   const materials = effectiveMaterialsForTown(state, manifest, spec);
@@ -549,10 +571,34 @@ export function planPublicInfraUpgrade(input: {
   });
   const nextDoorSpendCents = centsOf(nextDoorOf(plan.allocations));
 
+  let allEvents: readonly WorldEvent[] = bought;
+  if (borrowedLoan !== undefined) {
+    const drawnId = `${requestId}:project-fund-drawn`;
+    const transaction = townProjectFundDrawnTransaction({
+      eventId: drawnId,
+      service: borrowedLoan.projectFundService,
+      amountCents: plan.totalSpendCents,
+    });
+    const drawn = createEventEnvelope({
+      id: drawnId,
+      simulationId: manifest.simulationId,
+      type: 'TownProjectFundDrawn',
+      occurredAt: now,
+      sequence: nextSequence,
+      payload: {
+        loanId: borrowedLoan.loanId,
+        service: borrowedLoan.projectFundService,
+        amountCents: plan.totalSpendCents,
+        transaction,
+      },
+    }) as unknown as WorldEvent;
+    allEvents = [drawn, ...bought.map((event) => ({ ...event, sequence: event.sequence + 1 }))];
+  }
+
   return {
     ok: true,
-    events: bought,
-    expectedAt: worksDoneAt(bought.reduce(applyWorldEvent, w), targetId),
+    events: allEvents,
+    expectedAt: worksDoneAt(allEvents.reduce(applyWorldEvent, w), targetId),
     targetId,
     label: spec.label,
     nextTier,
@@ -566,6 +612,7 @@ export function planPublicInfraUpgrade(input: {
     insiders: plan.insiders,
     materials,
     remainingDailyCapCents: Math.max(0, remainingCapCents - plan.totalSpendCents),
+    ...(projectFundCents === undefined ? {} : { projectFundSpentCents: plan.totalSpendCents }),
   };
 }
 

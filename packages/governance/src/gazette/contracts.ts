@@ -14,7 +14,6 @@ export const GAZETTE_FIELDS = [
   'medianWageCents',
   'cpiIndex',
   'personalTaxScale',
-  'businessTaxScale',
   'postedDepositRateBps',
   'postedLoanRateBps',
   'immigrationVacancies',

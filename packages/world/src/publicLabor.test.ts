@@ -45,9 +45,7 @@ function fixture(
     tax: {
       policyVersion: 'public-work-tax',
       source: 'test',
-      neutralRate: 0.1,
       incomeTaxBrackets: [{ upToAmount: null, rate: 0.1 }],
-      tradeTaxRate: 0,
     },
     ...options.policies,
   };

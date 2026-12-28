@@ -20,6 +20,7 @@ import {
   firmSalesBetween,
   parseEnterprisePartyId,
   propertyRegistryOf,
+  sectorTaxScheduleOf,
   type WorldEvent,
 } from '@aivilization/world';
 import { residentDriverDirectory } from '../residentDriver';
@@ -194,7 +195,8 @@ export function monthOf(root: string): MonthBooks {
     }
     const tax = of('行业税（每 30 天）');
     const month = boundary / MONTH_MS;
-    const terms = manifest.townDefinition?.w2?.sectorTax ?? manifest.townDefinition?.w1?.sectorTax;
+    const seed = manifest.townDefinition?.w2?.sectorTax ?? manifest.townDefinition?.w1?.sectorTax;
+    const terms = seed === undefined ? undefined : sectorTaxScheduleOf(before.world, seed);
     for (const firm of Object.values(before.world.enterprises)) {
       const line = terms?.items.find((one) => one.industryTag === firm.industryTag);
       if (firm.status !== 'active') continue;

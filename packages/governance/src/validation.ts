@@ -284,7 +284,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
   keys(
     a,
     ['kind', 'expectedRevision', 'terms'],
-    ['set-tax', 'set-relief', 'set-town-rule'].includes(a.kind) ? ['change'] : [],
+    ['set-tax', 'set-relief', 'set-town-rule', 'set-sector-tax'].includes(a.kind) ? ['change'] : [],
   );
   if (a.kind === 'set-housing') {
     require(!!grant.housing && a.expectedRevision >= 1);
@@ -320,7 +320,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   if (a.kind === 'set-tax') {
-    keys(a.terms, ['neutralRate', 'incomeTaxBrackets', 'tradeTaxRate'], ['dividendTaxRate']);
+    keys(a.terms, ['incomeTaxBrackets'], ['dividendTaxRate']);
     require(
       isArray(a.terms.incomeTaxBrackets) &&
         a.terms.incomeTaxBrackets.length > 0 &&

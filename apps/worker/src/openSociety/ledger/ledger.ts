@@ -231,6 +231,7 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
   [/^agreement-deposit$/u, '押金'],
   [/^agreement-case$/u, '判决的赔付'],
   [/upkeep/u, '住处的维护费'],
+  [/^sector-tax$/u, '行业月税'],
   [/^sector-subsidy$/u, '行业补贴'],
   [/^definition-transfer-superior-grant$/u, '上级拨款'],
   [/^superior-advance/u, '上级垫的钱'],

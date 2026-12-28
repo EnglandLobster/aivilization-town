@@ -104,9 +104,7 @@ export function applyPublicBankAction(
 export type StandingPolicies = Pick<WorldCommandPolicies, 'tax' | 'publicBudget'>;
 type Standing = { readonly revision: number; readonly action: PublicAction };
 const taxTerms = (t: TaxPolicy) => ({
-  neutralRate: t.neutralRate,
   incomeTaxBrackets: t.incomeTaxBrackets.map((b) => ({ upToAmount: b.upToAmount, rate: b.rate })),
-  tradeTaxRate: t.tradeTaxRate,
   ...(t.dividendTaxRate === undefined ? {} : { dividendTaxRate: t.dividendTaxRate }),
 });
 const budgetTerms = (b: PublicBudgetPolicy) => ({
@@ -230,7 +228,7 @@ export function onWhatStands(w: WorldProjection, action: PublicAction): PublicAc
     action,
     standing ?? {
       revision:
-        action.kind === 'set-town-rule'
+        action.kind === 'set-town-rule' || action.kind === 'set-sector-tax'
           ? publicParameterRevision(proposals, action.kind, offices?.acts)
           : (w.governance?.revision ?? 0),
     },

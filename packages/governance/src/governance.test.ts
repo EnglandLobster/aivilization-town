@@ -37,9 +37,8 @@ const tax: PublicAction = {
   kind: 'set-tax',
   expectedRevision: 0,
   terms: {
-    neutralRate: 0.1,
-    tradeTaxRate: 0.1,
     incomeTaxBrackets: [{ upToAmount: null, rate: 0.1 }],
+    dividendTaxRate: 0.1,
   },
 };
 function fixture(p = procedure) {
@@ -95,13 +94,12 @@ function fixture(p = procedure) {
 test('exact proposal freezes parameters, requires independent votes and closure, and produces single-use execution authority', () => {
   const t = fixture();
   const terms = {
-    neutralRate: 0.1,
-    tradeTaxRate: 0.15,
     incomeTaxBrackets: [{ upToAmount: null, rate: 0.1 }],
+    dividendTaxRate: 0.15,
   };
   t.propose('p', { kind: 'set-tax', expectedRevision: 0, terms });
-  terms.tradeTaxRate = 0.9;
-  expect(t.s.proposals.p!.action).toMatchObject({ terms: { tradeTaxRate: 0.15 } });
+  terms.dividendTaxRate = 0.9;
+  expect(t.s.proposals.p!.action).toMatchObject({ terms: { dividendTaxRate: 0.15 } });
   expect(t.execute().accepted).toBe(false);
   t.vote('a');
   expect(
@@ -260,7 +258,11 @@ test('deadline, grant, payload and replay version boundaries reject without fabr
       type: 'propose',
       id: 'bad',
       text: '坏政策',
-      action: { kind: 'set-tax', expectedRevision: 0, terms: { ...tax.terms, tradeTaxRate: NaN } },
+      action: {
+        kind: 'set-tax',
+        expectedRevision: 0,
+        terms: { ...tax.terms, dividendTaxRate: NaN },
+      },
       closesAt: 100,
       expectedProcedureRevision: 1,
     }).accepted,

@@ -36,6 +36,7 @@ const KINDS: readonly Kind[] = [
   { pattern: /public-infra|external-trade-import|inter-town/u, words: '公共工程', comesBack: true },
   { pattern: /public-payment/u, words: '镇长拨款' },
   { pattern: /subsid/u, words: '行业补贴' },
+  { pattern: /^sector-tax/u, words: '行业月税' },
   { pattern: /tax|filing/u, words: '税' },
   { pattern: /^agreement|rent/u, words: '房地租金和约定的付款' },
 ];

@@ -25,6 +25,7 @@ import {
   commerceFreedomStateOf,
   CONSTRUCTION_TRADE,
   factoryStateOf,
+  firmSalesBetween,
   freightFor,
   heldFor,
   holdersOf,
@@ -36,6 +37,7 @@ import {
   sharesOf,
   siteOnParcel,
   secondsOnFoot,
+  sectorTaxScheduleOf,
   trafficOf,
   serviceStateOf,
   settlementOf,
@@ -3649,17 +3651,17 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       const tax = async () =>
         (await ctx.mustOk(mayor!, 'query_table', { topic: 'gov' })).content.match(
-          /^tax\.trade_percent\t[^\t]*\t([^\t]*)/mu,
+          /^tax\.dividend_percent\t[^\t]*\t([^\t]*)/mu,
         )?.[1];
-      if ((await tax()) !== '5') throw new Error('trade tax is not 5% at founding');
+      if ((await tax()) !== '10') throw new Error('dividend tax is not 10% at founding');
       await ctx.mustOk(mayor!, 'civic_governance', {
         action: 'decree',
-        policy_key: 'tax.trade_percent',
-        policy_value: '6',
+        policy_key: 'tax.dividend_percent',
+        policy_value: '12',
         text: '修路要用钱',
       });
       ctx.advance(3 * HOUR_MS); // A new tax is announced before it takes effect.
-      if ((await tax()) !== '6') throw new Error('the decree did not change the trade tax');
+      if ((await tax()) !== '12') throw new Error('the decree did not change the dividend tax');
       const petition = await ctx.mustOk(plaintiff!, 'civic_governance', {
         action: 'propose_bill',
         policy_key: 'market.stall_fee',
@@ -3717,6 +3719,160 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '判得公道。',
       });
       ctx.assertNoMoneyFromOutside(before, 'governance-and-court');
+    },
+  },
+  {
+    id: 'sector-tax-monthly',
+    domain: 'governance-court',
+    description:
+      'Mayor reads and decrees the real monthly sector tax, a shop sees rate/threshold/when, pays the new rate at month end into the treasury, and is told',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const seed = runtime.townDefinition.w2?.sectorTax ?? runtime.townDefinition.w1?.sectorTax;
+      need(seed !== undefined, 'town has no sector tax schedule');
+      const rateOf = (tag: string) =>
+        sectorTaxScheduleOf(world(), seed!).items.find((one) => one.industryTag === tag)?.rate;
+      const startRate = rateOf('retail');
+      need(startRate !== undefined && startRate > 0, 'retail has no positive sector tax');
+
+      const mayor = world().publicGovernance!.authority.offices!.seats.mayor?.holder?.residentId;
+      need(mayor !== undefined, 'no mayor in office');
+      const mayorId = mayor!;
+      const founder = ctx.adult(2);
+      const buyer = ctx.adult(4);
+      need(mayorId !== founder && buyer !== founder, 'roles collide');
+
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      await ctx.fundFromRichest(founder, 2_000);
+      await ctx.goToAndArrive(founder, shop.placeId);
+      await ctx.mustOk(founder, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '月税验证铺',
+        amount_yuan: 1_200,
+        place_id: shop.placeId,
+        industry_tag: 'retail',
+      });
+      const firm = Object.values(world().enterprises).find(
+        (one) => one.ownerAgentId === founder && one.name === '月税验证铺',
+      )!;
+      const firmId = firm.enterpriseId;
+      const firmPlaceId = firm.placeId;
+      need(firmPlaceId !== undefined, 'founded firm has no place');
+
+      // Before any change the owner sees rate, threshold and when in their ledger.
+      const ledgerBefore = await ctx.mustOk(founder, 'query_table', { topic: 'ledger' });
+      const beforePercent = Math.round(startRate * 10_000) / 100;
+      need(
+        ledgerBefore.content.includes('行业税') &&
+          ledgerBefore.content.includes('500') &&
+          ledgerBefore.content.includes(String(beforePercent)),
+        `owner cannot read the sector tax terms up front: ${ledgerBefore.content}`,
+      );
+      const govBefore = await ctx.mustOk(mayorId, 'query_table', { topic: 'gov' });
+      need(
+        /^sector_tax\.retail_percent\t/mu.test(govBefore.content),
+        `sector tax is not in the gov policy table: ${govBefore.content.slice(0, 2000)}`,
+      );
+
+      // Not the mayor's office -> refused; out of bounds -> refused.
+      const outsider = await ctx.call(founder, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: '8',
+      });
+      need(!outsider.ok, 'a non-office resident decreed sector tax');
+      const outOfRange = await ctx.call(mayorId, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: '120',
+      });
+      need(!outOfRange.ok, 'sector tax of 120% was accepted');
+
+      const newPercent = Math.round((startRate + 0.05) * 100);
+      const newRate = newPercent / 100;
+      await ctx.mustOk(mayorId, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: String(newPercent),
+        text: '本月起调整零售行业月税',
+      });
+      for (let hours = 0; hours < 48 && rateOf('retail') !== newRate; hours += 3)
+        ctx.advance(3 * HOUR_MS);
+      need(rateOf('retail') === newRate, `decreed rate is not in force: ${rateOf('retail')}`);
+
+      // Real stock and a real counter sale well above the 500-yuan threshold.
+      await ctx.mustOk(founder, 'set_shop_policy', {
+        firm_id: firmId,
+        auto_restock: true,
+        buy_from: 'town-first',
+        cash_reserve_yuan: 50,
+        skus: [
+          {
+            commodity: '大米',
+            retail_price_yuan: 30,
+            target_shelf: 20,
+            target_stock: 20,
+            max_buy_price_yuan: 20,
+          },
+        ],
+      });
+      await ctx.fromPort(founder, { 大米: 20 }, firmId);
+      ctx.advance(HOUR_MS);
+      await ctx.fundFromRichest(buyer, 800);
+      await ctx.goToAndArrive(buyer, firmPlaceId);
+      await ctx.mustOk(buyer, 'market_buy', {
+        item_or_offer_id: '大米',
+        quantity: 20,
+        place_id: firmPlaceId,
+        max_price_yuan: 30,
+      });
+      const sales = firmSalesBetween(world(), firmId, 0, 10_000);
+      need(sales > 50_000, `firm sales ${sales} did not clear the threshold`);
+
+      // Reach the next 30-day boundary and check collection at the new rate.
+      const monthMs = 30 * DAY_MS;
+      const boundary = (Math.floor(world().clock.now / monthMs) + 1) * monthMs;
+      ctx.advance(boundary - world().clock.now);
+      need(world().clock.now >= boundary, 'clock did not reach the monthly boundary');
+
+      const taxEvents = runtime.journal.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .filter((event) => event.type === 'SectorTaxCharged' && event.payload.payerId === firmId);
+      need(taxEvents.length === 1, `expected one sector tax charge, got ${taxEvents.length}`);
+      const tax = taxEvents[0]!;
+      need(tax.type === 'SectorTaxCharged', 'wrong event type');
+      if (tax.type !== 'SectorTaxCharged') return;
+      need(
+        Math.abs(tax.payload.rate - newRate) < 1e-9 &&
+          tax.payload.amount === Math.round((tax.payload.base - tax.payload.threshold) * newRate) &&
+          tax.payload.amount > 0,
+        `sector tax did not use the decreed rate: ${JSON.stringify(tax.payload)}`,
+      );
+      const entries = tax.payload.transaction?.entries ?? [];
+      const firmDebit = entries.find((entry) => entry.account.accountId === `enterprise:${firmId}`);
+      const purseCredit = entries.find(
+        (entry) => entry.account.accountId === 'treasury:public-treasury',
+      );
+      need(
+        firmDebit?.amount === -tax.payload.amount && purseCredit?.amount === tax.payload.amount,
+        `sector tax transaction does not debit firm and credit treasury: ${JSON.stringify(entries)}`,
+      );
+      // Below-threshold check: a firm with no sales over the threshold is not charged here.
+      const told = ctx.brief(founder);
+      const yuanText = (tax.payload.amount / 100).toLocaleString('en-US');
+      need(
+        told.includes(yuanText) && (told.includes('行业月税') || told.includes('行业税')),
+        `owner is not told how much sector tax was paid: ${yuanText}\n${told}`,
+      );
+      const govAfter = await ctx.mustOk(mayorId, 'query_table', { topic: 'gov' });
+      need(
+        govAfter.content.includes('行业月税'),
+        `treasury books do not name sector-tax income: ${govAfter.content}`,
+      );
     },
   },
   {

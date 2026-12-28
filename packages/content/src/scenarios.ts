@@ -114,9 +114,7 @@ export type ScenarioIncomeTaxBracketConfig = {
 
 export type ScenarioTaxPolicyConfig = {
   readonly policyVersion: string;
-  readonly neutralRate: number;
   readonly incomeTaxBrackets: readonly ScenarioIncomeTaxBracketConfig[];
-  readonly tradeTaxRate: number;
   /** Optional flat rate (0..1) on enterprise dividend payouts, credited to the treasury. */
   readonly dividendTaxRate?: number;
   readonly source: string;
@@ -604,24 +602,19 @@ export const aivilizationJobApplicationPolicyDefaults = {
 export const TAX_POLICY_VERSION = 'tax-regime-v2';
 
 /**
- * Town public finance. Wage income is taxed progressively per payment
- * (brackets below) and sell-side trades pay a flat rate on the proceeds; both
- * settle as transfers into the projection treasury, which funds safety-net
- * subsidies once present. Enterprise dividend payouts additionally pay a flat
- * profit tax into the treasury (v2). The neutral rate is the CS2-convention
- * 10% shown to agents in decision contexts; settlement always uses the
- * brackets.
+ * Town public finance. Wage income is withheld progressively by the brackets
+ * below when earned wages are paid; enterprise dividend and closure-profit
+ * payouts pay the flat dividend rate. Both settle as transfers into the
+ * treasury. Shop monthly turnover tax is `sector-tax`, not here.
  */
 export const aivilizationTaxPolicyDefaults = {
   policyVersion: TAX_POLICY_VERSION,
-  neutralRate: 0.1,
   incomeTaxBrackets: [
     // 低档工资免税（起征点）
     { upToAmount: 30_000, rate: 0 },
     { upToAmount: 80_000, rate: 0.08 },
     { upToAmount: null, rate: 0.12 },
   ],
-  tradeTaxRate: 0.05,
   dividendTaxRate: 0.1,
   source: taxPolicySource,
 } as const satisfies ScenarioTaxPolicyConfig;

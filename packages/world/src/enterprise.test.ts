@@ -309,9 +309,7 @@ describe('agent enterprises', () => {
       },
       tax: {
         policyVersion: 'tax-regime-test',
-        neutralRate: 0.1,
         incomeTaxBrackets: [{ upToAmount: null, rate: 0 }],
-        tradeTaxRate: 0,
         dividendTaxRate: 0.1,
         source: 'test',
       },
@@ -384,9 +382,7 @@ describe('agent enterprises', () => {
     // so the tax is skipped (v1 records no tax debt).
     const [skippedEvents, skippedProjection] = advance(makeProjection(), {
       policyVersion: 'tax-regime-test',
-      neutralRate: 0.1,
       incomeTaxBrackets: [{ upToAmount: null, rate: 0 }],
-      tradeTaxRate: 0,
       dividendTaxRate: 1,
       source: 'test',
     });
@@ -397,9 +393,7 @@ describe('agent enterprises', () => {
     // A legacy tax policy without dividendTaxRate leaves dividends untaxed.
     const [legacyEvents, legacyProjection] = advance(makeProjection(), {
       policyVersion: 'tax-regime-legacy',
-      neutralRate: 0.1,
       incomeTaxBrackets: [{ upToAmount: null, rate: 0 }],
-      tradeTaxRate: 0,
       source: 'test',
     });
     expect(legacyEvents.map((event) => event.type)).toEqual(['EnterpriseDividendPaid']);

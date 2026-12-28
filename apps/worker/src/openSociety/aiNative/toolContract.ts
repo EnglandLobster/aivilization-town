@@ -1052,7 +1052,7 @@ export const TOWN_TOOLS = [
         bill_id: { type: 'string', description: 'Bill (object_bill)' },
         policy_key: {
           type: 'string',
-          description: 'Policy key from the gov table, e.g. tax.trade_percent',
+          description: 'Policy key from gov table',
         },
         policy_value: {
           type: 'string',

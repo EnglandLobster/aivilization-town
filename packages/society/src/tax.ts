@@ -1,9 +1,9 @@
 /**
  * Tax policy and pure evaluators for the public treasury. Income tax is
- * progressive across per-payment wage brackets; trade tax is a flat rate on
- * sale proceeds; dividend tax is an optional flat rate on enterprise dividend
- * payouts. All tax settlement in the world is a transfer between an agent or
- * enterprise balance and the treasury — it never mints or burns currency.
+ * progressive across wage brackets; dividend tax is an optional flat rate on
+ * enterprise dividend payouts. All tax settlement in the world is a transfer
+ * between an agent or enterprise balance and the treasury — it never mints or
+ * burns currency.
  */
 import { roundCents } from '@aivilization/economy';
 export type IncomeTaxBracket = {
@@ -15,15 +15,10 @@ export type IncomeTaxBracket = {
 
 export type TaxPolicy = {
   readonly policyVersion: string;
-  // Neutral rate (CS2 convention 10%): shown in decision contexts only;
-  // settlement always uses incomeTaxBrackets.
-  readonly neutralRate: number;
   readonly incomeTaxBrackets: readonly IncomeTaxBracket[];
-  readonly tradeTaxRate: number; // 0..1, charged on sale proceeds
   /**
    * Optional flat rate (0..1) charged on enterprise dividend payouts and
-   * credited to the treasury. Absent keeps dividends untaxed, byte-for-byte
-   * compatible with legacy policies.
+   * credited to the treasury. Absent keeps dividends untaxed.
    */
   readonly dividendTaxRate?: number;
   readonly source: string;
@@ -57,8 +52,6 @@ export function assertValidTaxPolicy(policy: TaxPolicy): void {
   if (policy.policyVersion.trim().length === 0) {
     throw new Error('tax policyVersion must not be empty');
   }
-  assertRate(policy.neutralRate, 'neutralRate');
-  assertRate(policy.tradeTaxRate, 'tradeTaxRate');
   if (policy.dividendTaxRate !== undefined) {
     assertRate(policy.dividendTaxRate, 'dividendTaxRate');
   }

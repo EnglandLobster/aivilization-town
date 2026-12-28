@@ -187,9 +187,7 @@ test('PublicLaborCommitted: fatigue emits paired PhysiologyChanged, stays non-pa
     tax: {
       policyVersion: 'public-work-tax',
       source: 'test',
-      neutralRate: 0.1,
       incomeTaxBrackets: [{ upToAmount: null, rate: 0.1 }],
-      tradeTaxRate: 0,
     },
   };
   const initial = createWorldProjection({
@@ -322,9 +320,7 @@ test('PublicLaborCommitted: non-fatigue interval emits no extra PhysiologyChange
     tax: {
       policyVersion: 'public-work-tax',
       source: 'test',
-      neutralRate: 0.1,
       incomeTaxBrackets: [{ upToAmount: null, rate: 0.1 }],
-      tradeTaxRate: 0,
     },
   };
   const initial = createWorldProjection({

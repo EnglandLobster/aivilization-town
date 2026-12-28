@@ -34,7 +34,7 @@ export const SOCIETY_RULES: readonly Rule[] = [
     kind: 'initial-institution',
     domain: 'world-read-adapter',
     description:
-      'Public disclosure of current treasury and bounded aggregate IncomeTaxCharged, TradeTaxCharged, DividendTaxCharged and SubsidyPaid facts through town city observe --view fiscal.',
+      'Committed treasury balance and public fiscal facts (sector tax, clinic fees, relief, public payments and tax withholdings) in government and ledger records.',
     changeAuthority: 'Versioned adapter disclosure contract; reading never enacts fiscal policy.',
     limits:
       'Only declared event kinds within the returned coverage; other settlement paths excluded. No private identities, balances or raw contracts. Cursor pages distinguish treasury and minted payments; no claim of complete reconciliation or resident consensus.',

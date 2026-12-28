@@ -6,8 +6,8 @@
  * - `population`: people present here (the public register; sojourners are present).
  * - `medianWageCents`: the median base wage of the town's published occupation pay table.
  * - `cpiIndex`: the price index of the latest public-statistics release.
- * - `personalTaxScale` / `businessTaxScale`: the published top income-tax rate and the trade-tax
- *   rate, in basis points (the law, not a model of it).
+ * - `personalTaxScale`: the published top income-tax rate in basis points (the law, not a model
+ *   of it).
  * - `postedDepositRateBps` / `postedLoanRateBps`: the best rates commercial banks posted (any
  *   product named for deposits or loans); without a posting, the public bank's terms, annualised.
  * - `immigrationVacancies`: beds a newcomer could rent now.
@@ -57,7 +57,6 @@ export function publishedGazetteValues(input: {
     medianWageCents: wage === undefined ? undefined : Math.round(wage),
     cpiIndex: latest?.priceIndex,
     personalTaxScale: bps(topIncome),
-    businessTaxScale: bps(tax?.tradeTaxRate),
     postedDepositRateBps: bps(bank === undefined ? undefined : bank.depositDailyInterestRate * 365),
     postedLoanRateBps: bps(bank === undefined ? undefined : bank.loanDailyInterestRate * 365),
     immigrationVacancies: vacant,

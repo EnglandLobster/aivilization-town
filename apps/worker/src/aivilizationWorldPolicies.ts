@@ -187,11 +187,9 @@ function policiesSnapshot(
     },
     tax: {
       policyVersion: society.tax.policyVersion,
-      neutralRate: society.tax.neutralRate,
       incomeTaxBrackets: society.tax.incomeTaxBrackets.map((bracket) => ({
         ...bracket,
       })),
-      tradeTaxRate: society.tax.tradeTaxRate,
       ...(society.tax.dividendTaxRate === undefined
         ? {}
         : { dividendTaxRate: society.tax.dividendTaxRate }),

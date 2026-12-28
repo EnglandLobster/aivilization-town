@@ -7,6 +7,7 @@
  */
 import { wireKey } from './wireFormat';
 import {
+  PUBLIC_SECTOR_TAX_PARAMETER_VERSION,
   publicParameterRevision,
   sameSetting,
   valueAt,
@@ -16,6 +17,7 @@ import {
   type TownRuleValue,
 } from '@aivilization/governance';
 import {
+  sectorTaxScheduleOf,
   standingTownRuleTerms,
   townRuleValue,
   type WorldCommandPolicies,
@@ -93,10 +95,31 @@ function percentPolicy(input: {
 const changing = (path: SettingPath, action: PublicAction): PublicAction =>
   ({ ...action, change: path }) as PublicAction;
 
+const SECTOR_TAX_LABELS: Readonly<Record<string, string>> = {
+  agriculture: '农业',
+  'food-processing': '食品加工',
+  catering: '餐饮',
+  timber: '木材',
+  'building-materials': '建材',
+  carpentry: '木工',
+  textiles: '纺织',
+  'light-industry': '轻工',
+  machinery: '机械',
+  energy: '能源',
+  repair: '修理',
+  logistics: '物流',
+  retail: '零售',
+  services: '服务',
+  'personal-service': '生活服务',
+  'public-service': '公共服务',
+  health: '医疗',
+  education: '教育',
+};
+
 function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[] {
   const tax = policies.tax;
   if (tax === undefined) return [];
-  const { neutralRate, tradeTaxRate, dividendTaxRate } = tax;
+  const { dividendTaxRate } = tax;
   // Money inside public terms is written in 元, like every amount a resident gives.
   const incomeTaxBrackets = tax.incomeTaxBrackets.map((bracket) => ({
     ...bracket,
@@ -110,23 +133,12 @@ function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[
       kind: 'set-tax',
       expectedRevision: state.world.governance?.revision ?? 0,
       terms: {
-        neutralRate,
         incomeTaxBrackets,
-        tradeTaxRate,
         ...(dividendTaxRate === undefined ? {} : { dividendTaxRate }),
         ...change,
       },
     });
   return [
-    percentPolicy({
-      key: 'tax.trade_percent',
-      name: '交易税（卖货收入）',
-      rate: tradeTaxRate,
-      path: ['tradeTaxRate'],
-      max: 100,
-      kind: 'set-tax',
-      action: (rate) => setTax(['tradeTaxRate'], { tradeTaxRate: rate }),
-    }),
     percentPolicy({
       key: 'tax.dividend_percent',
       name: '分红税',
@@ -155,6 +167,47 @@ function taxPolicies({ state, policies }: PolicyContext): readonly PublicPolicy[
       });
     }),
   ];
+}
+
+function sectorTaxPolicies({ state, manifest }: PolicyContext): readonly PublicPolicy[] {
+  const definition = manifest.townDefinition;
+  const seed = definition?.w2?.sectorTax ?? definition?.w1?.sectorTax;
+  const authority = state.world.publicGovernance?.authority;
+  if (seed === undefined || authority === undefined) return [];
+  const schedule = sectorTaxScheduleOf(state.world, seed);
+  const revision = publicParameterRevision(
+    authority.proposals,
+    'set-sector-tax',
+    authority.offices?.acts,
+  );
+  const baseItems = schedule.items.map((item) => ({
+    industryTag: item.industryTag,
+    rate: item.rate,
+    threshold: item.threshold,
+  }));
+  return schedule.items.flatMap((item, index) => {
+    if (item.rate <= 0) return [];
+    const path: SettingPath = ['items', index, 'rate'];
+    return [
+      percentPolicy({
+        key: `sector_tax.${item.industryTag}_percent`,
+        name: `${SECTOR_TAX_LABELS[item.industryTag] ?? item.industryTag}行业月税（月营业额超${trimZeros(centsToYuan(item.threshold))}元起征）`,
+        rate: item.rate,
+        max: 100,
+        kind: 'set-sector-tax',
+        path,
+        action: (rate) =>
+          changing(path, {
+            kind: 'set-sector-tax',
+            expectedRevision: revision,
+            terms: {
+              version: PUBLIC_SECTOR_TAX_PARAMETER_VERSION,
+              items: baseItems.map((one, i) => (i === index ? { ...one, rate } : one)),
+            },
+          }),
+      }),
+    ];
+  });
 }
 
 function reliefPolicies({ state }: PolicyContext): readonly PublicPolicy[] {
@@ -340,6 +393,7 @@ export function publicPolicies(context: PolicyContext): readonly PublicPolicy[] 
   if (context.state.world.publicGovernance === undefined) return [];
   return [
     ...taxPolicies(context),
+    ...sectorTaxPolicies(context),
     ...reliefPolicies(context),
     ...bankPolicies(context),
     ...townRulePolicies(context),

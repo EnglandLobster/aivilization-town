@@ -12,6 +12,7 @@
  * The table is this block's own file (RFC W3 §8); the runtime's dispatch line is added by the final
  * merge (W3.F), so no hot file is edited here.
  */
+import { firmReservesOnExit } from './enterprise/firmDues';
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import {
@@ -109,6 +110,11 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
     ),
   });
   if (blocked !== undefined) return refuse(blocked);
+  for (const o of Object.values(state.agreements?.obligations ?? {})) {
+    if (o.status !== 'open' && o.status !== 'defaulted') continue;
+    if (o.source.kind === 'certificate' && o.debtorId === actorId)
+      return refuse(refusal('leave-town:debt-due', { obligationId: o.id }));
+  }
   const debt = dueDebtOf(state, actorId);
   if (debt !== undefined && debt.amountCents <= (state.world.agents[actorId]?.balance ?? 0))
     return refuse(refusal('leave-town:debt-due', { obligationId: debt.id }));
@@ -116,6 +122,7 @@ function leaveTown(context: FeatureOperationContext): FeatureOperationOutcome {
   const without = applyOpenSocietyEffects(state, given);
   const home = visitorsHomeOf(without.world, actorId);
   const worldEvents = townDepartureEvents({
+    firmReserves: firmReservesOnExit(without, actorId),
     projection: without.world,
     simulationId: manifest.simulationId,
     requestId,

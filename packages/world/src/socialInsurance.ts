@@ -55,6 +55,7 @@ export type SocialInsuranceState = {
   readonly version: typeof SOCIAL_INSURANCE_STATE_VERSION;
   /** Cash held in the social-insurance account, in whole cents. */
   readonly balanceCents: number;
+  readonly treasuryTopUpsCents: number;
   /** Cumulative personal contributions withheld from each resident's wages, in whole cents. */
   readonly personalContributedCents: Readonly<Record<string, number>>;
   /** Benefits due to each resident that neither fund could pay yet, in whole cents. */
@@ -69,6 +70,7 @@ export function initialSocialInsuranceState(): SocialInsuranceState {
   return {
     version: SOCIAL_INSURANCE_STATE_VERSION,
     balanceCents: 0,
+    treasuryTopUpsCents: 0,
     personalContributedCents: {},
     owedBenefitCents: {},
     firmArrearsCents: {},
@@ -240,6 +242,7 @@ export function socialInsuranceBenefitEvent(input: {
 
 /** Collect employer social-insurance arrears from a firm's cash, only up to what it holds. */
 export function socialInsuranceFirmArrearsEvent(input: {
+  readonly limitCents?: number;
   readonly world: WorldProjection;
   readonly firmId: string;
   readonly eventId: string;
@@ -250,7 +253,11 @@ export function socialInsuranceFirmArrearsEvent(input: {
   const firm = input.world.enterprises[input.firmId];
   const prevArrears = readSocialInsuranceState(input.world).firmArrearsCents[input.firmId] ?? 0;
   if (firm === undefined || prevArrears <= 0) return undefined;
-  const amount = Math.min(prevArrears, Math.max(0, Math.floor(firm.balance)));
+  const amount = Math.min(
+    input.limitCents ?? prevArrears,
+    prevArrears,
+    Math.max(0, Math.floor(firm.balance)),
+  );
   if (amount <= 0) return undefined;
   const transaction = createMoneyTransfer({
     transactionId: `${input.eventId}:firm-arrears`,
@@ -366,6 +373,7 @@ export function applySocialInsuranceBenefitProjection(
   return writeSocialInsuranceState(next, {
     ...si,
     balanceCents: nextBalance,
+    treasuryTopUpsCents: si.treasuryTopUpsCents + p.topUpCents,
     owedBenefitCents,
     ...(p.pensionSettledIndex === undefined
       ? {}

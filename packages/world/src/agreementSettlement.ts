@@ -26,6 +26,7 @@ import {
 import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
+import { movePublicServiceBalance, publicServiceBalance } from './publicServices';
 import { withGoodsBought } from './firmBooks';
 import type { WorldProjection } from './projection';
 import { heldFor, withEntrusted } from './entrusted';
@@ -131,6 +132,9 @@ const firmClosed = (firm: { readonly name: string }) =>
   refusal('settlement:firm-closed', { firmName: firm.name });
 
 /** Somebody in another town, as a side of what changes hands here. */
+export const certificateEscrow = (id: string) => 'certificate:' + id;
+const dedicated = (party: string) =>
+  party.startsWith('certificate:') || party.startsWith('town-project:');
 const OTHER_TOWN = 'town:';
 export const otherTownParty = (townId: string): string => `${OTHER_TOWN}${townId}`;
 /** Whoever is outside the town: what they pay comes in, what they are given goes out. */
@@ -197,6 +201,7 @@ function settle(
   goods: readonly AgreementSettlementGoods[] = [],
 ):
   | {
+      readonly publicBudget?: NonNullable<WorldProjection['publicBudget']>;
       readonly agents: WorldProjection['agents'];
       readonly enterprises?: WorldProjection['enterprises'];
       readonly treasury?: number;
@@ -207,6 +212,7 @@ function settle(
   | { readonly refused: RefusalReason } {
   const agents = { ...w.agents };
   let enterprises: Record<string, WorldProjection['enterprises'][string]> | undefined;
+  let budgets = w;
   let treasury = w.treasury;
   let publicInventory: Record<string, number> | undefined;
   let residentCommerce = w.residentCommerce;
@@ -303,7 +309,15 @@ function settle(
   }
   for (const t of transfers) {
     if (!(Number.isFinite(t.amount) && t.amount > 0)) return refused('settlement-amount');
-    if (t.from === TOWN_PARTY) {
+    if (dedicated(t.from)) {
+      if (
+        t.what !== 'claim' ||
+        !t.from.startsWith('certificate:') ||
+        publicServiceBalance(budgets, t.from) < t.amount
+      )
+        return refused('settlement-unknown-payer');
+      budgets = movePublicServiceBalance(budgets, t.from, -t.amount);
+    } else if (t.from === TOWN_PARTY) {
       // The town pays from its treasury, never past what the treasury holds.
       if (treasury === undefined) return refused('settlement-no-treasury');
       if (treasury < t.amount)
@@ -335,7 +349,10 @@ function settle(
     // Whoever is outside the town has no balance in it.
     if (t.to !== undefined && isOutsideTown(t.to)) continue;
     const enterpriseId = enterpriseIdFor(t.to ?? '');
-    if (t.to === undefined || t.to === TOWN_PARTY) {
+    if (t.to !== undefined && dedicated(t.to)) {
+      if (t.what !== 'claim') return refused('settlement-unknown-payee');
+      budgets = movePublicServiceBalance(budgets, t.to, t.amount);
+    } else if (t.to === undefined || t.to === TOWN_PARTY) {
       if (treasury === undefined) return refused('settlement-no-treasury');
       treasury += t.amount;
     } else if (enterpriseId !== undefined) {
@@ -357,6 +374,7 @@ function settle(
   return {
     agents,
     ...(enterprises === undefined ? {} : { enterprises }),
+    ...(budgets.publicBudget === undefined ? {} : { publicBudget: budgets.publicBudget }),
     ...(treasury === undefined ? {} : { treasury }),
     ...(publicInventory === undefined ? {} : { publicInventory }),
     ...(residentCommerce === undefined ? {} : { residentCommerce }),
@@ -366,6 +384,7 @@ function settle(
 
 /** The account a party pays from and is paid into. */
 function accountOf(partyId: string): EconomicAccount {
+  if (dedicated(partyId)) return economicAccount('public-service', partyId);
   if (partyId === TOWN_PARTY) return economicAccount('treasury', 'public-treasury');
   if (partyId === BUILDERS_PARTY) return { accountId: BUILDERS_OUTSIDE, sector: 'external' };
   if (partyId.startsWith(OTHER_TOWN)) return economicAccount('external', partyId);
@@ -496,6 +515,7 @@ export function agreementSettled(
     ...(outcome.entrusted ?? w),
     moneySupply,
     agents: outcome.agents,
+    ...(outcome.publicBudget === undefined ? {} : { publicBudget: outcome.publicBudget }),
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),
     ...(outcome.publicInventory === undefined ? {} : { publicInventory: outcome.publicInventory }),

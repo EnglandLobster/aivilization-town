@@ -25,6 +25,7 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from '@aivilization/world';
+import { settleCertificates } from './certificateLifecycle';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { ToolRefusal } from '../arguments';
 import { isTownDebt, townDebtInstallment } from './townDebt';
@@ -89,7 +90,7 @@ export function settleAgreementsNow(input: {
     openingEvents.length === 0 ? {} : { agreementEvents: openingEvents };
   let running = applyOpenSocietyEffects(input.state, effects);
   const { due, lapsed } = obligationsToSettle(running.agreements ?? s, at);
-  if (openingEvents.length === 0 && due.length === 0) return undefined;
+
   const lapsedIds = new Set(lapsed.map((o) => o.id));
   const sweptDebtors = new Set<string>();
   for (const { id } of due) {
@@ -201,6 +202,11 @@ export function settleAgreementsNow(input: {
     effects = mergeStepEffects(effects, step);
     running = applyOpenSocietyEffects(running, step);
   }
+  if (s.certificates)
+    effects = mergeStepEffects(
+      effects,
+      settleCertificates({ ...input, state: running, requestId: input.requestId + ':release' }),
+    );
   if (Object.keys(effects).length === 0) return undefined;
   return withSecurityReleases({
     state: input.state,

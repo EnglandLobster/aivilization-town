@@ -664,12 +664,8 @@ describe('agreements-v1 domain', () => {
         return [debtorId, creditorId, content.kind === 'money' && content.amountCents];
       }),
     ).toEqual([
-      ['a', 'mill', 600],
-      ['b', 'mill', 400],
       ['guest', 'a', 300],
       ['guest', 'b', 200],
-      // What the firm owed one of its own holders, the others owe them for their part.
-      ['a', 'b', 600],
     ]);
   });
 

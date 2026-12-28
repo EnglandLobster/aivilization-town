@@ -486,60 +486,21 @@ test('every agreement template can be proposed as its schema says', async () => 
     ];
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
-    // Public certificate offerings have no counterparty; they list a series at once (or ask managing partners).
-    const publicCases: readonly Record<string, unknown>[] = [
-      {
-        template: 'bond',
-        text: '发债借料',
-        quantity: 4,
-        amount_yuan: 50,
-        repay_yuan: 55,
-        due_time: '5 天后',
-      },
-      { template: 'share', text: '放股凑本钱', quantity: 2, share_percent: 5, amount_yuan: 50 },
-      {
-        template: 'policy',
-        text: '保蔬菜货损',
-        quantity: 2,
-        amount_yuan: 5,
-        payout_yuan: 50,
-        cover_for: 'goods',
-        until_time: '10 天后',
-        deposit_yuan: 20,
-      },
-    ];
     // Asked of one person by who may (`verifyLoops`).
-    const elsewhere = ['rent', 'end', 'joint', 'marriage', 'child', 'divorce'];
+    const elsewhere = [
+      'rent',
+      'end',
+      'joint',
+      'marriage',
+      'child',
+      'divorce',
+      'bond',
+      'share',
+      'policy',
+    ];
     expect(
-      [
-        ...new Set([
-          ...cases.map((one) => String(one.template)),
-          ...publicCases.map((one) => String(one.template)),
-          ...elsewhere,
-        ]),
-      ].sort(),
+      [...new Set([...cases.map((one) => String(one.template)), ...elsewhere])].sort(),
     ).toEqual([...(template as { readonly enum: readonly string[] }).enum].sort());
-    const seriesBefore = new Set(Object.keys(runtime.state.agreements!.certificates?.series ?? {}));
-    for (const one of publicCases) {
-      runtime.beginTurn(alice);
-      const outcome = await call('propose_agreement', one, (request) =>
-        Promise.resolve(runtime.invoke(alice, request)),
-      );
-      expect(outcome.ok, `${JSON.stringify(one)}: ${outcome.content}`).toBe(true);
-      const open = runtime.state.agreements!.openAgreements.at(-1);
-      const issued = Object.keys(runtime.state.agreements!.certificates?.series ?? {}).some(
-        (id) => !seriesBefore.has(id),
-      );
-      expect(
-        open !== undefined || issued,
-        `public case neither listed nor offered: ${outcome.content}`,
-      ).toBe(true);
-      if (open !== undefined)
-        await call('respond_agreement', { ref_id: open, answer: 'withdraw' }, (request) =>
-          Promise.resolve(runtime.invoke(alice, request)),
-        );
-      runtime.finishTurn(alice, { summary: 'certificate offered' });
-    }
     const offers = [
       ...cases.map((one) => ({ name: 'propose_agreement', args: { to_person: bob, ...one } })),
       // A job is offered from either side by the same tool.

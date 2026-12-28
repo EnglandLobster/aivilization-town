@@ -419,6 +419,7 @@ export function applyEnterpriseDomainEvent(
       enterpriseId: event.enterpriseId,
       name: event.name,
       ownerAgentId: event.ownerAgentId,
+      managingIds: [event.ownerAgentId],
       occupationName: event.occupationName,
       balance: event.initialCapital,
       inventory: {},
@@ -456,6 +457,7 @@ export function applyEnterpriseDomainEvent(
         ...current,
         ownerAgentId: event.managerAgentId,
         ownershipShares: { [event.managerAgentId]: 1 },
+        managingIds: [event.managerAgentId],
       });
     case 'EnterpriseEarnedPayrollEnabled':
     case 'EnterpriseEarnedWageRecorded':

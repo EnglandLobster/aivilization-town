@@ -6,6 +6,7 @@
  * and sends the rest of their money home; where they were only known, what they had there goes to
  * the heirs their own town names.
  */
+import { firmReservesOnExit } from './enterprise/firmDues';
 import type { ResidentDeathCause } from '@aivilization/society';
 import {
   applyWorldEvent,
@@ -70,7 +71,9 @@ export function effectsOfDeaths(input: {
     const own = `${requestId}:${residentId}`;
     const visitorOf = elsewhere === undefined ? visitorsHomeOf(state.world, residentId) : undefined;
     const homeTown = visitorOf ?? elsewhere?.livedElsewhere?.town;
+    const firmReserves = firmReservesOnExit(running, residentId);
     const { cause, events: died } = prepareResidentDeath({
+      firmReserves,
       projection: running.world,
       agentId: residentId,
       exhaustionEnergyThreshold: input.exhaustionEnergyThreshold,
@@ -92,6 +95,7 @@ export function effectsOfDeaths(input: {
       legalCapacityOf(state, id) === 'full' &&
       isAtHomeHere(world, id);
     const estate = prepareResidentEstateSettlement({
+      firmReserves,
       projection: world,
       residentId,
       simulationId: manifest.simulationId,

@@ -211,6 +211,7 @@ function enterprise(overrides: Partial<EnterpriseState> = {}): EnterpriseState {
     enterpriseId: 'firm',
     name: 'Firm',
     ownerAgentId: ownerId,
+    managingIds: [ownerId],
     occupationName: 'Maker',
     balance: 200,
     inventory: {},

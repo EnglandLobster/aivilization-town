@@ -77,6 +77,7 @@ function fixture(
               enterpriseId: 'own-shop',
               name: 'own shop',
               ownerAgentId: asAgentId(options.enterpriseOwner),
+              managingIds: [asAgentId(options.enterpriseOwner)],
               occupationName: 'Cleaner',
               balance: 0,
               inventory: {},

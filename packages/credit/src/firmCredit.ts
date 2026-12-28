@@ -367,3 +367,25 @@ export function decideLoanDebtAdjustment(input: {
 function rejected(reason: RefusalReason) {
   return { status: 'rejected' as const, reason };
 }
+
+/** Release the pledge into the same atomic batch as its sale. Future default or
+ * liquidation must never spend fresh inventory against an already enforced lien. */
+export function enforceFirmCollateral(loan: LoanState, at: number) {
+  if (!loan.collateral || loan.collateralEnforcedAt !== undefined)
+    throw Error('loan-without-live-pledge');
+  return {
+    type: 'LoanDebtAdjusted' as const,
+    payload: {
+      loanId: loan.loanId,
+      borrowerAgentId: loan.borrowerAgentId,
+      adjustedAt: at,
+      principalAfter: loan.principal,
+      interestAfter: loan.accruedInterest,
+      termDaysAfter: loan.termDays,
+      missedPaymentsAfter: loan.missedPayments,
+      statusAfter: loan.status,
+      reason: 'collateral-enforced',
+      collateralEnforcedAt: at,
+    },
+  };
+}

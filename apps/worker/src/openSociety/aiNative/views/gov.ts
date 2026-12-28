@@ -218,6 +218,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       ? undefined
       : {
           balanceYuan: centsToYuan(si.balanceCents),
+          treasuryTopUpsYuan: centsToYuan(si.treasuryTopUpsCents),
           owedTotalYuan: centsToYuan(sumValues(si.owedBenefitCents)),
           firmArrearsTotalYuan: centsToYuan(sumValues(si.firmArrearsCents)),
           rule: `在店名册受雇的人发工资时个人扣 ${pct(siTerms.employeeRate)}%、店里另缴 ${pct(siTerms.employerRate)}%，都进独立的社保账；参保人（在店名册受雇或缴过个人社保）门诊诊费社保报 ${pct(siTerms.medicalReimburseRate)}%（诊所费仍先全额付进镇库，社保另补给本人）；参保人工伤按损失估值赔 ${pct(siTerms.workInjuryPayRate)}%，失能天数达 ${siTerms.disabilityMinIncapacityDays} 天另发一次性补助 ${centsToYuan(siTerms.disabilityGrantCents)} 元；退休且不在外镇领养老金的每 30 天发养老金 ${centsToYuan(siTerms.pensionMonthlyCents)} 元。社保待遇先从社保账付，不够由镇库在自有现金内补，还不够记成社保欠付、以后补发；店里单位缴费现金不够记欠缴、以后补收。比例和待遇见本表里社保类的规则项，可用 decree 或 propose_bill 改。`,
@@ -322,25 +323,59 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
       bestElsewhereYuan: one.elsewhereCents === undefined ? null : centsToYuan(one.elsewhereCents),
     })),
     infrastructureProjects: buildInfrastructureProjectsView(state, input.manifest, actorId),
-    townBorrowings: townBorrowingList(w).map((b) => ({
-      loanId: b.loanId,
-      lender: b.lenderKind === 'superior' ? '上级政府' : '镇银行',
-      project: b.project,
-      originalPrincipalYuan: centsToYuan(b.principalCents),
-      outstandingPrincipalYuan: centsToYuan(b.outstandingPrincipalCents),
-      accruedInterestYuan: centsToYuan(b.accruedInterestCents),
-      annualRatePct: Math.round(b.dailyInterestRate * 365 * 10000) / 100,
-      monthlyPaymentYuan: centsToYuan(b.monthlyPaymentCents),
-      nextPaymentAt: formatTownTime(b.nextPaymentAt, dayMs),
-      paidInstallments: b.paidInstallments,
-      missedPayments: b.missedPayments,
-      status:
-        b.status === 'defaulted' ? '已公开违约' : b.status === 'repaid' ? '已还清' : '按期还款中',
-      defaultedAt: b.defaultedAt === undefined ? null : formatTownTime(b.defaultedAt, dayMs),
-      projectFundBalanceYuan: centsToYuan(publicServiceBalance(w, b.projectFundService)),
-      repaymentSource: b.repaymentSource,
-      purpose: b.purpose,
-    })),
+    townBorrowings: townBorrowingList(w).map((b) => {
+      if (b.lenderKind === 'residents') {
+        const series = Object.values(state.agreements?.certificates?.series ?? {}).find(
+          (s) => s.billId === b.proposalId,
+        );
+        const units = Object.values(state.agreements?.obligations ?? {}).filter(
+          (o) => o.source.kind === 'certificate' && o.source.id === series?.id,
+        );
+        const outstanding = units.filter((o) => o.status === 'open' || o.status === 'defaulted');
+        return {
+          loanId: b.loanId,
+          lender: '居民',
+          project: b.project,
+          seriesId: series?.id,
+          raisedYuan: centsToYuan((series?.unitsSold ?? 0) * (series?.priceCents ?? 0)),
+          owedYuan: centsToYuan(
+            outstanding.reduce(
+              (n, o) => n + (o.content.kind === 'money' ? o.content.amountCents : 0),
+              0,
+            ),
+          ),
+          status: units.some((o) => o.defaultedAt !== undefined)
+            ? '曾公开违约'
+            : (series?.offerUntil ?? 0) > w.clock.now
+              ? '认购期'
+              : outstanding.length
+                ? '待偿还'
+                : '已结束',
+          nextPaymentAt: formatTownTime(b.nextPaymentAt, dayMs),
+          projectFundBalanceYuan: centsToYuan(publicServiceBalance(w, b.projectFundService)),
+          repaymentSource: b.repaymentSource,
+        };
+      }
+      return {
+        loanId: b.loanId,
+        lender: b.lenderKind === 'superior' ? '上级政府' : '镇银行',
+        project: b.project,
+        originalPrincipalYuan: centsToYuan(b.principalCents),
+        outstandingPrincipalYuan: centsToYuan(b.outstandingPrincipalCents),
+        accruedInterestYuan: centsToYuan(b.accruedInterestCents),
+        annualRatePct: Math.round(b.dailyInterestRate * 365 * 10000) / 100,
+        monthlyPaymentYuan: centsToYuan(b.monthlyPaymentCents),
+        nextPaymentAt: formatTownTime(b.nextPaymentAt, dayMs),
+        paidInstallments: b.paidInstallments,
+        missedPayments: b.missedPayments,
+        status:
+          b.status === 'defaulted' ? '已公开违约' : b.status === 'repaid' ? '已还清' : '按期还款中',
+        defaultedAt: b.defaultedAt === undefined ? null : formatTownTime(b.defaultedAt, dayMs),
+        projectFundBalanceYuan: centsToYuan(publicServiceBalance(w, b.projectFundService)),
+        repaymentSource: b.repaymentSource,
+        purpose: b.purpose,
+      };
+    }),
     publicBorrowingTerms:
       input.manifest.townDefinition === undefined
         ? undefined
@@ -354,7 +389,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
                   365 *
                   10000,
               ) / 100,
-            hint: '镇长用 civic_governance(action="propose_borrow", amount_yuan=<元>, monthly_payment_yuan=<元>, project="road", text="<靠什么还>") 提议工程借款，居民用 vote 表决；lender 可选 town-bank 或 superior。专户的钱只能投对应工程。',
+            hint: '镇长用 civic_governance(action="propose_borrow", amount_yuan=<元>, monthly_payment_yuan=<元>, project="road", text="<靠什么还>") 提议工程借款，居民用 vote 表决；lender 可选 town-bank、superior 或 residents（居民认购，前半月发售，一个月后按实际认购比例还，monthly_payment_yuan 写满额本息）。专户的钱只能投对应工程。',
           },
     wholeTownWithOutside: wholeTownWithOutside(state),
   };

@@ -43,6 +43,8 @@ function account(r: PublicPaymentRecipient): EconomicAccount {
 /** Current balance of a public money account; a budget account exists once money was allocated to it. */
 export function publicMoneyBalance(w: WorldProjection, a: PublicMoneyAccount): number | undefined {
   if (a.kind === 'treasury') return w.treasury;
+  if (a.service.startsWith('town-project:') || a.service.startsWith('certificate:'))
+    return undefined;
   const balances = w.publicBudget?.serviceBalances ?? {};
   return Object.hasOwn(balances, a.service) ? balances[a.service] : undefined;
 }

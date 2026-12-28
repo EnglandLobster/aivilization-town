@@ -3,6 +3,7 @@
  * there what was left open. Each act commits one batch that carries its mail (D4); the rules that
  * refuse a journey are `@aivilization/society`'s, named and in a fixed order.
  */
+import { firmReservesOnExit } from '../enterprise/firmDues';
 import { withdrawableDepositBalance } from '@aivilization/credit';
 import { asAgentId, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
@@ -127,6 +128,7 @@ function depart(
     for (const id of [actorId, ...children]) {
       add(
         settlingElsewhereEvents({
+          firmReserves: firmReservesOnExit({ ...state, world }, id),
           projection: world,
           simulationId: manifest.simulationId,
           requestId: `${requestId}:settling:${id}`,

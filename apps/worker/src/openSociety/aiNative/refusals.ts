@@ -105,6 +105,7 @@ const HIRE_REFUSED: Partial<Record<string, Words>> = {
 };
 
 const WORDS: Dictionary = {
+  'cert:cover-active': { message: '仍有生效保单，到期后才能普通关店。' },
   'cert:unknown': {
     message: '没有这张凭证编号。',
     next: '公开在售的凭证见 query_table(topic="certificates")，你的持仓见 query_table(topic="certificates", scope="mine")。',
@@ -115,7 +116,7 @@ const WORDS: Dictionary = {
       field === 'share_percent'
         ? 'share_percent 写每份占股百分之几，全部放出合计不超过 50%，且管事合伙人还剩得下股份。'
         : field === 'deposit_yuan'
-          ? '保单必须写每份押多少现金（deposit_yuan 大于 0）；债券不押现金可写 0。'
+          ? '保单必须写每份押多少现金（deposit_yuan 至少等于 payout_yuan）；债券不押现金可写 0。'
           : '核对份数（正整数，一批最多 100 份）、每份价格（大于 0）、到期日和发售截止（发售截止要早于债券还款日）。',
   }),
   'cert:offer-closed': ({ offerUntil }, say) => ({
@@ -149,18 +150,6 @@ const WORDS: Dictionary = {
     message: `管事合伙人能拿出的股份不够：这次要放出 ${needBps / 100}%，管事合伙人一共只占 ${haveBps / 100}%。`,
     next: '少放出一些份额（调小 quantity 或 share_percent），或者保留足够店主自己经营的股份。',
   }),
-  'cert:town-mayor-only': {
-    message: '只有现任镇长能代表镇上公开发债。',
-    next: '店或个人发债不用镇长：不填 to_person 或填自己的店号 as_enterprise_id。',
-  },
-  'cert:bond-needs-vote': ({ billId }) => ({
-    message: `镇子发债要先经居民表决通过：编号 ${billId} 的议案不存在，或还没有通过。`,
-    next: '先用 civic_governance(action="propose_bill", …) 提议案写明用途和额度，等大家投票通过后再发。',
-  }),
-  'cert:purpose-not-voted': {
-    message: '发债写明的用途和表决通过的议案用途对不上，不能随便挪用名义。',
-    next: '把 text 写成表决通过议案里写明的用途，或重新提一个写明用途的议案。',
-  },
   'cert:not-holder': {
     message: '你手里没有这份保单，不能替别人理赔。',
     next: '你自己的凭证见 query_table(topic="certificates", scope="mine")。',
@@ -609,7 +598,7 @@ const WORDS: Dictionary = {
     message: `你是 ${wardId} 的监护人，不能丢下孩子离开本镇。`,
   }),
   'leave-town:debt-due': ({ obligationId }) => ({
-    message: `你还有一笔到期的账 ${obligationId} 没还，手里的钱够还，还了才能走。`,
+    message: `还有一笔到期账或已发行的凭证 ${obligationId} 未结，结清才能永久离镇。`,
     next: `respond_agreement(ref_id="${obligationId}", answer="pay")。`,
   }),
   'recipient-gone': { message: '对方已经不在镇上了。' },
@@ -1221,7 +1210,7 @@ const WORDS: Dictionary = {
   }),
   'public-loan-lender-invalid': ({ lender }) => ({
     message: `出借方「${lender}」不对。`,
-    next: 'lender 填 town-bank（镇银行）或 superior（上级政府）。',
+    next: 'lender 填 town-bank（镇银行）、superior（上级政府）或 residents（居民认购）。',
   }),
   'public-loan-above-limit': ({ requestedCents, maxCents }, { yuan }) => ({
     message: `这笔借款 ${yuan(requestedCents)} 超过该出借方的额度上限 ${yuan(maxCents)}。`,
@@ -1350,7 +1339,7 @@ const WORDS: Dictionary = {
     next: '用 manage_enterprise(action="dividend", amount_yuan=<元>)，镇上会算清哪些是赚的、哪些是本钱。',
   },
   'firm-owes-first': ({ owedCents, cashCents }, { yuan }) => ({
-    message: `店里有 ${yuan(cashCents)}，已经到期还没付的货款和欠款有 ${yuan(owedCents)}，拿走以后就付不出了，没有办。`,
+    message: `店里有 ${yuan(cashCents)}，须留给债主和公账的钱有 ${yuan(owedCents)}，拿走以后就付不出了，没有办。`,
     next: `最多能拿到只剩 ${yuan(owedCents)}；到期的是哪几笔见 query_table(topic="agreements", scope="open")。`,
   }),
   'partner-short-of-money': ({ personId }) => ({

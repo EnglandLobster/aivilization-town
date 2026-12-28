@@ -6,7 +6,7 @@
  */
 import { registerWorldEventApplier } from './applierRegistry';
 import {
-  SUPERIOR_LENDER,
+  RESIDENT_LENDER,
   SUPERIOR_LENDER_ACCOUNT_OWNER_ID,
   TOWN_BANK_LENDER,
   TOWN_BANK_ACCOUNT_OWNER_ID,
@@ -37,7 +37,7 @@ export type TownBorrowStartCommit = {
   readonly policyVersion: typeof PUBLIC_BORROWING_POLICY_VERSION;
   readonly borrowing: TownBorrowing;
   readonly terms: PublicBorrowingTerms;
-  readonly transaction: AccountingTransaction;
+  readonly transaction?: AccountingTransaction;
 };
 
 export type TownBorrowingSettledPayload = {
@@ -53,10 +53,8 @@ export type TownProjectFundDrawnPayload = {
   readonly transaction: AccountingTransaction;
 };
 
-type WithTownBorrowings = WorldProjection & { readonly townBorrowings?: TownBorrowingsState };
-
 export const townBorrowingsOf = (w: WorldProjection): TownBorrowingsState =>
-  (w as WithTownBorrowings).townBorrowings ?? { loans: {} };
+  w.townBorrowings ?? { loans: {} };
 
 export const townBorrowingList = (w: WorldProjection): readonly TownBorrowing[] =>
   Object.values(townBorrowingsOf(w).loans).sort((a, b) => a.loanId.localeCompare(b.loanId, 'en'));
@@ -74,8 +72,10 @@ export const townLenderAccount = (lenderKind: string): EconomicAccount =>
 export const treasuryAccount = (): EconomicAccount =>
   economicAccount('treasury', 'public-treasury');
 
-const withTownBorrowings = (w: WorldProjection, next: TownBorrowingsState): WorldProjection =>
-  ({ ...w, townBorrowings: next }) as WorldProjection;
+const withTownBorrowings = (w: WorldProjection, next: TownBorrowingsState): WorldProjection => ({
+  ...w,
+  townBorrowings: next,
+});
 
 export function decideTownBorrowStartCommit(input: {
   readonly projection: WorldProjection;
@@ -116,6 +116,11 @@ export function decideTownBorrowStartCommit(input: {
   });
   if (decided.status === 'rejected') return { accepted: false, reason: decided.reason };
   const b = decided.borrowing;
+  if (b.lenderKind === RESIDENT_LENDER)
+    return {
+      accepted: true,
+      commit: { policyVersion: PUBLIC_BORROWING_POLICY_VERSION, borrowing: b, terms: input.terms },
+    };
   const transaction = createMoneyTransfer({
     transactionId: input.transactionId,
     reason:
@@ -142,7 +147,6 @@ export function decideTownBorrowAction(input: {
   readonly proposal: PublicProposal;
   readonly eventId: string;
   readonly reserveRatio: number;
-  readonly policyDailyInterestRate: number;
   readonly terms: PublicBorrowingTerms;
 }):
   | { readonly accepted: true; readonly commit: TownBorrowStartCommit }
@@ -162,7 +166,7 @@ export function decideTownBorrowAction(input: {
     proposalId: input.proposal.id,
     transactionId: input.eventId,
     reserveRatio: input.reserveRatio,
-    policyDailyInterestRate: input.policyDailyInterestRate,
+    policyDailyInterestRate: action.dailyInterestRate,
     terms: input.terms,
   });
 }
@@ -208,6 +212,8 @@ export function applyTownBorrowStart(
   const b = commit.borrowing;
   if (townBorrowingsOf(w).loans[b.loanId] !== undefined)
     throw new Error('town-borrow-start-duplicate');
+  if (!commit.transaction)
+    return withTownBorrowings(w, { loans: { ...townBorrowingsOf(w).loans, [b.loanId]: b } });
   const external = b.lenderKind !== TOWN_BANK_LENDER;
   assertMoneySupplyDelta({
     transaction: commit.transaction,

@@ -377,7 +377,7 @@ export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 export type CertificateEvent =
   | {
       readonly type: 'CertificateChanged';
-      readonly change: 'issued' | 'bought' | 'listed' | 'withdrawn' | 'resold' | 'closed';
+      readonly change: 'issued' | 'bought' | 'passed' | 'resold' | 'closed';
       readonly certificate: Certificate;
     }
   | {
@@ -472,7 +472,7 @@ export type Certificate = {
   readonly status: 'open' | 'closed';
   readonly createdAt: number;
   readonly closedAt?: number;
-  /** Cash collateral locked on the issuer per unit sold (derived reserve on their balance). */
+  /** Cash collateral locked on the issuer per unit sold (held separately until payout or release). */
   readonly depositCents: number;
   /** Bond: what one unit pays at `dueAt`. */
   readonly repayCents?: number;

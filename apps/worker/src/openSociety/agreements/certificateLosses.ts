@@ -20,16 +20,26 @@ export function verifiableLossesOf(
   events: readonly WorldEvent[],
 ): VerifiableLoss[] {
   const out: VerifiableLoss[] = [];
+  // Reserve the entitlement even when the public fund pays it later.
+  const benefits = new Map<string, number>();
+  for (const event of events)
+    if (event.type === 'SocialInsuranceBenefitPaid') {
+      const p = event.payload;
+      if (p.kind === 'medical' || p.kind === 'work-injury' || p.kind === 'disability') {
+        const key = event.commandId + '#' + p.residentId;
+        benefits.set(key, (benefits.get(key) ?? 0) + p.benefitCents);
+      }
+    }
   for (const event of events) {
     if (event.type === 'LossRecorded') {
       const loss = event.payload.loss;
       const value = Math.round(loss.replacementValue);
-      if (loss.premises.length > 0 || loss.cause === 'fire') {
+      if (loss.cause === 'fire') {
         const subjects = new Set<string>();
         for (const p of loss.premises) {
           subjects.add(p.buildingId);
           for (const record of Object.values(propertyRegistryOf(world).records)) {
-            if (record.parcelId === p.parcelId && 'holderId' in record)
+            if (record.parcelId === p.parcelId && record.rightKind === 'building-title')
               subjects.add(String(record.holderId));
           }
         }
@@ -43,15 +53,20 @@ export function verifiableLossesOf(
           });
       }
       const injuryCount = Math.max(1, loss.injuries.length);
-      for (const injury of loss.injuries)
-        out.push({
-          id: `${loss.lossId}:inj:${injury.residentId}`,
-          kind: 'injury',
-          subjectIds: [injury.residentId],
-          at: loss.at,
-          amountCents: Math.round(value / injuryCount),
-        });
-      if (loss.inventory.length > 0) {
+      if (loss.cause === 'work-injury')
+        for (const injury of loss.injuries)
+          out.push({
+            id: `${loss.lossId}:inj:${injury.residentId}`,
+            kind: 'injury',
+            subjectIds: [injury.residentId],
+            at: loss.at,
+            amountCents: Math.max(
+              0,
+              Math.floor(value / injuryCount) -
+                (benefits.get(event.commandId + '#' + injury.residentId) ?? 0),
+            ),
+          });
+      if (loss.inventory.length > 0 && loss.cause !== 'fire' && loss.cause !== 'work-injury') {
         const subjects = new Set<string>();
         for (const entry of loss.inventory) {
           subjects.add(entry.locationId);
@@ -109,7 +124,11 @@ export function verifiableLossesOf(
         kind: 'illness',
         subjectIds: [event.payload.patientId],
         at: event.occurredAt,
-        amountCents: event.payload.amount,
+        amountCents: Math.max(
+          0,
+          event.payload.amount -
+            (benefits.get(event.commandId + '#' + event.payload.patientId) ?? 0),
+        ),
       });
     }
   }

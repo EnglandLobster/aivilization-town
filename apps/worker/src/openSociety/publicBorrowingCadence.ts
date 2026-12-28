@@ -9,6 +9,7 @@ import { planTownBorrowingSettlements } from '@aivilization/credit';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   PUBLIC_BORROWING_POLICY_VERSION,
+  freeTreasuryCents,
   townBorrowingSettlementTransaction,
   townBorrowingsOf,
 } from '@aivilization/world';
@@ -26,7 +27,7 @@ export function townBorrowingPaymentsEffects(input: {
   const plan = planTownBorrowingSettlements({
     state: townBorrowingsOf(state.world),
     now,
-    treasuryCents: Math.floor(state.world.treasury ?? 0),
+    treasuryCents: Math.floor(freeTreasuryCents(state.world)),
   });
   if (plan.settlements.length === 0) return undefined;
   const worldEvents: WorldEvent[] = plan.settlements.map((settlement, index) => {

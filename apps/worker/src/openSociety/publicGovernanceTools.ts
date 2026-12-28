@@ -17,6 +17,8 @@ import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { householdVoting, officeRefusal } from './gen2/townVoice';
+import { issueCertificate, nextCertificateId } from '@aivilization/agreements';
+import { RESIDENT_LENDER, townBondUnits } from '@aivilization/credit';
 import { residentIdentity } from './residentIdentity';
 export function executePublicGovernanceTool(
   s: OpenSocietyState,
@@ -158,6 +160,33 @@ export function executePublicGovernanceTool(
       Object.keys(advice).length === 0 ? undefined : advice,
     );
   }
+  const loan =
+    d.events[0]?.type === 'ResidentPublicGovernanceCommitted'
+      ? d.events[0].payload.townBorrow?.borrowing
+      : undefined;
+  const publish = () => {
+    if (loan?.lenderKind !== RESIDENT_LENDER) return {};
+    if (!s.agreements) throw new ToolRefusal('agreements-not-enabled');
+    const units = townBondUnits(loan.principalCents, loan.monthlyPaymentCents);
+    const issue = issueCertificate({
+      state: s.agreements,
+      at,
+      id: nextCertificateId(s.agreements.certificates),
+      issuerId: 'public',
+      kind: 'bond',
+      priceCents: loan.principalCents / units,
+      repayCents: loan.monthlyPaymentCents / units,
+      unitsTotal: units,
+      depositCents: 0,
+      offerUntil: at + loan.monthLengthMs / 2,
+      dueAt: loan.nextPaymentAt,
+      text: loan.purpose.slice(0, 400),
+      purpose: loan.project,
+      billId: loan.proposalId!,
+    });
+    if (!issue.ok) throw new ToolRefusal(issue.reason);
+    return { agreementEvents: issue.events };
+  };
   const acted =
     d.events[0]?.type === 'ResidentPublicGovernanceCommitted'
       ? d.events[0].payload.events[0]
@@ -171,6 +200,6 @@ export function executePublicGovernanceTool(
         : {}),
       events: d.events.map((e) => ({ id: e.id, type: e.type })),
     },
-    effects: { worldEvents: d.events },
+    effects: { worldEvents: d.events, ...publish() },
   };
 }

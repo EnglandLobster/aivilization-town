@@ -8,6 +8,9 @@ import { isStateOwnedEnterprise, managingPartnersOf } from '@aivilization/enterp
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   agreementSettlementEvent,
+  certificateEscrow,
+  townBorrowingsOf,
+  townLoanIdForProposal,
   enterprisePartyId,
   parseEnterprisePartyId,
   type WorldEvent,
@@ -21,7 +24,6 @@ import {
   nextCertificateId,
   policyClaimsDue,
   repriceResale,
-  reservedCollateralCents,
   withdrawResale,
   type AgreementsState,
   type CoverKind,
@@ -35,7 +37,7 @@ import {
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { applyOpenSocietyEffects } from '../state';
 import { yuanText } from '../units/humanUnits';
-import { agreementRulesOf, townRepresentativeOf } from './agreementPolicy';
+import { agreementRulesOf } from './agreementPolicy';
 import { mergeStepEffects, performObligation, withSecurityReleases } from './settlement';
 
 export const CERTIFICATE_FEATURE_OPERATIONS = [
@@ -71,20 +73,6 @@ const cashOfParty = (world: OpenSocietyState['world'], partyId: string): number 
     : (world.enterprises[parseEnterprisePartyId(partyId) ?? '']?.balance ??
       world.agents[partyId]?.balance ??
       0);
-
-function issuerFreeCash(
-  state: OpenSocietyState,
-  issuerId: string,
-  at: number,
-  exceptId?: string,
-): number {
-  if (state.agreements === undefined) return 0;
-  return Math.max(
-    0,
-    cashOfParty(state.world, issuerId) -
-      reservedCollateralCents(state.agreements, issuerId, at, exceptId),
-  );
-}
 
 /** Exact integer basis points (of 10000) for each holder, sorted keys. */
 export function sharesToBps(shares: Readonly<Record<string, number>>): Record<string, number> {
@@ -187,12 +175,19 @@ function moneyEvent(
   to: string,
   amountCents: number,
   sequence: number,
+  deposit = 0,
+  issuer = to,
 ): WorldEvent {
   const decided = agreementSettlementEvent({
     projection: state.world,
     ref,
     reason: 'firm-payment',
-    transfers: [{ from, ...(to === 'public' ? {} : { to }), amount: amountCents, what: 'claim' }],
+    transfers: [
+      { from, ...(to === 'public' ? {} : { to }), amount: amountCents, what: 'claim' },
+      ...(deposit > 0
+        ? [{ from: issuer, to: certificateEscrow(ref), amount: deposit, what: 'claim' as const }]
+        : []),
+    ],
     requestId,
     simulationId: manifest.simulationId,
     nextSequence: sequence,
@@ -208,36 +203,13 @@ function issueOp(context: FeatureOperationContext): FeatureOperationOutcome {
   const kind = payload['kind'];
   if (kind !== 'bond' && kind !== 'share' && kind !== 'policy')
     return refuse(refusal('cert:bad-terms', { field: 'kind' }));
-  const publicTown = payload['publicTown'] === true;
+
   const enterpriseId = optStr(payload, 'enterpriseId');
   let issuerId = actorId;
-  let purpose: string | undefined;
-  let billId: string | undefined;
-  if (publicTown) {
-    if (kind !== 'bond') return refuse(refusal('cert:bad-terms', { field: 'publicTown' }));
-    if (townRepresentativeOf(state.world) !== actorId)
-      return refuse(refusal('cert:town-mayor-only'));
-    billId = optStr(payload, 'billId') ?? '';
-    const proposal = state.world.publicGovernance?.authority.proposals[billId];
-    if (
-      proposal === undefined ||
-      (proposal.status !== 'approved' && proposal.status !== 'executed')
-    )
-      return refuse(refusal('cert:bond-needs-vote', { billId }));
-    const text = str(payload, 'text');
-    const payPurpose = proposal.action.kind === 'pay' ? proposal.action.purpose : undefined;
-    if (!(proposal.text.includes(text) || (payPurpose !== undefined && payPurpose.includes(text))))
-      return refuse(refusal('cert:purpose-not-voted'));
-    if (
-      proposal.action.kind === 'pay' &&
-      num(payload, 'unitsTotal') * num(payload, 'priceCents') > proposal.action.amount
-    )
-      return refuse(refusal('cert:bad-terms', { field: 'quantity' }));
-    purpose = payPurpose ?? proposal.text;
-    issuerId = 'public';
-  } else if (enterpriseId !== undefined) {
+  if (enterpriseId !== undefined) {
     const firm = state.world.enterprises[enterpriseId];
-    if (firm === undefined) return refuse(refusal('enterprise-closed'));
+    if (firm?.status !== 'active' || (firm.bankruptcy && firm.bankruptcy.phase !== 'done'))
+      return refuse(refusal('enterprise-closed'));
     if (isStateOwnedEnterprise(firm)) return refuse('state-owned-enterprise-has-no-partners');
     if (!managingPartnersOf(firm).includes(actorId))
       return refuse(refusal('enterprise-owner-only'));
@@ -268,14 +240,21 @@ function issueOp(context: FeatureOperationContext): FeatureOperationOutcome {
       : {}),
     ...(payload['payoutCents'] !== undefined ? { payoutCents: num(payload, 'payoutCents') } : {}),
     ...(payload['coverUntil'] !== undefined ? { coverUntil: num(payload, 'coverUntil') } : {}),
-    ...(purpose === undefined ? {} : { purpose }),
-    ...(billId === undefined ? {} : { billId }),
   });
   if (!decided.ok) return refuse(decided.reason);
   if (kind === 'share' && enterpriseId !== undefined) {
     const firm = state.world.enterprises[enterpriseId]!;
     const bps = sharesToBps(firm.ownershipShares ?? { [String(firm.ownerAgentId)]: 1 });
-    const offeredBps = decided.certificate.unitsTotal * decided.certificate.shareBps!;
+    const outstanding = Object.values(agreements.certificates?.series ?? {})
+      .filter(
+        (s) =>
+          s.enterpriseId === enterpriseId &&
+          s.kind === 'share' &&
+          s.status === 'open' &&
+          s.offerUntil > state.world.clock.now,
+      )
+      .reduce((n, s) => n + (s.unitsTotal - s.unitsSold) * s.shareBps!, 0);
+    const offeredBps = outstanding + decided.certificate.unitsTotal * decided.certificate.shareBps!;
     if (diluteManagingBps(bps, managingPartnersOf(firm), offeredBps) === undefined)
       return refuse(
         refusal('cert:share-pool-short', {
@@ -299,6 +278,12 @@ function buyOp(context: FeatureOperationContext): FeatureOperationOutcome {
   const seriesId = str(payload, 'seriesId');
   const series = agreements.certificates?.series[seriesId];
   if (series === undefined) return refuse(refusal('cert:unknown'));
+  const firmId = parseEnterprisePartyId(series.issuerId);
+  if (firmId !== undefined) {
+    const firm = state.world.enterprises[firmId];
+    if (firm?.status !== 'active' || (firm.bankruptcy && firm.bankruptcy.phase !== 'done'))
+      return refuse(refusal('enterprise-closed'));
+  }
   const units = num(payload, 'units');
   const maxUnitPriceCents =
     payload['maxUnitPriceCents'] === undefined ? undefined : num(payload, 'maxUnitPriceCents');
@@ -312,7 +297,7 @@ function buyOp(context: FeatureOperationContext): FeatureOperationOutcome {
     units,
     ...(maxUnitPriceCents === undefined ? {} : { maxUnitPriceCents }),
     graceMs: rules.graceMs,
-    issuerFreeCashCents: issuerFreeCash(state, series.issuerId, at, series.id),
+    issuerFreeCashCents: cashOfParty(state.world, series.issuerId),
   });
   if (!decided.ok) return refuse(decided.reason);
 
@@ -340,9 +325,14 @@ function buyOp(context: FeatureOperationContext): FeatureOperationOutcome {
       requestId,
       series.id,
       actorId,
-      series.issuerId,
+      series.billId === undefined
+        ? series.issuerId
+        : townBorrowingsOf(state.world).loans[townLoanIdForProposal(series.billId)]!
+            .projectFundService,
       decided.totalCents,
       baseSeq,
+      series.depositCents * units,
+      series.issuerId,
     );
     const worldEvents: WorldEvent[] = [pay];
     if (series.enterpriseId !== undefined && nextBps !== undefined)
@@ -386,11 +376,16 @@ function buyAskOp(context: FeatureOperationContext): FeatureOperationOutcome {
   });
   if (!decided.ok) return refuse(decided.reason);
   const ask = agreements.certificates!.asks[askId]!;
+  const issuer = parseEnterprisePartyId(decided.series.issuerId);
+  const pending = issuer === undefined ? undefined : state.world.enterprises[issuer]?.bankruptcy;
+  if (pending && pending.phase !== 'done')
+    return refuse(refusal('bankruptcy-in-progress', { caseId: pending.caseId }));
   let nextBps: Record<string, number> | undefined;
   if (decided.series.kind === 'share' && decided.series.enterpriseId !== undefined) {
     const firm = state.world.enterprises[decided.series.enterpriseId];
     if (firm === undefined || firm.status !== 'active') return refuse(refusal('enterprise-closed'));
     const bps = sharesToBps(firm.ownershipShares ?? { [String(firm.ownerAgentId)]: 1 });
+    if (managingPartnersOf(firm).includes(actorId)) return refuse(refusal('cert:own-offer'));
     nextBps = shiftBps(bps, ask.sellerId, actorId, units * decided.series.shareBps!);
     if (nextBps === undefined)
       return refuse(refusal('cert:units-short', { left: 0, asked: units }));
@@ -518,7 +513,7 @@ function claimOp(context: FeatureOperationContext): FeatureOperationOutcome {
         }),
       );
     const inWindow = matchingKind.some((loss) =>
-      myLots.some((lot) => loss.at >= lot.since && loss.at <= series.coverUntil!),
+      myLots.some((lot) => loss.at > lot.since && loss.at <= series.coverUntil!),
     );
     return refuse(refusal(inWindow ? 'cert:already-compensated' : 'cert:loss-not-covered'));
   }

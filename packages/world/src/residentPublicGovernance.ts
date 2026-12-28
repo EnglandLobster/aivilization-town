@@ -68,6 +68,7 @@ import { decideStateOwnedAction } from './stateOwned';
 import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideTownRuleAction, type TownRulesTerms } from './townRules';
 import { decideLogisticsAction } from './residentLogistics';
+import { TOWN_BANK_LENDER } from '@aivilization/credit';
 import { decideTownBorrowAction, type TownBorrowStartCommit } from './publicBorrowing';
 import type { PublicBorrowingTerms } from '@aivilization/credit';
 
@@ -136,6 +137,16 @@ function checkActionForTown(
   input: Context,
   action: PublicAction,
 ): { accepted: false; reason: RefusalReason } | undefined {
+  if (action.kind === 'town-borrow') {
+    const w = input.projection;
+    if (w.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId !== input.actorId)
+      return no(refusal('public-office-holder-required'));
+    if (
+      action.lenderKind === TOWN_BANK_LENDER &&
+      action.dailyInterestRate !== w.publicBank?.terms.loanDailyInterestRate
+    )
+      return no(refusal('public-action-outside-grant-or-invalid'));
+  }
   if (!publicActionNeedsCatalogs(action)) return undefined;
   if (!input.catalogs) return no('town-catalogs-required');
   try {
@@ -252,7 +263,6 @@ function decidePublicEffects(
       proposal,
       eventId,
       reserveRatio: bankTerms.reserveRatio,
-      policyDailyInterestRate: bankTerms.loanDailyInterestRate,
       terms: input.publicBorrowing,
     });
     if (!d.accepted) return no(d.reason);

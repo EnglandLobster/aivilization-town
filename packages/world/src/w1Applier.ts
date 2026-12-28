@@ -114,8 +114,19 @@ export function applyW1ProjectionEvent(
       return projection;
     case 'SectorTaxCharged': {
       const payload = event.payload;
-      if (payload.transaction === undefined) return projection;
-      return applyDomesticTransaction(projection, payload.transaction, event.type);
+      const next =
+        payload.transaction === undefined
+          ? projection
+          : applyDomesticTransaction(projection, payload.transaction, event.type);
+      if (payload.arrearsCents === undefined) return next;
+      const id = payload.payerId;
+      return {
+        ...next,
+        enterprises: {
+          ...next.enterprises,
+          [id]: { ...next.enterprises[id]!, sectorTaxArrearsCents: payload.arrearsCents },
+        },
+      };
     }
     default:
       return undefined;

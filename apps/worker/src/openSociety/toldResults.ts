@@ -397,12 +397,16 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         const firm = state.world.enterprises[p.enterpriseId];
         const firmName = firm?.name ?? p.enterpriseId;
         if (p.notice === 'opened' && bk.plan !== undefined) {
-          const voters = [...new Set(bk.claims.map((c) => c.voterId))];
+          const voters = [
+            ...new Set(
+              bk.claims.map((c) => c.voterId).filter((id) => state.world.agents[id] !== undefined),
+            ),
+          ];
           return voters.map((residentId) => {
             const myOwed = bk.claims
               .filter((c) => c.voterId === residentId)
               .reduce((sum, c) => sum + c.amountCents, 0);
-            const text = `「${firmName}」破产重整案（案件号 ${bk.caseId}）待债主表决：拟将非工钱债延期 ${bk.plan!.extendDays} 天、减免 ${bk.plan!.reducePercent}%（欠薪不打折）。按欠款金额计票，全部债主欠款额过半同意才生效；你名下对应债权约 ${yuanForDisplay(myOwed)} 元。你同意就调用 respond_agreement(ref_id="${bk.caseId}", answer="accept")，不同意调用 respond_agreement(ref_id="${bk.caseId}", answer="decline")。`;
+            const text = `「${firmName}」破产重整案（案件号 ${bk.caseId}）待债主表决：拟将普通债延期 ${bk.plan!.extendDays} 天、减免 ${bk.plan!.reducePercent}%（欠薪不打折）。按欠款金额计票，无持股利益的债主欠款额过半同意才生效；你名下对应债权约 ${yuanForDisplay(myOwed)} 元。你同意就调用 respond_agreement(ref_id="${bk.caseId}", answer="accept")，不同意调用 respond_agreement(ref_id="${bk.caseId}", answer="decline")。`;
             return {
               residentId,
               result: {
@@ -416,13 +420,13 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
         }
         const recipients = [
           ...new Set([
-            ...bk.claims.map((c) => c.voterId),
+            ...bk.claims.map((c) => c.voterId).filter((id) => state.world.agents[id] !== undefined),
             ...(firm === undefined ? [] : holdersOf(firm).map(String)),
           ]),
         ];
         return forPeople(
           recipients,
-          `「${firmName}」破产重整案（${bk.caseId}）已获欠款额过半债主同意并生效：非工钱债延期 ${bk.plan?.extendDays ?? 0} 天、减免 ${bk.plan?.reducePercent ?? 0}%（欠薪不打折），店继续经营。新欠款和到期日见银行与约定表。`,
+          `「${firmName}」破产重整案（${bk.caseId}）已获欠款额过半债主同意并生效：普通债延期 ${bk.plan?.extendDays ?? 0} 天、减免 ${bk.plan?.reducePercent ?? 0}%（欠薪不打折），店继续经营。新欠款和到期日见银行与约定表。`,
         );
       }
       case 'EnterpriseLiquidated': {
@@ -468,6 +472,16 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
             },
           };
         });
+      }
+      case 'SectorTaxCharged': {
+        const p = event.payload;
+        const firm = state.world.enterprises[p.payerId];
+        return !firm
+          ? []
+          : forPeople(
+              holdersOf(firm),
+              `「${firm.name}」行业月税，实缴 ${yuanForDisplay(p.amount)} 元，还欠 ${yuanForDisplay(p.arrearsCents ?? 0)} 元。`,
+            );
       }
       case 'TownBorrowingSettled': {
         const s = event.payload.settlement;
@@ -867,6 +881,21 @@ const debtsPassed = (state: OpenSocietyState, commit: OpenSocietyCommit): readon
     }
     if (event.type !== 'ObligationChanged') return [];
     const { change, obligation: one, fromId, by } = event;
+    if (
+      one.source.kind === 'certificate' &&
+      one.content.kind === 'money' &&
+      (change === 'defaulted' || change === 'fulfilled')
+    ) {
+      const townDefault = one.debtorId === 'public' && change === 'defaulted';
+      const text = `${townDefault ? '镇债公开违约' : change === 'defaulted' ? '凭证违约' : '凭证已兑付'} ${one.id}，${yuanForDisplay(one.content.amountCents)} 元，明细见凭证表。`;
+      const who = townDefault
+        ? Object.keys(state.world.agents)
+        : [personOfParty(state.world, one.debtorId), personOfParty(state.world, one.creditorId)];
+      return who.map((residentId) => ({
+        residentId,
+        result: { kind: 'credit' as const, at, id: requestId + ':certificate:' + one.id, text },
+      }));
+    }
     if (change === 'passed' && fromId !== undefined) return passed(one, fromId);
     return change === 'discharged' &&
       by === 'party-gone' &&

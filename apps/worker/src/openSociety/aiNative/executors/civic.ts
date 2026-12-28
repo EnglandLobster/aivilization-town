@@ -526,7 +526,12 @@ function proposeTownBorrow(
   if (pre.status === 'rejected') return explained(pre.reason, dayLengthOfState(input.state));
   const b = pre.borrowing;
   const spec = PUBLIC_INFRA_SPECS[b.project as keyof typeof PUBLIC_INFRA_SPECS];
-  const lenderLabel = lenderKind === SUPERIOR_LENDER ? '上级政府' : '镇银行';
+  const lenderLabel =
+    lenderKind === 'residents'
+      ? '居民公开发债（自愿认购，前半月发售，满一个月按认购比例偿付）'
+      : lenderKind === SUPERIOR_LENDER
+        ? '上级政府'
+        : '镇银行';
   const annualPct = (b.dailyInterestRate * 365 * 100).toFixed(2);
   const text = `镇长提案：向${lenderLabel}借款 ${centsToYuan(b.principalCents)} 元，专修「${spec?.label ?? b.project}」（${b.project}），年息约 ${annualPct}%，每月从镇库还 ${centsToYuan(b.monthlyPaymentCents)} 元，预计 ${b.termMonths} 个月还清；还款来源：${repaymentSource}。本金只进本工程专户、专款专用，不能拿来发工资或救济；到期镇库付不出即记公开违约。`;
   const action: PublicAction = {

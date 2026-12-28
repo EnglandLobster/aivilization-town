@@ -14,6 +14,7 @@ import {
   decideRecoverDefaultedLoan,
   decideRepayLoan,
   evaluateFirmLoanAccrual,
+  enforceFirmCollateral,
   firmBorrowerId,
   firmIdOfBorrower,
   isUnresolvedDefault,
@@ -148,15 +149,7 @@ export function resolveFirmLoanCollateral(
       collateralValueCents: value,
     };
   }
-  const held = firm.inventory[collateralRef] ?? 0;
-  const pledgedElsewhere = openFirmLoans.reduce(
-    (sum, loan) =>
-      loan.collateral?.kind === 'goods' && loan.collateral.commodity === collateralRef
-        ? sum + loan.collateral.quantity
-        : sum,
-    0,
-  );
-  const available = Math.max(0, held - pledgedElsewhere);
+  const available = firm.inventory[collateralRef] ?? 0;
   const quantity =
     input.collateralQuantity === undefined
       ? Math.floor(available + 1e-9)
@@ -622,7 +615,7 @@ export function settleFirmBankLoansNow(input: {
       (loan) =>
         firmIdOfBorrower(loan.borrowerAgentId) !== undefined &&
         isUnresolvedDefault(loan) &&
-        loan.collateral !== undefined &&
+        (loan.collateral !== undefined || loan.guarantorId !== undefined) &&
         loan.collateralEnforcedAt === undefined,
     )
     .map((loan) => loan.loanId)
@@ -635,10 +628,11 @@ export function settleFirmBankLoansNow(input: {
     if (firmId === undefined) continue;
     const firm = running.world.enterprises[firmId];
     if (firm === undefined) continue;
-    const collateral = loan.collateral!;
+    const collateral = loan.collateral;
+    if (collateral) stepFacts([enforceFirmCollateral(loan, at)]);
     const owed = () => Math.ceil(outstandingLoanDebt(running.world.bank!.loans[id]!));
 
-    if (collateral.kind === 'property') {
+    if (collateral?.kind === 'property') {
       const record: PropertyRecord | undefined = propertyRegistryOf(running.world).records[
         collateral.propertyId
       ];
@@ -694,7 +688,7 @@ export function settleFirmBankLoansNow(input: {
           }
         }
       }
-    } else if (collateral.kind === 'goods') {
+    } else if (collateral?.kind === 'goods') {
       const firmNow = running.world.enterprises[firmId]!;
       const held = Math.floor(firmNow.inventory[collateral.commodity] ?? 0);
       const quantity = Math.min(collateral.quantity, held);
@@ -744,7 +738,7 @@ export function settleFirmBankLoansNow(input: {
           }
         }
       }
-    } else {
+    } else if (collateral?.kind === 'equipment') {
       const valueCents = Math.min(collateral.valueCents, Math.floor(firm.equipmentValue ?? 0));
       const currentOwed = owed();
       if (valueCents > 0 && currentOwed > 0) {
@@ -828,26 +822,6 @@ export function settleFirmBankLoansNow(input: {
       }
       continue;
     }
-
-    // Still an unresolved firm default without a guarantor: mark collateral spent once.
-    const current = running.world.bank!.loans[id]!;
-    stepFacts([
-      {
-        type: 'LoanDebtAdjusted',
-        payload: {
-          loanId: current.loanId,
-          borrowerAgentId: current.borrowerAgentId,
-          adjustedAt: at,
-          principalAfter: current.principal,
-          interestAfter: current.accruedInterest,
-          termDaysAfter: current.termDays,
-          missedPaymentsAfter: current.missedPayments,
-          statusAfter: 'defaulted',
-          reason: 'collateral-enforced',
-          collateralEnforcedAt: at,
-        },
-      },
-    ]);
   }
   return Object.keys(effects).length === 0 ? undefined : effects;
 }

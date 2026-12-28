@@ -8,6 +8,12 @@ import type { PublicBorrowingTerms } from './policy';
  * that only that project may draw on; repayment comes from the town treasury on schedule, and an
  * uncovered scheduled payment is a public default fact on the record.
  */
+export const RESIDENT_LENDER = 'residents';
+export function townBondUnits(principal: number, repayment: number) {
+  let n = 100;
+  while (principal % n || repayment % n) n--;
+  return n;
+}
 export const TOWN_BANK_LENDER = 'town-bank';
 export const SUPERIOR_LENDER = 'superior';
 /** External account owner id of the level above in the economy's accounts. */
@@ -48,12 +54,7 @@ export type TownBorrowingsState = {
   readonly loans: Readonly<Record<string, TownBorrowing>>;
 };
 
-export const EMPTY_TOWN_BORROWINGS: TownBorrowingsState = { loans: {} };
-
 export const townProjectFundService = (loanId: string): string => `town-project:${loanId}`;
-
-export const townBorrowingOwedCents = (loan: TownBorrowing): number =>
-  loan.outstandingPrincipalCents + loan.accruedInterestCents;
 
 export function planTownLoanMonths(input: {
   readonly principalCents: number;
@@ -130,7 +131,11 @@ export function decideTownBorrowStart(input: {
       status: 'rejected',
       reason: refusal('public-loan-project-invalid', { project: input.project }),
     };
-  if (input.lenderKind !== TOWN_BANK_LENDER && input.lenderKind !== SUPERIOR_LENDER)
+  if (
+    input.lenderKind !== RESIDENT_LENDER &&
+    input.lenderKind !== TOWN_BANK_LENDER &&
+    input.lenderKind !== SUPERIOR_LENDER
+  )
     return {
       status: 'rejected',
       reason: refusal('public-loan-lender-invalid', { lender: input.lenderKind }),
@@ -153,17 +158,31 @@ export function decideTownBorrowStart(input: {
         maxCents: maxPrincipal,
       }),
     };
+  if (input.lenderKind === RESIDENT_LENDER && input.monthlyPaymentCents < input.principalCents)
+    return {
+      status: 'rejected',
+      reason: refusal('public-loan-payment-too-small', {
+        monthlyPaymentCents: input.monthlyPaymentCents,
+        minMonthlyPaymentCents: input.principalCents,
+        maxTermMonths: 1,
+      }),
+    };
   const dailyInterestRate =
-    input.lenderKind === TOWN_BANK_LENDER
-      ? input.policyDailyInterestRate
-      : terms.superiorDailyInterestRate;
-  const plan = planTownLoanMonths({
-    principalCents: input.principalCents,
-    monthlyPaymentCents: input.monthlyPaymentCents,
-    dailyInterestRate,
-    monthLengthMs: terms.monthLengthMs,
-    maxTermMonths: terms.maxTermMonths,
-  });
+    input.lenderKind === RESIDENT_LENDER
+      ? ((input.monthlyPaymentCents / input.principalCents - 1) * DAY_MS) / terms.monthLengthMs
+      : input.lenderKind === TOWN_BANK_LENDER
+        ? input.policyDailyInterestRate
+        : terms.superiorDailyInterestRate;
+  const plan =
+    input.lenderKind === RESIDENT_LENDER
+      ? { ok: true as const, termMonths: 1 }
+      : planTownLoanMonths({
+          principalCents: input.principalCents,
+          monthlyPaymentCents: input.monthlyPaymentCents,
+          dailyInterestRate,
+          monthLengthMs: terms.monthLengthMs,
+          maxTermMonths: terms.maxTermMonths,
+        });
   if (!plan.ok) return { status: 'rejected', reason: plan.reason };
   if (input.lenderKind === TOWN_BANK_LENDER) {
     const requiredReserve = input.totalDepositsCents * input.reserveRatio;
@@ -229,7 +248,12 @@ export function planTownBorrowingSettlements(input: {
   const settlements: TownBorrowingSettlementPlan[] = [];
   for (;;) {
     const due = Object.values(loans)
-      .filter((loan) => loan.status !== 'repaid' && loan.nextPaymentAt <= input.now)
+      .filter(
+        (loan) =>
+          loan.lenderKind !== RESIDENT_LENDER &&
+          loan.status !== 'repaid' &&
+          loan.nextPaymentAt <= input.now,
+      )
       .sort(
         (a, b) => a.nextPaymentAt - b.nextPaymentAt || a.loanId.localeCompare(b.loanId, 'en'),
       )[0];

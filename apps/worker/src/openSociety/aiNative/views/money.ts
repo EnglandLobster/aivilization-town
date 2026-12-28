@@ -8,7 +8,11 @@ import {
   outstandingLoanDebt,
   TOWN_BANK_ACCOUNT_OWNER_ID as TOWN_BANK_PARTY,
 } from '@aivilization/credit';
-import { bankruptcyPlanTally, holdersOf } from '@aivilization/enterprise';
+import {
+  BANKRUPTCY_VOTE_RULE_TEXT,
+  bankruptcyPlanTally,
+  holdersOf,
+} from '@aivilization/enterprise';
 import { buildBankMortgageView, buildHouseholdLedgerSection } from '../../mortgage';
 import { centsToYuan, formatTownTime, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
@@ -149,13 +153,17 @@ export function queryBank(input: AiQueryInput, args: AiQueryArgs) {
                     tally === undefined || tally.totalWeightCents === 0
                       ? 0
                       : Math.round((tally.yesWeightCents / tally.totalWeightCents) * 10000) / 100,
-                  passedRule: '全部债主欠款额严格过半（>50%）同意；欠薪不打折但计入票权',
+                  passedRule: BANKRUPTCY_VOTE_RULE_TEXT,
                 },
           claims:
             bk.phase === 'reorganizing'
               ? bk.claims.map((c) => ({
                   creditor: creditorLabel(c.creditorId),
-                  voter: residentNameOf(state, c.voterId, input.manifest),
+                  voter: !c.voterId
+                    ? '持股回避'
+                    : c.voterId === 'public'
+                      ? '待公职就任'
+                      : residentNameOf(state, c.voterId, input.manifest),
                   class: c.class,
                   amountYuan: centsToYuan(c.amountCents),
                   vote:

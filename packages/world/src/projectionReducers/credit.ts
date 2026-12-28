@@ -306,7 +306,34 @@ function moveCash(projection: WorldProjection, agentId: AgentId, delta: number):
 
 /** v1 events fold exactly as before (the credit-v2 applier delegates them unchanged). */
 function applyBankEvent(projection: WorldProjection, event: CreditEvent): WorldProjection {
-  return { ...projection, bank: applyCreditEvent(projection.bank, event) };
+  const bank = applyCreditEvent(projection.bank, event);
+  const next = { ...projection, bank };
+  if (!('loanId' in event)) return next;
+  // The loan is the custody record. Only unpledged stock belongs to the warehouse.
+  const before = projection.bank?.loans[event.loanId];
+  const after = bank.loans[event.loanId];
+  const held = (loan: typeof before) =>
+    loan?.collateral?.kind === 'goods' &&
+    loan.collateralEnforcedAt === undefined &&
+    (loan.status === 'active' || loan.status === 'defaulted')
+      ? loan.collateral.quantity
+      : 0;
+  const delta = held(before) - held(after);
+  if (delta === 0) return next;
+  const loan = before ?? after!;
+  const firmId = firmIdOfBorrower(loan.borrowerAgentId);
+  if (firmId === undefined || loan.collateral?.kind !== 'goods') throw Error('pledge-without-firm');
+  const firm = projection.enterprises[firmId]!;
+  const { commodity } = loan.collateral;
+  const inventory = { ...firm.inventory };
+  const balance = (inventory[commodity] ?? 0) + delta;
+  if (balance < 0) throw Error('pledge-exceeds-inventory');
+  if (balance === 0) delete inventory[commodity];
+  else inventory[commodity] = balance;
+  return {
+    ...next,
+    enterprises: cowSet('enterprises', projection.enterprises, firmId, { ...firm, inventory }),
+  };
 }
 
 function borrowerAccount(borrowerAgentId: AgentId): EconomicAccount {

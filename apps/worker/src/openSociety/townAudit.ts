@@ -8,7 +8,7 @@ import {
 } from '@aivilization/world';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import type { OpenSocietyRuntime } from './runtime';
-import type { OpenSocietyState } from './types';
+import type { OpenSocietyState, OpenSocietyCommit } from './types';
 
 const sum = <T>(all: Iterable<T>, cents: (one: T) => number): number => {
   let total = 0;
@@ -42,7 +42,11 @@ export function domesticMoney({ world }: Pick<OpenSocietyState, 'world'>): numbe
  * - every change of the money supply since the founding is a named flow across the town's boundary;
  * - the journal replays from its first commit to this very state, and to every snapshot on the way.
  */
-export function auditTown(runtime: OpenSocietyRuntime, root: string): readonly string[] {
+export function auditTown(
+  runtime: OpenSocietyRuntime,
+  root: string,
+  beforeApply?: (state: OpenSocietyState, commit: OpenSocietyCommit) => void,
+): readonly string[] {
   const faults: string[] = [];
   const held = domesticMoney(runtime.state);
   const supply = runtime.state.world.moneySupply;
@@ -62,7 +66,7 @@ export function auditTown(runtime: OpenSocietyRuntime, root: string): readonly s
   if (unclassified.count !== 0)
     faults.push(`money crossed the boundary unnamed: ${JSON.stringify(unclassified)}`);
   try {
-    runtime.journal.verifyFromGenesis();
+    runtime.journal.verifyFromGenesis(beforeApply);
   } catch (error) {
     faults.push(`replay: ${error instanceof Error ? error.message : String(error)}`);
   }

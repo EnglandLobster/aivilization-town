@@ -64,7 +64,11 @@ function applyEnterpriseLiquidated(
   const employeeIds = [...firm.employeeAgentIds];
   const payroll = firm.earnedPayroll;
   let paidExtraTotal = 0;
-  let withPayroll = { ...firm, bankruptcy: structuredClone(p.bankruptcy) };
+  let withPayroll = {
+    ...firm,
+    sectorTaxArrearsCents: 0,
+    bankruptcy: structuredClone(p.bankruptcy),
+  };
   if (payroll !== undefined) {
     const claims: Record<string, (typeof payroll.claims)[string]> = {};
     for (const [id, claim] of Object.entries(payroll.claims)) {
@@ -159,6 +163,11 @@ function applyEnterpriseLiquidated(
         },
       };
     }
+  }
+  if (next.socialInsurance?.firmArrearsCents[p.enterpriseId]) {
+    const firmArrearsCents = { ...next.socialInsurance.firmArrearsCents };
+    delete firmArrearsCents[p.enterpriseId];
+    next = { ...next, socialInsurance: { ...next.socialInsurance, firmArrearsCents } };
   }
   return next;
 }

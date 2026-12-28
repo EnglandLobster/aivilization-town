@@ -95,7 +95,7 @@ export const EARNED_LABOR_WITHHOLDING_VERSION = 'labor-reference-period-withhold
 export type EarnedLaborCompensation = {
   readonly grossCents: number;
   readonly taxCents: number;
-  /** Reference-period social-insurance amounts; absent on non-covered labor. */
+  /** Whole-shift contributions, prorated as wages are earned and paid; absent on non-covered labor. */
   readonly employeeSocialCents?: number;
   readonly employerSocialCents?: number;
   readonly taxPolicyVersion: string;
@@ -134,13 +134,11 @@ export function quoteEarnedLaborCompensation(input: {
     input.social === undefined
       ? undefined
       : Math.min(
-          Math.round(input.quotedWage * input.social.employeeRate),
-          Math.max(0, referenceGross - referenceTax),
+          Math.round(grossCents * input.social.employeeRate),
+          Math.max(0, grossCents - taxCents),
         );
   const employerSocialCents =
-    input.social === undefined
-      ? undefined
-      : Math.round(input.quotedWage * input.social.employerRate);
+    input.social === undefined ? undefined : Math.round(grossCents * input.social.employerRate);
   return {
     grossCents,
     taxCents,

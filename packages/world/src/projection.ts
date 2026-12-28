@@ -431,6 +431,7 @@ export type WorldProjection = {
    * compatible. The bank cash account circulates, so banking transfers never
    * move moneySupply; a reserve seed counts towards the bootstrap supply.
    */
+  readonly townBorrowings?: import('@aivilization/credit').TownBorrowingsState;
   readonly bank?: WorldBankState;
   readonly publicBudget?: {
     readonly cumulativeSpendingByService: Readonly<Record<string, number>>;

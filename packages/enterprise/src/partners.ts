@@ -4,10 +4,10 @@
  * Every firm is held in shares by one or several people. One of them runs it day by day
  * (`ownerAgentId`), and may pay out up to `soloLimit` at a time on their own word; what is more, and
  * whatever changes the firm itself (its holders, their shares, who runs it, its end), everybody who
- * holds a share signs. A firm of one is the same thing with one signature. A purse several people
+ * manages signs. A firm of one is the same thing with one signature. A purse several people
  * keep together is the same thing with a limit of 0: nobody in it acts alone.
  *
- * Shares say how a dividend, the end of the firm and its debts are divided. Pure decisions and one
+ * Shares say how a dividend, and the end of the firm are divided. Pure decisions and one
  * applier; whose signature was given is an argument.
  */
 import { asAgentId, refusal, type AgentId, type RefusalReason } from '@aivilization/sim-core';
@@ -37,9 +37,7 @@ export const sharesOf = (e: Held): readonly Share[] =>
 
 /** Partners who run and sign for the firm; passive shareholders are not among them. */
 export const managingPartnersOf = (e: Held): readonly string[] => {
-  const holding = new Set(holdersOf(e));
-  const list = (e.managingIds ?? holdersOf(e)).filter((id) => holding.has(id));
-  return list.length > 0 ? list : holdersOf(e);
+  return e.managingIds;
 };
 
 /** Holders who only put money in and share profit and loss, with no say in running the firm. */
@@ -118,8 +116,8 @@ export type EnterprisePartnersChanged = {
   readonly type: 'EnterprisePartnersChanged';
   readonly shares: Readonly<Record<string, number>>;
   readonly managerAgentId: AgentId;
-  /** Who manages from now on (passive holders outside it); absent: unchanged. */
-  readonly managingIds?: readonly string[];
+  /** Who manages from now on (passive holders outside it). */
+  readonly managingIds: readonly string[];
   /** What whoever runs it may pay out alone; absent: no limit. */
   readonly soloLimit?: number;
   readonly moves: readonly PartnerMove[];
@@ -176,11 +174,18 @@ export function decideChangePartners(input: {
     input.managingIds === undefined ? [...holdingIds] : [...new Set(input.managingIds)];
   if (nextManaging.some((id) => !holdingIds.has(id)))
     return rejected(refusal('partners:whoever-runs-it-holds-a-share', { personId: managerId }));
-  const signingBefore = input.managingIds === undefined ? holdersOf(e) : managingPartnersOf(e);
-  const requiredSigners =
-    input.managingIds === undefined
-      ? [...holdersOf(e), ...named]
-      : [...signingBefore, ...nextManaging];
+  const requiredSigners = [...managingPartnersOf(e), ...nextManaging];
+  for (const id of passiveShareholdersOf(e)) {
+    const row = rows.find((one) => one.id === id);
+    if (
+      !row ||
+      row.share !== shareOf(e, id) ||
+      row.takesCents ||
+      row.paysInCents ||
+      nextManaging.includes(id)
+    )
+      return rejected(refusal('partners:holder-left-out'));
+  }
   const missing = [...new Set(requiredSigners)].filter((id) => !input.signedBy.includes(id));
   if (missing.length > 0)
     return rejected(refusal('firm-needs-everybody', { waitingFor: [...new Set(missing)] }));
@@ -212,7 +217,7 @@ export function decideChangePartners(input: {
       type: 'EnterprisePartnersChanged',
       shares: held(rows),
       managerAgentId: asAgentId(managerId),
-      ...(input.managingIds === undefined ? {} : { managingIds: nextManaging }),
+      managingIds: nextManaging,
       ...(soloLimit === undefined ? {} : { soloLimit }),
       moves: rows
         .filter((row) => row.paysInCents > 0 || row.takesCents > 0)
@@ -235,29 +240,39 @@ export function decideChangePartners(input: {
 export function partnerGone(
   enterprise: EnterpriseState,
   id: string,
+  reserved?: number,
 ): EnterprisePartnersChanged | undefined {
   const e = normalizeEnterpriseState(enterprise);
   if (e.status === 'closed' || isStateOwnedEnterprise(e) || !heldBySeveral(e)) return undefined;
   const share = shareOf(e, id);
   if (!(share > 0)) return undefined;
   const others = sharesOf(e).filter((one) => one.id !== id);
-  const theirs = others.reduce((sum, one) => sum + one.share, 0);
-  const rows = others.map((one) => ({ id: one.id, share: one.share / theirs }));
   const leftManaging = managingPartnersOf(e).filter((one) => one !== id);
+  // A passive holder's fixed units must not change when another holder exits.
+  const pool = others.filter((one) => leftManaging.includes(one.id));
+  const theirs = (pool.length ? pool : others).reduce((sum, one) => sum + one.share, 0);
+  const rows = others.map((one) =>
+    pool.length && !leftManaging.includes(one.id)
+      ? one
+      : { id: one.id, share: one.share + (share * one.share) / theirs },
+  );
   const managingAfter = leftManaging.length > 0 ? leftManaging : rows.map(({ id: one }) => one);
   const most = largestOf(rows.filter((one) => managingAfter.includes(one.id)));
-  const takenOut = Math.floor(freeCash(e) * share + 1e-6);
-  const goodsOut = Object.fromEntries(
-    Object.entries(e.inventory)
-      .map(([good, units]) => [good, Math.floor(units * share + 1e-6)] as const)
-      .filter(([, units]) => units > 0),
-  );
+  const takenOut = Math.floor(Math.max(0, freeCash(e) - (reserved ?? 0)) * share + 1e-6);
+  const goodsOut =
+    reserved !== undefined
+      ? {}
+      : Object.fromEntries(
+          Object.entries(e.inventory)
+            .map(([good, units]) => [good, Math.floor(units * share + 1e-6)] as const)
+            .filter(([, units]) => units > 0),
+        );
   const moved = takenOut > 0 || Object.keys(goodsOut).length > 0;
   return {
     type: 'EnterprisePartnersChanged',
     shares: held(rows),
     managerAgentId: String(e.ownerAgentId) === id ? asAgentId(most.id) : e.ownerAgentId,
-    ...(e.managingIds === undefined ? {} : { managingIds: managingAfter }),
+    managingIds: managingAfter,
     ...(e.soloLimit === undefined ? {} : { soloLimit: e.soloLimit }),
     moves: moved ? [{ agentId: asAgentId(id), paidIn: 0, takenOut, goodsOut }] : [],
     profitTaken: Math.floor(profitIn(e, Math.round(e.balance)) * share),
@@ -273,6 +288,7 @@ export function firmInherited(heirIds: readonly string[]): EnterprisePartnersCha
     type: 'EnterprisePartnersChanged',
     shares: Object.fromEntries(heirIds.map((id) => [id, 1 / heirIds.length])),
     managerAgentId: asAgentId(heirIds[0]!),
+    managingIds: heirIds,
     moves: [],
     profitTaken: 0,
   };
@@ -303,7 +319,7 @@ export function applyPartnersChanged(
     inventory,
     ownerAgentId: event.managerAgentId,
     ownershipShares: event.shares,
-    ...(event.managingIds === undefined ? {} : { managingIds: event.managingIds }),
+    managingIds: event.managingIds,
     ...(event.soloLimit === undefined ? {} : { soloLimit: event.soloLimit }),
     retainedEarnings: (e.retainedEarnings ?? 0) - event.profitTaken,
     ...(event.profitTaken === 0

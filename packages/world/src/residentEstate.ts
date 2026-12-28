@@ -236,6 +236,7 @@ export function prepareResidentEstateSettlement(
     /** household-registry-v1: present only when the town recorded the household policy. */
     readonly householdSuccession?: HouseholdEstateSuccession;
     /** They were here for a while: the town holds their money until it is sent home. */
+    readonly firmReserves?: Readonly<Record<string, number>>;
     readonly settledAtHome?: boolean;
     /** The heirs who are grown and live here. */
     readonly firmHeirIds?: readonly string[];
@@ -266,7 +267,7 @@ export function prepareResidentEstateSettlement(
   )) {
     if (firm.status === 'closed' || firm.ownerAgentId !== id || isStateOwnedEnterprise(firm))
       continue;
-    if (enterpriseClosureBlocker(w, firm) === undefined) continue;
+    if (enterpriseClosureBlocker(w, firm, input.firmReserves) === undefined) continue;
     // With no family to take it, whoever works there keeps it open.
     const heirs =
       firmHeirIds.length > 0
@@ -291,6 +292,7 @@ export function prepareResidentEstateSettlement(
     exit.populationEventId,
     input.householdSuccession,
     input.settledAtHome,
+    input.firmReserves,
   );
   append(
     createEventEnvelope({
@@ -332,6 +334,7 @@ function settlementPayload(
   populationEventId: string,
   householdSuccession?: HouseholdEstateSuccession,
   settledAtHome = false,
+  firmReserves?: Readonly<Record<string, number>>,
 ): ResidentEstateSettledPayload {
   const at = w.clock.now;
   const exits = w.residentExits!;
@@ -518,7 +521,7 @@ function settlementPayload(
     cmp(a.enterpriseId, b.enterpriseId),
   )) {
     if (e.status === 'closed' || e.ownerAgentId !== id || isStateOwnedEnterprise(e)) continue;
-    const reason = enterpriseClosureBlocker(w, e);
+    const reason = enterpriseClosureBlocker(w, e, firmReserves);
     if (reason) {
       kept.push({ kind: 'enterprise', id: e.enterpriseId, reason });
       continue;
@@ -692,7 +695,19 @@ function settlementPayload(
 function enterpriseClosureBlocker(
   w: WorldProjection,
   enterprise: EnterpriseState,
+  firmReserves?: Readonly<Record<string, number>>,
 ): string | undefined {
+  if (firmReserves?.[enterprise.enterpriseId] !== undefined) return 'enterprise-reserved';
+  if (
+    (enterprise.sectorTaxArrearsCents ?? 0) > 0 ||
+    (w.socialInsurance?.firmArrearsCents[enterprise.enterpriseId] ?? 0) > 0 ||
+    Object.values(w.bank?.loans ?? {}).some(
+      (l) =>
+        l.borrowerAgentId === 'enterprise:' + enterprise.enterpriseId &&
+        (l.status === 'active' || isUnresolvedDefault(l)),
+    )
+  )
+    return 'enterprise-debt-outstanding';
   if (enterprise.employeeAgentIds.length) return 'enterprise-has-employees';
   if (hasProtectedEarnedLabor(enterprise)) return 'enterprise-earned-wages-unpaid';
   return undefined;
@@ -764,7 +779,13 @@ export function applyResidentEstateProjection(
         enterprise.status !== 'closed' &&
         !isStateOwnedEnterprise(enterprise) &&
         enterprise.ownerAgentId === id &&
-        enterpriseClosureBlocker(w, enterprise) === undefined,
+        enterpriseClosureBlocker(w, enterprise) === undefined &&
+        !p.kept.some(
+          (item) =>
+            item.kind === 'enterprise' &&
+            item.id === enterprise.enterpriseId &&
+            item.reason === 'enterprise-reserved',
+        ),
     )
     .map((enterprise) => enterprise.enterpriseId)
     .sort();

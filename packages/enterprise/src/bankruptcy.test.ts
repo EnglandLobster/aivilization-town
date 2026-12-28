@@ -13,6 +13,7 @@ function firm(overrides: Partial<EnterpriseState> = {}): EnterpriseState {
     enterpriseId: 'f1',
     name: '测试铺',
     ownerAgentId: asAgentId('boss'),
+    managingIds: [asAgentId('boss')],
     occupationName: '零售',
     balance: 100_000,
     inventory: {},
@@ -100,7 +101,7 @@ describe('firm bankruptcy domain rules', () => {
     expect(Object.values(exact.poolPaidByClaimId).every((v) => v >= 33)).toBe(true);
   });
 
-  test('SOE and non-insolvent or non-party filings refused; exactly half debt is not majority', () => {
+  test('SOE is protected, insider majority cannot vote and half the outside debt cannot bind others', () => {
     const soe = decideOpenBankruptcy({
       enterprise: firm({ ownership: 'state-owned' }),
       actorId: 'boss',
@@ -116,62 +117,20 @@ describe('firm bankruptcy domain rules', () => {
     if (soe.status === 'rejected')
       expect(refusalCodeOf(soe.reason)).toBe('state-owned-enterprise-cannot-close');
 
-    const nonParty = decideOpenBankruptcy({
-      enterprise: firm(),
-      actorId: 'stranger',
-      caseId: 'BK2',
-      claims,
-      liabilitiesCents: 1_000_000,
-      assetsCents: 1,
-      overdueCents: 10,
-      at: 1_000,
-      planVoteMs: 1000,
-    });
-    expect(nonParty.status).toBe('rejected');
-
-    const opened = decideOpenBankruptcy({
-      enterprise: firm(),
-      actorId: 'boss',
-      caseId: 'BK3',
-      claims,
-      liabilitiesCents: 1_000_000,
-      assetsCents: 1,
-      overdueCents: 10,
-      at: 1_000,
-      planVoteMs: 100_000,
-      plan: { extendDays: 10, reducePercent: 20 },
-    });
-    expect(opened.status).toBe('accepted');
-    if (opened.status !== 'accepted') return;
-    const bk = opened.bankruptcy;
-    // 40% yes (w1 + w2) fails; adding mayor (60%) takes it to 100% and passes.
-    const v1 = decideVoteBankruptcyPlan({
-      bankruptcy: bk,
-      actorId: 'w1',
-      choice: 'yes',
-      at: 1_100,
-    });
-    const v2 = decideVoteBankruptcyPlan({
-      bankruptcy: v1.status === 'accepted' ? v1.bankruptcy : bk,
-      actorId: 'w2',
-      choice: 'yes',
-      at: 1_200,
-    });
-    expect(v2.status === 'accepted' && v2.passed).toBe(false);
-    const v3 = decideVoteBankruptcyPlan({
-      bankruptcy: v2.status === 'accepted' ? v2.bankruptcy : bk,
-      actorId: 'mayor',
-      choice: 'yes',
-      at: 1_300,
-    });
-    expect(v3.status === 'accepted' && v3.passed).toBe(true);
-    expect(v3.status === 'accepted' && v3.bankruptcy.outcome).toBe('restructured');
-
     const exactHalf = decideOpenBankruptcy({
       enterprise: firm(),
       actorId: 'boss',
       caseId: 'BK4',
       claims: [
+        {
+          id: 'insider',
+          creditorId: 'boss',
+          voterId: 'boss',
+          amountCents: 9000,
+          class: 'unsecured',
+          source: { kind: 'obligation', id: 'self' },
+        },
+
         {
           id: 'a',
           creditorId: 'a',
@@ -189,7 +148,7 @@ describe('firm bankruptcy domain rules', () => {
           source: { kind: 'bank-loan', id: 'y' },
         },
       ],
-      liabilitiesCents: 1000,
+      liabilitiesCents: 10000,
       assetsCents: 1,
       overdueCents: 1000,
       at: 1_000,
@@ -197,6 +156,15 @@ describe('firm bankruptcy domain rules', () => {
       plan: { extendDays: 5, reducePercent: 0 },
     });
     if (exactHalf.status !== 'accepted') throw new Error('expected exact-half case to open');
+    expect(exactHalf.bankruptcy.phase).toBe('reorganizing');
+    expect(
+      decideVoteBankruptcyPlan({
+        bankruptcy: exactHalf.bankruptcy,
+        actorId: 'boss',
+        choice: 'yes',
+        at: 1020,
+      }).status,
+    ).toBe('rejected');
     const halfYes = decideVoteBankruptcyPlan({
       bankruptcy: exactHalf.bankruptcy,
       actorId: 'a',

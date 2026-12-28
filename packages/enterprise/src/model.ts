@@ -107,6 +107,7 @@ export type EnterpriseState = {
   readonly status: EnterpriseStatus;
   readonly foundedAt: number;
   readonly closedAt?: number;
+  readonly sectorTaxArrearsCents?: number;
   readonly cumulativeSales: number;
   readonly cumulativePurchases: number;
   readonly cumulativeWages: number;
@@ -114,9 +115,9 @@ export type EnterpriseState = {
   readonly ownershipShares?: Readonly<Record<string, number>>;
   /**
    * Managing partners who decide for the firm and sign its changes; passive shareholders hold a
-   * share of profit and loss only and never sign. Absent: every holder is a managing partner.
+   * share of profit and loss only and never sign.
    */
-  readonly managingIds?: readonly string[];
+  readonly managingIds: readonly string[];
   /**
    * Held by several: the most whoever runs it pays out at a time without everybody's signature, in
    * cents. Absent: no limit. 0: nobody acts alone (a purse kept together).

@@ -732,7 +732,8 @@ export function advanceFiscalCadences(input: {
       for (const firm of firms) {
         const industryTag = firm.industryTag!;
         const base = Math.round(firmSalesBetween(world, firm.enterpriseId, startDay, endDay));
-        if (base <= 0) continue;
+        const carried = firm.sectorTaxArrearsCents ?? 0;
+        if (base <= 0 && !carried) continue;
 
         const assessmentId = `sector-tax:${period}:${firm.enterpriseId}`;
         const charged = chargeSectorTax({
@@ -743,25 +744,38 @@ export function advanceFiscalCadences(input: {
           treasuryAccountId: 'public-treasury',
           at: boundary,
         });
-        if (charged.accepted && charged.charge.amount > 0) {
+        if (charged.accepted && charged.charge.amount + carried > 0) {
           const currentFirm = world.enterprises[firm.enterpriseId]!;
           const collectCents = Math.min(
-            charged.charge.amount,
+            charged.charge.amount + carried,
             Math.floor(Math.max(0, currentFirm.balance)),
           );
-          if (collectCents > 0) {
+          {
             emit(
               'SectorTaxCharged',
               {
-                ...charged.charge,
+                assessmentId,
+                industryTag,
+                base,
+                rate: charged.charge.rate,
+                threshold: charged.charge.threshold,
+                payerKind: 'enterprise',
+                payerId: firm.enterpriseId,
+                treasuryAccountId: 'public-treasury',
+                at: boundary,
+                arrearsCents: carried + charged.charge.amount - collectCents,
                 amount: collectCents,
-                transaction: createMoneyTransfer({
-                  transactionId: `${assessmentId}:sector-tax`,
-                  reason: 'sector-tax',
-                  from: economicAccount('enterprise', firm.enterpriseId),
-                  to: economicAccount('treasury', 'public-treasury'),
-                  amount: collectCents,
-                }),
+                ...(collectCents === 0
+                  ? {}
+                  : {
+                      transaction: createMoneyTransfer({
+                        transactionId: `${assessmentId}:sector-tax`,
+                        reason: 'sector-tax',
+                        from: economicAccount('enterprise', firm.enterpriseId),
+                        to: economicAccount('treasury', 'public-treasury'),
+                        amount: collectCents,
+                      }),
+                    }),
               },
               boundary,
               `sector-tax:${period}:${firm.enterpriseId}`,

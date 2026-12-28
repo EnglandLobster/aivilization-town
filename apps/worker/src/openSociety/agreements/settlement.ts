@@ -5,6 +5,7 @@
  * goods through the world's hand-over (`AgentGiveResource`, both parties at one place), rights
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
+import { certificateEscrow, publicServiceBalance, freeTreasuryCents } from '@aivilization/world';
 import { propertyIdNow, propertyShareOf } from '@aivilization/premises';
 import {
   obligationPerformed,
@@ -181,8 +182,6 @@ export function settleLegs(input: {
   readonly isPrice?: true;
   /** Every leg of the agreement (a property pledge's lien carries what it secures). */
   readonly agreementLegs?: readonly AgreementLeg[];
-  /** Overrides the `what` label of money legs (a certificate's claim flows are not sales). */
-  readonly moneyWhat?: 'price' | 'deposit' | 'claim';
 }): {
   readonly effects: OpenSocietyEffects;
   /** What each institution act returned, in leg order. */
@@ -205,11 +204,9 @@ export function settleLegs(input: {
             amountCents: leg.amountCents,
             ...(leg.deposit !== undefined
               ? { what: 'deposit' as const }
-              : input.moneyWhat !== undefined
-                ? { what: input.moneyWhat }
-                : input.isPrice === true
-                  ? { what: 'price' as const }
-                  : {}),
+              : input.isPrice === true
+                ? { what: 'price' as const }
+                : {}),
           },
         ]
       : [],
@@ -422,11 +419,7 @@ export function performObligation(input: {
     throw new ToolRefusal(refusal('obligation:wages-are-settled-on-payday'));
   const settle = (legs: readonly AgreementLeg[], paid: boolean) =>
     settleLegs({
-      ...(content.kind === 'deed'
-        ? { isPrice: true as const }
-        : o.source.kind === 'certificate'
-          ? { moneyWhat: 'claim' as const }
-          : {}),
+      ...(content.kind === 'deed' ? { isPrice: true as const } : {}),
       state: input.state,
       manifest: input.manifest,
       legs,
@@ -439,6 +432,31 @@ export function performObligation(input: {
       reason: 'obligation',
     }).effects;
   const { debtorId: from, creditorId: to } = o;
+  if (content.kind === 'money' && o.source.kind === 'certificate') {
+    const escrow = certificateEscrow(o.source.id);
+    const series = input.state.agreements!.certificates!.series[o.source.id]!;
+    const pledged = Math.min(
+      content.amountCents,
+      publicServiceBalance(input.state.world, escrow),
+      series.kind === 'bond' ? series.depositCents : Infinity,
+    );
+    const rest = content.amountCents - pledged;
+    if (from === TOWN_PARTY && rest > freeTreasuryCents(input.state.world))
+      throw new ToolRefusal(refusal('settlement:payer-short', { payerId: from }));
+    return {
+      paid: true,
+      effects: settleTransfers({
+        ...input,
+        ref: o.id,
+        reason: 'obligation',
+        before: { agreementEvents: obligationPerformed(o, at, by, true, graceMs) },
+        transfers: [
+          { from: escrow, to, amountCents: pledged, what: 'claim' as const },
+          { from, to, amountCents: rest, what: 'claim' as const },
+        ].filter((t) => t.amountCents > 0),
+      }),
+    };
+  }
   if (content.kind === 'money')
     return {
       effects: settle(

@@ -463,7 +463,9 @@ export class OpenSocietyJournal {
    * to match; and requires the state to equal (by `digest`) both the state this journal opened with
    * and every readable retained snapshot at its sequence. Throws on the first disagreement.
    */
-  verifyFromGenesis(): JournalVerificationReport {
+  verifyFromGenesis(
+    beforeApply?: (state: OpenSocietyState, commit: OpenSocietyCommit) => void,
+  ): JournalVerificationReport {
     let state = initialOpenSocietyState(this.manifest);
     // This check owns the chain of states it replays (it only compares digests of them). It uses
     // the same engine switches and in-place world-table writes as the opening replay; both produce
@@ -484,6 +486,7 @@ export class OpenSocietyJournal {
         hash !== digest(body)
       )
         throw new Error('invalid-open-society-journal-hash');
+      beforeApply?.(state, commit);
       state = applyOpenSocietyCommit(state, commit, {
         lineage,
         ...(this.engineV3 === undefined ? {} : { engine: this.engineV3 }),

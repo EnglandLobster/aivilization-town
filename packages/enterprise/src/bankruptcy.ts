@@ -25,7 +25,7 @@ export const BANKRUPTCY_PRIORITY_CLASSES: readonly string[] = ['wages', 'tax-soc
 export const BANKRUPTCY_RULES = {
   version: FIRM_BANKRUPTCY_VERSION,
   planVoteMs: 3 * 86_400_000,
-  majority: 'strictly-more-than-half-of-non-wage-debt-amount',
+
   priorityOrder: BANKRUPTCY_PRIORITY_CLASSES,
 } as const;
 
@@ -39,7 +39,7 @@ export type BankruptcyClaim = {
   /** Pool class: in `priorityOrder` for waterfall and non-wage voting rules. */
   readonly class: string;
   readonly source: {
-    readonly kind: 'bank-loan' | 'obligation' | 'wage';
+    readonly kind: 'bank-loan' | 'obligation' | 'wage' | 'social' | 'tax';
     readonly id: string;
   };
   /** Collateral pot this claim answers from first; absent: unsecured by collateral. */
@@ -73,7 +73,7 @@ export type BankruptcyClaimPayout = {
   readonly claimId: string;
   readonly creditorId: string;
   readonly class: string;
-  readonly source: { readonly kind: 'bank-loan' | 'obligation' | 'wage'; readonly id: string };
+  readonly source: BankruptcyClaim['source'];
   readonly owedCents: number;
   readonly securedPaidCents: number;
   readonly poolPaidCents: number;
@@ -113,7 +113,7 @@ export function isBankruptcyOpen(b: FirmBankruptcy | undefined): boolean {
 /** Claims the extension/haircut terms rewrite (unpaid wages are protected, never haircut here). */
 export const restructuringTargets = (
   b: Pick<FirmBankruptcy, 'claims'>,
-): readonly BankruptcyClaim[] => b.claims.filter((claim) => claim.class !== 'wages');
+): readonly BankruptcyClaim[] => b.claims.filter((claim) => claim.class === 'unsecured');
 
 /** Every creditor claim (workers' unpaid wages included) weighs by its amount in the vote. */
 export function voterWeightCents(claims: readonly BankruptcyClaim[], voterId: string): number {
@@ -131,7 +131,9 @@ export function bankruptcyPlanTally(b: Pick<FirmBankruptcy, 'claims' | 'votes'>)
   readonly noVoters: number;
   readonly passed: boolean;
 } {
-  const totalWeightCents = b.claims.reduce((sum, claim) => sum + claim.amountCents, 0);
+  const totalWeightCents = b.claims
+    .filter((c) => c.voterId)
+    .reduce((sum, claim) => sum + claim.amountCents, 0);
   let yesWeightCents = 0;
   let noWeightCents = 0;
   let yesVoters = 0;
@@ -159,7 +161,7 @@ export function bankruptcyPlanTally(b: Pick<FirmBankruptcy, 'claims' | 'votes'>)
 
 /** Majority rule name in plan terms. */
 export const BANKRUPTCY_VOTE_RULE_TEXT =
-  '全部债主（含欠薪工人）按欠款金额算票权，欠款额严格过半同意才通过' as const;
+  '持股人回避，其余债主（含欠薪工人）按欠款金额算票权，严格过半才通过。工钱、欠税和社保不减免、不延期' as const;
 
 export const canPetitionBankruptcy = (
   enterprise: EnterpriseState,
@@ -221,7 +223,11 @@ export function decideOpenBankruptcy(input: {
     liabilitiesCents: Math.round(input.liabilitiesCents),
     assetsCents: Math.round(input.assetsCents),
     overdueCents: Math.round(input.overdueCents),
-    claims: input.claims.map((claim) => ({ ...claim, source: { ...claim.source } })),
+    claims: input.claims.map((claim) => ({
+      ...claim,
+      voterId: holdersOf(enterprise).includes(claim.voterId) ? '' : claim.voterId,
+      source: { ...claim.source },
+    })),
   };
   if (input.plan === undefined) {
     return { status: 'accepted', bankruptcy: base, liquidateNow: true };
@@ -258,6 +264,25 @@ export function decideOpenBankruptcy(input: {
       : bankruptcy,
     liquidateNow: false,
   };
+}
+
+/** A paid debt no longer votes. A transferred debt has the same ceiling, but
+ * its new holder must cast their own vote. New borrowing gets no vote here. */
+export function outstandingBallots(
+  b: FirmBankruptcy,
+  current: readonly BankruptcyClaim[],
+  holders: readonly string[],
+): FirmBankruptcy {
+  const ledger = new Map(current.map((c) => [c.id, c]));
+  const votes = { ...b.votes };
+  const claims = b.claims.flatMap((old) => {
+    const now = ledger.get(old.id);
+    if (!now) return [];
+    const voterId = holders.includes(now.voterId) || old.voterId === '' ? '' : now.voterId;
+    if (voterId !== old.voterId) delete votes[voterId];
+    return [{ ...now, voterId, amountCents: Math.min(old.amountCents, now.amountCents) }];
+  });
+  return { ...b, claims, votes };
 }
 
 export function decideVoteBankruptcyPlan(input: {

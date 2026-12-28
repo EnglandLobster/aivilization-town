@@ -91,36 +91,13 @@ export function unlistedUnitsOf(
       (o) => o.status === 'open' && o.creditorId === holderId && !locked.has(o.id),
     ).length;
   }
-  return series.lots.reduce((sum, lot) => (lot.holderId === holderId ? sum + lot.units : sum), 0);
-}
-
-/**
- * Cash collateral locked on `issuerId`'s account right now: a derived reserve (money never leaves
- * the issuer's account until paid), so locking moves nothing and releases itself once repaid or
- * expired. `issuerFreeCashCents` in decisions is the issuer's balance minus every other series'
- * reserve, so two series never promise the same cash as their collateral.
- */
-export function reservedCollateralCents(
-  state: AgreementsState,
-  issuerId: string,
-  at: number,
-  exceptSeriesId?: string,
-): number {
-  let total = 0;
-  for (const s of Object.values(state.certificates?.series ?? {})) {
-    if (s.issuerId !== issuerId || s.status !== 'open' || s.depositCents <= 0) continue;
-    if (exceptSeriesId !== undefined && s.id === exceptSeriesId) continue;
-    if (s.kind === 'bond') {
-      const owed = openSeriesObligations(state, s.id).reduce(
-        (sum, o) => sum + (o.content.kind === 'money' ? o.content.amountCents : 0),
-        0,
-      );
-      total += Math.round((s.depositCents * owed) / s.repayCents!);
-    } else if (s.kind === 'policy' && s.coverUntil !== undefined && s.coverUntil >= at) {
-      total += s.depositCents * s.unitsSold;
-    }
-  }
-  return total;
+  const listed = Object.values(state.certificates?.asks ?? {})
+    .filter((a) => a.seriesId === series.id && a.status === 'open' && a.sellerId === holderId)
+    .reduce((n, a) => n + a.units, 0);
+  return (
+    series.lots.reduce((sum, lot) => (lot.holderId === holderId ? sum + lot.units : sum), 0) -
+    listed
+  );
 }
 
 export type IssueCertificateInput = {
@@ -161,7 +138,7 @@ export function issueCertificate(
   if (!isNonNegativeInt(input.depositCents))
     return refuse(refusal('cert:bad-terms', { field: 'deposit_yuan' }));
   if (kind === 'bond') {
-    if (!isPositiveInt(input.repayCents))
+    if (!isPositiveInt(input.repayCents) || input.depositCents > input.repayCents)
       return refuse(refusal('cert:bad-terms', { field: 'repay_yuan' }));
     if (
       input.dueAt === undefined ||
@@ -170,6 +147,8 @@ export function issueCertificate(
     )
       return refuse(refusal('cert:bad-terms', { field: 'due_time' }));
   } else if (kind === 'share') {
+    if (input.depositCents !== 0)
+      return refuse(refusal('cert:bad-terms', { field: 'deposit_yuan' }));
     if (!isPositiveInt(input.shareBps) || input.enterpriseId === undefined)
       return refuse(refusal('cert:bad-terms', { field: 'share_percent' }));
     if (input.unitsTotal * input.shareBps > MAX_CERTIFICATE_SHARE_BPS)
@@ -186,7 +165,7 @@ export function issueCertificate(
       input.coverUntil <= at
     )
       return refuse(refusal('cert:bad-terms', { field: 'until_time' }));
-    if (!(input.depositCents > 0))
+    if (input.depositCents < input.payoutCents)
       return refuse(refusal('cert:bad-terms', { field: 'deposit_yuan' }));
   }
   const certificate: Certificate = {
@@ -293,10 +272,7 @@ export function buyFromIssuer(
   if (series.kind === 'policy' && series.coverUntil !== undefined && series.coverUntil <= at)
     return refuse(refusal('cert:offer-closed', { offerUntil: series.offerUntil }));
   if (series.depositCents > 0) {
-    const needCents =
-      series.kind === 'bond'
-        ? series.depositCents * (openSeriesObligations(state, series.id).length + units)
-        : series.depositCents * (series.unitsSold + units);
+    const needCents = series.depositCents * units;
     if (needCents > input.issuerFreeCashCents)
       return refuse(
         refusal('cert:collateral-short', { needCents, freeCents: input.issuerFreeCashCents }),
@@ -361,6 +337,8 @@ export function listResale(input: {
   const c = state.certificates;
   const series = c?.series[input.seriesId];
   if (series === undefined) return refuse(refusal('cert:unknown'));
+  if (series.status !== 'open' || (series.kind === 'bond' && at >= series.dueAt!))
+    return refuse(refusal('cert:ask-closed'));
   if (!isPositiveInt(units)) return refuse(refusal('cert:units-short', { left: 0, asked: units }));
   if (!isPositiveInt(unitPriceCents))
     return refuse(refusal('cert:bad-terms', { field: 'unit_price_yuan' }));
@@ -388,8 +366,7 @@ export function listResale(input: {
   }
   const held = unlistedUnitsOf(state, series, sellerId);
   if (units > held) return refuse(refusal('cert:units-short', { left: held, asked: units }));
-  const lots = takeFromLots(series.lots, sellerId, units);
-  const nextSeries: Certificate = { ...series, lots };
+
   const ask: CertificateAsk = {
     id: input.askId,
     seriesId: series.id,
@@ -402,10 +379,7 @@ export function listResale(input: {
   };
   return {
     ok: true,
-    events: [
-      { type: 'CertificateChanged', change: 'listed', certificate: nextSeries },
-      { type: 'CertificateAskChanged', change: 'listed', ask },
-    ],
+    events: [{ type: 'CertificateAskChanged', change: 'listed', ask }],
     ask,
   };
 }
@@ -440,28 +414,15 @@ export function withdrawResale(input: {
   readonly askId: string;
   readonly sellerId: string;
 }): CertDecision<{ events: AgreementEvent[] }> {
-  const { state, at, sellerId, askId } = input;
+  const { state, sellerId, askId } = input;
   const ask = state.certificates?.asks[askId];
   if (ask === undefined) return refuse(refusal('cert:unknown'));
   if (ask.sellerId !== sellerId) return refuse(refusal('cert:not-seller'));
   if (ask.status !== 'open') return refuse(refusal('cert:ask-closed'));
-  const series = state.certificates!.series[ask.seriesId]!;
-  const closedAsk: CertificateAsk = { ...ask, status: 'withdrawn' };
-  if (series.kind === 'bond')
-    return {
-      ok: true,
-      events: [{ type: 'CertificateAskChanged', change: 'withdrawn', ask: closedAsk }],
-    };
-  const nextSeries: Certificate = {
-    ...series,
-    lotCount: series.lotCount + 1,
-    lots: appendLot(series.lots, series.id, series.lotCount + 1, sellerId, ask.units, at),
-  };
   return {
     ok: true,
     events: [
-      { type: 'CertificateChanged', change: 'withdrawn', certificate: nextSeries },
-      { type: 'CertificateAskChanged', change: 'withdrawn', ask: closedAsk },
+      { type: 'CertificateAskChanged', change: 'withdrawn', ask: { ...ask, status: 'withdrawn' } },
     ],
   };
 }
@@ -494,6 +455,12 @@ export function buyResale(input: {
       }),
     );
   const series = state.certificates!.series[ask.seriesId]!;
+  if (
+    series.status !== 'open' ||
+    buyerId === series.issuerId ||
+    (series.kind === 'policy' && at >= series.coverUntil!)
+  )
+    return refuse(refusal('cert:ask-closed'));
   const totalCents = ask.unitPriceCents * units;
   const leftUnits = ask.units - units;
   let nextAsk: CertificateAsk = {
@@ -505,7 +472,9 @@ export function buyResale(input: {
   if (series.kind === 'bond') {
     const movingIds = ask.obligationIds.slice(0, units);
     for (const id of movingIds) {
-      const o = state.obligations[id]!;
+      const o = state.obligations[id];
+      if (!o || o.status !== 'open' || o.creditorId !== ask.sellerId || o.dueAt <= at)
+        return refuse(refusal('cert:ask-closed'));
       events.push({
         type: 'ObligationChanged',
         change: 'passed',
@@ -521,7 +490,14 @@ export function buyResale(input: {
       ? {}
       : {
           lotCount: series.lotCount + 1,
-          lots: appendLot(series.lots, series.id, series.lotCount + 1, buyerId, units, at),
+          lots: appendLot(
+            takeFromLots(series.lots, ask.sellerId, units),
+            series.id,
+            series.lotCount + 1,
+            buyerId,
+            units,
+            at,
+          ),
         }),
     trades: appendTrade(series, {
       at,
@@ -582,7 +558,12 @@ export function policyClaimsDue(input: {
   const paid = { ...c.lossPaidCents };
   const losses = [...c.lossFacts].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
   const seriesList = Object.values(c.series)
-    .filter((s) => s.kind === 'policy' && (input.seriesId === undefined || s.id === input.seriesId))
+    .filter(
+      (s) =>
+        s.status === 'open' &&
+        s.kind === 'policy' &&
+        (input.seriesId === undefined || s.id === input.seriesId),
+    )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'));
   const events: AgreementEvent[] = [];
   const claimObligationIds: string[] = [];
@@ -598,7 +579,7 @@ export function policyClaimsDue(input: {
       if (input.lotId !== undefined && lot.id !== input.lotId) continue;
       for (const loss of losses) {
         if (loss.kind !== s.coverFor) continue;
-        if (loss.at < lot.since || loss.at > s.coverUntil) continue;
+        if (loss.at <= lot.since || loss.at > s.coverUntil) continue;
         if (!loss.subjectIds.includes(lot.holderId)) continue;
         const currentLot = lots.find((l) => l.id === lot.id)!;
         if (currentLot.claimed?.includes(loss.id) === true) continue;

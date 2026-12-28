@@ -71,6 +71,7 @@ declare module '@aivilization/sim-core' {
     'security:not-the-holder': null;
     'agreement:expiry': null;
     'obligation:assign-to-a-third-party': null;
+    'cert:cover-active': null;
     'cert:unknown': null;
     'cert:bad-terms': { readonly field: string };
     'cert:offer-closed': { readonly offerUntil: number };
@@ -81,9 +82,6 @@ declare module '@aivilization/sim-core' {
     'cert:not-seller': null;
     'cert:ask-closed': null;
     'cert:share-pool-short': { readonly needBps: number; readonly haveBps: number };
-    'cert:town-mayor-only': null;
-    'cert:bond-needs-vote': { readonly billId: string };
-    'cert:purpose-not-voted': null;
     'cert:not-holder': null;
     'cert:already-compensated': null;
     'cert:loss-not-covered': null;

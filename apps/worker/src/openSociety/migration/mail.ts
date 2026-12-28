@@ -3,6 +3,7 @@
  * has moved on, and then it is sent after them. Money for a debt here settles it at once, the way
  * they would settle it themselves.
  */
+import { firmReservesOnExit } from '../enterprise/firmDues';
 import {
   canonicalJsonDigest,
   refusalCodeOf,
@@ -300,6 +301,7 @@ function leftFromElsewhere(input: {
       },
     ],
     worldEvents: townDepartureEvents({
+      firmReserves: firmReservesOnExit(state, personId),
       projection: state.world,
       simulationId: manifest.simulationId,
       requestId,

@@ -42,6 +42,8 @@ import { FIRM_DECISION, type FirmDecision } from './firmDecision';
 import { mergeStepEffects, performObligation } from '../agreements/settlement';
 import { stableJson } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { settleCertificates } from '../agreements/certificateLifecycle';
+import { socialInsuranceFirmArrearsEvent } from '@aivilization/world';
 import { firmDuesCents } from './firmDues';
 import { planFirmLoanRepay, planFirmLoanWorldEvents } from '../mortgage/firmLoans';
 import { applyOpenSocietyEffects } from '../state';
@@ -61,6 +63,11 @@ export function signersFor(
   if (decision.act === 'found') return others(named);
   const enterprise = state.world.enterprises[decision.enterpriseId];
   if (enterprise === undefined) return { refused: refusal('enterprise-closed') };
+  // Once creditors are voting, no new leverage, capital withdrawals, manager
+  // changes or discretionary transfers may change what they are voting on.
+  const pending = enterprise.bankruptcy;
+  if (pending && pending.phase !== 'done' && decision.act !== 'loan_repay')
+    return { refused: refusal('bankruptcy-in-progress', { caseId: pending.caseId }) };
   if (decision.act === 'borrow') {
     if (String(enterprise.ownerAgentId) !== actorId)
       return { refused: refusal('enterprise-owner-only') };
@@ -72,7 +79,7 @@ export function signersFor(
     });
     if (problem !== undefined && refusalCodeOf(problem) !== 'firm-needs-everybody')
       return { refused: problem };
-    const holders = problem === undefined ? [] : holdersOf(enterprise);
+    const holders = problem === undefined ? [] : managingPartnersOf(enterprise);
     const guarantor = decision.guarantorId;
     if (guarantor !== undefined) {
       if (guarantor === actorId || state.world.agents[guarantor] === undefined)
@@ -249,6 +256,7 @@ const ACTS: Acts = {
     });
     if (!decided.accepted) throw new ToolRefusal(decided.reason);
     steps.add({ worldEvents: [decided.event] });
+    if (rows.some((row) => row.takesCents > 0)) protectCreditors(steps, enterpriseId);
     return {};
   },
 
@@ -261,6 +269,7 @@ const ACTS: Acts = {
       ((firm.retainedEarnings ?? 0) > 0 || holdersOf(firm).length === 1)
     )
       throw new ToolRefusal(refusal('firm-profit-goes-by-dividend'));
+    if (holdersOf(firm).includes(to)) protectCreditors(steps, enterpriseId, cents);
     if (cents > firm.balance)
       throw new ToolRefusal(refusal('dividend-above-cash', { cashCents: firm.balance }));
     const decided = agreementSettlementEvent({
@@ -337,7 +346,7 @@ const ACTS: Acts = {
     const before = steps.firm(enterpriseId);
     const owedCents = firmDuesCents(steps.state, enterpriseId);
     steps.run(steps.context.actorId, 'AgentPayDividend', { enterpriseId, amount: cents, signedBy });
-    // Its creditors come before its holders: what has fallen due can still be paid afterwards.
+    // Future and overdue claims must both remain covered.
     if (owedCents > 0 && steps.firm(enterpriseId).balance < owedCents)
       throw new ToolRefusal(refusal('firm-owes-first', { owedCents, cashCents: before.balance }));
     const profitCents = profitIn(before, cents);
@@ -348,14 +357,24 @@ const ACTS: Acts = {
     };
   },
 
-  /** What it owes first, from its cash; what is missing, by shares; what is left, by shares. */
+  /** What it owes first, from its cash; what is left, by shares. */
   close(steps, { enterpriseId }, signedBy) {
     const { context } = steps;
     const firm = steps.firm(enterpriseId);
-    if (firm.bankruptcy !== undefined && firm.bankruptcy.phase !== 'done')
-      throw new ToolRefusal(refusal('bankruptcy-in-progress', { caseId: firm.bankruptcy.caseId }));
     const partyId = enterprisePartyId(enterpriseId);
-    const allMoneyObligations = (steps.state.agreements?.openObligations ?? [])
+    if (
+      Object.values(steps.state.agreements?.certificates?.series ?? {}).some(
+        (s) =>
+          s.issuerId === partyId &&
+          s.kind === 'policy' &&
+          s.unitsSold &&
+          s.coverUntil! > steps.state.world.clock.now &&
+          s.status === 'open',
+      )
+    )
+      throw new ToolRefusal(refusal('cert:cover-active'));
+    steps.add(settleCertificates({ ...steps.input(), closing: partyId }));
+    const dueMoneyObligations = (steps.state.agreements?.openObligations ?? [])
       .map((id) => steps.state.agreements!.obligations[id]!)
       .filter(
         (o) =>
@@ -363,13 +382,6 @@ const ACTS: Acts = {
           (o.status === 'open' || o.status === 'defaulted') &&
           o.content.kind === 'money',
       );
-    const nowMs = steps.state.world.clock.now;
-    const dueMoneyObligations = allMoneyObligations.filter(
-      (o) => o.status === 'defaulted' || o.dueAt <= nowMs,
-    );
-    const futureMoneyObligations = allMoneyObligations.filter(
-      (o) => o.status === 'open' && o.dueAt > nowMs,
-    );
     const owedWages = wagesOwed(steps, enterpriseId).reduce(
       (sum, one) => sum + unpaidEarnedCents(one),
       0,
@@ -381,7 +393,7 @@ const ACTS: Acts = {
     const totalOwed = Math.ceil(owedWages + owedMoney);
     // Ordinary closure never makes holders top up shortfalls or leaves creditors behind:
     // the firm closes with money left only when it pays every debt in full from its own cash.
-    if (firm.balance < totalOwed - 1e-6)
+    if (steps.firm(enterpriseId).balance < totalOwed - 1e-6)
       throw new ToolRefusal(
         refusal('firm-close-insolvent', {
           owedCents: totalOwed,
@@ -411,21 +423,25 @@ const ACTS: Acts = {
         }).effects,
       );
     }
-    // Unmatured future installments are periods not yet run: they end with the lease on close
-    // rather than being paid early or shifted to the holders personally.
-    if (futureMoneyObligations.length > 0)
-      steps.add({
-        agreementEvents: futureMoneyObligations.map((o) => ({
-          type: 'ObligationChanged' as const,
-          change: 'discharged' as const,
-          obligation: {
-            ...o,
-            status: 'discharged' as const,
-            closedAt: steps.state.world.clock.now,
-          },
-          by: 'agreed' as const,
-        })),
-      });
+    const social = socialInsuranceFirmArrearsEvent({
+      world: steps.state.world,
+      firmId: enterpriseId,
+      eventId: steps.id(),
+      at: steps.state.world.clock.now,
+      sequence: steps.state.worldSequence + 1,
+      simulationId: context.manifest.simulationId,
+    });
+    if (social) steps.add({ worldEvents: [social] });
+    const owed =
+      (steps.firm(enterpriseId).sectorTaxArrearsCents ?? 0) +
+      (steps.state.world.socialInsurance?.firmArrearsCents[enterpriseId] ?? 0);
+    if (owed > 0)
+      throw new ToolRefusal(
+        refusal('firm-close-insolvent', {
+          owedCents: owed,
+          cashCents: steps.firm(enterpriseId).balance,
+        }),
+      );
     const by = (cents: number) => dividedBy(cents, sharesOf(steps.firm(enterpriseId)));
     const headId = String(steps.firm(enterpriseId).ownerAgentId);
     const { agreements } = steps.state;
@@ -436,7 +452,7 @@ const ACTS: Acts = {
             partyId,
             headId,
             divide: by,
-            divideDebt: byManaging,
+
             at: steps.state.world.clock.now,
           });
     if (passed.length > 0) steps.add({ agreementEvents: passed });
@@ -448,6 +464,13 @@ const ACTS: Acts = {
     };
   },
 };
+
+function protectCreditors(steps: Steps, enterpriseId: string, out = 0) {
+  const owedCents = firmDuesCents(steps.state, enterpriseId);
+  const cashCents = steps.firm(enterpriseId).balance;
+  if (cashCents - out < owedCents)
+    throw new ToolRefusal(refusal('firm-owes-first', { owedCents, cashCents }));
+}
 
 const wagesOwed = (steps: Steps, enterpriseId: string) =>
   Object.values(steps.firm(enterpriseId).earnedPayroll?.claims ?? {})

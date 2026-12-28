@@ -159,7 +159,7 @@ function tableText(input: ToolContext, table: Table): string {
     table.managingIds === undefined
       ? ''
       : `（管事合伙人 ${table.managingIds.length} 人签这些决定；只出钱的股东不签、最多赔掉出资，分红与余钱仍按份额）`;
-  return `${people.join('，')}${runs}${holding === 1 ? '' : '。分红、散伙和欠债都按份额'}${passiveNote}`;
+  return `${people.join('，')}${runs}${holding === 1 ? '' : '。分红和散伙余款按份额；店债只追店产，另签担保的除外'}${passiveNote}`;
 }
 
 const whoIn = (input: ToolContext) => (id: string) =>

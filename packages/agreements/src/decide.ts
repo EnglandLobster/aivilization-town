@@ -820,10 +820,6 @@ type Succession = {
   /** Who takes what cannot be divided. */
   readonly headId: string;
   readonly divide: (cents: number) => readonly { readonly id: string; readonly amount: number }[];
-  /** How money the party owes is split, when different from what they are owed (a closed firm). */
-  readonly divideDebt?: (
-    cents: number,
-  ) => readonly { readonly id: string; readonly amount: number }[];
   readonly at: number;
 };
 
@@ -835,7 +831,7 @@ type Succession = {
  */
 function sidePassed(
   state: AgreementsState,
-  { partyId, headId, divide, divideDebt, at }: Succession,
+  { partyId, headId, divide, at }: Succession,
   passes: (one: Obligation) => boolean,
   answersForAll: boolean,
 ): AgreementEvent[] {
@@ -847,13 +843,14 @@ function sidePassed(
     const { content } = one;
     const owes = one.debtorId === partyId;
     const parts =
-      content.kind === 'money' && !isBeforeAJudge(state, one) && !securityFor(state, id)
-        ? (owes && divideDebt !== undefined ? divideDebt : divide)(content.amountCents).map(
-            ({ id: holder, amount }) => ({
-              holder,
-              content: { ...content, amountCents: amount },
-            }),
-          )
+      content.kind === 'money' &&
+      one.source.kind !== 'certificate' &&
+      !isBeforeAJudge(state, one) &&
+      !securityFor(state, id)
+        ? divide(content.amountCents).map(({ id: holder, amount }) => ({
+            holder,
+            content: { ...content, amountCents: amount },
+          }))
         : [{ holder: headId, content }];
     const [only] = parts;
     if (parts.length !== 1 || only!.holder === (owes ? one.creditorId : one.debtorId))
@@ -1053,7 +1050,20 @@ export function agreementsWithoutFirm(state: AgreementsState, input: Succession)
       const lapsed: Agreement = { ...one, status: 'expired', decidedAt: at };
       return { type: 'AgreementChanged', change: 'expired', agreement: lapsed };
     });
-  return [...ended, ...sidePassed(state, input, () => true, true)];
+  const cleared = state.openObligations.flatMap((id): AgreementEvent[] => {
+    const one = state.obligations[id]!;
+    return one.debtorId !== partyId
+      ? []
+      : [
+          {
+            type: 'ObligationChanged',
+            change: 'discharged',
+            obligation: { ...one, status: 'discharged', closedAt: at },
+            by: 'party-gone',
+          },
+        ];
+  });
+  return [...ended, ...cleared, ...sidePassed(state, input, (o) => o.debtorId !== partyId, false)];
 }
 
 /** An obligation of somebody who is no more, over for them and owed by or to these from now on. */

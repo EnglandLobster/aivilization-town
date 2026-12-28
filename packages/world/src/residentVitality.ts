@@ -23,6 +23,7 @@ import type { ResidentPopulationDeparture } from './residentExitCapture';
 
 /** World side of resident-vitality-v1 (rates and rules: `RESIDENT_VITALITY_POLICY`). */
 type Context = {
+  readonly firmReserves?: Readonly<Record<string, number>>;
   readonly projection: WorldProjection;
   readonly simulationId: string;
   readonly requestId: string;
@@ -235,7 +236,7 @@ function sharesTakenOut(
   return Object.values(w.enterprises)
     .sort((a, b) => (a.enterpriseId < b.enterpriseId ? -1 : 1))
     .flatMap((firm) => {
-      const change = partnerGone(firm, input.agentId);
+      const change = partnerGone(firm, input.agentId, input.firmReserves?.[firm.enterpriseId]);
       return change === undefined ? [] : [{ enterpriseId: firm.enterpriseId, ...change }];
     })
     .map(({ type, ...payload }, index) =>

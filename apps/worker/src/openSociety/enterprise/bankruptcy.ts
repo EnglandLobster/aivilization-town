@@ -14,16 +14,19 @@
  */
 import {
   BANKRUPTCY_RULES,
+  BANKRUPTCY_VOTE_RULE_TEXT,
   ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY,
   FIRM_BANKRUPTCY_VERSION,
   assessEnterpriseClosureDividendTax,
   bankruptcyPlanExpired,
+  bankruptcyPlanTally,
   computeLiquidationDistribution,
   decideMoveBankruptcyToLiquidation,
   decideOpenBankruptcy,
   decideVoteBankruptcyPlan,
   equityResidualParts,
   holdersOf,
+  outstandingBallots,
   restructuredAmountCents,
   restructuringTargets,
   type BankruptcyClaim,
@@ -33,6 +36,7 @@ import {
 } from '@aivilization/enterprise';
 import {
   decideLoanDebtAdjustment,
+  enforceFirmCollateral,
   isUnresolvedDefault,
   outstandingLoanDebt,
   TOWN_BANK_ACCOUNT_OWNER_ID,
@@ -46,6 +50,12 @@ import {
   type AgreementEvent,
   type SecurityRight,
 } from '@aivilization/agreements';
+import { settleCertificates } from '../agreements/certificateLifecycle';
+import {
+  certificateEscrow,
+  publicServiceBalance,
+  socialInsuranceFirmArrearsEvent,
+} from '@aivilization/world';
 import { createEventEnvelope, refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   agreementSettlementEvent,
@@ -188,7 +198,7 @@ const contentMoney = (o: {
     ? Math.round(o.content.amountCents)
     : undefined;
 
-function institutionVoterId(state: OpenSocietyState, fallbackFirmId: string): string {
+function institutionVoterId(state: OpenSocietyState): string {
   const offices = state.world.publicGovernance?.authority.offices;
   const bankOffice = offices?.offices.find((office) =>
     (office.actions as readonly string[]).includes('set-bank'),
@@ -196,7 +206,7 @@ function institutionVoterId(state: OpenSocietyState, fallbackFirmId: string): st
   return (
     offices?.seats[bankOffice?.id ?? '']?.holder?.residentId ??
     offices?.seats.mayor?.holder?.residentId ??
-    String(state.world.enterprises[fallbackFirmId]?.ownerAgentId ?? '')
+    'public'
   );
 }
 
@@ -228,7 +238,7 @@ export function collectFirmLedger(
   const voterForCreditor = (partyId: string): string => {
     const entId = parseEnterprisePartyId(partyId);
     if (entId !== undefined) return String(state.world.enterprises[entId]?.ownerAgentId ?? partyId);
-    if (partyId === 'public') return institutionVoterId(state, firmId);
+    if (partyId === 'public') return institutionVoterId(state);
     return partyId;
   };
 
@@ -255,7 +265,22 @@ export function collectFirmLedger(
   }
 
   let overdueCents = 0;
-  const bankVoter = institutionVoterId(state, firmId);
+  const bankVoter = institutionVoterId(state);
+  for (const [kind, amountCents] of [
+    ['tax', firm.sectorTaxArrearsCents ?? 0],
+    ['social', state.world.socialInsurance?.firmArrearsCents[firmId] ?? 0],
+  ] as const) {
+    if (amountCents <= 0) continue;
+    overdueCents += amountCents;
+    add({
+      id: kind,
+      creditorId: 'public',
+      voterId: bankVoter,
+      amountCents,
+      class: 'tax-social',
+      source: { kind, id: firmId },
+    });
+  }
   const loans = Object.values(state.world.bank?.loans ?? {})
     .filter(
       (loan) =>
@@ -267,7 +292,10 @@ export function collectFirmLedger(
   for (const loan of loans) {
     const amount = Math.max(1, Math.ceil(outstandingLoanDebt(loan)));
     if (loan.missedPayments > 0 || isUnresolvedDefault(loan)) overdueCents += amount;
-    const groupId = loan.collateral === undefined ? undefined : `loan-col:${loan.loanId}`;
+    const groupId =
+      loan.collateral === undefined || loan.collateralEnforcedAt !== undefined
+        ? undefined
+        : `loan-col:${loan.loanId}`;
     add(
       {
         id: `bank:${loan.loanId}`,
@@ -311,19 +339,19 @@ export function collectFirmLedger(
       continue;
     }
     const right = securityFor(book!, o.id);
-    const groupId = right === undefined ? undefined : `sec:${right.id}`;
-    const sourceKind = String(o.source.kind);
-    const cls =
-      sourceKind === 'tax' || sourceKind === 'social' || sourceKind === 'social-security'
-        ? 'tax-social'
-        : 'unsecured';
+    const groupId =
+      o.source.kind === 'certificate' && book?.certificates?.series[o.source.id]?.depositCents
+        ? certificateEscrow(o.source.id)
+        : right === undefined
+          ? undefined
+          : `sec:${right.id}`;
     add(
       {
         id: `obl:${o.id}`,
         creditorId: o.creditorId,
         voterId: voterForCreditor(o.creditorId),
         amountCents: amount,
-        class: cls,
+        class: 'unsecured',
         source: { kind: 'obligation', id: o.id },
         ...(groupId === undefined ? {} : { securedGroupId: groupId }),
       },
@@ -332,7 +360,13 @@ export function collectFirmLedger(
   }
 
   let inventoryValueCents = 0;
-  for (const [good, qty] of Object.entries(firm.inventory)) {
+  const stock = { ...firm.inventory };
+  for (const loan of loans)
+    if (loan.collateral?.kind === 'goods' && loan.collateralEnforcedAt === undefined) {
+      const { commodity, quantity } = loan.collateral;
+      stock[commodity] = (stock[commodity] ?? 0) + quantity;
+    }
+  for (const [good, qty] of Object.entries(stock)) {
     const price = referenceUnitPriceCents(
       state,
       manifest,
@@ -358,8 +392,12 @@ export function collectFirmLedger(
         asItStands: true,
       });
   }
+  const escrow = Object.values(book?.certificates?.series ?? {})
+    .filter((s) => s.issuerId === party)
+    .reduce((n, s) => n + publicServiceBalance(state.world, certificateEscrow(s.id)), 0);
   const assetsCents = Math.round(
-    firm.balance +
+    escrow +
+      firm.balance +
       inventoryValueCents +
       Math.floor(firm.equipmentValue ?? 0) +
       ownPropertyValueCents,
@@ -443,8 +481,8 @@ export function planOpenFirmBankruptcy(
       liabilitiesYuan: Math.round(ledger.liabilitiesCents / 100),
     },
     lines: [
-      `破产重整案 ${caseId} 已立案：店「${firm.name}」欠债约 ${Math.round(ledger.liabilitiesCents / 100)} 元（依据：${basisWords(decided.bankruptcy.basis)}），提议非工钱债延期 ${plan.extendDays} 天、减免 ${plan.reducePercent}% 欠款（欠薪不打折、不延期）。`,
-      `全部债主（含欠薪工人）按欠款金额算票权，欠款额严格过半才生效，截止没谈成自动转清算。投票：respond_agreement(ref_id="${caseId}", answer="accept")（不同意用 respond_agreement(ref_id="${caseId}", answer="decline")）。条款和票数在 query_table(topic="bank") 里人人可查。`,
+      `破产重整案 ${caseId} 已立案：店「${firm.name}」欠债约 ${Math.round(ledger.liabilitiesCents / 100)} 元（依据：${basisWords(decided.bankruptcy.basis)}），提议普通债延期 ${plan.extendDays} 天、减免 ${plan.reducePercent}% 欠款（欠薪不打折、不延期）。`,
+      `${BANKRUPTCY_VOTE_RULE_TEXT}。截止没谈成自动转清算。投票：respond_agreement(ref_id="${caseId}", answer="accept")（不同意用 respond_agreement(ref_id="${caseId}", answer="decline")）。条款和票数在 query_table(topic="bank") 里人人可查。`,
     ],
   };
 }
@@ -463,8 +501,14 @@ export function planVoteFirmBankruptcyPlan(
       ok: false,
       reason: refusal('bankruptcy-plan-not-open', { caseId: input.enterpriseId }),
     };
+  const current = collectFirmLedger(
+    input.state,
+    input.manifest,
+    input.policies,
+    input.enterpriseId,
+  );
   const decided = decideVoteBankruptcyPlan({
-    bankruptcy: existing,
+    bankruptcy: outstandingBallots(existing, current.claims, holdersOf(firm)),
     actorId: input.actorId,
     choice: input.choice,
     at: input.state.world.clock.now,
@@ -474,15 +518,9 @@ export function planVoteFirmBankruptcyPlan(
   if (decided.passed) return runRestructuring(b, input.enterpriseId, decided.bankruptcy);
 
   b.addBankruptcyRecord(input.enterpriseId, decided.bankruptcy);
-  let yesWeight = 0;
-  for (const [voter, vote] of Object.entries(decided.bankruptcy.votes ?? {})) {
-    if (vote.choice !== 'yes') continue;
-    yesWeight += decided.bankruptcy.claims.reduce(
-      (sum, c) => (c.voterId === voter ? sum + c.amountCents : sum),
-      0,
-    );
-  }
-  const totalWeight = decided.bankruptcy.claims.reduce((sum, c) => sum + c.amountCents, 0);
+  const { yesWeightCents: yesWeight, totalWeightCents: totalWeight } = bankruptcyPlanTally(
+    decided.bankruptcy,
+  );
   return {
     ok: true,
     effects: b.effects,
@@ -494,7 +532,7 @@ export function planVoteFirmBankruptcyPlan(
       totalAmountYuan: Math.round(totalWeight / 100),
     },
     lines: [
-      `已记你对重整案 ${existing.caseId} 投的${input.choice === 'yes' ? '赞成' : '反对'}：现在赞成票对应欠款约 ${Math.round(yesWeight / 100)} 元，全部债主欠款共约 ${Math.round(totalWeight / 100)} 元（含欠薪在内按金额算票，要欠款额严格过半才通过）。截止未过半转清算，详见 query_table(topic="bank")`,
+      `已记你对重整案 ${existing.caseId} 投的${input.choice === 'yes' ? '赞成' : '反对'}：现在赞成票对应欠款约 ${Math.round(yesWeight / 100)} 元，有票权的债主欠款共约 ${Math.round(totalWeight / 100)} 元（含欠薪在内按金额算票，要欠款额严格过半才通过）。截止未过半转清算，详见 query_table(topic="bank")`,
     ],
   };
 }
@@ -530,7 +568,7 @@ function runRestructuring(
 
   for (const target of restructuringTargets(planCase)) {
     if (target.source.kind === 'bank-loan') {
-      const loan = b.running.world.bank?.loans[target.source.id as never];
+      const loan = b.running.world.bank?.loans[target.source.id];
       if (
         loan !== undefined &&
         (loan.status === 'active' || loan.status === 'defaulted') &&
@@ -554,7 +592,8 @@ function runRestructuring(
           adjustedAt: b.running.world.clock.now,
           reason: `restructure:${planCase.caseId}`,
         });
-        if (decision.status === 'accepted') b.addCreditEvents(decision.events);
+        if (decision.status === 'rejected') return { ok: false, reason: decision.reason };
+        b.addCreditEvents(decision.events);
       }
       continue;
     }
@@ -605,7 +644,7 @@ function runRestructuring(
       targetDebtYuan: Math.round(targetOwed / 100),
     },
     lines: [
-      `重整案 ${planCase.caseId} 已生效：欠款额过半债主同意，非工钱债务按减免 ${plan.reducePercent}%、延期 ${plan.extendDays} 天改写（涉及非工钱债约 ${Math.round(targetOwed / 100)} 元，欠薪不打折）；店继续经营，没有拿合伙人的私人钱填债。新到期日与余额见 query_table(topic="agreements") 和银行表。`,
+      `重整案 ${planCase.caseId} 已生效：欠款额过半债主同意，普通债务按减免 ${plan.reducePercent}%、延期 ${plan.extendDays} 天改写（涉及普通债约 ${Math.round(targetOwed / 100)} 元，欠薪不打折）；店继续经营，没有拿合伙人的私人钱填债。新到期日与余额见 query_table(topic="agreements") 和银行表。`,
     ],
   };
 }
@@ -650,12 +689,24 @@ function runLiquidation(
     if (claim.securedGroupId !== undefined) securedProceedsCents[claim.securedGroupId] = 0;
 
   const groups = Object.keys(securedProceedsCents).sort();
+  for (const id of groups)
+    if (id.startsWith('certificate:'))
+      securedProceedsCents[id] = publicServiceBalance(b.running.world, id);
+  b.add(
+    settleCertificates({
+      state: b.running,
+      manifest,
+      requestId: b.nextId('escrow'),
+      closing: firmParty,
+    }),
+  );
   for (const groupId of groups) {
     const groupClaim = snap.claims.find((c) => c.securedGroupId === groupId)!;
     const meta = snap.metaByClaimId[groupClaim.id]!;
     if (meta.loanCollateral !== undefined) {
       const loanId = groupClaim.source.id;
       const collateral = meta.loanCollateral;
+      b.addFacts([enforceFirmCollateral(b.running.world.bank!.loans[loanId]!, at)]);
       if (collateral.kind === 'property') {
         const record = propertyRegistryOf(b.running.world).records[collateral.propertyId];
         const lien = findMortgageLienForLoan(b.running.world, loanId);
@@ -949,6 +1000,21 @@ function runLiquidation(
     const amount =
       (dist.securedPaidByClaimId[claim.id] ?? 0) + (dist.poolPaidByClaimId[claim.id] ?? 0);
     paidByClaimId[claim.id] = amount;
+    if (claim.source.kind === 'social') {
+      if (amount > 0)
+        b.addWorldEvents([
+          socialInsuranceFirmArrearsEvent({
+            world: b.running.world,
+            firmId: enterpriseId,
+            at,
+            eventId: b.nextId('social'),
+            simulationId: manifest.simulationId,
+            sequence: b.running.worldSequence + 1,
+            limitCents: amount,
+          })!,
+        ]);
+      continue;
+    }
     if (amount > 0) nonBankTransfers.push({ from: firmParty, to: claim.creditorId, amount });
     if (claim.source.kind === 'obligation' && amount >= claim.amountCents)
       fulfilledObligationIds.add(claim.source.id);
@@ -1150,10 +1216,25 @@ export const firmCreditorIdsOf = (
 ): ReadonlySet<string> => {
   const party = enterprisePartyId(enterpriseId);
   const ids = new Set<string>();
-  for (const o of Object.values(state.agreements?.obligations ?? {}))
-    if (o.debtorId === party && (o.status === 'open' || o.status === 'defaulted'))
-      ids.add(o.creditorId);
-  for (const firm of Object.values(state.world.enterprises))
-    if (holdersOf(firm).some((id) => ids.has(id))) ids.add(String(firm.ownerAgentId));
+  const firm = state.world.enterprises[enterpriseId];
+  for (const claim of Object.values(firm?.earnedPayroll?.claims ?? {}))
+    if (claim.earnedCents > claim.paidCents + (claim.writtenOffCents ?? 0)) ids.add(claim.actorId);
+  if (
+    firm?.sectorTaxArrearsCents ||
+    state.world.socialInsurance?.firmArrearsCents[enterpriseId] ||
+    Object.values(state.world.bank?.loans ?? {}).some(
+      (l) => l.borrowerAgentId === party && outstandingLoanDebt(l) > 0,
+    )
+  )
+    ids.add(institutionVoterId(state));
+  for (const o of Object.values(state.agreements?.obligations ?? {})) {
+    if (o.debtorId !== party || (o.status !== 'open' && o.status !== 'defaulted')) continue;
+    const creditor = state.world.enterprises[parseEnterprisePartyId(o.creditorId) ?? ''];
+    ids.add(
+      o.creditorId === 'public'
+        ? institutionVoterId(state)
+        : (creditor?.ownerAgentId ?? o.creditorId),
+    );
+  }
   return ids;
 };

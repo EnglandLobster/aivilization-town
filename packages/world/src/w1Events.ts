@@ -3,6 +3,7 @@ import type { EventEnvelope } from '@aivilization/sim-core';
 
 /** A sector-tax assessment collected into the treasury (`sector-tax`). */
 export type SectorTaxChargedPayload = {
+  readonly arrearsCents?: number;
   readonly assessmentId: string;
   readonly industryTag: string;
   readonly base: number;

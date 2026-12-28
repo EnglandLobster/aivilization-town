@@ -11,7 +11,13 @@ import {
   unpaidEarnedCents,
 } from '@aivilization/enterprise';
 import { portQuote } from '@aivilization/economy';
-import { firmResults, parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
+import {
+  certificateEscrow,
+  publicServiceBalance,
+  firmResults,
+  parseEnterprisePartyId,
+  TOWN_PARTY,
+} from '@aivilization/world';
 import { outsidePortOf } from '../../outside';
 import { partyIdsFor } from '../../agreements/agreementPolicy';
 import { centsToYuan, formatTownTime, residentNameOf } from '../selfHeal';
@@ -60,6 +66,9 @@ export function queryCertificates(input: AiQueryInput, args: AiQueryArgs) {
     );
     return {
       firmName: firm.name,
+      taxArrearsYuan: centsToYuan(firm.sectorTaxArrearsCents ?? 0),
+      employerArrearsYuan: centsToYuan(world.socialInsurance?.firmArrearsCents[enterpriseId] ?? 0),
+      priority: '抵押先从押品偿付，余额按工资、税和社保、普通债（含债券与保单缺口）、股东分配',
       firmStatus: firm.status,
       firmCashYuan: centsToYuan(firm.balance),
       ...(results === undefined
@@ -72,33 +81,12 @@ export function queryCertificates(input: AiQueryInput, args: AiQueryArgs) {
         id,
         name: residentNameOf(state, id, manifest),
         sharePercent: percentOf(share),
-        ...(firm.managingIds === undefined
-          ? {}
-          : { managing: managingPartnersOf(firm).includes(id) }),
+        managing: managingPartnersOf(firm).includes(id),
       })),
     };
   };
 
-  const lockedFor = (s: Certificate): number => {
-    if (s.depositCents <= 0) return 0;
-    if (s.kind === 'bond') {
-      const owed = (ag?.openObligations ?? [])
-        .map((id) => ag!.obligations[id]!)
-        .filter(
-          (o) =>
-            o.source.kind === 'certificate' &&
-            o.source.id === s.id &&
-            (o.status === 'open' || o.status === 'defaulted') &&
-            o.content.kind === 'money',
-        )
-        .reduce((sum, o) => sum + (o.content.kind === 'money' ? o.content.amountCents : 0), 0);
-      return Math.round((s.depositCents * owed) / s.repayCents!);
-    }
-    if (s.kind === 'policy' && s.coverUntil !== undefined && s.coverUntil > now)
-      return s.depositCents * s.unitsSold;
-    return 0;
-  };
-
+  const lockedFor = (s: Certificate) => publicServiceBalance(world, certificateEscrow(s.id));
   const row = (s: Certificate) => {
     const bondsMine = (ag?.obligations !== undefined ? Object.values(ag.obligations) : []).filter(
       (o) =>

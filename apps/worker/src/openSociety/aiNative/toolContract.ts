@@ -129,7 +129,7 @@ const PARTNER_ITEM = {
       type: 'number',
       minimum: 0,
       maximum: 100,
-      description: 'Share of profit and loss (default: by money put in); 0 = leaves',
+      description: '按出资比例分红，填 0 退出',
     },
   },
   required: ['person'],
@@ -158,7 +158,7 @@ const REMEDY_ITEM = {
       type: 'string',
       enum: ['dismiss', 'transfer', 'fine', 'judgment-obligation', 'discharge', 'foreclose'],
       description:
-        'transfer: pay amount_yuan now. judgment-obligation: owe it until due_time. fine: pay it to the treasury. discharge: cancel obligation_id. dismiss: reject the claim. foreclose: the pledged house pays the bank loan',
+        'transfer 现付，judgment-obligation 判到期债，fine 罚入镇库，discharge 免债，dismiss 驳回，foreclose 拍卖抵押房还银行',
     },
     from_id: { type: 'string', description: 'Payer (default: defendant)' },
     to_id: { type: 'string', description: 'Payee (default: plaintiff)' },
@@ -173,7 +173,7 @@ const REMEDY_ITEM = {
 export const TOWN_TOOLS = [
   {
     name: 'query_table',
-    description: 'Read one complete town table (TSV): prices, IDs, who is available.',
+    description: '查整张表，包括价格、编号、人员。',
     parameters: {
       type: 'object',
       properties: {
@@ -217,8 +217,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'go_to',
-    description:
-      'Travel to a place, a firm, wherever a resident is now, or another town and back. It takes time; act there after you arrive.',
+    description: '去地点、店、某人身边或邻镇。到达后再办事。',
     parameters: {
       type: 'object',
       properties: {
@@ -229,7 +228,7 @@ export const TOWN_TOOLS = [
         mode: {
           type: 'string',
           enum: ['auto', 'walk', 'ebike', 'transit'],
-          description: 'Default auto: ebike if you own one, else walk up to 30 min, else bus',
+          description: '默认骑车，否则半小时内步行，更远坐车',
         },
         max_fare_yuan: { type: 'number', minimum: 0, description: 'Bus fare cap' },
         cash_yuan: { ...YUAN, description: 'Cash to take to another town (default: all)' },
@@ -240,8 +239,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'eat_or_use',
-    description:
-      'Eat food, take medicine or use up an item you carry. If you have none: market_buy.',
+    description: '吃饭、服药、用随身物品。缺了用 market_buy。',
     parameters: {
       type: 'object',
       properties: {
@@ -275,8 +273,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'health_or_study',
-    description:
-      'See a doctor at the clinic, study at a school, or sit the next education exam. Go there first with go_to.',
+    description: '先 go_to，再看病、上课或参加下次考试。',
     parameters: {
       type: 'object',
       properties: {
@@ -289,7 +286,7 @@ export const TOWN_TOOLS = [
         },
         venue_id: {
           type: 'string',
-          description: 'Paid class venue or prepaid card (study; default: the school you are at)',
+          description: '付费课堂、次卡或当前学校',
         },
       },
       required: ['action'],
@@ -298,8 +295,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'work_shift',
-    description:
-      'Work a paid shift at your job or your own firm, or stop what your body is doing now.',
+    description: '在受雇或自营的店上工，或停下当前活动。',
     parameters: {
       type: 'object',
       properties: {
@@ -307,7 +303,7 @@ export const TOWN_TOOLS = [
         firm_id: { ...FIRM, description: 'Which workplace, if you have more than one (start)' },
         recipe_id: {
           type: 'string',
-          description: 'What to produce, for the owner of a producing firm (default: its line)',
+          description: '店主选产品，默认按本店产线',
         },
         hours: { ...HOURS, description: 'Shift length (default 4 or more)' },
       },
@@ -317,16 +313,14 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'cook_or_craft',
-    description:
-      'Cook or make a recipe at home or your firm. A firm makes its line with work_shift.',
+    description: '在家或店里做配方，店内产线用 work_shift。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['try', 'register', 'make'],
-          description:
-            'try: new recipe, once; may fail. make: again what worked. register: save your recipe (adults)',
+          description: 'try 试做可能失败，make 重做，register 成人登记配方',
         },
         recipe_name: { type: 'string', maxLength: 24, description: 'What you call it' },
         materials: {
@@ -339,8 +333,7 @@ export const TOWN_TOOLS = [
         method: {
           type: 'string',
           enum: ['mix', 'heat', 'cut', 'refine'],
-          description:
-            'heat = cook or fire; cut = cut or grind; refine = separate out the fine part (try)',
+          description: 'heat 烧煮，cut 切磨，refine 提纯',
         },
         recipe_id: { type: 'string', description: 'The recipe_id you were told (register/make)' },
         times: { ...COUNT, description: 'How many times over (make; default 1)' },
@@ -353,16 +346,14 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'leave_town',
-    description:
-      'Work elsewhere for some days, move your home to another town, or go away for good. To visit a town: go_to. Wages from away arrive by themselves: just wait_until.',
+    description: '外出打工、迁居或永久离镇。串门用 go_to。外出工资自动到账。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['work_away', 'home_leave', 'return', 'migrate', 'leave_for_good'],
-          description:
-            'home_leave: visit home, keeping the job. return: come home early, or go back to work from home leave. leave_for_good: from the town gate, with all you have',
+          description: 'home_leave 保职探亲，return 提前回家或返岗，leave_for_good 到镇口永久离开',
         },
         destination_id: { type: 'string', description: 'Where to work (work_away; see jobs)' },
         days: { ...COUNT, maximum: 365, description: 'Days to work away (default 30)' },
@@ -375,8 +366,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'manage_habit',
-    description:
-      'Keep a daily habit your body carries out by itself. Yours are in query_table(topic="calendar").',
+    description: '设置每日自动执行的习惯，查 calendar 表。',
     parameters: {
       type: 'object',
       properties: {
@@ -397,7 +387,7 @@ export const TOWN_TOOLS = [
         below_threshold: {
           type: 'number',
           minimum: 0,
-          description: 'Eat below this satiety (default 40); buy below this stock (default 1)',
+          description: '低于此值就吃（饱腹度默认40）或买（库存默认1）',
         },
         max_price_yuan: { ...YUAN, description: 'Unit price cap (eat/buy)' },
       },
@@ -407,15 +397,14 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'wait_until',
-    description:
-      'End this wake. You wake at until_time, or earlier if something needs you. Put unfinished business in summary: you read it first next time.',
+    description: '结束本次行动，到时或有事再醒。summary 留给下次醒来的自己。',
     parameters: {
       type: 'object',
       properties: {
         summary: {
           type: 'string',
           maxLength: 500,
-          description: 'One or two short Chinese sentences: where you stopped, what comes next',
+          description: '一两句中文写进展和后续',
         },
         until_time: {
           type: 'string',
@@ -428,15 +417,14 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'talk',
-    description:
-      'Say something to people. Whoever is here hears it; somebody elsewhere gets it as a private message if you have their contact, else go to them.',
+    description: '向在场的人说话。远程私信要有联系方式。',
     parameters: {
       type: 'object',
       properties: {
         text: { type: 'string', maxLength: 2000, description: 'What you say' },
         to_person: {
           type: 'string',
-          description: 'Resident ID or name, several separated by 、 (default: everyone here)',
+          description: '人名或编号，多个用、隔开，默认所有在场者',
         },
         group_id: {
           type: 'string',
@@ -459,8 +447,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'post_public',
-    description:
-      'Write for everybody to read: a post on a board, a notice where you stand, or a review. To speak to people: talk.',
+    description: '公开发帖、贴现场通知或评价。对人说话用 talk。',
     parameters: {
       type: 'object',
       properties: {
@@ -487,14 +474,13 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'transfer_pay',
-    description:
-      'Give someone money or goods, one way. The exact sum you owe settles that debt. To buy: market_buy. To sell: propose_agreement, sale.',
+    description: '单向给钱或货，金额正好可还债。买用 market_buy，卖用 sale 约定。',
     parameters: {
       type: 'object',
       properties: {
         to_account: {
           type: 'string',
-          description: 'Resident ID/name, enterprise:<firm_id>, or public (the town treasury)',
+          description: '人名、编号、enterprise:<firm_id> 或 public（镇库）',
         },
         amount_yuan: { type: 'number', minimum: 0 },
         commodity: COMMODITY,
@@ -502,8 +488,7 @@ export const TOWN_TOOLS = [
         as_enterprise_id: { ...AS_FIRM, description: 'From this firm of yours' },
         stays_mine: {
           type: 'boolean',
-          description:
-            'Goods to keep, mend or work on, still yours; to get them back: to_account=yourself',
+          description: '保管或加工，所有权不变，取回填自己',
         },
         purpose: { type: 'string', maxLength: 160 },
       },
@@ -513,8 +498,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'market_buy',
-    description:
-      'Buy from a counter, stall or posted offer in town or from a counter in another town, book a service on offer, or order online. For the port: port_trade.',
+    description: '买柜台货、摊货、凭证，订服务或网购。口岸用 port_trade。',
     parameters: {
       type: 'object',
       properties: {
@@ -534,8 +518,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'market_sell',
-    description:
-      'Put goods, a bundle or a prepaid card up for sale, reprice it, take it down, or run a market-day stall. A shop: set_shop_policy.',
+    description: '挂卖商品、凭证、套装或次卡，改价、撤单、摆摊。店面用 set_shop_policy。',
     parameters: {
       type: 'object',
       properties: {
@@ -575,7 +558,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'port_trade',
-    description: 'Import or export goods at the outside port at its quoted price.',
+    description: '按口岸报价进出口。',
     parameters: {
       type: 'object',
       properties: {
@@ -597,8 +580,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'fulfill_order',
-    description:
-      'Hand over or ship what you sold, confirm what you received, collect a parcel, deliver a courier gig, get or give a refund, or use a prepaid card.',
+    description: '交货、发货、确认收货、取件、送件、退款或用次卡。',
     parameters: {
       type: 'object',
       properties: {
@@ -624,21 +606,19 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'job_employment',
-    description:
-      'Get a job, leave it or claim unpaid wages; or, for your firm, advertise jobs, hire somebody, change their terms or lay them off. For one piece of work: propose_agreement.',
+    description: '求职、离职、讨薪、招聘、雇用、改约或解雇。零活用 propose_agreement。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['apply', 'leave', 'claim_wage', 'post_job', 'hire', 'layoff'],
-          description:
-            'apply: in at once if posted, else owner agrees. hire: they agree; staff new terms',
+          description: 'apply 有招工直接上岗，否则等店主同意。hire 需对方同意，也可改约',
         },
         firm_id: { ...FIRM, description: 'The firm (default: your job, or the one firm you run)' },
         public_post: {
           type: 'string',
-          description: 'Public post, e.g. 公务员, 医生, 教师 (apply; leave: drop the application)',
+          description: '公岗，如医生、教师，leave 撤申请',
         },
         employee_id: { ...PERSON, description: 'Whom to hire or lay off' },
         occupation_name: { type: 'string', description: "The job (default: the firm's own)" },
@@ -657,16 +637,14 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'manage_enterprise',
-    description:
-      'Found a firm or purse, change partners, close, bankrupt, move, set line, fund or dividend. Firm matters go to all partners.',
+    description: '开店、合伙、关店、破产、搬店、改产线、注资、分红。重大决定由管事合伙人签。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['found', 'partners', 'close', 'bankrupt', 'move', 'set_line', 'fund', 'dividend'],
-          description:
-            'partners: who holds/runs. bankrupt: with extend_days/reduce_percent for plan, else liquidate',
+          description: 'bankrupt 清算，填 extend_days 或 reduce_percent 提议重整',
         },
         firm_id: { ...FIRM, description: 'Your firm (default: the only one you own)' },
         firm_name: { type: 'string', description: 'Name of the new firm (found)' },
@@ -682,15 +660,14 @@ export const TOWN_TOOLS = [
         recipe_id: { type: 'string', description: 'Recipe of the trade, or your own (set_line)' },
         amount_yuan: {
           ...YUAN,
-          description:
-            'Your capital (found), money put in (fund) or taken out by shares (dividend)',
+          description: '出资、注资或按份分红金额',
         },
         partners: {
           type: 'array',
           minItems: 1,
           maxItems: 8,
           items: PARTNER_ITEM,
-          description: 'Who comes in with you (found), or whose share or money changes (partners)',
+          description: '合伙人或份额、出资发生变化的人',
         },
         run_by: { ...PERSON, description: 'Partner in charge day to day (default: you)' },
         solo_limit_yuan: {
@@ -712,8 +689,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'set_shop_policy',
-    description:
-      'Set prices, restocking, managers and services of a firm you run. Only what you pass changes.',
+    description: '改本店定价、补货、管理者或服务，只改填的项。',
     parameters: {
       type: 'object',
       properties: {
@@ -761,7 +737,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'propose_agreement',
-    description: 'Offer a binding deal; binds once all named accept. Steady job: job_employment.',
+    description: '提约，签齐生效。长期雇用用 job_employment。',
     parameters: {
       type: 'object',
       properties: {
@@ -786,12 +762,12 @@ export const TOWN_TOOLS = [
             'policy',
           ],
           description:
-            'loan: lend now. payment: pay later. sale/supply: goods. paid_task: paid work. rent: lease. end: end deal. promise: unpaid. meet: meet. joint: table sums. bond: bond units (repay_yuan back/unit at due_time). share: passive stake (share_percent%/unit). policy: cover (cover_for, payout_yuan/unit). bond/share/policy: public offer now, no to_person (town bond: to_person public).',
+            'loan 现借，payment 后付，sale 现卖，supply 供货，paid_task 付费办事，rent 租，end 解约，joint 多人付款。公开发行 bond 债券、share 入股、policy 保险不填买主。',
         },
         to_person: {
           type: 'string',
           maxLength: 400,
-          description: 'Resident ID or name (joint: all others; bond: public = town bond)',
+          description: '居民名或编号，joint 填其余各人',
         },
         text: {
           type: 'string',
@@ -842,8 +818,7 @@ export const TOWN_TOOLS = [
         },
         due_time: {
           type: 'string',
-          description:
-            'When due, e.g. 第 7 天 18:00, 3 天后 (bond: repay date). Default: now, paid_task 7 days',
+          description: '如第 7 天 18:00、3 天后。债券还款日。默认现在，paid_task 默认7天后',
         },
         every_days: {
           ...COUNT,
@@ -869,7 +844,7 @@ export const TOWN_TOOLS = [
         expires_time: { type: 'string', description: 'Offer end (default 1 天后)' },
         ref_id: {
           type: 'string',
-          description: 'Deal replaced/ended, or town bill ID',
+          description: 'Original agreement',
         },
       },
       required: ['template', 'text'],
@@ -878,8 +853,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'respond_agreement',
-    description:
-      'Answer an agreement offered to you (A12), or act on one obligation in it (A12.2).',
+    description: '回应约定 A12、处理义务 A12.2、投重整票 BK-… 或申请理赔。',
     parameters: {
       type: 'object',
       properties: {
@@ -902,7 +876,7 @@ export const TOWN_TOOLS = [
             'claim',
           ],
           description:
-            'accept/decline offer; withdraw yours; pay yours; confirm work; forgive/extend/assign/enforce your claim; claim: policy payout',
+            'accept/decline 签约或投票，withdraw 撤约，pay 还债，confirm 确认做完，claim 理赔',
         },
         due_time: { type: 'string', description: 'New due time (extend)' },
         to_person: { ...PERSON, description: 'Who takes the claim over (assign)' },
@@ -913,7 +887,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'build_on_land',
-    description: 'Put up a building: pick a house type, get the land, the permit, then build.',
+    description: '选房型、拿地、办许可、建房。',
     parameters: {
       type: 'object',
       properties: {
@@ -928,7 +902,7 @@ export const TOWN_TOOLS = [
             'build_contract',
           ],
           description:
-            'house_types: options. build: own crew. build_contract: a firm builds (mayor: town land); also continues unfinished work. permit_decide: officer',
+            'build 自建，build_contract 委托店建或续建，镇长可用公地，permit_decide 审批',
         },
         parcel_id: { type: 'string' },
         house_type: { type: 'string', description: 'ID or name' },
@@ -962,8 +936,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'manage_property',
-    description:
-      'Move, leave or upgrade your home, connect utilities, sell or pledge property. To rent: propose_agreement, rent.',
+    description: '迁居、退房、升级、通水电、卖房或抵押。租房用 rent 约定。',
     parameters: {
       type: 'object',
       properties: {
@@ -992,8 +965,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'bank_account',
-    description:
-      'Save, withdraw, borrow, quote or repay at the town bank (personal or firm). Escrow too.',
+    description: '个人或店存取、询价、借款、还款，管理托管款。',
     parameters: {
       type: 'object',
       properties: {
@@ -1032,8 +1004,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'vote',
-    description:
-      'Cast the one vote of your household: for a candidate (candidate_id), or on a bill (bill_id and choice).',
+    description: '每户一票，选人填 candidate_id，表决填 bill_id 和 choice。',
     parameters: {
       type: 'object',
       properties: {
@@ -1052,8 +1023,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'civic_governance',
-    description:
-      'Elections, bills, petitions; officers decree or public_spend. Policy keys: query_table(topic="gov").',
+    description: '选举、提案、请愿、施政、公款支出。政策名查 gov 表。',
     parameters: {
       type: 'object',
       properties: {
@@ -1070,8 +1040,7 @@ export const TOWN_TOOLS = [
             'petition_remove',
             'petition_overturn',
           ],
-          description:
-            'propose_bill: vote policy or pay. propose_borrow: mayor loan for project. decree: mayor policy',
+          description: 'propose_borrow 镇长提工程借款表决，decree 镇长施政',
         },
         office: {
           type: 'string',
@@ -1105,8 +1074,8 @@ export const TOWN_TOOLS = [
         },
         lender: {
           type: 'string',
-          enum: ['town-bank', 'superior'],
-          description: 'Lender: town-bank or superior (propose_borrow)',
+          enum: ['town-bank', 'superior', 'residents'],
+          description: 'residents: one-month bonds',
         },
         text: {
           type: 'string',
@@ -1120,7 +1089,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'court_case',
-    description: 'Sue someone, answer a case, withdraw yours, or (as judge) rule on one.',
+    description: '起诉、应诉、撤诉或判案。',
     parameters: {
       type: 'object',
       properties: {
@@ -1400,7 +1369,7 @@ export const TOOL_ACTIONS: ActionTable = {
       divorce: { required: ['to_person'] },
       bond: {
         required: ['quantity', 'amount_yuan', 'repay_yuan', 'due_time'],
-        optional: ['to_person', 'deposit_yuan', 'as_enterprise_id', ...OFFER],
+        optional: ['deposit_yuan', 'as_enterprise_id', 'expires_time'],
       },
       policy: {
         required: [

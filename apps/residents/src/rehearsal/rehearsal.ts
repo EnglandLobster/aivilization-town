@@ -117,8 +117,6 @@ type Resident = {
   readonly adviceAt: Map<string, Known>;
   steps: number;
   wokeAt: number;
-  /** The firms they ran then. */
-  ran: readonly string[];
   waitTold: { readonly at: number; readonly text: string } | undefined;
   /** Since when their body has been seen idle after that. */
   freeFrom: number | undefined;
@@ -305,7 +303,6 @@ export function playerOf(
         adviceAt: new Map(),
         steps: 0,
         wokeAt: 0,
-        ran: firmsRunBy(runtime.state, actorId),
         waitTold: undefined,
         freeFrom: undefined,
         trip: undefined,
@@ -321,8 +318,8 @@ export function playerOf(
     told: string,
     fact: string,
     call?: string,
+    at = now(),
   ) => {
-    const at = now();
     findings.add({
       rule,
       key,
@@ -733,17 +730,6 @@ export function playerOf(
     const { bodyThresholds: lines } = policy.interrupts ?? {};
     for (const wrong of needlessWake({ reason, at, busy, body: agent.physiology, lines }))
       report('wake', actorId, wrong.key, reason, wrong.fact);
-    for (const meal of mealsBoughtSince(state, actorId, resident(actorId).wokeAt)) {
-      const own = ownFoodPricedBy(state, actorId, resident(actorId).ran, meal.at);
-      if (own !== undefined)
-        report(
-          'body',
-          actorId,
-          '身体去别家买饭，自家店里就有',
-          `${townTime(meal.at)} 买了 ${meal.commodity} ×${meal.quantity}（${meal.sellerId}）`,
-          own,
-        );
-    }
     for (const { spec, status, id } of state.residents[actorId]?.routines ?? []) {
       if (status !== 'active' || spec.kind !== 'eat' || busy > at) continue;
       const food = spec.foods.find((one) => (agent.inventory[one.commodity] ?? 0) >= 1);
@@ -799,7 +785,6 @@ export function playerOf(
           one.steps = 0;
           onWake(event.actorId, event.turnId);
           one.wokeAt = now();
-          one.ran = firmsRunBy(runtime.state, event.actorId);
           one.waitTold = undefined;
           one.freeFrom = undefined;
           promisesKept();
@@ -833,7 +818,6 @@ export function playerOf(
       one.waitTold = undefined;
       one.freeFrom = undefined;
       one.trip = undefined;
-      // What was on whose shelf when they bought something in all that time, nobody looked.
       one.wokeAt = now();
     }
   };
@@ -848,7 +832,31 @@ export function playerOf(
       );
     const seen = nothingSeen();
     noteTown(seen, runtime);
-    for (const fault of auditTown(runtime, root))
+    // A shelf can be replenished before the next wake. Check the order against
+    // the very state in which the body bought the meal, during the books replay.
+    const foods = foodBoughtFor(runtime.state);
+    const faults = auditTown(runtime, root, (before, commit) => {
+      for (const event of commit.worldEvents ?? []) {
+        if (event.type !== 'ResidentCommerceCommitted') continue;
+        for (const change of event.payload.events) {
+          if (change.type !== 'OrderChanged' || !change.order.id.startsWith('bmeal-')) continue;
+          const meal = change.order;
+          if (before.world.residentCommerce?.orders[meal.id]) continue;
+          const own = ownFoodPricedBy(before, meal.buyerId, foods);
+          if (own !== undefined)
+            report(
+              'body',
+              meal.buyerId,
+              '身体去别家买饭，自家店里就有',
+              `${townTime(meal.at)} 买了 ${meal.commodity} ×${meal.quantity}（${meal.sellerId}）`,
+              own,
+              undefined,
+              meal.at,
+            );
+        }
+      }
+    });
+    for (const fault of faults)
       report('books', '-', fault.split(':', 1)[0]!, `${options.hours} 小时后查账`, fault);
     for (const { deal, who, missing } of dealers?.unfinished(options.hours) ?? [])
       report('deal', who, `${deal}`, '-', `没有走到：${missing}`);
@@ -896,23 +904,11 @@ const foodBoughtFor = (state: State): readonly string[] => [
       .map((order) => order.commodity),
   ),
 ];
-/** Meals the body bought over a counter by itself. */
-const mealsBoughtSince = (state: State, actorId: string, since: number) =>
-  Object.values(state.world.residentCommerce?.orders ?? {}).filter(
-    (order) => order.buyerId === actorId && order.at > since && order.id.startsWith('bmeal-'),
-  );
-const firmsRunBy = (state: State, actorId: string): readonly string[] =>
-  Object.values(state.world.enterprises)
-    .filter(({ ownerAgentId }) => String(ownerAgentId) === actorId)
-    .map(({ enterpriseId }) => enterpriseId);
-/** Food a shop that was theirs all along had priced and in stock by then: a good somebody's body has bought. */
 function ownFoodPricedBy(
   state: State,
   actorId: string,
-  ran: readonly string[],
-  at: number,
+  meals: readonly string[],
 ): string | undefined {
-  const meals = foodBoughtFor(state);
   for (const offer of Object.values(state.world.residentCommerce?.offers ?? {})) {
     const firm =
       offer.sellerAccount?.kind === 'enterprise'
@@ -920,11 +916,11 @@ function ownFoodPricedBy(
         : undefined;
     if (
       firm?.ownerAgentId === actorId &&
-      ran.includes(firm.enterpriseId) &&
+      firm.status === 'active' &&
       offer.active &&
-      offer.at <= at &&
+      offer.unitPrice <= (state.world.agents[actorId]?.balance ?? 0) &&
       meals.includes(offer.commodity) &&
-      (offer.shelf ?? 0) + (firm.inventory[offer.commodity] ?? 0) >= 4
+      (offer.shelf ?? 0) + Math.floor(firm.inventory[offer.commodity] ?? 0) >= 1
     )
       return `「${firm.name}」有 ${offer.commodity}，标价 ${offer.unitPrice / 100} 元`;
   }

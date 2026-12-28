@@ -20,6 +20,8 @@ import { applyGroupEvent, groupsWithoutDeceased, type GroupEvent } from '@aivili
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   affairsElsewhereOf,
+  certificateEscrow,
+  publicServiceBalance,
   civNeighbours,
   enterprisePartyId,
   livesInTown,
@@ -180,6 +182,46 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
         agreements = applyAgreementEvents(agreements!, events);
         agreementEvents.push(...events);
       };
+      // Offers cannot outlive their seller. Partnership exits already paid out
+      // the share on the enterprise ledger. A policy passes intact like a secured claim.
+      const certs = agreements.certificates;
+      if (certs) {
+        for (const ask of Object.values(certs.asks))
+          if (ask.status === 'open' && ask.sellerId === id)
+            add([
+              {
+                type: 'CertificateAskChanged',
+                change: 'withdrawn',
+                ask: { ...ask, status: 'withdrawn' },
+              },
+            ]);
+        for (const s of Object.values(certs.series)) {
+          if (s.status !== 'open') continue;
+          const departs = s.issuerId === id;
+          const lots = s.lots.flatMap((lot) => {
+            if (lot.holderId !== id) return [lot];
+            if (
+              s.kind === 'share' &&
+              input.worldEvents.some(
+                (e) =>
+                  e.type === 'EnterprisePartnersChanged' &&
+                  e.payload.enterpriseId === s.enterpriseId,
+              )
+            )
+              return [];
+            if (cause === 'lives-elsewhere') return [lot];
+            return [{ ...lot, holderId: heirIds[0] ?? TOWN_PARTY, since: at }];
+          });
+          if (departs || s.lots.some((l) => l.holderId === id))
+            add([
+              {
+                type: 'CertificateChanged',
+                change: 'passed',
+                certificate: { ...s, lots, ...(departs ? { offerUntil: at } : {}) },
+              },
+            ]);
+        }
+      }
       // What they rented is given back, and their deposit due.
       if (cause !== 'lives-elsewhere' || !familyStaysAt(state, id, gone))
         for (const { agreementId } of tenanciesInForce(state, id))
@@ -384,7 +426,23 @@ function debtsPaidByEstate(input: {
       continue;
     }
     const { debt } = one;
-    const parts = from(debt.content.kind === 'money' ? debt.content.amountCents : 0);
+    const due = debt.content.kind === 'money' ? debt.content.amountCents : 0;
+    const series =
+      debt.source.kind === 'certificate'
+        ? running.agreements!.certificates?.series[debt.source.id]
+        : undefined;
+    const escrow = certificateEscrow(debt.source.id);
+    const pledged = series
+      ? Math.min(
+          due,
+          series.kind === 'bond' ? series.depositCents : due,
+          publicServiceBalance(running.world, escrow),
+        )
+      : 0;
+    const parts = [
+      ...(pledged ? [{ from: escrow, amountCents: pledged, what: 'claim' as const }] : []),
+      ...from(due - pledged),
+    ];
     const paid = parts.reduce((sum, { amountCents }) => sum + amountCents, 0);
     const transfers = parts
       .filter((part) => part.from !== debt.creditorId)

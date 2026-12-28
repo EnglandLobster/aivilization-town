@@ -245,6 +245,10 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         })(),
         cashYuan: centsToYuan(firm.balance),
         wageArrearsYuan,
+        taxArrearsYuan: centsToYuan(firm.sectorTaxArrearsCents ?? 0),
+        employerArrearsYuan: centsToYuan(
+          w.socialInsurance?.firmArrearsCents[firm.enterpriseId] ?? 0,
+        ),
         earnedPayrollYuan: centsToYuan(earnedPayrollArrearsCents),
         activeShiftPayrollReserveYuan: centsToYuan(activePayrollReserve),
         maxDividendYuan,

@@ -102,6 +102,7 @@ export const settlingElsewhereBlocker = heldHereBlocker;
  * cannot give them now is a debt that follows them.
  */
 export function settlingElsewhereEvents(input: {
+  readonly firmReserves?: Readonly<Record<string, number>>;
   readonly projection: WorldProjection;
   readonly simulationId: string;
   readonly requestId: string;
@@ -134,6 +135,7 @@ export function settlingElsewhereEvents(input: {
 
 /** The whole departure as one atomic batch, ending with the settlement of what they had. */
 export function townDepartureEvents(input: {
+  readonly firmReserves?: Readonly<Record<string, number>>;
   readonly projection: WorldProjection;
   readonly simulationId: string;
   readonly requestId: string;
@@ -146,6 +148,7 @@ export function townDepartureEvents(input: {
   const { projection, simulationId, requestId, nextSequence, residentId, homeTown } = input;
   const at = projection.clock.now;
   const going = prepareResidentGoing({
+    ...(input.firmReserves ? { firmReserves: input.firmReserves } : {}),
     projection,
     simulationId,
     requestId,
@@ -177,6 +180,7 @@ export function townDepartureEvents(input: {
   return [
     ...going.events,
     ...prepareResidentEstateSettlement({
+      ...(input.firmReserves ? { firmReserves: input.firmReserves } : {}),
       projection: going.events.reduce(applyWorldEvent, projection),
       residentId,
       simulationId,

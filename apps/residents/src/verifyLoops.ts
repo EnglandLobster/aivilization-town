@@ -949,7 +949,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(owner, 'manage_enterprise', {
         action: 'found',
         firm_name: '来去铺',
-        amount_yuan: 1_000,
+        amount_yuan: shopRentCents(runtime.state.world,vacant!)/100+10,
         place_id: placeId,
         industry_tag: 'retail',
       });
@@ -988,13 +988,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       const first = await hire();
       await job(owner, { action: 'post_job', open_slots: 1, daily_wage_yuan: 120 });
-      // The shop has no money for the work: the owner pays it out of their own pocket, once.
-      const { balance } = firm();
-      await ctx.mustOk(owner, 'manage_enterprise', {
-        action: 'dividend',
-        firm_id: firmId,
-        amount_yuan: Math.floor(balance / 100),
-      });
+      // The shop cannot hand out the money it owes in rent. Ten yuan left
+      // after the first rent is deliberately too little to pay the whole shift.
+      const {balance}=firm();
+      const drain=await ctx.call(owner,'manage_enterprise',{action:'dividend',firm_id:firmId,amount_yuan:balance/100});
+      need(!drain.ok&&drain.content.includes('firm-owes-first')&&firm().balance===balance,'owner took the rent before closing');
       await ctx.mustOk(hand, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
       ctx.advance(2 * HOUR_MS);
       const owed = firm().wageArrears ?? 0;
@@ -1064,6 +1062,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
       await job(hand, { action: 'leave' });
       const last = await hire();
+      await ctx.mustOk(owner,'transfer_pay',{to_account:`enterprise:${firmId}`,amount_yuan:1000});
       await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });
       nothingLeft(last, 'firm-closed');
       need(heard(hand).includes('关门了'), 'nobody told them the shop closed');
@@ -3486,10 +3485,31 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       'A crew builds with material from town and port, stops when the money is gone and goes on when more comes, a finished building opens as a shop; another firm finishes a house for a price',
     town: (manifest) => {
       const [shop, house] = buildersIn(manifest);
-      return withStandingBuildings(manifest, [
-        { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', hoursLeft: 64 },
-        { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', hoursLeft: 12 },
-      ]);
+      // An explicit fire shock in this fixture: a newly completed house must be
+      // covered only from the first whole day after the policy was purchased.
+      const def = manifest.townDefinition!;
+      const hazard = def.w2b!.hazard!;
+      const fire = {
+        ...hazard.fire,
+        baseRatePpm: 1_000_000,
+        minRatePpm: 1_000_000,
+        maxRatePpm: 1_000_000,
+      };
+      const townDefinition = { ...def, w2b: { ...def.w2b!, hazard: { ...hazard, fire } } };
+      return withStandingBuildings(
+        {
+          ...manifest,
+          townDefinition,
+          provenance: {
+            ...manifest.provenance,
+            townDefinition: townDefinitionReference(townDefinition),
+          },
+        },
+        [
+          { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', hoursLeft: 64 },
+          { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', hoursLeft: 12 },
+        ],
+      );
     },
     async run(ctx) {
       const { runtime } = ctx;
@@ -3683,6 +3703,32 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(
         world().enterprises[joiner.enterpriseId]!.balance === had + 200_000,
         'the rest of the price was not paid',
+      );
+      await ctx.mustOk(owner, 'propose_agreement', {
+        template: 'policy',
+        quantity: 1,
+        amount_yuan: 1,
+        payout_yuan: 10,
+        deposit_yuan: 10,
+        cover_for: 'fire',
+        until_time: '5 天后',
+        text: '房屋火险',
+      });
+      const policy = Object.values(runtime.state.agreements!.certificates!.series).find(
+        (s) => s.text === '房屋火险',
+      )!;
+      await ctx.mustOk(client, 'market_buy', { item_or_offer_id: policy.id, quantity: 1 });
+      ctx.advance(2 * DAY_MS + HOUR_MS);
+      need(
+        Object.values(runtime.state.agreements!.obligations).some(
+          (o) =>
+            o.source.kind === 'certificate' &&
+            o.source.id === policy.id &&
+            o.creditorId === client &&
+            o.status === 'fulfilled' &&
+            o.lossId?.includes('fire'),
+        ),
+        'fire insurance did not pay the title holder',
       );
     },
   },
@@ -4067,6 +4113,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         .flatMap((event) => (event.type === 'ResidentLaborCommitted' ? event.payload.payroll : []))
         .filter((e) => e.type === 'EnterpriseEarnedWagePaid')
         .reduce((sum, e) => sum + (e.type === 'EnterpriseEarnedWagePaid' ? e.amountCents : 0), 0);
+      const rates = socialInsuranceTermsOf(runtime.townDefinition, world())!;
+      need(
+        Math.abs(sumEmpSocial - grossWagePaid * rates.employeeRate) <= 1 &&
+          Math.abs(sumErSocial - grossWagePaid * rates.employerRate) <= 1,
+        `early stop used the day rate instead of paid wages: ${grossWagePaid} gross, ${sumEmpSocial} employee, ${sumErSocial} employer`,
+      );
       const treasuryIn = laborTxs
         .flatMap((tx) => tx.entries)
         .filter((entry) => entry.account.accountId === 'treasury:public-treasury')
@@ -4115,6 +4167,19 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       ctx.advance(2 * HOUR_MS);
       await ctx.goToAndArrive(worker, clinicPlaceId);
+      await ctx.mustOk(founder, 'propose_agreement', {
+        template: 'policy',
+        quantity: 1,
+        amount_yuan: 1,
+        payout_yuan: 100,
+        deposit_yuan: 100,
+        cover_for: 'illness',
+        until_time: '3 天后',
+        text: '门诊实付',
+      });
+      const cover = Object.values(runtime.state.agreements!.certificates!.series).at(-1)!;
+      await ctx.mustOk(worker, 'market_buy', { item_or_offer_id: cover.id, quantity: 1 });
+      ctx.advance(HOUR_MS);
       const wBefore = ctx.balanceOf(worker);
       const commitsBeforeW = runtime.journal.commits.length;
       await ctx.mustOk(worker, 'health_or_study', { action: 'doctor', hours: 1 });
@@ -4149,6 +4214,17 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         .reduce((sum, entry) => sum + entry.amount, 0);
       need(wAfter - wBefore === wLedgerDelta, 'worker clinic balance delta != fee + reimbursement');
       ctx.advance(2 * HOUR_MS);
+      const fee = wEvents.find((e) => e.type === 'ClinicFeeCharged')!;
+      const policy = Object.values(runtime.state.agreements!.obligations).find(
+        (o) => o.source.kind === 'certificate' && o.source.id === cover.id,
+      );
+      need(
+        fee.type === 'ClinicFeeCharged' &&
+          policy?.status === 'fulfilled' &&
+          policy.content.kind === 'money' &&
+          policy.content.amountCents + med.payload.benefitCents === fee.payload.amount,
+        'clinic reimbursement overpaid or short',
+      );
       const workerBrief = ctx.brief(worker);
       need(
         workerBrief.includes('社保医疗报销'),
@@ -4314,6 +4390,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         await ctx.mustOk(workerId, 'job_employment', { action: 'leave' });
       await ctx.mustOk(workerId, 'job_employment', { action: 'apply', firm_id: firmId });
       await ctx.goToAndArrive(workerId, shop.placeId);
+      await ctx.mustOk(founder, 'propose_agreement', {
+        template: 'policy',
+        quantity: 1,
+        amount_yuan: 1,
+        payout_yuan: 100,
+        deposit_yuan: 100,
+        cover_for: 'injury',
+        until_time: '3 天后',
+        text: '工伤缺口',
+      });
+      const cover = Object.values(runtime.state.agreements!.certificates!.series).at(-1)!;
+      await ctx.mustOk(workerId, 'market_buy', { item_or_offer_id: cover.id, quantity: 1 });
       await ctx.mustOk(workerId, 'work_shift', { action: 'start', firm_id: firmId, hours: 4 });
       ctx.advance(HOUR_MS);
       await ctx.mustOk(workerId, 'work_shift', { action: 'stop' });
@@ -4334,6 +4422,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const disabilityBenefits = siBenefits.filter(
         (event) =>
           event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'disability',
+      );
+      need(
+        !Object.values(runtime.state.agreements!.obligations).some(
+          (o) => o.source.kind === 'certificate' && o.source.id === cover.id,
+        ),
+        'injury paid twice',
       );
       need(injuryBenefits.length > 0, 'covered work injury got no work-injury benefit');
       need(disabilityBenefits.length > 0, 'severe work injury got no incapacity grant');
@@ -4732,6 +4826,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         `secured loan terms wrong after signatures: ${JSON.stringify(bigLoan)}`,
       );
 
+      need((firm().inventory[stockCommodity] ?? 0) === 0, 'pledged stock was left for sale');
       // Drain the firm's own cash out (each chunk within solo limit) so installments cannot be paid.
       for (let i = 0; i < 80 && firm().balance >= 1; i += 1) {
         const chunkYuan = Math.min(500, firm().balance / 100);
@@ -5032,7 +5127,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const need = (ok: boolean, what: string) => {
         if (!ok) throw new Error(what);
       };
-      const peoplePool = buildersIn(runtime.manifest);
+      const mayor = ctx.adult(7);
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'stand',
+        office: 'mayor',
+        text: '主持公共事务',
+      });
+      await ctx.mustOk(ctx.adult(8), 'vote', { candidate_id: mayor });
+      for (
+        let h = 0;
+        h < 96 &&
+        world().publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId !== mayor;
+        h += 6
+      )
+        ctx.advance(6 * HOUR_MS);
+      const peoplePool = buildersIn(runtime.manifest).filter((id) => id !== mayor);
       const owner = mustHave(peoplePool[0], 'owner missing');
       const w1 = mustHave(peoplePool[1], 'w1 missing');
       const w2 = mustHave(peoplePool[2], 'w2 missing');
@@ -5595,7 +5704,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         b0 - ctx.balanceOf(buyer) === 40_000,
         `buyer paid wrong sum: ${b0 - ctx.balanceOf(buyer)}`,
       );
-      need(firm().balance - f0 === 40_000, 'firm did not receive bond proceeds');
+      need(
+        firm().balance - f0 === 32_000 &&
+          publicServiceBalance(runtime.state.world, 'certificate:' + s1.id) === 8000,
+        'firm proceeds or segregated bond collateral wrong',
+      );
       need(seriesOf()[s1.id]!.unitsSold === 4, 'unitsSold not updated');
 
       // Resale: seller lists 2 of 4 at 105, cannot oversell; buyer2 buys 1, then seller withdraws rest.
@@ -5933,70 +6046,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       for (let hours = 0; hours < 96 && !isMayor(); hours += 6) ctx.advance(6 * HOUR_MS);
       need(isMayor(), 'mayor not elected for town bond loop');
 
-      const early = await ctx.call(mayor, 'propose_agreement', {
-        template: 'bond',
-        to_person: 'public',
-        ref_id: 'bill-none',
-        quantity: 5,
-        amount_yuan: 100,
-        repay_yuan: 105,
-        due_time: '2 天后',
-        text: '修桥工程',
-      });
-      need(!early.ok, 'town bond issued without approved bill');
-
-      await ctx.mustOk(mayor, 'civic_governance', {
-        action: 'propose_bill',
-        policy_key: 'market.stall_fee',
-        policy_value: '4',
-        text: '修桥工程专款',
-      });
-      const proposal = Object.values(proposals()).find((p) => p.text.includes('修桥工程专款'))!;
-      need(proposal !== undefined, 'bill not proposed');
+      const terms = {
+        action: 'propose_borrow',
+        lender: 'residents',
+        project: 'road',
+        amount_yuan: 10000,
+        monthly_payment_yuan: 10500,
+        text: '修桥工程专款，靠税收还',
+      };
+      need(!(await ctx.call(ctx.adult(9), 'civic_governance', terms)).ok, 'non-mayor issued bonds');
+      await ctx.mustOk(mayor, 'civic_governance', terms);
+      const proposal = Object.values(proposals()).find((p) => p.action.kind === 'town-borrow')!;
+      need(proposal !== undefined && !ag().certificates, 'issued before vote');
       for (const voter of proposal.procedure.electorate)
-        await ctx.call(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
-      ctx.advance(Math.max(0, proposal.closesAt - runtime.state.world.clock.now + HOUR_MS));
-      const voted = proposals()[proposal.id]!;
-      need(
-        voted.status === 'approved' || voted.status === 'executed',
-        `bill not approved: ${voted.status}`,
-      );
-
-      const nonMayor = ctx.adult(9);
-      const byNonMayor = await ctx.call(nonMayor, 'propose_agreement', {
-        template: 'bond',
-        to_person: 'public',
-        ref_id: proposal.id,
-        quantity: 5,
-        amount_yuan: 100,
-        repay_yuan: 105,
-        due_time: '2 天后',
-        text: '修桥工程',
-      });
-      need(!byNonMayor.ok, 'non-mayor issued a town bond');
-
-      const mismatched = await ctx.call(mayor, 'propose_agreement', {
-        template: 'bond',
-        to_person: 'public',
-        ref_id: proposal.id,
-        quantity: 5,
-        amount_yuan: 100,
-        repay_yuan: 105,
-        due_time: '2 天后',
-        text: '盖酒楼',
-      });
-      need(!mismatched.ok, 'town bond purpose differed from voted purpose');
-
-      await ctx.mustOk(mayor, 'propose_agreement', {
-        template: 'bond',
-        to_person: 'public',
-        ref_id: proposal.id,
-        quantity: 5,
-        amount_yuan: 100,
-        repay_yuan: 105,
-        due_time: '2 天后',
-        text: '修桥工程',
-      });
+        await ctx.mustOk(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
+      ctx.advance(proposal.closesAt - runtime.state.world.clock.now + HOUR_MS);
       const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
       need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
 
@@ -6007,8 +6071,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const treasury0 = runtime.state.world.treasury!;
       await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
       need(
-        runtime.state.world.treasury! - treasury0 === 30_000,
-        'bond proceeds did not go to treasury',
+        runtime.state.world.treasury === treasury0 &&
+          publicServiceBalance(
+            runtime.state.world,
+            townBorrowingList(runtime.state.world)[0]!.projectFundService,
+          ) === 30000,
+        'town bond was not ring fenced',
       );
 
       await ctx.mustOk(buyer, 'market_sell', {
@@ -6094,7 +6162,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         amount_yuan: 1,
         payout_yuan: 6,
         cover_for: 'goods',
-        deposit_yuan: 5,
+        deposit_yuan: 6,
         until_time: '10 天后',
         text: '菜货损保单乙',
       });
@@ -6207,7 +6275,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         amount_yuan: 2,
         payout_yuan: 50,
         cover_for: 'goods',
-        deposit_yuan: 20,
+        deposit_yuan: 50,
         until_time: '10 天后',
         text: '后买的保单丙',
       });
@@ -6244,7 +6312,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         amount_yuan: 2,
         payout_yuan: 100,
         cover_for: 'fire',
-        deposit_yuan: 50,
+        deposit_yuan: 100,
         until_time: '10 天后',
         text: '火灾保单测说不清的损失',
       });
@@ -6266,7 +6334,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'non-verifiable claim created an automatic payout obligation',
       );
 
-      // Insurer squanders its cash after selling: unpaid claim defaults like an ordinary debt and is sued on.
+      // Spending all available cash leaves pledged cash intact.
       await ctx.fromPort(holder, { 蔬菜: 30 });
       await ctx.fundFromRichest(insB, 500);
       await ctx.mustOk(insB, 'propose_agreement', {
@@ -6275,7 +6343,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         amount_yuan: 2,
         payout_yuan: 30,
         cover_for: 'goods',
-        deposit_yuan: 20,
+        deposit_yuan: 30,
         until_time: '10 天后',
         text: '赔付违约测试保单',
       });
@@ -6296,28 +6364,9 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         claimOb = seriesObl(seriesC.id).find((o) => o.creditorId === holder)?.id;
       }
       need(claimOb !== undefined, 'no claim obligation created for underfunded insurer');
-      for (let i = 0; i < 24 * 8; i += 1) {
-        if (ag().obligations[claimOb!]!.status === 'defaulted') break;
-        ctx.advance(30 * 60_000);
-      }
-      const defaultedClaim = ag().obligations[claimOb!]!;
       need(
-        defaultedClaim.status === 'defaulted' && defaultedClaim.defaultedAt !== undefined,
-        `unpaid policy claim did not default: ${defaultedClaim.status}`,
-      );
-      await ctx.mustOk(holder, 'court_case', {
-        action: 'file',
-        against: defaultedClaim.id,
-        text: '保险赔付逾期不付，按普通债追讨',
-      });
-      need(
-        Object.values(ag().cases).some(
-          (k) =>
-            k.status === 'open' &&
-            k.subject.kind === 'obligation' &&
-            k.subject.id === defaultedClaim.id,
-        ),
-        'policyholder could not sue on defaulted insurance payout',
+        ag().obligations[claimOb!]!.status === 'fulfilled',
+        'escrow did not pay with empty issuer wallet',
       );
     },
   },

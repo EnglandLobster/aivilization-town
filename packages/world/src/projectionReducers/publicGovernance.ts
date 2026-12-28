@@ -287,7 +287,8 @@ export function applyResidentPublicGovernanceProjection(
         e.payload.housingChange ||
         !e.payload.townBorrow ||
         bankTerms === undefined ||
-        e.payload.townBorrow.transaction.transactionId !== e.id
+        (e.payload.townBorrow.transaction &&
+          e.payload.townBorrow.transaction.transactionId !== e.id)
       )
         throw Error('town-borrow-effect-mismatch');
       const expected = decideTownBorrowAction({
@@ -295,7 +296,6 @@ export function applyResidentPublicGovernanceProjection(
         proposal: p,
         eventId: e.id,
         reserveRatio: bankTerms.reserveRatio,
-        policyDailyInterestRate: bankTerms.loanDailyInterestRate,
         terms: e.payload.townBorrow.terms,
       });
       if (!expected.accepted) throw Error('town-borrow-decision-refused');

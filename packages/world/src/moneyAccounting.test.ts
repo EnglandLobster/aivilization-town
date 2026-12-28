@@ -109,6 +109,7 @@ describe('money accounting invariants', () => {
           enterpriseId: 'firm',
           name: 'Firm',
           ownerAgentId: asAgentId('agent-1'),
+          managingIds: [asAgentId('agent-1')],
           occupationName: 'Maker',
           balance: 100,
           inventory: {},

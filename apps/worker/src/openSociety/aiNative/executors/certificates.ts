@@ -22,11 +22,6 @@ import {
 import type { ToolInput } from './shared';
 import { type AiNativeCallFn, featureCall, wrapResult } from './shared';
 
-const TOWN_WORDS = /^(?:public|镇上|镇里|公家|镇政府)$/u;
-
-const isPublicTownWord = (ref: string | undefined): boolean =>
-  ref !== undefined && TOWN_WORDS.test(ref.trim());
-
 /** `propose_agreement(template="bond"|"share"|"policy")`: opens a public series at once (or signs via managing partners). */
 export function offerCertificate(
   input: ToolInput<'propose_agreement'>,
@@ -66,15 +61,8 @@ export function offerCertificate(
         '债券每份到期还多少、哪天还没写清。',
         '写 repay_yuan（每份到期还几元）和 due_time（如 第 10 天 08:00）。',
       );
-    const toTown = isPublicTownWord(args.to_person);
-    if (!toTown && args.to_person !== undefined)
-      return aiErr(
-        'argument-not-used-here',
-        '公开债券卖给所有想买的人，不用指定买主。',
-        '去掉 to_person；只有替镇上公开发债时才在 to_person 写公家。',
-      );
     let enterpriseId: string | undefined;
-    if (!toTown && args.as_enterprise_id !== undefined) {
+    if (args.as_enterprise_id !== undefined) {
       const firm = resolveEnterprise(state, args.as_enterprise_id);
       if (!firm.ok) return firm.err;
       enterpriseId = firm.id;
@@ -88,11 +76,7 @@ export function offerCertificate(
       depositCents,
       repayCents,
       dueAt,
-      ...(toTown
-        ? { publicTown: true, ...(args.ref_id === undefined ? {} : { billId: args.ref_id }) }
-        : enterpriseId === undefined
-          ? {}
-          : { enterpriseId }),
+      ...(enterpriseId === undefined ? {} : { enterpriseId }),
     };
     const result = featureCall(call, 'cert.issue', payload);
     const data = (result.data ?? {}) as { readonly seriesId?: string; readonly agreement?: string };

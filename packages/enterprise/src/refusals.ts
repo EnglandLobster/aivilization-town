@@ -26,6 +26,7 @@ declare module '@aivilization/sim-core' {
     'only-owner-may-change-managers': null;
     'only-owner-may-change-piece-bonus': null;
     'recipe-not-of-this-trade': null;
+    'state-owned-enterprise-has-no-partners': null;
     'state-owned-enterprise-cannot-close': null;
     'unknown-recipe': null;
     'enterprise-owner-only': null;

@@ -432,6 +432,61 @@ export function playerOf(
     return answer;
   }
 
+  // An idle production line can take a delivery before the buyer wakes up.
+  // Only count the shortage as new if the exact shipment arrived and the firm
+  // then committed enough material to production to consume that entire order.
+  const attemptedAt = new WeakMap<Because, number>();
+  function usedDelivery(actorId: string, advice: Because): boolean {
+    const { as_enterprise_id: firm, commodity, quantity } = advice.written.args;
+    const start = attemptedAt.get(advice);
+    if (
+      start === undefined ||
+      typeof firm !== 'string' ||
+      typeof commodity !== 'string' ||
+      typeof quantity !== 'number' ||
+      quantity <= 0
+    )
+      return false;
+    let delivery: string | undefined;
+    let arrived = false;
+    let used = 0;
+    for (let from = start + 1; from <= runtime.state.revision; from += 128) {
+      for (const commit of runtime.journal.readCommits(from, 128))
+        for (const event of commit.worldEvents ?? []) {
+          if (event.type === 'PortTradeSettled' && delivery === undefined) {
+            const p = event.payload;
+            if (
+              p.asked &&
+              p.direction === 'import' &&
+              p.actorId === actorId &&
+              p.asEnterpriseId === firm &&
+              p.commodity === commodity &&
+              p.quantity === quantity
+            )
+              delivery = event.id;
+          }
+          if (
+            event.type === 'FreightArrived' &&
+            event.payload.arrived.some(
+              (one) =>
+                one.id === delivery &&
+                one.receiver?.kind === 'enterprise' &&
+                one.receiver.id === firm,
+            )
+          )
+            arrived = true;
+          if (arrived && event.type === 'FactoryBatchStarted') {
+            const { enterpriseId, evaluation } = event.payload.session;
+            if (enterpriseId === firm && evaluation.kind === 'recipe') {
+              used += evaluation.consumed[commodity] ?? 0;
+              if (used >= quantity) return true;
+            }
+          }
+        }
+    }
+    return false;
+  }
+
   /** What came of the last move, judged when the resident reads the answer. */
   function judge(actorId: string, { move, told }: Pending, answer: string): void {
     const one = resident(actorId);
@@ -459,6 +514,11 @@ export function playerOf(
         return;
       // Whoever was to be met has moved on: the same words are true again.
       if (movedSince(move, one.adviceAt.get(first))) return;
+      if (usedDelivery(actorId, done)) {
+        const key = '进货到店后已用于生产';
+        advice.overtaken[key] = (advice.overtaken[key] ?? 0) + 1;
+        return;
+      }
       report(
         'advice',
         actorId,
@@ -525,6 +585,7 @@ export function playerOf(
         : { living: (brief: string) => livelihood.next(actorId, brief) }),
       onMove: (move) => {
         one.move = move;
+        if (move.because) attemptedAt.set(move.because, runtime.state.revision);
         one.steps += 1;
         const source = move.because?.source;
         // Read so long ago that it is not kept: all may have changed since.

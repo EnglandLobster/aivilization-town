@@ -762,6 +762,9 @@ const WORDS: Dictionary = {
     next: '欠你的工钱见 query_table(topic="jobs", scope="mine")。',
   },
   'agent is not an enterprise employee': { message: '这个人不是这家企业的员工。' },
+  'state-owned-enterprise-has-no-partners': {
+    message: '国营企业归镇上，个人不能替它改股东、发股、发债或卖保单。',
+  },
   'state-owned-enterprise-cannot-close': {
     message:
       '国营企业（含水电公用事业）不能关门，也不能被破产清算；经营亏损由镇财政按兜底制度承担。',

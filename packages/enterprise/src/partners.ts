@@ -165,7 +165,7 @@ export function decideChangePartners(input: {
   const e = normalizeEnterpriseState(input.enterprise);
   const { rows, managerId, soloLimit } = input;
   if (e.status === 'closed') return rejected(refusal('enterprise is closed'));
-  if (isStateOwnedEnterprise(e)) return rejected('state-owned-enterprise-has-no-partners');
+  if (isStateOwnedEnterprise(e)) return rejected(refusal('state-owned-enterprise-has-no-partners'));
   const named = rows.map(({ id }) => id);
   if (new Set(named).size !== named.length) return rejected(refusal('partners:named-twice'));
   const holding = rows.filter(({ share }) => share > 0);

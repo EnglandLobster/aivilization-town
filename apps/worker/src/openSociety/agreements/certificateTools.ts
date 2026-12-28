@@ -210,7 +210,8 @@ function issueOp(context: FeatureOperationContext): FeatureOperationOutcome {
     const firm = state.world.enterprises[enterpriseId];
     if (firm?.status !== 'active' || (firm.bankruptcy && firm.bankruptcy.phase !== 'done'))
       return refuse(refusal('enterprise-closed'));
-    if (isStateOwnedEnterprise(firm)) return refuse('state-owned-enterprise-has-no-partners');
+    if (isStateOwnedEnterprise(firm))
+      return refuse(refusal('state-owned-enterprise-has-no-partners'));
     if (!managingPartnersOf(firm).includes(actorId))
       return refuse(refusal('enterprise-owner-only'));
     issuerId = enterprisePartyId(enterpriseId);

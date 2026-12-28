@@ -467,7 +467,7 @@ function howToGetInput(
       ),
     1,
   );
-  return `给店里进${commodity}：${restockHint(input, firm, commodity, Math.ceil(need))}。补齐了再开工。`;
+  return `给店里进${commodity}：${restockHint(input, firm, commodity, Math.ceil(need))}。在班的人等料时会先取用，开工前看店仓还够不够。`;
 }
 
 function stopCurrentActivity(input: ToolInput<'work_shift'>, call: AiNativeCallFn): AiToolResult {

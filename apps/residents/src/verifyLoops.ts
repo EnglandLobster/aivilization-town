@@ -5130,6 +5130,92 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'town-bond-vote',
+    domain: 'governance-court',
+    description:
+      'Town bonds need a mayor and an approved public bill with matching stated purpose; residents buy, resell, and treasury pays the current holders in full at maturity',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const ag = () => runtime.state.agreements!;
+      const proposals = () => runtime.state.world.publicGovernance!.authority.proposals;
+      const mayor = ctx.adult(7);
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'stand',
+        office: 'mayor',
+        text: '主持公共工程',
+      });
+      await ctx.mustOk(ctx.adult(8), 'vote', { candidate_id: mayor });
+      const isMayor = () =>
+        runtime.state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId ===
+        mayor;
+      for (let hours = 0; hours < 96 && !isMayor(); hours += 6) ctx.advance(6 * HOUR_MS);
+      need(isMayor(), 'mayor not elected for town bond loop');
+
+      const terms = {
+        action: 'propose_borrow',
+        lender: 'residents',
+        project: 'road',
+        amount_yuan: 10000,
+        monthly_payment_yuan: 10500,
+        text: '修桥工程专款，靠税收还',
+      };
+      need(!(await ctx.call(ctx.adult(9), 'civic_governance', terms)).ok, 'non-mayor issued bonds');
+      await ctx.mustOk(mayor, 'civic_governance', terms);
+      const proposal = Object.values(proposals()).find((p) => p.action.kind === 'town-borrow')!;
+      need(proposal !== undefined && !ag().certificates, 'issued before vote');
+      for (const voter of proposal.procedure.electorate)
+        await ctx.mustOk(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
+      ctx.advance(proposal.closesAt - runtime.state.world.clock.now + HOUR_MS);
+      const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
+      need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
+
+      const buyer = ctx.adult(10);
+      const holder2 = ctx.adult(11);
+      await ctx.fundFromRichest(buyer, 2_000);
+      await ctx.fundFromRichest(holder2, 2_000);
+      const treasury0 = runtime.state.world.treasury!;
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
+      need(
+        runtime.state.world.treasury === treasury0 &&
+          publicServiceBalance(
+            runtime.state.world,
+            townBorrowingList(runtime.state.world)[0]!.projectFundService,
+          ) === 30000,
+        'town bond was not ring fenced',
+      );
+
+      await ctx.mustOk(buyer, 'market_sell', {
+        action: 'list',
+        offer_id: series.id,
+        quantity: 1,
+        unit_price_yuan: 104,
+      });
+      const ask = Object.values(ag().certificates!.asks).find(
+        (a) => a.seriesId === series.id && a.status === 'open',
+      )!;
+      await ctx.mustOk(holder2, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
+
+      const dueAt = series.dueAt!;
+      ctx.advance(Math.max(0, dueAt - runtime.state.world.clock.now + HOUR_MS));
+      const units = Object.values(ag().obligations).filter(
+        (o) => o.source.kind === 'certificate' && o.source.id === series.id,
+      );
+      need(units.length === 3, 'expected 3 town bond units');
+      for (const o of units)
+        need(
+          o.status === 'fulfilled',
+          `town bond ${o.id} not paid in full at maturity: ${o.status}`,
+        );
+      const toBuyer2 = units.filter((o) => o.creditorId === holder2);
+      need(toBuyer2.length === 1, 'maturity creditor was not the current holder');
+      const ledger = await ctx.mustOk(holder2, 'query_table', { topic: 'ledger', scope: 'mine' });
+      need(ledger.content.includes(toBuyer2[0]!.id), 'holder2 ledger lacks the bond repayment');
+    },
+  },
+  {
     id: 'firm-bankruptcy-restructuring',
     domain: 'employment-business',
     description:
@@ -6032,92 +6118,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         ref_id: closeAg.id,
         answer: 'withdraw',
       });
-    },
-  },
-  {
-    id: 'town-bond-vote',
-    domain: 'governance-court',
-    description:
-      'Town bonds need a mayor and an approved public bill with matching stated purpose; residents buy, resell, and treasury pays the current holders in full at maturity',
-    async run(ctx) {
-      const { runtime } = ctx;
-      const need = (ok: boolean, what: string) => {
-        if (!ok) throw new Error(what);
-      };
-      const ag = () => runtime.state.agreements!;
-      const proposals = () => runtime.state.world.publicGovernance!.authority.proposals;
-      const mayor = ctx.adult(7);
-      await ctx.mustOk(mayor, 'civic_governance', {
-        action: 'stand',
-        office: 'mayor',
-        text: '主持公共工程',
-      });
-      await ctx.mustOk(ctx.adult(8), 'vote', { candidate_id: mayor });
-      const isMayor = () =>
-        runtime.state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId ===
-        mayor;
-      for (let hours = 0; hours < 96 && !isMayor(); hours += 6) ctx.advance(6 * HOUR_MS);
-      need(isMayor(), 'mayor not elected for town bond loop');
-
-      const terms = {
-        action: 'propose_borrow',
-        lender: 'residents',
-        project: 'road',
-        amount_yuan: 10000,
-        monthly_payment_yuan: 10500,
-        text: '修桥工程专款，靠税收还',
-      };
-      need(!(await ctx.call(ctx.adult(9), 'civic_governance', terms)).ok, 'non-mayor issued bonds');
-      await ctx.mustOk(mayor, 'civic_governance', terms);
-      const proposal = Object.values(proposals()).find((p) => p.action.kind === 'town-borrow')!;
-      need(proposal !== undefined && !ag().certificates, 'issued before vote');
-      for (const voter of proposal.procedure.electorate)
-        await ctx.mustOk(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
-      ctx.advance(proposal.closesAt - runtime.state.world.clock.now + HOUR_MS);
-      const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
-      need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
-
-      const buyer = ctx.adult(10);
-      const holder2 = ctx.adult(11);
-      await ctx.fundFromRichest(buyer, 2_000);
-      await ctx.fundFromRichest(holder2, 2_000);
-      const treasury0 = runtime.state.world.treasury!;
-      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
-      need(
-        runtime.state.world.treasury === treasury0 &&
-          publicServiceBalance(
-            runtime.state.world,
-            townBorrowingList(runtime.state.world)[0]!.projectFundService,
-          ) === 30000,
-        'town bond was not ring fenced',
-      );
-
-      await ctx.mustOk(buyer, 'market_sell', {
-        action: 'list',
-        offer_id: series.id,
-        quantity: 1,
-        unit_price_yuan: 104,
-      });
-      const ask = Object.values(ag().certificates!.asks).find(
-        (a) => a.seriesId === series.id && a.status === 'open',
-      )!;
-      await ctx.mustOk(holder2, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
-
-      const dueAt = series.dueAt!;
-      ctx.advance(Math.max(0, dueAt - runtime.state.world.clock.now + HOUR_MS));
-      const units = Object.values(ag().obligations).filter(
-        (o) => o.source.kind === 'certificate' && o.source.id === series.id,
-      );
-      need(units.length === 3, 'expected 3 town bond units');
-      for (const o of units)
-        need(
-          o.status === 'fulfilled',
-          `town bond ${o.id} not paid in full at maturity: ${o.status}`,
-        );
-      const toBuyer2 = units.filter((o) => o.creditorId === holder2);
-      need(toBuyer2.length === 1, 'maturity creditor was not the current holder');
-      const ledger = await ctx.mustOk(holder2, 'query_table', { topic: 'ledger', scope: 'mine' });
-      need(ledger.content.includes(toBuyer2[0]!.id), 'holder2 ledger lacks the bond repayment');
     },
   },
   {

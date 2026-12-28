@@ -155,7 +155,9 @@ class LoopContext {
     const now = () => this.runtime.state.world.clock.now;
     const until = now() + Math.max(0, ms);
     while (now() < until) {
-      const dt = Math.min(30 * 60_000, until - now());
+      // While everyone waits for a bill, let the runtime stop at each real boundary.
+      // Short errands still check progress every half hour.
+      const dt = Math.min(ms >= DAY_MS ? DAY_MS : 30 * 60_000, until - now());
       const res = this.runtime.advanceTime(dt, `vl-adv-${++this.reqSeq}`);
       if (!res.ok) throw new Error(`advanceTime(${dt}) failed: ${res.error ?? 'unknown'}`);
     }
@@ -5036,12 +5038,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       );
 
       // Cross the next monthly due date: treasury pays on schedule and project funds stay untouched.
-      const monthMs = 30 * 24 * HOUR_MS;
       const roadAfterSpendFund = publicServiceBalance(world(), roadLoan.projectFundService);
       const supFundBefore = publicServiceBalance(world(), supLoan.projectFundService);
       const roadPaid0 = roadLoan.paidTotalCents;
       const supPaid0 = supLoan.paidTotalCents;
-      ctx.advance(monthMs + HOUR_MS);
+      ctx.advance(
+        Math.max(roadLoan.nextPaymentAt, supLoan.nextPaymentAt) - world().clock.now + HOUR_MS,
+      );
       const afterRoad = townBorrowingList(world()).find((l) => l.loanId === roadLoan.loanId)!;
       const afterSup = townBorrowingList(world()).find((l) => l.loanId === supLoan.loanId)!;
       need(

@@ -1316,6 +1316,13 @@ const WORDS: Dictionary = {
   'hire-refused': ({ cause }, say) =>
     HIRE_REFUSED[refusalCodeOf(cause)] ?? wordsFor(cause, say) ?? TOWNS_FAULT,
   'enterprise-owner-only': { message: '这件事只有老板能办。' },
+  'state-owned-price-out-of-range': ({ minCents, maxCents }, { yuan }) => ({
+    message: `国营水电的单价须在 ${yuan(minCents)} 到 ${yuan(maxCents)} 之间，含上下限。`,
+    next: '在这个范围内填写 unit_price_yuan。',
+  }),
+  'state-owned-utility-reserve-protected': ({ minimum, commodity }) => ({
+    message: `出口后仓库和柜台合计至少要留 ${minimum} 单位的${commodity}，供镇上使用。`,
+  }),
   'state-owned-enterprise-no-private-dividend': {
     message: '国营企业赚的钱是镇上的，不能分红。',
   },

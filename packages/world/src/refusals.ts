@@ -155,6 +155,11 @@ declare module '@aivilization/sim-core' {
     'firm-at-work': null;
     'land-grant:unknown-grantee': null;
     'dividend-above-cash': { readonly cashCents: number };
+    'state-owned-price-out-of-range': { readonly minCents: number; readonly maxCents: number };
+    'state-owned-utility-reserve-protected': {
+      readonly minimum: number;
+      readonly commodity: string;
+    };
     'state-owned-enterprise-no-private-dividend': null;
     'pay-earned-wages-first': { readonly owedCents: number; readonly cashCents: number };
     'partner-short-of-money': { readonly personId: string };

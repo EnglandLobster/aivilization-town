@@ -40,7 +40,13 @@ import {
   type PublicProposal,
   type PublicStateOwnedTerms,
 } from '@aivilization/governance';
-import { asAgentId, reasonOfError, refusalCodeOf } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  reasonOfError,
+  refusalCodeOf,
+  refusal,
+  type RefusalReason,
+} from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
@@ -284,13 +290,16 @@ export function stateOwnedPriceRefusal(
   enterpriseId: string,
   commodity: string,
   unitPrice: number,
-): string | undefined {
+): RefusalReason | undefined {
   const enterprise = projection.enterprises[enterpriseId];
   if (enterprise === undefined || !isStateOwnedEnterprise(enterprise)) return undefined;
   const record = stateOwnedRecordOf(projection, enterpriseId);
   if (record === undefined || record.commodity !== commodity) return undefined;
   if (unitPrice < record.minPrice || unitPrice > record.maxPrice) {
-    return `state-owned-price-out-of-range:${record.minPrice}-${record.maxPrice}`;
+    return refusal('state-owned-price-out-of-range', {
+      minCents: record.minPrice,
+      maxCents: record.maxPrice,
+    });
   }
   return undefined;
 }
@@ -303,7 +312,7 @@ export function stateOwnedExportRefusal(
   enterpriseId: string,
   commodity: string,
   quantityToExport: number,
-): string | undefined {
+): RefusalReason | undefined {
   const enterprise = projection.enterprises[enterpriseId];
   if (enterprise === undefined || !isStateOwnedEnterprise(enterprise)) return undefined;
   const record = stateOwnedRecordOf(projection, enterpriseId);
@@ -321,7 +330,10 @@ export function stateOwnedExportRefusal(
   const warehouse = enterprise.inventory[commodity] ?? 0;
   const remainingTotal = warehouse - quantityToExport + shelf;
   if (remainingTotal < record.minShelfTarget) {
-    return `state-owned-utility-reserve-protected:${record.minShelfTarget}`;
+    return refusal('state-owned-utility-reserve-protected', {
+      minimum: record.minShelfTarget,
+      commodity,
+    });
   }
   return undefined;
 }

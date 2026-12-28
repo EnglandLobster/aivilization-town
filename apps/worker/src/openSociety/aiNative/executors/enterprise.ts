@@ -13,6 +13,7 @@ import {
 import { refusal } from '@aivilization/sim-core';
 import { CONSTRUCTION_TRADE, postInTheWay, sitesOfFirm, tenancyAt } from '@aivilization/world';
 import { shopRentNow } from '../../housing/townLeases';
+import { firmCreditorIdsOf } from '../../enterprise/bankruptcy';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import type { OpenSocietyState } from '../../types';
 import {
@@ -170,6 +171,7 @@ export function execManageEnterprise(
 ): AiToolResult {
   const { action, firm_id: firmRef } = input.args;
   if (action === 'found') return foundFirm(input, call);
+  if (action === 'bankrupt') return startFirmBankruptcy(input);
   const daily = action === 'set_line';
   const target = actingFirm(input, firmRef, (daily ? runBy : heldBy)(input.actorId));
   if (!target.ok) return target.err;
@@ -186,8 +188,8 @@ export function execManageEnterprise(
         call,
         { act: 'close', enterpriseId: firm.enterpriseId },
         closingTerms(input, firm),
-        ({ wagesPaidFirstCents, paidInByHoldersCents }) =>
-          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}${typeof paidInByHoldersCents === 'number' ? `，其中你补了 ${centsToYuan(paidInByHoldersCents)} 元` : ''}`,
+        ({ wagesPaidFirstCents }) =>
+          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}，剩余钱和货按份额分回；店欠的债已在关店前清掉`,
       );
     case 'partners':
       return changePartners(input, call, input.args, firm);
@@ -214,6 +216,27 @@ export function execManageEnterprise(
     case 'dividend':
       return payDividend(input, call, firm);
   }
+}
+
+function startFirmBankruptcy(input: ToolInput<'manage_enterprise'>): AiToolResult {
+  const target = actingFirm(
+    input,
+    input.args.firm_id,
+    (firm) =>
+      heldBy(input.actorId)(firm) ||
+      firmCreditorIdsOf(input.state, firm.enterpriseId).has(input.actorId),
+  );
+  if (!target.ok) return target.err;
+  return input.hooks.onFirmBankruptcy({
+    action: 'open',
+    firmId: target.firm.enterpriseId,
+    actorId: input.actorId,
+    ...(input.args.extend_days === undefined ? {} : { extendDays: input.args.extend_days }),
+    ...(input.args.reduce_percent === undefined
+      ? {}
+      : { reducePercent: input.args.reduce_percent }),
+    requestId: input.requestId,
+  });
 }
 
 /** The industry a word names: a tag of the town's recipes, a recipe, or something one produces. */

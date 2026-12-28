@@ -15,6 +15,7 @@ import {
   auditTown,
   legalCapacityOf,
   OpenSocietyRuntime,
+  resultText,
   withStandingBuildings,
   type OpenSocietyManifest,
   ordinaryHomes,
@@ -280,6 +281,11 @@ class LoopContext {
     const delta = this.totalDomesticMoneyCents() - beforeCents;
     if (delta !== 0) throw new Error(`money came or went in ${label}: delta=${delta} cents`);
   }
+}
+
+function mustHave<T>(value: T | undefined | null, what: string): NonNullable<T> {
+  if (value === undefined || value === null) throw new Error(what);
+  return value as NonNullable<T>;
 }
 
 function findWakeableAdults(runtime: OpenSocietyRuntime, minCount = 12): string[] {
@@ -1269,7 +1275,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'firm-of-several',
     domain: 'employment-business',
     description:
-      'Two open a shop with their money, share out a profit, take in a third and let one go; what one may pay alone is limited; at the end its wages are made up by the shares; each step signed by all or not done',
+      'Two open a shop with their money, share out a profit, take in a third and let one go; what one may pay alone is limited; when its cash cannot cover wages ordinary close is refused and a worker petitions bankruptcy which pays wages first',
     async run(ctx) {
       const { runtime } = ctx;
       const need = (ok: boolean, what: string) => {
@@ -1529,22 +1535,47 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       ctx.advance(5 * HOUR_MS);
       const owed = firm().wageArrears ?? 0;
       need(owed > 0 && owed > firm().balance, `no wages are owed: ${owed} of ${firm().balance}`);
-      const short = Math.ceil(owed - firm().balance);
       const goods = firm().inventory['大米'] ?? 0;
-      const rice = (id: string) => world().agents[id]!.inventory['大米'] ?? 0;
-      const riceBefore = rice(a) + rice(c);
+      // Insolvent ordinary closure is refused on facts rather than topping up from partners or dumping debts.
       before = cash();
-      await manage(c, { action: 'close', firm_id: firmId });
-      need(firm().status === 'active', 'closed on one signature');
-      await answer(a, last().id);
-      need(firm().status === 'closed', 'all signed, and it is not closed');
-      const paid = { a: before[a]! - ctx.balanceOf(a), c: before[c]! - ctx.balanceOf(c) };
+      const closeTry = await ctx.call(c, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      need(!closeTry.ok, `insolvent firm closed by ordinary close: ${closeTry.content}`);
       need(
-        paid.a + paid.c === short && Math.abs(paid.a - short * 0.7059) <= 1,
-        `what was missing is not shared: ${JSON.stringify({ short, ...paid })}`,
+        firm().status === 'active' && firm().wageArrears === owed,
+        'refused close changed the firm',
       );
-      need(firm().wageArrears === 0 && ctx.balanceOf(d) > before[d]!, 'the hand was not paid');
-      need(rice(a) + rice(c) - riceBefore === goods && goods > 0, 'goods were lost at the end');
+      need(cash().a === before.a && cash().c === before.c, 'refused close touched personal cash');
+
+      // The unpaid worker, a creditor on the books, petitions formal liquidation instead.
+      const wageOwedBefore = owed;
+      await ctx.mustOk(d, 'manage_enterprise', { action: 'bankrupt', firm_id: firmId });
+      need(firm().status === 'closed', 'bankruptcy liquidation did not close the insolvent firm');
+      const bk = firm().bankruptcy;
+      need(
+        bk?.outcome === 'liquidated' && bk.liquidation !== undefined,
+        'no liquidation report recorded',
+      );
+      const rep = bk!.liquidation!;
+      need(
+        rep.wagesOwedCents === wageOwedBefore,
+        `wages claim mismatch: ${rep.wagesOwedCents} vs ${wageOwedBefore}`,
+      );
+      need(firm().wageArrears === 0, 'closed liquidated firm still carries wage arrears');
+      need(ctx.balanceOf(d) >= before[d]!, 'worker lost money in liquidation');
+      const wageRow = rep.byClass.find((row) => row.class === 'wages');
+      need(
+        wageRow !== undefined && rep.wagesPaidCents === wageRow.paidCents,
+        'wage payout not first in waterfall',
+      );
+      need(
+        Object.values(firm().inventory).every((q) => q <= 1e-9) && goods >= 0,
+        'firm stock not sold/cleared',
+      );
+      const holderBrief = ctx.brief(a);
+      need(
+        holderBrief.includes('破产清算') && holderBrief.includes('分到'),
+        `holder not told liquidation shares: ${holderBrief.slice(-600)}`,
+      );
     },
   },
   {
@@ -4389,6 +4420,453 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         ctx.brief(witness).includes('公开违约'),
         'a resident did not read the public loan default on waking',
       );
+    },
+  },
+  {
+    id: 'firm-bankruptcy-restructuring',
+    domain: 'employment-business',
+    description:
+      'Insolvent firm opens restructuring by books facts: non-majority debt consent cannot pass even with several creditors, strict majority of debt amount binds extension and haircut on non-wage debt while wages and owners stay untouched',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const peoplePool = buildersIn(runtime.manifest);
+      const owner = mustHave(peoplePool[0], 'owner missing');
+      const w1 = mustHave(peoplePool[1], 'w1 missing');
+      const w2 = mustHave(peoplePool[2], 'w2 missing');
+      const outsider = mustHave(peoplePool[3], 'outsider missing');
+      const [vacant] = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!);
+      const placeId = mustHave(vacant, 'no vacant shopfront').placeId;
+      await ctx.fundFromRichest(owner, 7_000);
+      for (const id of [owner, w1, w2]) await ctx.goToAndArrive(id, placeId);
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '重整测试铺',
+        amount_yuan: 3_000,
+        place_id: placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = mustHave(
+        Object.values(world().enterprises).find((e) => e.name === '重整测试铺'),
+        'restructure firm not founded',
+      ).enterpriseId;
+      const firm = () => world().enterprises[firmId]!;
+
+      // Solvent firm and non-party cannot open bankruptcy.
+      const solventTry = await ctx.call(owner, 'manage_enterprise', {
+        action: 'bankrupt',
+        firm_id: firmId,
+        extend_days: 30,
+      });
+      need(!solventTry.ok, 'solvent firm opened bankruptcy');
+      const outsiderTry = await ctx.call(outsider, 'manage_enterprise', {
+        action: 'bankrupt',
+        firm_id: firmId,
+      });
+      need(!outsiderTry.ok && firm().bankruptcy === undefined, 'outsider opened firm bankruptcy');
+
+      // Borrow from town bank and accrue unpaid wages so creditors have different vote weights.
+      await ctx.mustOk(owner, 'bank_account', {
+        action: 'borrow',
+        firm_id: firmId,
+        amount_yuan: 20_000,
+      });
+      const firmParty = enterprisePartyId(firmId);
+      const bankLoansOfFirm = () =>
+        Object.values(world().bank!.loans).filter((l) => l.borrowerAgentId === firmParty);
+      const bankLoanId = mustHave(bankLoansOfFirm()[0], 'firm bank loan missing').loanId;
+      for (const worker of [w1, w2]) {
+        await ctx.mustOk(owner, 'job_employment', {
+          action: 'hire',
+          firm_id: firmId,
+          employee_id: worker,
+          daily_wage_yuan: 200,
+        });
+        const offerId = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
+        await ctx.mustOk(worker, 'respond_agreement', { ref_id: offerId, answer: 'accept' });
+      }
+      // Drain firm cash BEFORE work so wages earned cannot be paid from firm cash and stay owed.
+      for (let i = 0; i < 100 && firm().balance >= 1; i += 1) {
+        const yuan = Math.min(500, firm().balance / 100);
+        const r = await ctx.call(owner, 'transfer_pay', {
+          as_enterprise_id: firmId,
+          to_account: outsider,
+          amount_yuan: Number(yuan.toFixed(2)),
+          purpose: 'other',
+        });
+        if (!r.ok) throw new Error(`drain firm cash failed: ${r.content}`);
+      }
+      for (const worker of [w1, w2]) {
+        await ctx.mustOk(worker, 'work_shift', { action: 'start', firm_id: firmId, hours: 2 });
+      }
+      ctx.advance(2 * HOUR_MS);
+      need((firm().wageArrears ?? 0) > 0, 'no wage arrears accrued for workers');
+      ctx.advance(24 * HOUR_MS);
+
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'bankrupt',
+        firm_id: firmId,
+        extend_days: 30,
+        reduce_percent: 25,
+      });
+      const bk = () => mustHave(firm().bankruptcy, 'bankruptcy case missing on firm');
+      need(bk().phase === 'reorganizing', 'case did not enter reorganizing phase');
+      const caseId = bk().caseId;
+      // Workers (creditors on the books) have the vote notice waiting for their next wake brief.
+      const dayMs = runtime.manifest.rhythm?.dayLengthMs ?? 86_400_000;
+      const workerNotice = (runtime.state.resultsToTell?.[w1] ?? [])
+        .map((one) => resultText(runtime.state, w1, one, dayMs, (party) => party))
+        .join('\n');
+      need(
+        workerNotice.includes('重整') && workerNotice.includes(caseId),
+        `worker wake notice lacks plan: ${workerNotice.slice(-600)}`,
+      );
+      const principalAtOpen = world().bank!.loans[bankLoanId]!.principal;
+
+      // Only listed creditors vote on the plan; a bad answer is refused.
+      const outsiderVote = await ctx.call(outsider, 'respond_agreement', {
+        ref_id: caseId,
+        answer: 'accept',
+      });
+      need(!outsiderVote.ok && bk().phase === 'reorganizing', 'non-creditor voted on plan');
+      const badAnswer = await ctx.call(w1, 'respond_agreement', {
+        ref_id: caseId,
+        answer: 'forgive',
+      });
+      need(!badAnswer.ok && bk().phase === 'reorganizing', 'non yes/no answer accepted on plan');
+
+      // Vote weights by voter from the recorded claims snapshot (sum partitions total weight).
+      const weightOf = new Map<string, number>();
+      for (const c of bk().claims)
+        weightOf.set(c.voterId, (weightOf.get(c.voterId) ?? 0) + c.amountCents);
+      const totalWeight = bk().claims.reduce((s, c) => s + c.amountCents, 0);
+      const voters = [...weightOf.keys()].sort((a, b) => a.localeCompare(b));
+      need(voters.length >= 2, 'expected at least two distinct creditor voters');
+      const votesCast = new Set<string>();
+      const vote = async (voterId: string, answer: 'accept' | 'decline') => {
+        if (votesCast.has(voterId) && answer === 'accept') return;
+        votesCast.add(voterId);
+        await ctx.mustOk(voterId, 'respond_agreement', { ref_id: caseId, answer });
+      };
+
+      // Non-majority subset (weight*2 < total): pick voters other than largest if that is a minority, else smallest prefix.
+      const weights = voters
+        .map((id) => ({ id, w: weightOf.get(id)! }))
+        .sort((a, b) => b.w - a.w || a.id.localeCompare(b.id));
+      let minorityGroup: string[] = [];
+      const withoutLargest = weights.slice(1);
+      const withoutLargestSum = withoutLargest.reduce((s, r) => s + r.w, 0);
+      if (withoutLargest.length > 0 && withoutLargestSum * 2 < totalWeight) {
+        minorityGroup = withoutLargest.map((r) => r.id);
+      } else {
+        const ascending = [...weights].sort((a, b) => a.w - b.w || a.id.localeCompare(b.id));
+        let acc = 0;
+        for (const row of ascending) {
+          if ((acc + row.w) * 2 >= totalWeight) break;
+          acc += row.w;
+          minorityGroup.push(row.id);
+        }
+      }
+      if (minorityGroup.length > 0) {
+        for (const voterId of minorityGroup) await vote(voterId, 'accept');
+        need(bk().phase === 'reorganizing', 'plan passed without debt-amount majority');
+        need(
+          world().bank!.loans[bankLoanId]!.principal === principalAtOpen,
+          'debt changed before majority passed',
+        );
+      }
+
+      const wagesBeforePass = firm().wageArrears ?? 0;
+      const termDaysBefore = world().bank!.loans[bankLoanId]!.termDays;
+      const origPrincipal = world().bank!.loans[bankLoanId]!.principal;
+      const ownerCashBeforeFinalVote = ctx.balanceOf(owner);
+      for (const id of voters) {
+        if (bk().phase !== 'reorganizing') break;
+        await vote(id, 'accept');
+      }
+      need(
+        bk().phase === 'done' && bk().outcome === 'restructured',
+        'majority vote did not apply restructuring',
+      );
+      const loanAfter = world().bank!.loans[bankLoanId]!;
+      need(
+        loanAfter.status === 'active' && loanAfter.missedPayments === 0,
+        'restructured bank loan not active again',
+      );
+      need(
+        loanAfter.termDays === termDaysBefore + 30,
+        `restructured term not extended: ${loanAfter.termDays} vs ${termDaysBefore}`,
+      );
+      need(
+        Math.abs(loanAfter.principal - Math.round((origPrincipal * 75) / 100)) <= 1,
+        `principal haircut mismatch: ${loanAfter.principal}`,
+      );
+      need(
+        (firm().wageArrears ?? 0) === wagesBeforePass,
+        'protected wage arrears were haircut or paid by plan',
+      );
+      need(
+        ctx.balanceOf(owner) === ownerCashBeforeFinalVote,
+        'restructuring took owners personal cash',
+      );
+    },
+  },
+  {
+    id: 'firm-bankruptcy-liquidation',
+    domain: 'employment-business',
+    description:
+      'A worker-creditor petitions liquidation of an insolvent firm: collateral pays its claim first, wages before unsecured creditors, partial payouts and shortfalls reported exactly, residual discharged, nobody personal money tapped',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const pool = buildersIn(runtime.manifest);
+      const owner = mustHave(pool[0], 'owner missing');
+      const w1 = mustHave(pool[1], 'w1 missing');
+      const w2 = mustHave(pool[2], 'w2 missing');
+      const outsider = mustHave(pool[3], 'outsider missing');
+      const [vacant] = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!);
+      const placeId = mustHave(vacant, 'no vacant shopfront').placeId;
+      await ctx.fundFromRichest(owner, 7_000);
+      for (const id of [owner, w1, w2]) await ctx.goToAndArrive(id, placeId);
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '清算测试铺',
+        amount_yuan: 3_000,
+        place_id: placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = mustHave(
+        Object.values(world().enterprises).find((e) => e.name === '清算测试铺'),
+        'liquidation firm not founded',
+      ).enterpriseId;
+      const firm = () => world().enterprises[firmId]!;
+      const firmParty = enterprisePartyId(firmId);
+
+      // Stock warehouse with goods, pledge part of it to bank loan 1, take unsecured loan 2.
+      const portGoods = runtime.manifest.townDefinition!.w1!.port!.goods;
+      const portGood = mustHave(
+        portGoods.find((g) => g.commodity === '钢材') ??
+          portGoods.find((g) => g.path.referencePrice > 100 && g.commodity !== '垃圾'),
+        'no port good for stock',
+      );
+      const unitCents = portGood.path.referencePrice * (1 + (portGood.importMarkup ?? 0)) * 1.25;
+      const units = Math.max(
+        1,
+        Math.min(
+          portGood.dailyImportDepth,
+          Math.floor(Math.min(firm().balance * 0.5, 250_000) / unitCents),
+        ),
+      );
+      await ctx.fromPort(owner, { [portGood.commodity]: units }, firmId);
+      const good = portGood.commodity;
+      const stockUnits = Math.floor(firm().inventory[good] ?? 0);
+      need(stockUnits >= 10, `stock not in warehouse: ${firm().inventory[good]}`);
+      const pledgeUnits = Math.max(1, Math.floor(stockUnits / 2));
+      const collateralLoanYuan = Math.max(
+        10,
+        Math.floor(
+          (pledgeUnits * portGood.path.referencePrice * (1 + (portGood.importMarkup ?? 0))) / 250,
+        ),
+      );
+      await ctx.mustOk(owner, 'bank_account', {
+        action: 'borrow',
+        firm_id: firmId,
+        amount_yuan: collateralLoanYuan,
+        collateral_id: good,
+        collateral_quantity: pledgeUnits,
+      });
+      await ctx.mustOk(owner, 'bank_account', {
+        action: 'borrow',
+        firm_id: firmId,
+        amount_yuan: 12_000,
+      });
+      const loansAtBorrow = Object.values(world().bank!.loans).filter(
+        (l) => l.borrowerAgentId === firmParty,
+      );
+      need(loansAtBorrow.length === 2, `expected 2 firm loans, got ${loansAtBorrow.length}`);
+
+      // Hire two workers, drain firm cash to outsider, then work so wages stay owed on books.
+      for (const worker of [w1, w2]) {
+        await ctx.mustOk(owner, 'job_employment', {
+          action: 'hire',
+          firm_id: firmId,
+          employee_id: worker,
+          daily_wage_yuan: 300,
+        });
+        const offerId = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
+        await ctx.mustOk(worker, 'respond_agreement', { ref_id: offerId, answer: 'accept' });
+      }
+      for (let i = 0; i < 100 && firm().balance >= 1; i += 1) {
+        const yuan = Math.min(500, firm().balance / 100);
+        const r = await ctx.call(owner, 'transfer_pay', {
+          as_enterprise_id: firmId,
+          to_account: outsider,
+          amount_yuan: Number(yuan.toFixed(2)),
+          purpose: 'other',
+        });
+        if (!r.ok) throw new Error(`drain firm cash failed: ${r.content}`);
+      }
+      for (const worker of [w1, w2]) {
+        await ctx.mustOk(worker, 'work_shift', { action: 'start', firm_id: firmId, hours: 3 });
+      }
+      ctx.advance(3 * HOUR_MS);
+      need((firm().wageArrears ?? 0) > 0, 'no wage arrears for liquidation test');
+      need(firm().balance < 100, `firm still cash-rich before liquidation: ${firm().balance}`);
+
+      const w1Before = ctx.balanceOf(w1);
+      const w2Before = ctx.balanceOf(w2);
+      const ownerBefore = ctx.balanceOf(owner);
+
+      // Worker creditor petitions direct liquidation.
+      await ctx.mustOk(w1, 'manage_enterprise', { action: 'bankrupt', firm_id: firmId });
+      need(firm().status === 'closed', 'liquidation did not close firm');
+      need(firm().balance === 0, `closed firm still holds cash: ${firm().balance}`);
+      const bk = mustHave(firm().bankruptcy, 'liquidated firm missing bankruptcy record');
+      need(
+        bk.outcome === 'liquidated' && bk.liquidation !== undefined,
+        'liquidation outcome not recorded',
+      );
+      const rep = bk.liquidation!;
+      need(bk.phase === 'done', 'liquidated case not phase done');
+      const caseId = bk.caseId;
+
+      // Per-claim exact identities: paid + shortfall = owed, nobody overpaid.
+      for (const p of rep.payouts) {
+        need(
+          p.paidCents >= 0 &&
+            p.paidCents <= p.owedCents &&
+            p.paidCents + p.shortfallCents === p.owedCents,
+          `payout identity broken: ${JSON.stringify(p)}`,
+        );
+      }
+      const sumPaid = rep.payouts.reduce((s, p) => s + p.paidCents, 0);
+      need(
+        sumPaid === rep.totalPaidToCreditorsCents,
+        'sum of claim payouts differs from total paid',
+      );
+      const wagesSum = rep.payouts
+        .filter((p) => p.class === 'wages')
+        .reduce((s, p) => s + p.paidCents, 0);
+      need(wagesSum === rep.wagesPaidCents, 'wages report mismatch');
+      const unsecuredRow = rep.byClass.find((row) => row.class === 'unsecured');
+      if (unsecuredRow !== undefined && unsecuredRow.paidCents > 0)
+        need(
+          rep.wagesPaidCents === rep.wagesOwedCents,
+          'unsecured creditor paid before wages were cleared',
+        );
+      // No time passes inside the petition call: each worker's personal balance rises by exactly their reported payout.
+      const paidToW1 = rep.payouts
+        .filter((p) => p.creditorId === w1)
+        .reduce((s, p) => s + p.paidCents, 0);
+      const paidToW2 = rep.payouts
+        .filter((p) => p.creditorId === w2)
+        .reduce((s, p) => s + p.paidCents, 0);
+      need(
+        ctx.balanceOf(w1) - w1Before === paidToW1,
+        `worker w1 balance delta ${ctx.balanceOf(w1) - w1Before} != reported payout ${paidToW1}`,
+      );
+      need(
+        ctx.balanceOf(w2) - w2Before === paidToW2,
+        `worker w2 balance delta ${ctx.balanceOf(w2) - w2Before} != reported payout ${paidToW2}`,
+      );
+      // All firm bank loans cleared from firm name (written off, repaid, or settled): none left open against closed shell.
+      for (const loan of Object.values(world().bank!.loans))
+        if (loan.borrowerAgentId === firmParty)
+          need(
+            loan.principal + loan.accruedInterest < 1e-6,
+            `firm loan still carries debt after liquidation: ${JSON.stringify(loan)}`,
+          );
+      // Holders' personal cash never topped up losses (owner only gained residual or stayed whole in this call).
+      need(ctx.balanceOf(owner) >= ownerBefore, 'owner personal money taken to pay firm debts');
+
+      // Non-filer creditors and holders read exact paid/shortfall on waking; public bank table lists case.
+      const dayMs = runtime.manifest.rhythm?.dayLengthMs ?? 86_400_000;
+      const w2Brief = (runtime.state.resultsToTell?.[w2] ?? [])
+        .map((one) => resultText(runtime.state, w2, one, dayMs, (party) => party))
+        .join('\n');
+      need(
+        w2Brief.includes('破产清算') && w2Brief.includes('实得'),
+        `worker w2 not told exact liquidation result: ${w2Brief.slice(-700)}`,
+      );
+      const tableAfter = await ctx.mustOk(outsider, 'query_table', { topic: 'bank' });
+      need(
+        tableAfter.content.includes(caseId),
+        `bank table does not show liquidation case ${caseId}`,
+      );
+    },
+  },
+  {
+    id: 'firm-bankruptcy-plan-expiry',
+    domain: 'employment-business',
+    description:
+      'A restructuring plan that does not win debt-majority consent before its deadline moves to liquidation automatically and closes the firm by waterfall',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const pool = buildersIn(runtime.manifest);
+      const owner = mustHave(pool[0], 'builder missing');
+      const outsider = mustHave(pool[1], 'builder 2 missing');
+      const [vacant] = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!);
+      const placeId = mustHave(vacant, 'no vacant shopfront').placeId;
+      await ctx.fundFromRichest(owner, 5_000);
+      await ctx.goToAndArrive(owner, placeId);
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '到期转清算铺',
+        amount_yuan: 2_000,
+        place_id: placeId,
+        industry_tag: 'retail',
+      });
+      const firmId = mustHave(
+        Object.values(world().enterprises).find((e) => e.name === '到期转清算铺'),
+        'expiry firm missing',
+      ).enterpriseId;
+      const firm = () => world().enterprises[firmId]!;
+      const firmParty = enterprisePartyId(firmId);
+      await ctx.mustOk(owner, 'bank_account', {
+        action: 'borrow',
+        firm_id: firmId,
+        amount_yuan: 12_000,
+      });
+      // Drain firm cash so liabilities exceed assets and firm cannot pay down the loan.
+      for (let i = 0; i < 80 && firm().balance >= 1; i += 1) {
+        const r = await ctx.call(owner, 'transfer_pay', {
+          as_enterprise_id: firmId,
+          to_account: outsider,
+          amount_yuan: Number(Math.min(500, firm().balance / 100).toFixed(2)),
+          purpose: 'other',
+        });
+        if (!r.ok) throw new Error(`drain failed: ${r.content}`);
+      }
+      await ctx.mustOk(owner, 'manage_enterprise', {
+        action: 'bankrupt',
+        firm_id: firmId,
+        extend_days: 10,
+        reduce_percent: 30,
+      });
+      const bk = mustHave(firm().bankruptcy, 'case missing');
+      const expiresAt = mustHave(bk.plan, 'plan missing').expiresAt;
+      need(bk.phase === 'reorganizing', 'expiry case not open');
+      // Advance just past the voting deadline without majority consent: town settles it into liquidation.
+      ctx.advance(expiresAt - world().clock.now + HOUR_MS);
+      for (let i = 0; i < 12 && firm().status !== 'closed'; i += 1) ctx.advance(HOUR_MS);
+      need(firm().status === 'closed', 'expired unapproved plan did not liquidate firm');
+      need(firm().bankruptcy?.outcome === 'liquidated', 'expired case outcome not liquidation');
+      for (const loan of Object.values(world().bank!.loans))
+        if (loan.borrowerAgentId === firmParty)
+          need(
+            loan.principal + loan.accruedInterest < 1e-6,
+            'firm loan left open after expiry liquidation',
+          );
     },
   },
   {

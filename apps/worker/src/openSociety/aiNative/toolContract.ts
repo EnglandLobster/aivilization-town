@@ -657,14 +657,15 @@ export const TOWN_TOOLS = [
   {
     name: 'manage_enterprise',
     description:
-      'Found a firm or purse, change partners, close, move, set line, fund or pay dividend. Matters of the firm go to all partners to sign.',
+      'Found a firm or purse, change partners, close, bankrupt, move, set line, fund or dividend. Firm matters go to all partners.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['found', 'partners', 'close', 'move', 'set_line', 'fund', 'dividend'],
-          description: 'partners: who holds it, runs it, up to what alone',
+          enum: ['found', 'partners', 'close', 'bankrupt', 'move', 'set_line', 'fund', 'dividend'],
+          description:
+            'partners: who holds/runs. bankrupt: with extend_days/reduce_percent for plan, else liquidate',
         },
         firm_id: { ...FIRM, description: 'Your firm (default: the only one you own)' },
         firm_name: { type: 'string', description: 'Name of the new firm (found)' },
@@ -694,8 +695,14 @@ export const TOWN_TOOLS = [
         solo_limit_yuan: {
           ...YUAN,
           minimum: 0,
-          description:
-            'Most they pay out alone at a time; 0 = nothing unless all sign (default: no limit)',
+          description: 'Most paid alone; 0 = all sign',
+        },
+        extend_days: { ...COUNT, description: 'Plan: extend debt days (bankrupt)' },
+        reduce_percent: {
+          type: 'number',
+          minimum: 0,
+          maximum: 100,
+          description: 'Plan: cut percent (bankrupt)',
         },
       },
       required: ['action'],
@@ -1325,6 +1332,7 @@ export const TOOL_ACTIONS: ActionTable = {
       },
       partners: { optional: ['firm_id', 'partners', 'run_by', 'solo_limit_yuan'] },
       close: { optional: ['firm_id'] },
+      bankrupt: { optional: ['firm_id', 'extend_days', 'reduce_percent'] },
       move: { required: ['place_id'], optional: ['firm_id'] },
       set_line: { required: ['recipe_id'], optional: ['firm_id'] },
       fund: { required: ['amount_yuan'], optional: ['firm_id'] },

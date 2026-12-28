@@ -33,6 +33,7 @@ import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
 import type { SuperiorAdvanceSettledPayload } from './superiorAdvance';
 import type { FirmEquipmentDisposedPayload } from './firmCredit';
+import type { EnterpriseBankruptcyChangedPayload, EnterpriseLiquidatedPayload } from './bankruptcy';
 import type {
   TownBorrowingSettledPayload,
   TownBorrowStartCommit,
@@ -1282,6 +1283,8 @@ export type WorldEventPayloadByType = {
     readonly LoanAssumed: LoanAssumedPayload;
     readonly LoanDebtAdjusted: LoanDebtAdjustedPayload;
     readonly FirmEquipmentDisposed: FirmEquipmentDisposedPayload;
+    readonly EnterpriseBankruptcyChanged: EnterpriseBankruptcyChangedPayload;
+    readonly EnterpriseLiquidated: EnterpriseLiquidatedPayload;
     readonly FreightArrived: FreightArrivedPayload;
   };
 

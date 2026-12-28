@@ -389,6 +389,9 @@ export function decideCloseEnterprise(input: {
   if (isStateOwnedEnterprise(enterprise)) {
     return rejected(refusal('state-owned-enterprise-cannot-close'));
   }
+  if (enterprise.bankruptcy !== undefined && enterprise.bankruptcy.phase !== 'done') {
+    return rejected(refusal('bankruptcy-in-progress', { caseId: enterprise.bankruptcy.caseId }));
+  }
   const authority = ownsAlone(enterprise, input.actorAgentId);
   const problem = decisionProblem({
     enterprise,

@@ -348,31 +348,54 @@ const ACTS: Acts = {
   /** What it owes first, from its cash; what is missing, by shares; what is left, by shares. */
   close(steps, { enterpriseId }, signedBy) {
     const { context } = steps;
-    const owed = wagesOwed(steps, enterpriseId).reduce(
+    const firm = steps.firm(enterpriseId);
+    if (firm.bankruptcy !== undefined && firm.bankruptcy.phase !== 'done')
+      throw new ToolRefusal(refusal('bankruptcy-in-progress', { caseId: firm.bankruptcy.caseId }));
+    const partyId = enterprisePartyId(enterpriseId);
+    const allMoneyObligations = (steps.state.agreements?.openObligations ?? [])
+      .map((id) => steps.state.agreements!.obligations[id]!)
+      .filter(
+        (o) =>
+          o.debtorId === partyId &&
+          (o.status === 'open' || o.status === 'defaulted') &&
+          o.content.kind === 'money',
+      );
+    const nowMs = steps.state.world.clock.now;
+    const dueMoneyObligations = allMoneyObligations.filter(
+      (o) => o.status === 'defaulted' || o.dueAt <= nowMs,
+    );
+    const futureMoneyObligations = allMoneyObligations.filter(
+      (o) => o.status === 'open' && o.dueAt > nowMs,
+    );
+    const owedWages = wagesOwed(steps, enterpriseId).reduce(
       (sum, one) => sum + unpaidEarnedCents(one),
       0,
     );
-    const short = Math.ceil(owed - steps.firm(enterpriseId).balance);
-    const by = (cents: number) => dividedBy(cents, sharesOf(steps.firm(enterpriseId)));
-    if (short > 0)
-      for (const { id, amount } of by(short)) {
-        if (amount === 0) continue;
-        if ((steps.state.world.agents[id]?.balance ?? 0) < amount)
-          throw new ToolRefusal(refusal('partner-short-of-money', { personId: id }));
-        steps.run(id, 'AgentFundEnterprise', { enterpriseId, amount, signedBy });
-      }
+    const owedMoney = dueMoneyObligations.reduce(
+      (sum, one) => sum + (one.content.kind === 'money' ? one.content.amountCents : 0),
+      0,
+    );
+    const totalOwed = Math.ceil(owedWages + owedMoney);
+    // Ordinary closure never makes holders top up shortfalls or leaves creditors behind:
+    // the firm closes with money left only when it pays every debt in full from its own cash.
+    if (firm.balance < totalOwed - 1e-6)
+      throw new ToolRefusal(
+        refusal('firm-close-insolvent', {
+          owedCents: totalOwed,
+          cashCents: Math.floor(firm.balance),
+        }),
+      );
     const wagesCents = payWagesOwed(steps, enterpriseId);
-    const partyId = enterprisePartyId(enterpriseId);
     const { graceMs } = agreementRulesOf(context.definition, context.policies);
-    for (const id of steps.state.agreements?.openObligations ?? []) {
-      const obligation = steps.state.agreements!.obligations[id]!;
-      if (obligation.debtorId !== partyId || obligation.content.kind !== 'money') continue;
-      if (obligation.content.amountCents > steps.firm(enterpriseId).balance) continue;
+    for (const obligation of dueMoneyObligations) {
+      const current = steps.state.agreements?.obligations[obligation.id];
+      if (current === undefined || (current.status !== 'open' && current.status !== 'defaulted'))
+        continue;
       steps.add(
         performObligation({
           state: steps.state,
           manifest: context.manifest,
-          obligation,
+          obligation: current,
           by: 'debtor',
           graceMs,
           requestId: steps.id(),
@@ -385,6 +408,22 @@ const ACTS: Acts = {
         }).effects,
       );
     }
+    // Unmatured future installments are periods not yet run: they end with the lease on close
+    // rather than being paid early or shifted to the holders personally.
+    if (futureMoneyObligations.length > 0)
+      steps.add({
+        agreementEvents: futureMoneyObligations.map((o) => ({
+          type: 'ObligationChanged' as const,
+          change: 'discharged' as const,
+          obligation: {
+            ...o,
+            status: 'discharged' as const,
+            closedAt: steps.state.world.clock.now,
+          },
+          by: 'agreed' as const,
+        })),
+      });
+    const by = (cents: number) => dividedBy(cents, sharesOf(steps.firm(enterpriseId)));
     const headId = String(steps.firm(enterpriseId).ownerAgentId);
     const { agreements } = steps.state;
     const passed =
@@ -402,7 +441,6 @@ const ACTS: Acts = {
     steps.run(context.actorId, 'AgentCloseEnterprise', { enterpriseId, signedBy });
     return {
       ...(wagesCents === 0 ? {} : { wagesPaidFirstCents: wagesCents }),
-      ...(short > 0 ? { paidInByHoldersCents: short } : {}),
     };
   },
 };

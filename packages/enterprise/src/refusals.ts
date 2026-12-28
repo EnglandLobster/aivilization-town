@@ -45,5 +45,15 @@ declare module '@aivilization/sim-core' {
       readonly owedCents: number;
       readonly cashCents: number;
     };
+    'bankruptcy-in-progress': { readonly caseId: string };
+    'bankruptcy-not-creditor-voter': { readonly caseId: string };
+    'bankruptcy-plan-not-open': { readonly caseId: string };
+    'bankruptcy-not-insolvent': {
+      readonly liabilitiesCents: number;
+      readonly assetsCents: number;
+      readonly overdueCents: number;
+    };
+    'bankruptcy-not-party': { readonly enterpriseId: string };
+    'bankruptcy-no-plan-terms': null;
   }
 }

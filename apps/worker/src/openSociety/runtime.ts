@@ -7,6 +7,12 @@ import {
 } from './mortgage';
 import { settleFirmBankLoansNow } from './mortgage/firmLoans';
 import { townBorrowingPaymentsEffects } from './publicBorrowingCadence';
+import {
+  expiredBankruptcyFirmIds,
+  planExpiredBankruptcyLiquidation,
+  planOpenFirmBankruptcy,
+  planVoteFirmBankruptcyPlan,
+} from './enterprise/bankruptcy';
 import { isAttentionWake, isEventWake, messageWakeAt, residentBusyUntil } from './attention';
 import { executeBodyTool } from './body/bodyTools';
 import {
@@ -1295,6 +1301,46 @@ export class OpenSocietyRuntime {
             `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元${aid === undefined ? '' : `，其中配偶（${residentNameOf(state, aid.spouseId, this.manifest)}）出 ${centsToYuan(aid.amountCents)} 元，你出 ${centsToYuan(handled.paidCents - aid.amountCents)} 元`}（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
           ],
         );
+      },
+      onFirmBankruptcy: ({
+        action,
+        firmId,
+        actorId,
+        extendDays,
+        reducePercent,
+        choice,
+        requestId,
+      }) => {
+        const common = {
+          state: this.state,
+          manifest: this.manifest,
+          policies: this.policies(),
+          requestId,
+        };
+        const planned =
+          action === 'open'
+            ? planOpenFirmBankruptcy({
+                ...common,
+                actorId,
+                enterpriseId: firmId,
+                ...(extendDays === undefined ? {} : { extendDays }),
+                ...(reducePercent === undefined ? {} : { reducePercent }),
+              })
+            : planVoteFirmBankruptcyPlan({
+                ...common,
+                actorId,
+                enterpriseId: firmId,
+                choice: choice ?? 'no',
+              });
+        if (!planned.ok) return explained(planned.reason, this.dayLengthMs());
+        this.systemCommit(
+          actorId,
+          requestId,
+          `bankruptcy.${action}`,
+          planned.effects,
+          planned.data,
+        );
+        return aiOk(planned.data, [...planned.lines]);
       },
       onAfterCaseRule: ({ actorId, caseId, requestId }) => {
         const enforced = buildPostRulingEnforcementEffects({
@@ -4223,6 +4269,24 @@ export class OpenSocietyRuntime {
       this.systemCommit('system', requestId, 'system.mortgages', effects, { at: now });
     this.settleFirmBankLoans();
     this.settleTownBorrowings();
+    this.settleExpiredBankruptcies();
+  }
+  private settleExpiredBankruptcies(): void {
+    for (const enterpriseId of expiredBankruptcyFirmIds(this.state)) {
+      const { now } = this.state.world.clock;
+      const requestId = `bankruptcy-expiry-${enterpriseId}-${now}-${this.state.revision}`;
+      const effects = planExpiredBankruptcyLiquidation({
+        state: this.state,
+        manifest: this.manifest,
+        policies: this.policies(),
+        requestId,
+        enterpriseId,
+      });
+      if (effects !== undefined)
+        this.systemCommit('system', requestId, 'system.bankruptcy-expiry', effects, {
+          enterpriseId,
+        });
+    }
   }
   private settleFirmBankLoans(): void {
     const { now } = this.state.world.clock;

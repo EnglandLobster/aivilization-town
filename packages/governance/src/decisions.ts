@@ -1,6 +1,7 @@
 import { refusal } from '@aivilization/sim-core';
 import {
   livePublicProposals,
+  isServingMayor,
   publicObjectionsOn,
   PUBLIC_GOVERNANCE_POLICY,
   type PublicGovernanceState,
@@ -72,6 +73,8 @@ export function decidePublicCommand(
   if (!publicId(c.id)) return no('invalid-public-id');
   if (c.type === 'propose') {
     const proposingLive = s.procedure.electorateRule !== undefined;
+    if (c.action?.kind === 'town-borrow' && !isServingMayor(s, actorId, at))
+      return no(refusal('public-office-holder-required'));
     if (proposingLive ? !residency!.isResident(actorId) : !s.procedure.electorate.includes(actorId))
       return no(refusal('public-proposer-not-eligible'));
     if (c.expectedProcedureRevision !== s.procedureRevision)

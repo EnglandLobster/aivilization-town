@@ -595,6 +595,14 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         );
       expect(dailyGrants).toBeGreaterThan(0);
 
+      const socialTopUps = t.runtime.journal.commits
+        .slice(drainedAt)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .reduce(
+          (sum, event) =>
+            sum + (event.type === 'SocialInsuranceBenefitPaid' ? event.payload.topUpCents : 0),
+          0,
+        );
       // All it had is gone; what is there now is left of what the level above has lent.
       const { owedCents } = superiorAdvanceOf(t.runtime.state.world);
       expect(owedCents).toBeGreaterThan(0);
@@ -602,7 +610,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
       expect(treasury).toBeLessThanOrEqual(owedCents);
       const rec = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
       expect(rec.cumulativeSubsidyCents + treasury).toBe(
-        50_000 + dailyGrants + buses - salaries + owedCents,
+        50_000 + dailyGrants + buses - salaries - socialTopUps + owedCents,
       );
       expect(rec.unpaidSubsidyCents).toBe(0);
 

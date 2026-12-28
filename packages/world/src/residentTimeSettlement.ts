@@ -77,6 +77,7 @@ const SLICES = new Set([
   'firmBooks',
   'activityTimeByAgent',
   'treasury',
+  'socialInsurance',
   'moneySupply',
   'publicBudget',
 ]);

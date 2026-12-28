@@ -1,5 +1,5 @@
 import type { PublicGovernanceState, PublicGovernanceEvent, PublicProposal } from './model';
-import { livePublicProposals, publicObjectionsOn } from './model';
+import { isServingMayor, livePublicProposals, publicObjectionsOn } from './model';
 import { applyPublicOfficeEvent } from './offices';
 import {
   assertPublicAction,
@@ -43,7 +43,9 @@ export function applyPublicGovernanceEvent(
       p.revision !== 1 ||
       p.status !== 'voting' ||
       !publicText(p.text) ||
-      !p.procedure.electorate.includes(p.authorId) ||
+      (p.action.kind === 'town-borrow'
+        ? !isServingMayor(s, p.authorId, p.createdAt)
+        : !p.procedure.electorate.includes(p.authorId)) ||
       p.procedureRevision !== s.procedureRevision ||
       !procedureRecorded ||
       ![p.createdAt, p.closesAt, p.expiresAt].every(publicTime) ||

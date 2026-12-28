@@ -4087,26 +4087,29 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const newEvents = runtime.journal.commits
         .slice(commitsBeforeWage)
         .flatMap((commit) => commit.worldEvents ?? []);
-      const laborEvents = newEvents.filter((event) => event.type === 'ResidentLaborCommitted');
-      const socialParts = laborEvents.map((event) =>
-        event.type === 'ResidentLaborCommitted' && event.payload.social !== undefined
-          ? event.payload.social
-          : { employeeCents: 0, employerPaidCents: 0, employerOwedCents: 0 },
+      const laborTxs = newEvents.flatMap((event) =>
+        event.type === 'ResidentLaborCommitted' || event.type === 'ResidentTimeSettled'
+          ? event.payload.transactions.filter((tx) =>
+              [
+                'resident-earned-labor-payment',
+                'social-insurance-contribution',
+                'social-insurance-employer-contribution',
+              ].includes(tx.reason),
+            )
+          : [],
       );
-      const sumEmpSocial = socialParts.reduce((sum, part) => sum + part.employeeCents, 0);
-      const sumErSocial = socialParts.reduce((sum, part) => sum + part.employerPaidCents, 0);
-      need(
-        sumEmpSocial > 0 && sumErSocial > 0,
-        `both personal and employer shares should be paid in cash: ${JSON.stringify(laborEvents.map((e) => e.payload.transactions))}`,
-      );
-      const laborTxs = laborEvents.flatMap((event) =>
-        event.type === 'ResidentLaborCommitted' ? event.payload.transactions : [],
-      );
-      const sumAccount = (accountId: string) =>
+      const sumAccount = (accountId: string, reason?: string) =>
         laborTxs
+          .filter((tx) => reason === undefined || tx.reason === reason)
           .flatMap((tx) => tx.entries)
           .filter((entry) => entry.account.accountId === accountId)
           .reduce((sum, entry) => sum + entry.amount, 0);
+      const sumEmpSocial = sumAccount(SOCIAL_INSURANCE_ACCOUNT_ID, 'social-insurance-contribution');
+      const sumErSocial = sumAccount(
+        SOCIAL_INSURANCE_ACCOUNT_ID,
+        'social-insurance-employer-contribution',
+      );
+      need(sumEmpSocial > 0 && sumErSocial > 0, 'missing personal or employer contribution');
       const fundDelta = readSocialInsuranceState(world()).balanceCents - beforeFund;
       need(
         fundDelta === sumEmpSocial + sumErSocial &&
@@ -4119,10 +4122,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           sumEmpSocial,
         'personal contribution total not recorded for worker',
       );
-      const grossWagePaid = laborEvents
-        .flatMap((event) => (event.type === 'ResidentLaborCommitted' ? event.payload.payroll : []))
-        .filter((e) => e.type === 'EnterpriseEarnedWagePaid')
-        .reduce((sum, e) => sum + (e.type === 'EnterpriseEarnedWagePaid' ? e.amountCents : 0), 0);
+      const grossWagePaid = -sumAccount(`enterprise:${firmId}`, 'resident-earned-labor-payment');
       const rates = socialInsuranceTermsOf(runtime.townDefinition, world())!;
       need(
         Math.abs(sumEmpSocial - grossWagePaid * rates.employeeRate) <= 1 &&
@@ -4955,7 +4955,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '镇库税收与摊位费',
       });
       const rejectedBill = currentBill()!;
-      need(rejectedBill !== undefined, 'first town-borrow bill missing');
+      need(rejectedBill?.authorId === mayor, 'the mayor must personally propose the loan');
       ctx.advance(rejectedBill.closesAt - world().clock.now + HOUR_MS);
       need(
         world().publicGovernance!.authority.proposals[rejectedBill.id]!.status === 'rejected',

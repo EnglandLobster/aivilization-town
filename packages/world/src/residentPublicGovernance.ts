@@ -139,8 +139,6 @@ function checkActionForTown(
 ): { accepted: false; reason: RefusalReason } | undefined {
   if (action.kind === 'town-borrow') {
     const w = input.projection;
-    if (w.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId !== input.actorId)
-      return no(refusal('public-office-holder-required'));
     if (
       action.lenderKind === TOWN_BANK_LENDER &&
       action.dailyInterestRate !== w.publicBank?.terms.loanDailyInterestRate

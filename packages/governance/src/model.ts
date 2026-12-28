@@ -300,6 +300,17 @@ export type PublicProposal = {
   readonly effectIds?: readonly string[];
   readonly invalidatedByProposal?: string;
 };
+/** The mayor signs a borrowing proposal personally, even when another adult casts the family ballot. */
+export function isServingMayor(s: PublicGovernanceState, residentId: string, at: number): boolean {
+  const holder = s.offices?.seats.mayor?.holder;
+  return (
+    holder !== undefined &&
+    holder.residentId === residentId &&
+    holder.since <= at &&
+    at < holder.until
+  );
+}
+
 /** Voting, or approved and still inside its execution window: what a new proposal competes with. */
 export function livePublicProposals(s: PublicGovernanceState, at: number): number {
   let n = 0;

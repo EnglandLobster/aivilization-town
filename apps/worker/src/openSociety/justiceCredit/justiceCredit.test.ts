@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { AgreementsState, Obligation } from '@aivilization/agreements';
+import { earnedLaborWithholding, socialPaymentDelta } from '@aivilization/society';
 import { heldBySeveral, unpaidEarnedCents } from '@aivilization/enterprise';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import { type WorldProjection } from '@aivilization/world';
@@ -528,7 +529,24 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       (id) => id !== owner && !firm.employeeAgentIds.map(String).includes(id),
     ) as [string, string];
     seedAgentCash(runtime, owner, 0);
-    seedFirmCash(runtime, enterpriseId, unpaid(firm) + 6_000);
+    // The employer also contributes on the unpaid part, excluding any wages already paid.
+    const employerShare = Object.values(firm.earnedPayroll!.claims).reduce((sum, claim) => {
+      const paymentGrossCents = unpaidEarnedCents(claim);
+      if (!paymentGrossCents) return sum;
+      const terms = runtime.state.world.residentLabor!.termsBySession[claim.laborId]!;
+      return (
+        sum +
+        socialPaymentDelta({
+          terms,
+          previousPaidCents: claim.paidCents,
+          paymentGrossCents,
+          paymentTaxCents:
+            earnedLaborWithholding(terms, claim.paidCents + paymentGrossCents) -
+            earnedLaborWithholding(terms, claim.paidCents),
+        }).employerCents
+      );
+    }, 0);
+    seedFirmCash(runtime, enterpriseId, unpaid(firm) + employerShare + 6_000);
     owe(runtime, owner, [
       ['C1.1', heard, 9_000, true],
       ['old', waiting, 3_000, false],

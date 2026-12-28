@@ -6,6 +6,7 @@ import { yuanForDisplay } from '@aivilization/economy';
 import {
   heldBySeveral,
   insidersOf,
+  isEnterpriseOwnerOrManager,
   nobodyActsAlone,
   percentOf,
   shareOf,
@@ -515,13 +516,18 @@ export function residentStakes(
     if (isQuietPayday(state, o)) continue;
     const utilityConn =
       o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;
+    const firm =
+      o.source.kind === 'utility' &&
+      state.world.enterprises[parseEnterprisePartyId(o.debtorId) ?? ''];
+    const firmOwes = firm && isEnterpriseOwnerOrManager(firm, actorId);
     const householdUtilityArrears =
       o.debtorId !== actorId &&
       o.source.kind === 'utility' &&
       myHousehold !== undefined &&
       utilityConn?.accountId === myHousehold.householdId;
-    if (o.debtorId !== actorId && !householdUtilityArrears && o.creditorId !== actorId) continue;
-    const owe = o.debtorId === actorId || householdUtilityArrears;
+    if (o.debtorId !== actorId && !householdUtilityArrears && !firmOwes && o.creditorId !== actorId)
+      continue;
+    const owe = o.debtorId === actorId || householdUtilityArrears || firmOwes;
     const other = owe ? o.creditorId : o.debtorId;
     if (other !== TOWN_PARTY && parseEnterprisePartyId(other) === undefined) party(other);
     // A promised deed is not a debt: what waits is its doing, its confirmation, its pay.
@@ -542,6 +548,11 @@ export function residentStakes(
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
           : `${state.world.enterprises[o.content.enterpriseId]?.name ?? o.content.enterpriseId}的工钱 ${amount(wagesOwedCents(state, o.content.enterpriseId, o.creditorId))} 元`;
+    const debtor = firmOwes
+      ? `「${partyLabel(o.debtorId)}」`
+      : householdUtilityArrears
+        ? '家里'
+        : '你';
     const utilityNote =
       o.source.kind === 'utility'
         ? householdUtilityArrears
@@ -551,7 +562,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? (householdUtilityArrears ? `家里欠 ${partyLabel(other)}` : `你欠 ${partyLabel(other)}`) : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' && o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0) ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
+      text: `${owe ? `${debtor}欠 ${partyLabel(other)}` : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' && o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0) ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {

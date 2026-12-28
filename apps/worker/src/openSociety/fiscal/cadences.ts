@@ -8,8 +8,7 @@
  * - Monthly (`periodDays * DAY_MS`, 30 days):
  *   - `utility-network-v1`: records meter readings for active metered connections, settles each
  *     carrier's supply/rationing/outside-purchase plan (`planUtilityPeriodInWorld`), bills active
- *     connections into the treasury, and converts unpaid bills into `utility` obligations owed to
- *     `public` (no overdraft, money supply conserved).
+ *     connections for the station or treasury, and records arrears against the same payer.
  *   - `sector-tax`: assesses monthly enterprise sales against the effective unified
  *     public/definition sector-tax/subsidy schedule (`chargeSectorTax` into the treasury,
  *     `sectorSubsidyEvent` out of it).
@@ -164,7 +163,7 @@ function householdUtilityProfileOf(
   return { livingOccupants: members.size, homeSizeTier, activeEbikes };
 }
 
-/** Resolve payer account (cash source) and debtor resident (for unpaid obligation) of a utility connection. */
+/** The account served is also the debtor if the bill goes unpaid. */
 function utilityPayerOf(
   world: WorldProjection,
   state: OpenSocietyState,
@@ -174,7 +173,7 @@ function utilityPayerOf(
   | {
       readonly payerAccountId: string;
       readonly accountKind: 'agent' | 'enterprise';
-      readonly debtorId?: string;
+      readonly debtorId: string;
       readonly balance: number;
     }
   | undefined {
@@ -183,10 +182,7 @@ function utilityPayerOf(
     return {
       payerAccountId: enterprise.enterpriseId,
       accountKind: 'enterprise',
-      ...(enterprise.ownerAgentId !== undefined &&
-      world.agents[enterprise.ownerAgentId] !== undefined
-        ? { debtorId: enterprise.ownerAgentId }
-        : {}),
+      debtorId: enterprisePartyId(enterprise.enterpriseId),
       balance: enterprise.balance,
     };
   }
@@ -445,6 +441,11 @@ export function advanceFiscalCadences(input: {
 
           const demands: { connectionId: string; requested: number; priorityKey: string }[] = [];
           for (const conn of activeConnections) {
+            if (
+              conn.customerKind === 'enterprise' &&
+              world.enterprises[conn.accountId]?.status === 'closed'
+            )
+              continue;
             // A state-owned station does not bill itself for its own distributed carrier.
             if (supplier !== undefined && conn.accountId === supplier.enterpriseId) continue;
             if (conn.mode === 'metered' && conn.meterId !== undefined) {
@@ -650,7 +651,7 @@ export function advanceFiscalCadences(input: {
             );
             // Unpaid utility bills record open arrears (shown in stakes & dossier); the engine
             // never cuts off supply automatically — any disconnection is an institutional decision.
-            if (!canPay && payer.debtorId !== undefined && input.state.agreements !== undefined) {
+            if (!canPay && input.state.agreements !== undefined) {
               // Keep obligation ID well within `agreementCatalog`'s 40-char `ref` limit across long runs.
               const obligation: Obligation = {
                 id: `u:${periodIndex}:${bill.connectionId}`,

@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import {
   createTownManifest,
   legalCapacityOf,
@@ -21,7 +21,9 @@ import type { ChatCompletionRequest, ChatMessage } from '@aivilization/llm';
 let root: string;
 let runtime: OpenSocietyRuntime;
 let adults: readonly string[];
-beforeAll(() => {
+// The random brain changes jobs, inventory and the clock. Start each script from its own opening.
+beforeEach(() => {
+  unsaid.clear();
   root = mkdtempSync(join(tmpdir(), 'brains-'));
   runtime = new OpenSocietyRuntime(
     join(root, 'town'),
@@ -31,7 +33,7 @@ beforeAll(() => {
     .sort()
     .filter((id) => legalCapacityOf(runtime.state, id) === 'full');
 });
-afterAll(() => {
+afterEach(() => {
   runtime.close();
   rmSync(root, { recursive: true, force: true });
 });

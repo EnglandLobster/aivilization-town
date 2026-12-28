@@ -31,7 +31,8 @@ export function townNumbers(
   const arrears = new Set<string>();
   for (const id of state.agreements?.openObligations ?? []) {
     const o = state.agreements!.obligations[id]!;
-    if (o.source.kind === 'utility') arrears.add(householdOf(o.debtorId));
+    if (o.source.kind === 'utility' && w.agents[o.debtorId] !== undefined)
+      arrears.add(householdOf(o.debtorId));
   }
   const empty = new Set<string>();
   for (const o of Object.values(w.residentCommerce?.offers ?? {}))

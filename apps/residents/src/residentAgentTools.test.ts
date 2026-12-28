@@ -497,6 +497,16 @@ test('every agreement template can be proposed as its schema says', async () => 
         due_time: '5 天后',
       },
       { template: 'share', text: '放股凑本钱', quantity: 2, share_percent: 5, amount_yuan: 50 },
+      {
+        template: 'policy',
+        text: '保蔬菜货损',
+        quantity: 2,
+        amount_yuan: 5,
+        payout_yuan: 50,
+        cover_for: 'goods',
+        until_time: '10 天后',
+        deposit_yuan: 20,
+      },
     ];
     // Asked of one person by who may (`verifyLoops`).
     const elsewhere = ['rent', 'end', 'joint', 'marriage', 'child', 'divorce'];

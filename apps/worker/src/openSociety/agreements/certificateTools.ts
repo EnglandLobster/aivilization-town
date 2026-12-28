@@ -19,10 +19,12 @@ import {
   listResale,
   nextCertificateAskId,
   nextCertificateId,
+  policyClaimsDue,
   repriceResale,
   reservedCollateralCents,
   withdrawResale,
   type AgreementsState,
+  type CoverKind,
 } from '@aivilization/agreements';
 import { ToolRefusal } from '../arguments';
 import {
@@ -30,8 +32,11 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
-import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { applyOpenSocietyEffects } from '../state';
+import { yuanText } from '../units/humanUnits';
 import { agreementRulesOf, townRepresentativeOf } from './agreementPolicy';
+import { mergeStepEffects, performObligation, withSecurityReleases } from './settlement';
 
 export const CERTIFICATE_FEATURE_OPERATIONS = [
   'cert.issue',
@@ -40,6 +45,7 @@ export const CERTIFICATE_FEATURE_OPERATIONS = [
   'cert.reprice',
   'cert.unlist',
   'cert.buy-ask',
+  'cert.claim',
 ] as const;
 export type CertificateFeatureOperation = (typeof CERTIFICATE_FEATURE_OPERATIONS)[number];
 
@@ -257,6 +263,11 @@ function issueOp(context: FeatureOperationContext): FeatureOperationOutcome {
     ...(payload['dueAt'] !== undefined ? { dueAt: num(payload, 'dueAt') } : {}),
     ...(enterpriseId !== undefined ? { enterpriseId } : {}),
     ...(payload['shareBps'] !== undefined ? { shareBps: num(payload, 'shareBps') } : {}),
+    ...(payload['coverFor'] !== undefined
+      ? { coverFor: str(payload, 'coverFor') as CoverKind }
+      : {}),
+    ...(payload['payoutCents'] !== undefined ? { payoutCents: num(payload, 'payoutCents') } : {}),
+    ...(payload['coverUntil'] !== undefined ? { coverUntil: num(payload, 'coverUntil') } : {}),
     ...(purpose === undefined ? {} : { purpose }),
     ...(billId === undefined ? {} : { billId }),
   });
@@ -469,6 +480,92 @@ const simple =
     };
   };
 
+function claimOp(context: FeatureOperationContext): FeatureOperationOutcome {
+  const { state, actorId, payload, manifest, requestId } = context;
+  const agreements = state.agreements;
+  if (agreements === undefined) return refuse('agreements-not-enabled');
+  const ref = str(payload, 'ref');
+  const c = agreements.certificates;
+  const series =
+    c?.series[ref] ?? Object.values(c?.series ?? {}).find((s) => s.lots.some((l) => l.id === ref));
+  if (series === undefined || series.kind !== 'policy') return refuse(refusal('cert:unknown'));
+  const lotId = series.id === ref ? undefined : ref;
+  const myLots = series.lots.filter(
+    (l) => l.holderId === actorId && l.units > 0 && (lotId === undefined || l.id === lotId),
+  );
+  if (myLots.length === 0) return refuse(refusal('cert:not-holder'));
+  const rules = agreementRulesOf(context.definition, context.policies);
+  const at = state.world.clock.now;
+  const due = policyClaimsDue({
+    state: agreements,
+    at,
+    graceMs: rules.graceMs,
+    seriesId: series.id,
+    holderId: actorId,
+    ...(lotId === undefined ? {} : { lotId }),
+  });
+  if (due.claimObligationIds.length === 0) {
+    const matchingKind = (c?.lossFacts ?? []).filter(
+      (loss) =>
+        loss.kind === series.coverFor &&
+        myLots.some((lot) => loss.subjectIds.includes(lot.holderId)),
+    );
+    if (matchingKind.length === 0)
+      return refuse(
+        refusal('cert:loss-not-verifiable', {
+          issuerId: series.issuerId,
+          amountCents: series.payoutCents! * myLots.reduce((s, l) => s + l.units, 0),
+        }),
+      );
+    const inWindow = matchingKind.some((loss) =>
+      myLots.some((lot) => loss.at >= lot.since && loss.at <= series.coverUntil!),
+    );
+    return refuse(refusal(inWindow ? 'cert:already-compensated' : 'cert:loss-not-covered'));
+  }
+  let effects: OpenSocietyEffects = { agreementEvents: due.events };
+  let running = applyOpenSocietyEffects(state, effects);
+  let paidCents = 0;
+  let paidCount = 0;
+  const ports = {
+    policies: context.policies,
+    performAct: (): never => {
+      throw new ToolRefusal('no-act-in-obligation');
+    },
+  };
+  for (const id of due.claimObligationIds) {
+    const obligation = running.agreements?.obligations[id];
+    if (obligation === undefined || obligation.status !== 'open') continue;
+    try {
+      const step = performObligation({
+        state: running,
+        manifest,
+        ports,
+        obligation,
+        by: 'auto',
+        graceMs: rules.graceMs,
+        requestId: `${requestId}:claim:${id}`,
+      });
+      effects = mergeStepEffects(effects, step.effects);
+      running = applyOpenSocietyEffects(running, step.effects);
+      if (step.paid) {
+        paidCount += 1;
+        if (obligation.content.kind === 'money') paidCents += obligation.content.amountCents;
+      }
+    } catch (error) {
+      if (!(error instanceof ToolRefusal)) throw error;
+    }
+  }
+  effects = withSecurityReleases({ state, manifest, requestId, before: effects });
+  const openCount = due.claimObligationIds.length - paidCount;
+  const summary = `保单 ${series.id} 理赔：为账本里查到的损失开出 ${due.claimObligationIds.length} 笔赔付，当场付清 ${paidCount} 笔（共 ${yuanText(paidCents)}）${openCount === 0 ? '' : `；另有 ${openCount} 笔承保人眼下现金不够还没付，宽限期内镇子继续自动扣，过宽限仍付不出记违约，可拿义务编号起诉`}。自己的凭证与赔付见 query_table(topic="certificates", scope="mine")`;
+  return {
+    kind: 'commit',
+    capability: 'cert.claim',
+    effects,
+    data: { seriesId: series.id, summary },
+  };
+}
+
 const HANDLERS: Record<
   CertificateFeatureOperation,
   (context: FeatureOperationContext) => FeatureOperationOutcome
@@ -479,6 +576,7 @@ const HANDLERS: Record<
   'cert.reprice': simple('reprice'),
   'cert.unlist': simple('unlist'),
   'cert.buy-ask': buyAskOp,
+  'cert.claim': claimOp,
 };
 
 export function runCertificateFeatureOperation(

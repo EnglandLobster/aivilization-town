@@ -150,6 +150,14 @@ export function queryCertificates(input: AiQueryInput, args: AiQueryArgs) {
       ...(s.kind === 'policy'
         ? {
             coverFor: s.coverFor,
+            coverLabel:
+              s.coverFor === 'fire'
+                ? '火灾房屋损失'
+                : s.coverFor === 'injury'
+                  ? '工伤受伤'
+                  : s.coverFor === 'illness'
+                    ? '看病诊费'
+                    : '货物损坏',
             payoutPerUnitYuan: centsToYuan(s.payoutCents!),
             coverUntil: formatTownTime(s.coverUntil!, dayMs),
           }
@@ -177,6 +185,16 @@ export function queryCertificates(input: AiQueryInput, args: AiQueryArgs) {
       yourUnits,
       ...(s.kind === 'bond' && bondsMine.length > 0
         ? { yourUnitRefs: bondsMine.map((o) => o.id) }
+        : {}),
+      ...(s.kind !== 'bond' && lotsMine.length > 0
+        ? {
+            yourLots: lotsMine.map((lot) => ({
+              lotId: lot.id,
+              units: lot.units,
+              since: formatTownTime(lot.since, dayMs),
+              lossesClaimed: lot.claimed?.length ?? 0,
+            })),
+          }
         : {}),
       recentTrades: [...s.trades]
         .slice(-5)

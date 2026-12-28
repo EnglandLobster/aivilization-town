@@ -4281,6 +4281,29 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         unit_price_yuan: 350,
       });
       need(!oversell.ok, 'passive holder listed more units than held');
+
+      // Closing the firm too is signed by managing partners only, never passive holders b or d.
+      await ctx.mustOk(a, 'manage_enterprise', { action: 'close', firm_id: firmId });
+      const closeAg = Object.values(ag().agreements).find(
+        (x) =>
+          x.status === 'open' &&
+          x.proposerId === a &&
+          x.legs.some(
+            (l) =>
+              l.kind === 'act' &&
+              l.operation === 'firm.decide' &&
+              (l.payload as { act?: string }).act === 'close',
+          ),
+      );
+      need(closeAg !== undefined, 'firm close did not go to managing partner signature');
+      need(
+        closeAg.counterpartyIds.length === 1 && closeAg.counterpartyIds[0] === m,
+        `close asked wrong signers: ${closeAg.counterpartyIds}`,
+      );
+      await ctx.mustOk(a, 'respond_agreement', {
+        ref_id: closeAg.id,
+        answer: 'withdraw',
+      });
     },
   },
   {
@@ -4412,6 +4435,288 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(toBuyer2.length === 1, 'maturity creditor was not the current holder');
       const ledger = await ctx.mustOk(holder2, 'query_table', { topic: 'ledger', scope: 'mine' });
       need(ledger.content.includes(toBuyer2[0]!.id), 'holder2 ledger lacks the bond repayment');
+    },
+  },
+  {
+    id: 'policy-underwrite-claim-cap',
+    domain: 'commerce',
+    description:
+      'Insurance on the same certificate series: cash collateral gates sales, verifiable losses pay automatically capped at the loss across policies, post-loss purchase never pays for the old loss, claims and defaults are ordinary debts and policies resell',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const ag = () => runtime.state.agreements!;
+      const certs = () => ag().certificates!;
+      const people = buildersIn(runtime.manifest);
+      const insA = people[0]!;
+      const insB = people[1]!;
+      const insC = people[2]!;
+      const holder = people[3]!;
+      const late = people[4]!;
+      const poorIns = people[5]!;
+      const seriesObl = (id: string) =>
+        Object.values(ag().obligations)
+          .filter((o) => o.source.kind === 'certificate' && o.source.id === id)
+          .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+      const untilGoodsLossFor = (person: string, known: ReadonlySet<string>) => {
+        for (let i = 0; i < 24 * 8; i += 1) {
+          const loss = certs().lossFacts.find(
+            (l) =>
+              l.kind === 'goods' &&
+              !known.has(l.id) &&
+              l.subjectIds.includes(person) &&
+              l.amountCents > 0,
+          );
+          if (loss !== undefined) return loss;
+          ctx.advance(30 * 60_000);
+        }
+        throw new Error('expected a verifiable goods spoilage loss did not happen');
+      };
+
+      // Two policies from different insurers for the same person.
+      await ctx.mustOk(insA, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 1,
+        payout_yuan: 3,
+        cover_for: 'goods',
+        deposit_yuan: 5,
+        until_time: '10 天后',
+        text: '菜货损保单甲',
+      });
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 1,
+        payout_yuan: 6,
+        cover_for: 'goods',
+        deposit_yuan: 5,
+        until_time: '10 天后',
+        text: '菜货损保单乙',
+      });
+      const seriesA = Object.values(certs().series).find((s) => s.text === '菜货损保单甲')!;
+      const seriesB = Object.values(certs().series).find((s) => s.text === '菜货损保单乙')!;
+
+      // Insurer offering far more than its locked cash reserve can cover cannot sell it.
+      await ctx.mustOk(insC, 'propose_agreement', {
+        template: 'policy',
+        quantity: 2,
+        amount_yuan: 5,
+        payout_yuan: 50000,
+        cover_for: 'goods',
+        deposit_yuan: 50000,
+        until_time: '10 天后',
+        text: '天文保额试探保单',
+      });
+      const tooBig = Object.values(certs().series).find((s) => s.text === '天文保额试探保单')!;
+      const holderB0 = ctx.balanceOf(holder);
+      const noSale = await ctx.call(holder, 'market_buy', {
+        item_or_offer_id: tooBig.id,
+        quantity: 1,
+      });
+      need(
+        !noSale.ok && noSale.content.includes('押'),
+        `undercollateralized policy sold: ${noSale.content}`,
+      );
+      need(certs().series[tooBig.id]!.unitsSold === 0, 'unitsSold rose on refused policy');
+      need(ctx.balanceOf(holder) === holderB0, 'money moved on refused policy purchase');
+
+      const openView = await ctx.mustOk(holder, 'query_table', {
+        topic: 'certificates',
+        scope: 'open',
+        filter: seriesA.id,
+      });
+      need(
+        openView.content.includes('collateral_locked_yuan'),
+        'policy collateral fact not shown to buyer',
+      );
+
+      await ctx.mustOk(holder, 'market_buy', { item_or_offer_id: seriesA.id, quantity: 1 });
+      await ctx.mustOk(holder, 'market_buy', { item_or_offer_id: seriesB.id, quantity: 1 });
+      const noLossYet = await ctx.call(holder, 'respond_agreement', {
+        ref_id: seriesB.id,
+        answer: 'claim',
+      });
+      need(!noLossYet.ok, 'claim paid with no loss on the ledger');
+
+      // A real spoilage loss after purchase: two policies together pay exactly the loss, never more.
+      await ctx.fromPort(holder, { 蔬菜: 30 });
+      const knownBefore = new Set(certs().lossFacts.map((l) => l.id));
+      const loss = untilGoodsLossFor(holder, knownBefore);
+      const forThisLoss = [...seriesObl(seriesA.id), ...seriesObl(seriesB.id)].filter(
+        (o) => o.lossId === loss.id,
+      );
+      const expectedTotal = Math.min(300 + 600, loss.amountCents);
+      const sumObl = forThisLoss.reduce(
+        (sum, o) => sum + (o.content.kind === 'money' ? o.content.amountCents : 0),
+        0,
+      );
+      need(forThisLoss.length > 0, 'no claim obligations for the spoilage loss');
+      need(
+        forThisLoss.every((o) => o.status === 'fulfilled'),
+        `claim obligations not paid in full: ${forThisLoss.map((o) => o.status).join(',')}`,
+      );
+      need(
+        sumObl === expectedTotal && sumObl <= loss.amountCents,
+        `two policies paid ${sumObl}, expected cap ${expectedTotal} for loss value ${loss.amountCents}`,
+      );
+      need(
+        certs().lossPaidCents[loss.id] === sumObl,
+        'global loss compensation ledger differs from paid claims',
+      );
+
+      // Asking again for the same loss does not pay a second time.
+      const again = await ctx.call(holder, 'respond_agreement', {
+        ref_id: seriesA.id,
+        answer: 'claim',
+      });
+      need(!again.ok, 'second claim on already compensated loss paid again');
+
+      // Policy units themselves are transferable on the same resale rails.
+      await ctx.mustOk(holder, 'market_sell', {
+        action: 'list',
+        offer_id: seriesA.id,
+        quantity: 1,
+        unit_price_yuan: 2,
+      });
+      const polAsk = Object.values(certs().asks).find(
+        (a) => a.seriesId === seriesA.id && a.status === 'open',
+      )!;
+      await ctx.fundFromRichest(poorIns, 500);
+      const hbSale = ctx.balanceOf(holder);
+      const rbBuy = ctx.balanceOf(poorIns);
+      await ctx.mustOk(poorIns, 'market_buy', { item_or_offer_id: polAsk.id, quantity: 1 });
+      need(ctx.balanceOf(holder) - hbSale === 200, 'policy resale price not paid to seller');
+      need(rbBuy - ctx.balanceOf(poorIns) === 200, 'policy resale buyer not charged');
+      need(
+        certs().series[seriesA.id]!.lots.some((l) => l.holderId === poorIns && l.units === 1),
+        'resold policy units did not land in new holder lots',
+      );
+
+      // Bought AFTER a loss already happened: the old loss never pays; a new loss after buying does.
+      await ctx.fromPort(late, { 蔬菜: 30 });
+      const lateKnown = new Set(certs().lossFacts.map((l) => l.id));
+      untilGoodsLossFor(late, lateKnown);
+      await ctx.mustOk(insA, 'propose_agreement', {
+        template: 'policy',
+        quantity: 5,
+        amount_yuan: 2,
+        payout_yuan: 50,
+        cover_for: 'goods',
+        deposit_yuan: 20,
+        until_time: '10 天后',
+        text: '后买的保单丙',
+      });
+      const seriesLate = Object.values(certs().series).find((s) => s.text === '后买的保单丙')!;
+      await ctx.mustOk(late, 'market_buy', {
+        item_or_offer_id: seriesLate.id,
+        quantity: 2,
+      });
+      const oldClaim = await ctx.call(late, 'respond_agreement', {
+        ref_id: seriesLate.id,
+        answer: 'claim',
+      });
+      need(!oldClaim.ok, 'policy bought after loss paid for that old loss');
+      ctx.advance(2 * HOUR_MS);
+      need(
+        seriesObl(seriesLate.id).length === 0,
+        'auto-payout paid a loss that happened before purchase',
+      );
+
+      const afterBuyKnown = new Set(certs().lossFacts.map((l) => l.id));
+      untilGoodsLossFor(late, afterBuyKnown);
+      const lateClaims = seriesObl(seriesLate.id).filter(
+        (o) => o.creditorId === late && o.status === 'fulfilled',
+      );
+      need(
+        lateClaims.length > 0,
+        `new loss after purchase was not auto-paid: ${seriesObl(seriesLate.id).map((o) => o.status)}`,
+      );
+
+      // Non-verifiable claim (fire policy with no fire loss on ledger): never auto-paid, refusal names court.
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 3,
+        amount_yuan: 2,
+        payout_yuan: 100,
+        cover_for: 'fire',
+        deposit_yuan: 50,
+        until_time: '10 天后',
+        text: '火灾保单测说不清的损失',
+      });
+      const fireSeries = Object.values(certs().series).find(
+        (s) => s.text === '火灾保单测说不清的损失',
+      )!;
+      await ctx.mustOk(late, 'market_buy', { item_or_offer_id: fireSeries.id, quantity: 1 });
+      const fireClaim = await ctx.call(late, 'respond_agreement', {
+        ref_id: fireSeries.id,
+        answer: 'claim',
+      });
+      need(
+        !fireClaim.ok &&
+          (fireClaim.content.includes('法院') || fireClaim.content.includes('court_case')),
+        `unverifiable claim was not routed to agreement/court: ${fireClaim.content}`,
+      );
+      need(
+        seriesObl(fireSeries.id).length === 0,
+        'non-verifiable claim created an automatic payout obligation',
+      );
+
+      // Insurer squanders its cash after selling: unpaid claim defaults like an ordinary debt and is sued on.
+      await ctx.fromPort(holder, { 蔬菜: 30 });
+      await ctx.fundFromRichest(insB, 500);
+      await ctx.mustOk(insB, 'propose_agreement', {
+        template: 'policy',
+        quantity: 4,
+        amount_yuan: 2,
+        payout_yuan: 30,
+        cover_for: 'goods',
+        deposit_yuan: 20,
+        until_time: '10 天后',
+        text: '赔付违约测试保单',
+      });
+      const seriesC = Object.values(certs().series).find((s) => s.text === '赔付违约测试保单')!;
+      await ctx.mustOk(holder, 'market_buy', {
+        item_or_offer_id: seriesC.id,
+        quantity: 1,
+      });
+      const insBNow = ctx.balanceOf(insB);
+      await ctx.mustOk(insB, 'transfer_pay', {
+        to_account: insA,
+        amount_yuan: insBNow / 100,
+      });
+      need(ctx.balanceOf(insB) === 0, 'insurer was not drained to zero cash');
+      let claimOb: string | undefined;
+      for (let i = 0; i < 24 * 10 && claimOb === undefined; i += 1) {
+        ctx.advance(30 * 60_000);
+        claimOb = seriesObl(seriesC.id).find((o) => o.creditorId === holder)?.id;
+      }
+      need(claimOb !== undefined, 'no claim obligation created for underfunded insurer');
+      for (let i = 0; i < 24 * 8; i += 1) {
+        if (ag().obligations[claimOb!]!.status === 'defaulted') break;
+        ctx.advance(30 * 60_000);
+      }
+      const defaultedClaim = ag().obligations[claimOb!]!;
+      need(
+        defaultedClaim.status === 'defaulted' && defaultedClaim.defaultedAt !== undefined,
+        `unpaid policy claim did not default: ${defaultedClaim.status}`,
+      );
+      await ctx.mustOk(holder, 'court_case', {
+        action: 'file',
+        against: defaultedClaim.id,
+        text: '保险赔付逾期不付，按普通债追讨',
+      });
+      need(
+        Object.values(ag().cases).some(
+          (k) =>
+            k.status === 'open' &&
+            k.subject.kind === 'obligation' &&
+            k.subject.id === defaultedClaim.id,
+        ),
+        'policyholder could not sue on defaulted insurance payout',
+      );
     },
   },
 ];

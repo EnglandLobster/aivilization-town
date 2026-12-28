@@ -267,6 +267,8 @@ export type Obligation = {
   readonly defaultedAt?: number;
   /** Earlier creditors, oldest first (an assignment moves the claim, not the debt). */
   readonly assignedFrom?: readonly string[];
+  /** A policy claim payout: the committed verifiable loss (`lossFacts` id) it compensates. */
+  readonly lossId?: string;
 };
 
 export type CaseRemedy =

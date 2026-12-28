@@ -40,7 +40,15 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     description: 'What the holders of a firm decide together, or its one holder alone.',
   },
   ...(
-    ['cert.issue', 'cert.buy', 'cert.list', 'cert.reprice', 'cert.unlist', 'cert.buy-ask'] as const
+    [
+      'cert.issue',
+      'cert.buy',
+      'cert.list',
+      'cert.reprice',
+      'cert.unlist',
+      'cert.buy-ask',
+      'cert.claim',
+    ] as const
   ).map((name) => ({
     name,
     feature: 'agreements-v1',

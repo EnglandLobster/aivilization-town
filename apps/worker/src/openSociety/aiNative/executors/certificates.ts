@@ -27,13 +27,13 @@ const TOWN_WORDS = /^(?:public|镇上|镇里|公家|镇政府)$/u;
 const isPublicTownWord = (ref: string | undefined): boolean =>
   ref !== undefined && TOWN_WORDS.test(ref.trim());
 
-/** `propose_agreement(template="bond"|"share")`: opens a public series at once (or signs via managing partners). */
+/** `propose_agreement(template="bond"|"share"|"policy")`: opens a public series at once (or signs via managing partners). */
 export function offerCertificate(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
   const { args, state } = input;
-  const kind = args.template as 'bond' | 'share';
+  const kind = args.template as 'bond' | 'share' | 'policy';
   const now = state.world.clock.now;
   const dayMs = dayLengthOfState(state);
   const priceCents = yuanToCents(args.amount_yuan!);
@@ -109,6 +109,57 @@ export function offerCertificate(
       effects: [
         `已公开挂出发债凭证 ${id}：共 ${args.quantity} 份，每份 ${centsToYuan(priceCents)} 元，${formatTownTime(dueAt, dayMs)} 每份还 ${centsToYuan(repayCents)} 元（利息 ${centsToYuan(repayCents - priceCents)} 元/份），用途「${args.text}」${depositCents > 0 ? `，每份另押现金 ${centsToYuan(depositCents)} 元` : '，无现金抵押'}。`,
         `其他居民在 query_table(topic="certificates") 里能看到条款并自行决定买不买（你自己是发行人，不能再买这张单）`,
+      ],
+    };
+  }
+
+  if (kind === 'policy') {
+    const payoutCents = yuanToCents(args.payout_yuan!);
+    const coverUntil = readTime(args.until_time!, now, dayMs);
+    if (payoutCents === undefined || coverUntil === undefined)
+      return aiErr(
+        'invalid-argument',
+        '保单每份赔多少、保到哪天没写清。',
+        '写 payout_yuan（每份赔几元）和 until_time（如 第 10 天 08:00）。',
+      );
+    let policyFirmId: string | undefined;
+    if (args.as_enterprise_id !== undefined) {
+      const firm = resolveEnterprise(state, args.as_enterprise_id);
+      if (!firm.ok) return firm.err;
+      policyFirmId = firm.id;
+    }
+    const result = featureCall(call, 'cert.issue', {
+      kind: 'policy',
+      text: args.text,
+      priceCents,
+      unitsTotal: args.quantity,
+      offerUntil,
+      depositCents,
+      coverFor: args.cover_for,
+      payoutCents,
+      coverUntil,
+      ...(policyFirmId === undefined ? {} : { enterpriseId: policyFirmId }),
+    });
+    const data = (result.data ?? {}) as { readonly seriesId?: string; readonly agreement?: string };
+    if (!result.ok) return wrapResult(result);
+    if (data.agreement !== undefined)
+      return wrapResult(
+        result,
+        `发保单要约 ${data.agreement} 已提给管事合伙人签字，全部签了才公开卖保单`,
+      );
+    const id = data.seriesId!;
+    const riskWords: Record<string, string> = {
+      fire: '火灾房屋损失',
+      injury: '工伤受伤',
+      illness: '看病诊费',
+      goods: '货物损坏',
+    };
+    return {
+      ok: true,
+      data: { seriesId: id },
+      effects: [
+        `已公开挂出保单 ${id}：保${riskWords[args.cover_for!] ?? args.cover_for}，每份保费 ${centsToYuan(priceCents)} 元、每份每次赔 ${centsToYuan(payoutCents)} 元，保到 ${formatTownTime(coverUntil, dayMs)}；每份在承保人账上押注 ${centsToYuan(depositCents)} 元现金作保。`,
+        '只自动赔账本里验得着、发生在投保之后且保期内的损失（同一笔损失全镇保单加起来最多赔到损失本身），说不清的双方认或法院判。其他居民在 query_table(topic="certificates") 看条款和押注后自行决定买不买。',
       ],
     };
   }
@@ -199,7 +250,7 @@ export function buyCertificateInMarket(
         ? `债券每份到期还 ${centsToYuan(series.repayCents!)} 元`
         : series.kind === 'share'
           ? `份额每份占店 ${(series.shareBps! / 100).toFixed(2)}% 利润与余钱`
-          : `保单`;
+          : `保单每份每次赔 ${centsToYuan(series.payoutCents!)} 元、每份押 ${centsToYuan(series.depositCents)} 元`;
     const summary = `从 ${issuerWords(input, series.issuerId)} 买 ${series.id} 共 ${units} 份（${what}）`;
     return result.ok
       ? aiOk(result.data, [

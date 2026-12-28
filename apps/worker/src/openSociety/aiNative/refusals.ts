@@ -135,7 +135,7 @@ const WORDS: Dictionary = {
     next: '接受现价就把 max_price_yuan 改大，或者不买。',
   }),
   'cert:collateral-short': ({ needCents, freeCents }, say) => ({
-    message: `押着的钱不够：按条款这批保单要押够 ${say.yuan(needCents)} 元，现在能动用做抵押的只有 ${say.yuan(freeCents)} 元，所以没有卖出。`,
+    message: `押着的钱不够：按条款这批保单要押够 ${say.yuan(needCents)}，现在能动用做抵押的只有 ${say.yuan(freeCents)}，所以没有卖出。`,
     next: '卖保单的人要先在自己的账户里留足押的钱（现金扣除其他保单押注后的余额要够押注总额）；押多少在购买页看得到。',
   }),
   'cert:not-seller': {
@@ -167,12 +167,14 @@ const WORDS: Dictionary = {
   },
   'cert:already-compensated': {
     message: '这笔损失已经赔过，或者全镇所有保单赔给这笔损失的钱已经够损失本身了，不能再多赔。',
+    next: '保期内若发生别的损失，等事实入账后再申请，或到柜台查自己的赔付记录。',
   },
   'cert:loss-not-covered': {
     message: '这笔损失不在保期内，或者是在买这份保单之前发生的，不能赔。',
+    next: '只能赔买之后、保障期内新发生且已入账的损失；保障时间见 query_table(topic="certificates", scope="mine")。',
   },
   'cert:loss-not-verifiable': ({ issuerId, amountCents }, say) => ({
-    message: `账本里没有查到能自动赔的事实记录。约定每份保的金额折算共 ${say.yuan(amountCents)} 元，说不清的损失不自动赔。`,
+    message: `账本里没有查到能自动赔的事实记录。按保单保额算下来最多 ${say.yuan(amountCents)}，说不清的损失不自动赔。`,
     next: `先和承保人商量；谈不拢就上法院：court_case(action="file", against="${issuerId}", text="<发生了什么损失、保单号、要赔多少>")，法官会查事实判。`,
   }),
   ...same(

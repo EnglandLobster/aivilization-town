@@ -81,7 +81,11 @@ export function execProposeAgreement(
 ): AiToolResult {
   const same = saidTwice(input);
   if (same !== undefined) return same;
-  if (input.args.template === 'bond' || input.args.template === 'share')
+  if (
+    input.args.template === 'bond' ||
+    input.args.template === 'share' ||
+    input.args.template === 'policy'
+  )
     return offerCertificate(input, call);
   if (input.args.to_person === undefined)
     return aiErr('missing-argument', '没写跟谁签。', '在 to_person 写上对方。');
@@ -657,7 +661,7 @@ function answerElsewhere(
       featureCall(call, 'affair.pay', { affairId: affair.id }),
       `把 ${centsToYuan(affair.amountCents)} 元汇去${town}，到了这笔就结清`,
     );
-  if (answer === 'pay' || answer === 'assign' || answer === 'enforce')
+  if (answer === 'pay' || answer === 'assign' || answer === 'enforce' || answer === 'claim')
     return aiErr(
       'affair-not-from-here',
       `${affair.id} 是在${town}签的，这件事要到那边办。`,
@@ -759,6 +763,11 @@ export function execRespondAgreement(
     }
     case 'withdraw': {
       return wrapResult(call('agreements.withdraw', { ref }), `撤回约定 ${ref}`);
+    }
+    case 'claim': {
+      const result = featureCall(call, 'cert.claim', { ref });
+      const data = (result.data ?? {}) as { readonly summary?: string };
+      return wrapResult(result, data.summary ?? `保单 ${ref} 理赔已办理`);
     }
     case 'pay':
       return performance(call('obligations.settle', { ref }), `履行义务 ${ref}`);

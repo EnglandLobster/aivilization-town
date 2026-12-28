@@ -754,8 +754,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'propose_agreement',
-    description:
-      'Offer a binding deal; nothing happens until everybody it names accepts. For a steady job: job_employment.',
+    description: 'Offer a binding deal; binds once all named accept. Steady job: job_employment.',
     parameters: {
       type: 'object',
       properties: {
@@ -777,9 +776,10 @@ export const TOWN_TOOLS = [
             'divorce',
             'bond',
             'share',
+            'policy',
           ],
           description:
-            'loan: lend now. payment: pay later. sale: goods now. supply: goods later. paid_task: paid work. rent: lease. end: end a deal. promise: unpaid act. joint: fixed sums. bond: public bond units sold now (no to_person), repay_yuan back per unit at due_time. share: passive firm stake sold to any buyer (as_enterprise_id, share_percent% per unit).',
+            'loan: lend now. payment: pay later. sale/supply: goods. paid_task: paid work. rent: lease. end: end deal. promise: unpaid. meet: meet. joint: table sums. bond: bond units (repay_yuan back/unit at due_time). share: passive stake (share_percent%/unit). policy: cover (cover_for, payout_yuan/unit). bond/share/policy: public offer now, no to_person (town bond: to_person public).',
         },
         to_person: {
           type: 'string',
@@ -794,17 +794,17 @@ export const TOWN_TOOLS = [
         my_side: {
           type: 'string',
           enum: ['provide', 'pay'],
-          description: 'supply/paid_task/rent: you deliver, do or let it, or you pay for it',
+          description: 'provide = you deliver/do/let; pay = you pay',
         },
         amount_yuan: {
           ...YUAN,
-          description: 'Per unit price (bond/share) or yuan amount',
+          description: 'Unit price (bond/share/policy), or yuan',
         },
         repay_yuan: { ...YUAN, description: 'loan: total back; bond: back per unit' },
         deposit_yuan: {
           ...YUAN,
           minimum: 0,
-          description: 'rent/end: deposit. bond: cash pledged per unit',
+          description: 'rent/end deposit; bond/policy cash collateral/unit',
         },
         commodity: { type: 'string', description: 'sale/supply: goods' },
         unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
@@ -814,19 +814,24 @@ export const TOWN_TOOLS = [
         },
         quantity: {
           ...UNITS,
-          description: 'sale/supply: units each time. bond/share: units offered. rent: beds',
+          description: 'sale/supply units; bond/share/policy units offered',
         },
         share_percent: {
           type: 'number',
           minimum: 0,
           maximum: 100,
-          description: 'share: firm % each unit carries',
+          description: 'share: firm % per unit',
+        },
+        payout_yuan: { ...YUAN, description: 'policy: payout per unit on loss' },
+        cover_for: {
+          type: 'string',
+          enum: ['fire', 'injury', 'illness', 'goods'],
+          description: 'policy risk: fire/injury/illness/goods',
         },
         task: {
           type: 'string',
           maxLength: 300,
-          description:
-            'paid_task (default: text)/promise: what will be done. meet: where, what for',
+          description: 'paid_task/promise: task (default text); meet: what',
         },
         due_time: {
           type: 'string',
@@ -838,10 +843,10 @@ export const TOWN_TOOLS = [
           description: 'Again every N days',
         },
         times: { ...COUNT, description: 'How many' },
-        until_time: { type: 'string', description: 'Last time it may fall on. rent: when it ends' },
+        until_time: { type: 'string', description: 'Last repeat; rent/policy end' },
         place_id: {
           ...PLACE,
-          description: "rent: place or home. paid_task: where (default: the payer's shop)",
+          description: "rent: place; paid_task: where (default payer's)",
         },
         collateral: { type: 'string', description: 'loan: goods or home they pledge' },
         collateral_quantity: { ...UNITS, description: 'Units of the goods pledged' },
@@ -857,7 +862,7 @@ export const TOWN_TOOLS = [
         expires_time: { type: 'string', description: 'Offer end (default 1 天后)' },
         ref_id: {
           type: 'string',
-          description: 'What this replaces/ends, or town bond approved bill ID',
+          description: 'Deal replaced/ended, or town bill ID',
         },
       },
       required: ['template', 'text'],
@@ -887,9 +892,10 @@ export const TOWN_TOOLS = [
             'extend',
             'assign',
             'enforce',
+            'claim',
           ],
           description:
-            'accept/decline an offer; withdraw your own; pay (or hand over) what you owe; confirm they did it, which pays them; forgive, extend, assign or enforce what they owe you',
+            'accept/decline offer; withdraw yours; pay yours; confirm work; forgive/extend/assign/enforce your claim; claim: policy payout',
         },
         due_time: { type: 'string', description: 'New due time (extend)' },
         to_person: { ...PERSON, description: 'Who takes the claim over (assign)' },
@@ -1366,6 +1372,17 @@ export const TOOL_ACTIONS: ActionTable = {
         required: ['quantity', 'amount_yuan', 'repay_yuan', 'due_time'],
         optional: ['to_person', 'deposit_yuan', 'as_enterprise_id', ...OFFER],
       },
+      policy: {
+        required: [
+          'quantity',
+          'amount_yuan',
+          'payout_yuan',
+          'cover_for',
+          'until_time',
+          'deposit_yuan',
+        ],
+        optional: ['as_enterprise_id', 'expires_time'],
+      },
       share: {
         required: ['quantity', 'share_percent', 'amount_yuan'],
         optional: ['as_enterprise_id', 'expires_time'],
@@ -1384,6 +1401,7 @@ export const TOOL_ACTIONS: ActionTable = {
       extend: { required: ['ref_id', 'due_time'] },
       assign: { required: ['ref_id', 'to_person'] },
       enforce: { required: ['ref_id'] },
+      claim: { required: ['ref_id'] },
     },
   },
   build_on_land: {

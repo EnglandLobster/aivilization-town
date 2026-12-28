@@ -424,6 +424,7 @@ const OPERATIONS: Readonly<
   'cert.reprice': (c) => runCertificateFeatureOperation('cert.reprice', c),
   'cert.unlist': (c) => runCertificateFeatureOperation('cert.unlist', c),
   'cert.buy-ask': (c) => runCertificateFeatureOperation('cert.buy-ask', c),
+  'cert.claim': (c) => runCertificateFeatureOperation('cert.claim', c),
 };
 
 /** Runs one batch-4 operation; the caller has already checked that its mechanism is enabled. */

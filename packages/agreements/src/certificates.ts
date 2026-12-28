@@ -116,7 +116,7 @@ export function reservedCollateralCents(
         0,
       );
       total += Math.round((s.depositCents * owed) / s.repayCents!);
-    } else if (s.kind === 'policy' && s.coverUntil !== undefined && s.coverUntil > at) {
+    } else if (s.kind === 'policy' && s.coverUntil !== undefined && s.coverUntil >= at) {
       total += s.depositCents * s.unitsSold;
     }
   }
@@ -203,7 +203,9 @@ export function issueCertificate(
     depositCents: input.depositCents,
     ...(input.repayCents === undefined ? {} : { repayCents: input.repayCents }),
     ...(input.dueAt === undefined ? {} : { dueAt: input.dueAt }),
-    ...(input.enterpriseId === undefined ? {} : { enterpriseId: input.enterpriseId }),
+    ...(kind === 'share' && input.enterpriseId !== undefined
+      ? { enterpriseId: input.enterpriseId }
+      : {}),
     ...(input.shareBps === undefined ? {} : { shareBps: input.shareBps }),
     ...(input.coverFor === undefined ? {} : { coverFor: input.coverFor }),
     ...(input.payoutCents === undefined ? {} : { payoutCents: input.payoutCents }),
@@ -553,4 +555,91 @@ export function withVerifiableLosses(
     ...state,
     certificates: { ...c, lossFacts: all.slice(-MAX_LOSS_FACTS) },
   };
+}
+
+/**
+ * Verifiable policy claims: for each policy lot, every committed loss of its kind that happened
+ * after the holder acquired these units (`lot.since`) and within cover (`coverUntil`), for a subject
+ * on the loss's ledger record, is claimed at most once per lot, and never pays past what is left of
+ * the loss after all other policies' claims on the same loss. Each claim is a money obligation due
+ * now (`debtorId: issuerId`, `creditorId: holderId`), so ordinary settlement pays it and ordinary
+ * grace records a default when the insurer cannot pay. Pure: returns events only.
+ */
+export function policyClaimsDue(input: {
+  readonly state: AgreementsState;
+  readonly at: number;
+  readonly graceMs: number;
+  readonly seriesId?: string;
+  readonly holderId?: string;
+  readonly lotId?: string;
+}): {
+  readonly events: AgreementEvent[];
+  readonly claimObligationIds: readonly string[];
+  readonly claimedCents: number;
+} {
+  const c = input.state.certificates;
+  if (c === undefined) return { events: [], claimObligationIds: [], claimedCents: 0 };
+  const paid = { ...c.lossPaidCents };
+  const losses = [...c.lossFacts].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
+  const seriesList = Object.values(c.series)
+    .filter((s) => s.kind === 'policy' && (input.seriesId === undefined || s.id === input.seriesId))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const events: AgreementEvent[] = [];
+  const claimObligationIds: string[] = [];
+  let claimedCents = 0;
+  for (const s of seriesList) {
+    if (s.coverFor === undefined || s.payoutCents === undefined || s.coverUntil === undefined)
+      continue;
+    let lots = s.lots;
+    let claimCount = s.claimCount;
+    for (const lot of s.lots) {
+      if (lot.units <= 0) continue;
+      if (input.holderId !== undefined && lot.holderId !== input.holderId) continue;
+      if (input.lotId !== undefined && lot.id !== input.lotId) continue;
+      for (const loss of losses) {
+        if (loss.kind !== s.coverFor) continue;
+        if (loss.at < lot.since || loss.at > s.coverUntil) continue;
+        if (!loss.subjectIds.includes(lot.holderId)) continue;
+        const currentLot = lots.find((l) => l.id === lot.id)!;
+        if (currentLot.claimed?.includes(loss.id) === true) continue;
+        const before = paid[loss.id] ?? 0;
+        const leftLoss = loss.amountCents - before;
+        if (leftLoss <= 0) continue;
+        const amountCents = Math.min(s.payoutCents * lot.units, leftLoss);
+        if (amountCents <= 0) continue;
+        claimCount += 1;
+        let obId = `${s.id}.c${claimCount}`;
+        while (input.state.obligations[obId] !== undefined) {
+          claimCount += 1;
+          obId = `${s.id}.c${claimCount}`;
+        }
+        lots = lots.map((l) =>
+          l.id === lot.id ? { ...l, claimed: [...(l.claimed ?? []), loss.id] } : l,
+        );
+        paid[loss.id] = before + amountCents;
+        claimedCents += amountCents;
+        claimObligationIds.push(obId);
+        const obligation: Obligation = {
+          id: obId,
+          source: { kind: 'certificate', id: s.id },
+          debtorId: s.issuerId,
+          creditorId: lot.holderId,
+          content: { kind: 'money', amountCents },
+          dueAt: input.at,
+          graceUntil: input.at + input.graceMs,
+          status: 'open',
+          createdAt: input.at,
+          lossId: loss.id,
+        };
+        events.push({ type: 'ObligationChanged', change: 'created', obligation });
+        events.push({
+          type: 'CertificateClaimRecorded',
+          certificate: { ...s, lots, claimCount },
+          lossId: loss.id,
+          totalForLossCents: before + amountCents,
+        });
+      }
+    }
+  }
+  return { events, claimObligationIds, claimedCents };
 }

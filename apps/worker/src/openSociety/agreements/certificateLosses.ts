@@ -55,8 +55,10 @@ export function verifiableLossesOf(
         const subjects = new Set<string>();
         for (const entry of loss.inventory) {
           subjects.add(entry.locationId);
-          if (world.enterprises[entry.locationId] !== undefined)
+          if (world.enterprises[entry.locationId] !== undefined) {
             subjects.add(enterprisePartyId(entry.locationId));
+            subjects.add(String(world.enterprises[entry.locationId]!.ownerAgentId));
+          }
         }
         out.push({
           id: `${loss.lossId}:goods`,
@@ -78,7 +80,13 @@ export function verifiableLossesOf(
           item.holder === 'agent'
             ? [item.id]
             : item.holder === 'enterprise'
-              ? [item.id, enterprisePartyId(item.id)]
+              ? [
+                  item.id,
+                  enterprisePartyId(item.id),
+                  ...(world.enterprises[item.id] !== undefined
+                    ? [String(world.enterprises[item.id]!.ownerAgentId)]
+                    : []),
+                ]
               : item.holder === 'entrusted'
                 ? [item.ownerId ?? item.id]
                 : seller === undefined

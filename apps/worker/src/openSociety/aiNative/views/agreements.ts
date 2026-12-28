@@ -100,6 +100,7 @@ export function queryAgreements(input: AiQueryInput, args: AiQueryArgs) {
             : o.content,
       ...(o.priceCents === undefined ? {} : { priceYuan: centsToYuan(o.priceCents) }),
       dueAt: formatTownTime(o.dueAt, dayMs),
+      ...(o.lossId === undefined ? {} : { lossId: o.lossId }),
       ...attended(state, input.manifest, o, actorId, dayMs),
     }));
   const elsewhere = affairsElsewhereLines(state, actorId, dayMs).filter(

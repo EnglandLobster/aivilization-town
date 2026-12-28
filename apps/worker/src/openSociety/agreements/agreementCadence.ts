@@ -11,6 +11,7 @@ import {
   expireAgreements,
   obligationDefaulted,
   obligationsToSettle,
+  policyClaimsDue,
   recurringNextBoundary,
   recurringObligationsToCreate,
   wagesSettled,
@@ -45,6 +46,8 @@ export function nextAgreementBoundary(state: OpenSocietyState): number | undefin
     if (at > now && (next === undefined || at < next)) next = at;
   };
   for (const id of s.openAgreements) consider(s.agreements[id]!.expiresAt);
+  for (const series of Object.values(s.certificates?.series ?? {}))
+    if (series.kind === 'policy' && series.coverUntil !== undefined) consider(series.coverUntil);
   const recurring = recurringNextBoundary(s, now);
   if (recurring !== undefined) consider(recurring);
   for (const id of s.openObligations) {
@@ -69,6 +72,8 @@ export function settleAgreementsNow(input: {
   const rules = agreementRulesOf(townDefinitionOf(input.manifest), input.policies);
   const expired = expireAgreements(s, at);
   const created = recurringObligationsToCreate(s, at, rules.graceMs);
+  // Verifiable policy losses pay automatically (their payout obligations are settled below with the rest).
+  const policyClaims = policyClaimsDue({ state: s, at, graceMs: rules.graceMs });
   const openingEvents: AgreementEvent[] = [
     ...expired,
     ...created.map(
@@ -78,6 +83,7 @@ export function settleAgreementsNow(input: {
         obligation,
       }),
     ),
+    ...policyClaims.events,
   ];
   let effects: OpenSocietyEffects =
     openingEvents.length === 0 ? {} : { agreementEvents: openingEvents };

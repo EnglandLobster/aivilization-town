@@ -4294,7 +4294,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
               l.operation === 'firm.decide' &&
               (l.payload as { act?: string }).act === 'close',
           ),
-      );
+      )!;
       need(closeAg !== undefined, 'firm close did not go to managing partner signature');
       need(
         closeAg.counterpartyIds.length === 1 && closeAg.counterpartyIds[0] === m,

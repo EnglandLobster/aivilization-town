@@ -154,9 +154,10 @@ context; ESLint boundaries and canary tests enforce this.
 
 ## Mechanisms
 
-Status in a `county-g2` town: **on** = on by default; **switch** = available behind a founding flag
-or preset, off in `county-g2`; **off (ROI)** = deliberately not built, or turned off because it
-would not change a meaningful decision. Switches that are on but not yet wired are listed under
+Status in a `county-g2` town: **on** = on by default and reachable by resident tools; **switch** =
+available behind a founding flag or preset, off in `county-g2`; **no resident entry** = a name, old
+switch or partial code remains, but the 30 resident tools and proposal templates have no call path
+to it; **off (ROI)** = deliberately not built, or turned off because it would not change a meaningful decision. Switches that are on but not yet wired are listed under
 [Known gaps](#known-gaps), not here. Sources: the `county-g2` definition
 (`packages/content/src/countyTown2024G2/`), the wiring gate
 (`apps/worker/src/openSociety/gen2FeatureWiringGate.ts`) and `specs/SOCIETY_STATUS.md`.
@@ -165,7 +166,7 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 | Mechanism                      | What it does                                                                                                         | Status |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------ |
-| Native resident agent          | Typed function tools, one static tool list; place and city-app menus with priced action handles (`look` / `do`)      | on     |
+| Native resident agent          | 30 `snake_case` single-intent tools in one static table, with plain-text/tabular receipts                            | on     |
 | Continuing conversation        | One conversation per resident; wakes add only what changed; three-level in-place compaction                          | on     |
 | Memory v2 (记忆)               | Episodes, notes, sleep consolidation, life timeline, bitemporal corrections, guesses, deterministic hybrid recall    | on     |
 | Per-person ledger (按人往来账) | Facts of every dealing with each person (money, loans, work, cases, messages, meetings), private to the resident     | on     |
@@ -213,15 +214,15 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Finance (金融)
 
-| Mechanism                | What it does                                                                                   | Status |
-| ------------------------ | ---------------------------------------------------------------------------------------------- | ------ |
-| Town bank                | Deposits and loans repaid daily from the account; the mayor can change the public bank's terms | on     |
-| Private credit           | Loans, goods-secured loans, mortgages with liens; creditors enforce on default                 | on     |
-| Claim assignment         | Registered transfer of a claim to another creditor                                             | on     |
-| Public debt              | Bond proposal, issuance, outside placement and subscription                                    | on     |
-| Insurance                | Work-injury and fire insurance; claims against recorded loss facts                             | on     |
-| Insolvency               | Filing, review, plan vote, liquidation and distribution                                        | on     |
-| Commercial banking stack | Credit money, liquidity window, deposit insurance and bank resolution (`metro-v4`)             | switch |
+| Mechanism                | What it does                                                                                                                                      | Status            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Town bank                | Personal deposits, withdrawals, credit or home-pledged loans repaid daily, and escrow; mayor sets rates and reserve ratio; no loans to firms      | on                |
+| Private credit           | Loan template with goods/home collateral, mortgages; creditors can enforce pledged assets on default                                              | on                |
+| Claim assignment         | Creditor uses `respond_agreement(answer="assign", to_person=...)` to transfer an open claim to another resident                                   | on                |
+| Public debt              | No bond proposal, issuance, placement or subscription path in current code or resident tools                                                      | no resident entry |
+| Insurance                | Commercial work-injury/fire insurance claims have no resident tool entry (work injuries record loss facts; social insurance pays injury benefits) | no resident entry |
+| Insolvency               | No resident filing, plan vote or liquidation-distribution path; a firm owner can close a firm voluntarily (`manage_enterprise(close)`)            | no resident entry |
+| Commercial banking stack | Credit-money creation, liquidity window, deposit insurance and bank resolution are not open in the county town                                    | no resident entry |
 
 ### Property and city-building (地产与城建)
 
@@ -237,15 +238,16 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Institutions and government (制度与政务)
 
-| Mechanism                                                       | What it does                                                                                                    | Status |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------ |
-| Popular will (民意)                                             | Mayor and judge elected one vote per household; petitions by a third of households force recall or repeal votes | on     |
-| Mayor's powers                                                  | Tax, budget, payments, relief, subsidies, sector tax, commons rules, town rules, state-owned firms, bank terms  | on     |
-| Town rules                                                      | Generic rule table (market days, stall fees, card stakes …) changed through one public act                      | on     |
-| Sector tax and subsidies                                        | Monthly sector tax on sales; subsidies from named budget accounts                                               | on     |
-| Constitutional measures                                         | Votes and decisions on constitutional measures                                                                  | on     |
-| Public statistics                                               | Monthly macro statistics published to everyone                                                                  | on     |
-| District administration, tiered public services, tax collection | The `metro-v4` institutions                                                                                     | switch |
+| Mechanism                                                       | What it does                                                                                                                                                                                                                              | Status            |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Popular will (民意)                                             | Mayor and judge elected one vote per household; petitions by a third of households force recall or repeal votes                                                                                                                           | on                |
+| Mayor's powers                                                  | Wage/dividend tax, budget, payments, relief, subsidies, monthly sector tax, public posts, town rules (incl. social insurance), state-owned firms, bank terms                                                                              | on                |
+| Town rules                                                      | Generic rule table (market days, stall fees, social insurance rates and benefits …) set by mayor decree or public decision                                                                                                                | on                |
+| Sector tax and subsidies                                        | Monthly tax on 30-day turnover above threshold (`sector_tax.*` policy keys set by mayor decree); sector subsidies paid from the treasury, refused if short                                                                                | on                |
+| Social insurance                                                | Firm-roster wages split personal + employer contributions into a separate social-insurance fund; clinic reimbursement, injury/incapacity benefits and pensions paid from it, topped up from treasury cash then booked as arrears if short | on                |
+| Constitutional measures                                         | Only internal `charter.grant` operation paths exist; resident tools and proposal templates have no entry                                                                                                                                  | no resident entry |
+| Public statistics                                               | Price-index series are recorded monthly in city books, but `query_table` has no statistics topic and briefs omit them                                                                                                                     | no resident entry |
+| District administration, tiered public services, tax collection | `metro-v4` institutions are absent from current `county-g2` definition and resident tools                                                                                                                                                 | no resident entry |
 
 ### Justice (司法)
 
@@ -270,14 +272,14 @@ would not change a meaningful decision. Switches that are on but not yet wired a
 
 ### Daily life and leisure (日常生活与休闲)
 
-| Mechanism         | What it does                                                                                                 | Status                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Body              | Satiety, energy and health; eating and sleeping restore them                                                 | on                                                   |
-| Living needs      | Clothes, shoes, furniture, appliances and sundries wear out over their service lives                         | on                                                   |
-| Clinic and school | Town clinic staffed by its doctor and nurse (fees to the treasury); study raises education                   | on                                                   |
-| Leisure           | Free gatherings (square dancing, walks), small-stake card tables bounded by town rule, hourly venue services | on                                                   |
-| Childhood         | Guardians pay a daily keep for children; child minds wake on a light budget; working-age rules               | on (coarse: no-mind children's bodies not simulated) |
-| Life course       | Ageing on a life table, retirement pensions, births by mutual consent (on a compressed growth clock)         | on                                                   |
+| Mechanism         | What it does                                                                                                                                | Status                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Body              | Satiety, energy and health; eating and sleeping restore them                                                                                | on                                                   |
+| Living needs      | Clothes, shoes, furniture, appliances and sundries wear out over their service lives                                                        | on                                                   |
+| Clinic and school | Town clinic staffed by its doctor and nurse (fees to the treasury; insured patients reimbursed by social insurance); study raises education | on                                                   |
+| Leisure           | Free gatherings (square dancing, walks), small-stake card tables bounded by town rule, hourly venue services                                | on                                                   |
+| Childhood         | Guardians pay a daily keep for children; child minds wake on a light budget; working-age rules                                              | on (coarse: no-mind children's bodies not simulated) |
+| Life course       | Ageing on a life table, retirement pensions from the social-insurance fund, births by mutual consent (on a compressed growth clock)         | on                                                   |
 
 ### Multi-town and population flow (多镇与人口流动)
 
@@ -317,7 +319,7 @@ gaps: residents cannot reach them from menus or tools, so they have no effect in
 - `attestations-v1`: public attestations; not in any generation-2 menu or tool.
 - `society-report-v1`: the monthly observer report; no production caller.
 
-The reasons, and the table of mechanisms deferred by ROI, are in `gen2FeatureWiringGate.ts`.
+The reasons, and the table of mechanisms deferred by ROI, are in `specs/SOCIETY_STATUS.md` and `packages/content/src/countyTown2024G2/`.
 
 ## Quick start
 

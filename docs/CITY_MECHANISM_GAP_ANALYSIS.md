@@ -114,7 +114,7 @@
 - **货币会计闭环**：mint/burn/transfer 三分类不变量（`packages/world/src/moneyAccounting.test.ts`），
   工资/住宅升级/维护/医疗/教育全部归入口径；`packages/economy/src/accounting.ts` 复式记账。
 - **行为后果**：住宅欠费 arrears 累计超阈 → 强制降档（`society/residential.ts` `evaluateResidentialArrears`）。
-- **税收与财政**：工资累进税 + 分红税（`society/tax.ts`）+ 行业月税（`sector-tax`）；公共财政池 treasury
+- **税收与财政**：工资累进税 + 交易税 + 分红税（`society/tax.ts`）；公共财政池 treasury
   （补贴、公共预算、公共工资从池出，池赤字则打折——agent 可感知"政府欠薪"）。
 - **企业层**：新 bounded context `packages/enterprise`——创办/注资/招聘/欠薪/裁员/分红/
   偿付宽限/破产清算；企业作为主体参与 AMM 交易与出口；`AgentWork` 工资由雇主账户支付。

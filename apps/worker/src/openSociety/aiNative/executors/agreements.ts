@@ -144,6 +144,9 @@ function saidTwice({ args }: ToolInput<'propose_agreement'>): AiToolResult | und
 }
 
 /** The end of a lease: the day it names, or so many times its rent is paid. */
+const lastRentDay = (from: number, times: number, every: number, dayMs: number) =>
+  from + Math.round(times * every * dayMs);
+
 function leaseEnd(
   { every_days: every, times, until_time: until }: ToolInput<'propose_agreement'>['args'],
   from: number | undefined,
@@ -152,7 +155,7 @@ function leaseEnd(
 ): number | undefined {
   const named = readTime(until, now, dayMs);
   if (times === undefined || every === undefined || from === undefined) return named;
-  const counted = from + Math.round(times * every * dayMs);
+  const counted = lastRentDay(from, times, every, dayMs);
   // Said both ways, they have to be the same payments.
   if (named !== undefined && Math.ceil((named - from) / (every * dayMs)) !== times)
     return undefined;
@@ -520,15 +523,18 @@ function offerToRent(
   if (from !== undefined && ends !== undefined && ends > from && until === undefined)
     return aiErr(
       'invalid-argument',
-      `对不上：${times} 次、每 ${every} 天一次，是到 ${formatTownTime(from + times! * every! * dayMs, dayMs)} 为止，你写的是到 ${formatTownTime(ends, dayMs)}。没有提出。`,
+      `对不上：${times} 次、每 ${every} 天一次，是到 ${formatTownTime(lastRentDay(from, times!, every!, dayMs), dayMs)} 为止，你写的是到 ${formatTownTime(ends, dayMs)}。没有提出。`,
       '两样留一样：按次数算就去掉 until_time，按日子算就去掉 times。',
     );
-  if (from === undefined || until === undefined || until <= from)
+  if (from === undefined || until === undefined || until <= from) {
+    const begins = readTime('明天 08:00', now, dayMs)!;
+    const example = lastRentDay(begins, times ?? 1, every ?? 1, dayMs);
     return aiErr(
       'invalid-argument',
       `租期读不懂：从「${args.due_time}」起，到「${args.until_time ?? '没写'}」${args.times === undefined ? '' : `，付 ${args.times} 次，每 ${args.every_days ?? '（没写）'} 天一次`}。`,
-      '写清哪天止，例如 due_time="明天 08:00", until_time="第 30 天 08:00"；或写 every_days 和 times。两样都写就要对得上。',
+      `写清哪天止，例如 due_time="明天 08:00", until_time="${formatTownTime(example, dayMs)}"；或写 every_days 和 times。两样都写就要对得上。`,
     );
+  }
   const { quantity: beds, every_days: everyDays } = args;
   const { deposit_yuan: deposit = 0 } = args;
   const what =

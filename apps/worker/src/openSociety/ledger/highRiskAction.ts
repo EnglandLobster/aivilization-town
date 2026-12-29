@@ -269,14 +269,7 @@ export function largePaymentThreshold(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   actorId: string,
-  residentDailyIncomeCents: number | undefined,
 ): { readonly cents: number; readonly source: LargePaymentThresholdSource } | undefined {
-  if (
-    residentDailyIncomeCents !== undefined &&
-    Number.isFinite(residentDailyIncomeCents) &&
-    residentDailyIncomeCents > 0
-  )
-    return { cents: Math.round(residentDailyIncomeCents), source: 'resident-daily-income' };
   const wages = occupationBaseWages(manifest);
   const job = state.world.agents[actorId]?.job;
   const own = typeof job === 'string' ? wages.get(job) : undefined;
@@ -299,7 +292,6 @@ export function checkHighRiskAction(input: {
   readonly actorId: string;
   readonly request: OpenToolRequest;
   /** The resident's own one-day income in cents, when the resident side has it. */
-  readonly residentDailyIncomeCents?: number;
 }): HighRiskActionCheck {
   const { state, manifest, actorId } = input;
   const base = { version: HIGH_RISK_ACTION_CHECK_VERSION, counterparties: [] };
@@ -314,7 +306,7 @@ export function checkHighRiskAction(input: {
   };
   let threshold: ReturnType<typeof largePaymentThreshold>;
   if (classified.decisionType === '大额付款转账') {
-    threshold = largePaymentThreshold(state, manifest, actorId, input.residentDailyIncomeCents);
+    threshold = largePaymentThreshold(state, manifest, actorId);
     if (threshold === undefined) return { ...base, skipped: 'large-threshold-config-gap' };
     if ((classified.amountCents ?? 0) < threshold.cents)
       return { ...base, skipped: 'below-large-threshold', threshold };

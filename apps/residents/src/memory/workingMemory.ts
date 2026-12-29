@@ -572,42 +572,22 @@ const MEDIUM_ACT = /〔(?:transfer_pay|bank_account|civic_governance|vote|leave_
 const CONFLICT_HEAVY =
   /(被打|挨打|打架|吵架|冲突|被开除|被辞退|开除|辞退|被拒婚|拒婚|退婚|绝交|被赶出|赶出)/u;
 
-/** The resident's one-day income in 元, when the context has one. */
-export function dailyIncomeOf(context: Readonly<Record<string, unknown>>): number | undefined {
-  const direct = context.dailyIncome;
-  if (typeof direct === 'number' && direct > 0) return direct;
-  const standing = context.standing;
-  if (standing !== null && typeof standing === 'object' && !Array.isArray(standing)) {
-    const income = (standing as Record<string, unknown>).dailyIncome;
-    if (typeof income === 'number' && income > 0) return income;
-  }
-  return undefined;
-}
-
 /**
  * Deterministic weight of an experience (3 heavy, 2 medium, 1 light): computed from committed acts
  * and the resident's own words, never from a model call. `remember` with `when` is heavy; an
  * ordinary `remember` is medium.
  */
-export function episodeWeight(
-  episode: {
-    readonly acts: readonly string[];
-    readonly text: string;
-    readonly weight?: MemoryWeight | undefined;
-    readonly sources?: readonly string[];
-  },
-  dailyIncome?: number,
-): MemoryWeight {
+export function episodeWeight(episode: {
+  readonly acts: readonly string[];
+  readonly text: string;
+  readonly weight?: MemoryWeight | undefined;
+  readonly sources?: readonly string[];
+}): MemoryWeight {
   const stored = plainWeight(episode.weight);
   if (stored !== undefined) return stored;
   const text = episode.text ?? '';
   const acts = episode.acts.join(' ');
   if (HEAVY_TEXT.test(text) || HEAVY_ACT.test(acts) || CONFLICT_HEAVY.test(text)) return 3;
-  if (dailyIncome !== undefined && dailyIncome > 0) {
-    for (const match of acts.matchAll(/\bamount_yuan=([\d.]+)/gu)) {
-      if (Number(match[1]) >= dailyIncome) return 3;
-    }
-  }
   if (MEDIUM_TEXT.test(text) || MEDIUM_ACT.test(acts)) return 2;
   return 1;
 }

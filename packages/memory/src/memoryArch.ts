@@ -654,10 +654,7 @@ export function necessaryDeliveryCovers(
 export const HIGH_RISK_ACTION_CHECK_VERSION = 'high-risk-action-check-v1' as const;
 
 /** How the large-payment threshold was chosen (a trial parameter; never a trading rule). */
-export type LargePaymentThresholdSource =
-  | 'resident-daily-income'
-  | 'occupation-base-wage'
-  | 'town-base-wage-median';
+export type LargePaymentThresholdSource = 'occupation-base-wage' | 'town-base-wage-median';
 
 /**
  * The world's read-only answer for one resolved action before it runs: what the action is (after

@@ -54,12 +54,10 @@ const CANDIDATES: ReadonlySet<string> = new Set([
 export async function fetchHighRiskActionCheck(
   connection: TownConnection,
   request: OpenToolRequest,
-  dailyIncomeCents?: number,
 ): Promise<HighRiskActionCheck> {
   const value = (await townRequest(connection, '/memory/action-check', {
     name: request.name,
     arguments: request.arguments,
-    ...(dailyIncomeCents === undefined ? {} : { dailyIncomeCents }),
   })) as Partial<HighRiskActionCheck> | null;
   if (
     value === null ||

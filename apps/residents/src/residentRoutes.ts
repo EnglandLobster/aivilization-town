@@ -102,16 +102,14 @@ export function answerResident(
     // The pre-commit check: the caller's own call, resolved read-only, and the necessary facts
     // about whom it binds them to. Nothing is written or run.
     case '/memory/action-check': {
-      only(body, ['name', 'arguments', 'dailyIncomeCents']);
-      const { arguments: args, dailyIncomeCents: income } = body;
+      only(body, ['name', 'arguments']);
+      const { arguments: args } = body;
       if (!isRecord(args)) throw new Error('invalid-arguments');
-      if (income !== undefined && (typeof income !== 'number' || !Number.isFinite(income)))
-        throw new Error('invalid-daily-income');
-      return runtime.highRiskActionCheck(
-        actor,
-        { name: string(body.name), arguments: args, requestId: 'memory-action-check' },
-        income === undefined ? {} : { residentDailyIncomeCents: income },
-      );
+      return runtime.highRiskActionCheck(actor, {
+        name: string(body.name),
+        arguments: args,
+        requestId: 'memory-action-check',
+      });
     }
     case '/invoke': {
       only(body, ['name', 'arguments', 'requestId']);

@@ -108,7 +108,7 @@ test('guarded decisions are classified as the town would run them, with the coun
   expect(runtime.state.revision).toBe(revision);
 });
 
-test('large is relative to the resident: small gifts pass, a day of income or wages is large', () => {
+test('large is relative to the resident: small gifts pass, a day of wages is large', () => {
   const { runtime, a, b } = town();
   const small = runtime.highRiskActionCheck(
     a,
@@ -128,22 +128,13 @@ test('large is relative to the resident: small gifts pass, a day of income or wa
     amountCents: 10_000_000,
   });
 
-  // The resident's own one-day income wins over configured wages.
-  const own = runtime.highRiskActionCheck(
-    a,
-    request('payments.transfer', { targetId: b, amount: 1, note: 'x' }),
-    { residentDailyIncomeCents: 50 },
-  );
-  expect(own.threshold).toEqual({ cents: 50, source: 'resident-daily-income' });
-  expect(own.action?.decisionType).toBe('大额付款转账');
-
   // With no wage configured anywhere the threshold is a recorded gap, never a treasury share.
   const bare = {
     ...runtime.manifest,
     townDefinition: { ...runtime.manifest.townDefinition!, society: undefined },
   } as unknown as typeof runtime.manifest;
-  expect(largePaymentThreshold(runtime.state, bare, a, undefined)).toBeUndefined();
-  const configured = largePaymentThreshold(runtime.state, runtime.manifest, a, undefined);
+  expect(largePaymentThreshold(runtime.state, bare, a)).toBeUndefined();
+  const configured = largePaymentThreshold(runtime.state, runtime.manifest, a);
   expect(['occupation-base-wage', 'town-base-wage-median']).toContain(configured?.source);
 });
 

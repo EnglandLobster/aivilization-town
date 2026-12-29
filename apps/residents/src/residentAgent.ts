@@ -33,7 +33,7 @@ import {
   type LoadMemoryShadowDetail,
   type LoadMemoryShadowProjection,
 } from './memory/shadowRecall';
-import { dailyIncomeOf, type WorkingMemory } from './memory/workingMemory';
+import type { WorkingMemory } from './memory/workingMemory';
 import { standingChanges } from './residentAgentBrief';
 import { type ResidentAgentInvoke } from './residentAgentTools';
 import {
@@ -628,17 +628,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(debugFeedback ? { debugFeedback: true } : {}),
           ...(feedbackSession === undefined ? {} : { feedback: feedbackSession }),
           memory: memorySession,
-          // The narrow pre-commit supply of a counterparty's necessary facts. Large means at least
-          // one day of the resident's own income when the context states it; the town falls back to
-          // configured wages.
-          highRiskCheck: (request: OpenToolRequest) => {
-            const income = dailyIncomeOf(context);
-            return (options.loadHighRiskActionCheck ?? fetchHighRiskActionCheck)(
+          // The narrow pre-commit supply of a counterparty's necessary facts.
+          highRiskCheck: (request: OpenToolRequest) =>
+            (options.loadHighRiskActionCheck ?? fetchHighRiskActionCheck)(
               options.connection,
               request,
-              income === undefined ? undefined : Math.round(income * 100),
-            );
-          },
+            ),
           initialRequestClass,
           // It grew where more fits: here it is folded before anything is asked. What the
           // file says of its size may be of a wake that was cut off.

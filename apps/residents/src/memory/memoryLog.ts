@@ -5,7 +5,6 @@ import { heldRecordSources, holdsAnswer, type HeldCall } from '../conversationRe
 import { personCardsOf, standingOf } from '../residentAgentBrief';
 import { isTownAct } from '../residentAgentTools';
 import {
-  dailyIncomeOf,
   EPISODE_TEXT_CHARS,
   episodeWeight,
   type Episode,
@@ -268,7 +267,7 @@ export function episodeOf(input: {
     ...(Object.keys(names).length === 0 ? {} : { names }),
     sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
     tier: input.tier,
-    weight: episodeWeight({ acts, text: handoff, weight: undefined }, dailyIncomeOf(context)),
+    weight: episodeWeight({ acts, text: handoff, weight: undefined }),
     ...(input.enrich === true
       ? (() => {
           const provenance = provenanceOfOwnMemory(handoff);

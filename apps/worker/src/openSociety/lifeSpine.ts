@@ -10,6 +10,7 @@
  * Rendering and recall always filter by `learnedAt`/`occurredAt <= now`.
  */
 
+import { BUILDERS_PARTY, TOWN_PARTY } from '@aivilization/world';
 import type { OpenSocietyCommit } from './types';
 
 export const LIFE_SPINE_CATEGORIES = [
@@ -58,6 +59,8 @@ export type LifeSpineInput = {
   readonly learnedAtByEvent?: Readonly<Record<string, number>>;
   /** Extra peers this resident is close to (kin/friends) for death milestones. */
   readonly closePeerIds?: readonly string[];
+  /** The homes the town was founded with: parcel id to what it is called. */
+  readonly openingHomes?: ReadonlyMap<string, string>;
 };
 
 function staleNote(input: {
@@ -149,16 +152,25 @@ function closePeerSet(
   return peers;
 }
 
-function enterpriseOwnersOf(events: readonly LifeSpineSourceEvent[]): Map<string, string> {
-  const owners = new Map<string, string>();
-  for (const event of events) {
-    if (event.type !== 'EnterpriseFounded' || !isObject(event.payload)) continue;
-    const id = str(event.payload.enterpriseId);
-    const owner = str(event.payload.ownerAgentId);
-    if (id !== undefined && owner !== undefined) owners.set(id, owner);
+/** What each parcel with a home on it is called: the founding homes and the ones finished since. */
+function homeNamesOf(
+  events: readonly LifeSpineSourceEvent[],
+  opening: ReadonlyMap<string, string> | undefined,
+): Map<string, string> {
+  const homes = new Map(opening);
+  for (const { type, payload } of events) {
+    if (type !== 'ConstructionCompleted' || !isObject(payload)) continue;
+    const place = isObject(payload.place) ? payload.place : {};
+    const parcelId = str(isObject(payload.ledger) ? payload.ledger.parcelId : undefined);
+    if (place.kind === 'residence' && parcelId !== undefined)
+      homes.set(parcelId, str(place.name) ?? parcelId);
   }
-  return owners;
+  return homes;
 }
+
+/** The town and its builders take titles too; they are nobody's counterparty in a life. */
+const residentPeers = (...ids: readonly (string | undefined)[]): string[] =>
+  ids.filter((id): id is string => id !== undefined && id !== TOWN_PARTY && id !== BUILDERS_PARTY);
 
 function parseInnerGovernance(
   event: LifeSpineSourceEvent,
@@ -189,7 +201,7 @@ function parseInnerGovernance(
 
 type MilestoneInput = {
   readonly closePeers: ReadonlySet<string>;
-  readonly enterpriseOwners: ReadonlyMap<string, string>;
+  readonly homes: ReadonlyMap<string, string>;
   readonly partnershipMembers: ReadonlyMap<string, readonly string[]>;
   readonly learnedAt: number;
 };
@@ -308,7 +320,12 @@ function milestoneOfEvent(
       const employee = strs(payload.employeeAgentIds).includes(actorId);
       if (!owner && !employee) return [];
       const id = str(payload.enterpriseId) ?? '';
-      const reason = payload.reason === 'owner-departed' ? '因创办人离开而停业' : '停业';
+      const reason =
+        payload.reason === 'liquidated'
+          ? '破产清算关门'
+          : payload.reason === 'owner-departed'
+            ? '因创办人离开而停业'
+            : '停业';
       return [
         make('enterprise', `${owner ? '我的企业' : '所在企业'} ${id} ${reason}`, [], {
           closesKey: `enterprise:${id}`,
@@ -330,28 +347,71 @@ function milestoneOfEvent(
       const previous = str(payload.previousResidenceId) ?? '原住处';
       return [make('residence', `搬离${previous}的住处`, [], { closesKey: 'residence:home' })];
     }
-    case 'HousingPurchased':
-    case 'ResidencePurchased': {
-      if (str(payload.agentId) !== actorId && str(payload.residentId) !== actorId) return [];
-      const place =
-        str(payload.locationId) ?? str(payload.residenceLocationId) ?? str(payload.name) ?? '';
+    case 'ConstructionCompleted': {
+      const place = isObject(payload.place) ? payload.place : {};
+      const parcelId = str(isObject(payload.ledger) ? payload.ledger.parcelId : undefined) ?? '';
+      const owner = str(payload.ownerId);
+      const name = str(place.name) ?? parcelId;
+      const home = place.kind === 'residence';
+      if (owner === actorId)
+        return [
+          make(
+            home ? 'residence' : 'enterprise',
+            `${home ? '盖了住房' : '盖成了'} ${name}`,
+            residentPeers(str(payload.builderOwnerId)),
+            { openKey: `title:${parcelId}` },
+          ),
+        ];
+      if (str(payload.builderOwnerId) !== actorId) return [];
+      return [make('enterprise', `我的工程队盖成了 ${name}`, residentPeers(owner))];
+    }
+    case 'PropertyTransferred': {
+      const transfer = isObject(payload.transfer) ? payload.transfer : {};
+      const record = isObject(payload.record) ? payload.record : {};
+      const parcelId = str(record.parcelId) ?? '';
+      const home = input.homes.get(parcelId);
+      // Bare land, a shop or a works changing hands is not somebody buying a home.
+      if (record.rightKind !== 'building-title' || home === undefined) return [];
+      const buyer = str(transfer.buyerId);
+      const seller = str(transfer.sellerId);
+      if (buyer !== actorId && seller !== actorId) return [];
+      const bought = buyer === actorId;
+      const enforcement = isObject(payload.enforcement) ? payload.enforcement : undefined;
+      const price = `${(num(transfer.price) ?? 0) / 100} 元`;
+      const text =
+        enforcement === undefined
+          ? bought
+            ? `花 ${price}买下住房 ${home}`
+            : `卖掉住房 ${home}，卖价 ${price}`
+          : enforcement.foreclosure === true
+            ? bought
+              ? `收下抵债的住房 ${home}`
+              : `住房 ${home} 被收走抵债`
+            : bought
+              ? `花 ${price}从法院买下住房 ${home}`
+              : `住房 ${home} 被法院卖掉还贷`;
       return [
-        make('residence', `买下${place === '' ? '住处' : `住处 ${place}`}`, [], {
-          openKey: 'residence:home',
-          closesKey: 'residence:home',
-        }),
+        make(
+          'residence',
+          text,
+          residentPeers(bought ? seller : buyer),
+          bought ? { openKey: `title:${parcelId}` } : { closesKey: `title:${parcelId}` },
+        ),
       ];
     }
-    case 'HomeBuilt':
-    case 'HousingBuilt': {
-      if (str(payload.agentId) !== actorId && str(payload.residentId) !== actorId) return [];
-      const place =
-        str(payload.locationId) ?? str(payload.residenceLocationId) ?? str(payload.name) ?? '';
+    case 'EnterpriseLiquidated': {
+      const bankruptcy = isObject(payload.bankruptcy) ? payload.bankruptcy : {};
+      const report = isObject(bankruptcy.liquidation) ? bankruptcy.liquidation : {};
+      const mine = (Array.isArray(report.payouts) ? report.payouts : [])
+        .filter(isObject)
+        .filter((row) => row.creditorId === actorId);
+      if (mine.length === 0) return [];
+      const sum = (key: string) => mine.reduce((total, row) => total + (num(row[key]) ?? 0), 0);
       return [
-        make('residence', `盖了${place === '' ? '房子' : `房子 ${place}`}`, [], {
-          openKey: 'residence:home',
-          closesKey: 'residence:home',
-        }),
+        make(
+          'contract',
+          `企业 ${str(payload.enterpriseId) ?? ''} 破产清算：欠我 ${sum('owedCents') / 100} 元，拿回 ${sum('paidCents') / 100} 元`,
+        ),
       ];
     }
     case 'HouseholdPartnershipStarted': {
@@ -475,12 +535,8 @@ function milestoneOfEvent(
         ];
       return [];
     }
-    case 'PublicOfficerRemoved':
-    case 'PublicOfficeRemoved':
-    case 'ResidentOfficeRemoved':
-    case 'PublicOfficeDismissed': {
-      const holder = str(payload.holderId) ?? str(payload.residentId) ?? str(payload.agentId);
-      if (holder !== actorId) return [];
+    case 'PublicOfficerRemoved': {
+      if (str(payload.holderId) !== actorId) return [];
       const office = str(payload.officeId) ?? '公职';
       return [
         make('office', `不再担任${office}`, [], { closesKey: `office:${office}:${actorId}` }),
@@ -539,13 +595,11 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'PublicJobLeft',
   'EnterpriseFounded',
   'EnterpriseClosed',
-  'EnterpriseBankruptcyDeclared',
+  'EnterpriseLiquidated',
   'AgentResidenceChanged',
   'ResidentHousingVacated',
-  'HousingPurchased',
-  'ResidencePurchased',
-  'HomeBuilt',
-  'HousingBuilt',
+  'ConstructionCompleted',
+  'PropertyTransferred',
   'HouseholdPartnershipStarted',
   'HouseholdPartnershipEnded',
   'ResidentBorn',
@@ -556,9 +610,6 @@ export const LIFE_EVENTS: ReadonlySet<string> = new Set([
   'CaseChanged',
   'PublicOfficeAppointed',
   'PublicOfficerRemoved',
-  'PublicOfficeRemoved',
-  'ResidentOfficeRemoved',
-  'PublicOfficeDismissed',
   'AgentDied',
 ]);
 
@@ -663,13 +714,13 @@ export function projectLifeSpine(input: LifeSpineInput): LifeSpineMilestone[] {
   }
   const visibleSources = visibleEvents.map((entry) => entry.event);
   const closePeers = closePeerSet(visibleSources, input.actorId, input.closePeerIds ?? []);
-  const enterpriseOwners = enterpriseOwnersOf(visibleSources);
+  const homes = homeNamesOf(visibleSources, input.openingHomes);
   const { partnershipMembers } = householdMembersOf(visibleSources);
   const built: Built[] = [];
   for (const { event, learnedAt } of visibleEvents) {
     for (const item of milestoneOfEvent(event, input.actorId, {
       closePeers,
-      enterpriseOwners,
+      homes,
       partnershipMembers,
       learnedAt,
     }))

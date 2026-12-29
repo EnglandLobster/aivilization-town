@@ -600,7 +600,7 @@ export type EnterpriseClosedPayload = {
   readonly returnedBalance: number;
   readonly returnedInventory: Inventory;
   readonly employeeAgentIds: readonly AgentId[];
-  readonly reason: 'owner-closed' | 'owner-departed';
+  readonly reason: 'owner-closed' | 'owner-departed' | 'liquidated';
   /**
    * Owner-departure closure only: the firm's cash burned out of the town
    * economy (the owner left; nobody inherits) and the inventory that

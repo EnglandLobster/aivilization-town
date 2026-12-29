@@ -121,6 +121,8 @@ export type ConstructionCompletedPayload = {
   readonly ledger: ConstructionLedger;
   /** Who gets the building. */
   readonly ownerId: string;
+  /** Whose firm put it up. */
+  readonly builderOwnerId?: string;
   /** The most floor the parcel may carry. */
   readonly floorAreaCeilingSqm: number;
   readonly openLedger?: { readonly law: BuiltStockLaw };

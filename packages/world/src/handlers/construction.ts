@@ -429,6 +429,7 @@ export function handleConstructionComplete(input: {
       : houseOnLand(land, at);
   if (registry.records[title.propertyId] !== undefined)
     return w3Refused(refusal('construction:building-exists'));
+  const builderOwnerId = projection.enterprises[site.enterpriseId]?.ownerAgentId;
   const { type: _type, ...builtPayload } = completion.event;
   void _type;
   return w3Accepted([
@@ -437,6 +438,7 @@ export function handleConstructionComplete(input: {
       payload: {
         ledger: booked,
         ownerId,
+        ...(builderOwnerId === undefined ? {} : { builderOwnerId }),
         floorAreaCeilingSqm,
         ...(existing === undefined ? { openLedger: { law: input.law } } : {}),
         place: finishedPlace(site, projection.premises.areaPerOccupant),

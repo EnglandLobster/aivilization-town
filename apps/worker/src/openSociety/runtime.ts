@@ -264,7 +264,7 @@ import {
   type LaidRoad,
 } from '@aivilization/world';
 import { BUILDERS_PARTY } from '@aivilization/world';
-import { propertyName } from './housing/homeNames';
+import { openingHomeName, propertyName } from './housing/homeNames';
 import { homeToLet } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
@@ -380,10 +380,19 @@ export class OpenSocietyRuntime {
     read.commits = count;
     return read.events;
   }
+  private openingHomes(): ReadonlyMap<string, string> {
+    const definition = this.manifest.townDefinition;
+    return new Map(
+      (definition?.society.housing.assignment.permit?.homes ?? []).map(
+        ({ parcelId }) => [parcelId, openingHomeName(definition!, parcelId)] as const,
+      ),
+    );
+  }
   private lifeSpineFor(actorId: string): readonly LifeSpineMilestone[] | undefined {
     return projectLifeSpine({
       actorId,
       events: this.lifeSpineSources(),
+      openingHomes: this.openingHomes(),
       now: this.state.world.clock.now,
     });
   }
@@ -1960,11 +1969,7 @@ export class OpenSocietyRuntime {
    * comes down to nothing guarded, or that the town would refuse anyway, is not checked. See
    * `ledger/highRiskAction.ts`.
    */
-  highRiskActionCheck(
-    actorId: string,
-    request: OpenToolRequest,
-    options: { readonly residentDailyIncomeCents?: number } = {},
-  ): HighRiskActionCheck {
+  highRiskActionCheck(actorId: string, request: OpenToolRequest): HighRiskActionCheck {
     this.requireResident(actorId);
     const { name } = request;
     const canonical = isTownTool(name)
@@ -1983,9 +1988,6 @@ export class OpenSocietyRuntime {
       manifest: this.manifest,
       actorId,
       request: resolved.request,
-      ...(options.residentDailyIncomeCents === undefined
-        ? {}
-        : { residentDailyIncomeCents: options.residentDailyIncomeCents }),
     });
   }
   invoke(
@@ -2091,7 +2093,7 @@ export class OpenSocietyRuntime {
         request.name,
         definition.mutates,
         request.arguments,
-        largePaymentThreshold(this.state, this.manifest, actorId, undefined)?.cents,
+        largePaymentThreshold(this.state, this.manifest, actorId)?.cents,
       );
       if (incapable !== undefined) throw new ToolRefusal(incapable.reason, incapable.data);
       for (const [key, value] of Object.entries(request.arguments))

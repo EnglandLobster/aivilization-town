@@ -1172,7 +1172,7 @@ function runLiquidation(
         returnedBalance: 0,
         returnedInventory: {},
         employeeAgentIds: initialFirm.employeeAgentIds.map(String),
-        reason: 'owner-closed',
+        reason: 'liquidated',
       },
     },
   ]);

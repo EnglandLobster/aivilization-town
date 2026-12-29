@@ -107,7 +107,7 @@ const events: LifeSpineSourceEvent[] = [
     eventId: 'ev-office-end',
     seq: 14,
     occurredAt: occurred(6, 10),
-    type: 'PublicOfficeRemoved',
+    type: 'PublicOfficerRemoved',
     payload: { holderId: 'r1', officeId: 'clerk' },
   },
   {

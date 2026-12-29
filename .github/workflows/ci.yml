@@ -25,13 +25,10 @@ jobs:
             run: pnpm lint
           - task: typecheck
             run: pnpm typecheck && pnpm build
-          # The slowest test runs beside the others instead of after them.
           - task: test 1/2
-            run: pnpm test --shard=1/2 --exclude '**/g2MoneyConservation.test.ts'
+            run: pnpm test --shard=1/2
           - task: test 2/2
-            run: pnpm test --shard=2/2 --exclude '**/g2MoneyConservation.test.ts'
-          - task: money over a week
-            run: pnpm --filter @aivilization/worker exec vitest run src/openSociety/g2MoneyConservation.test.ts
+            run: pnpm test --shard=2/2
           # The residents' tools through every loop of town life; each town is audited at the end
           # (money to the cent, replay from the first commit).
           - task: loops

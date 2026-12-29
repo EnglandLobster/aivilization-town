@@ -29,17 +29,6 @@ export function relationshipLabel(kind: SocietyRelationshipView['kind']): string
   return RELATIONSHIP_LABELS[kind];
 }
 
-const CHANNEL_LABELS: Record<SocietyQuoteView['channel'], string> = {
-  'in-person': '当面',
-  'direct-message': '私信',
-  'public-post': '公开发言',
-  review: '评价原文',
-};
-
-export function channelLabel(channel: SocietyQuoteView['channel']): string {
-  return CHANNEL_LABELS[channel];
-}
-
 type QuoteViolation = {
   readonly residentId: string;
   readonly factId: string;

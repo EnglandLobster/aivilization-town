@@ -43,7 +43,11 @@ const record = (value: unknown): Record<string, unknown> =>
 const list = (value: unknown) => (Array.isArray(value) ? value.map(record) : []);
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 /** The marks of a resident's own notebook say nothing here. */
-const unmarked = (line: string) => line.replace(/\s*\[[^\]]*\]/gu, '').trim();
+const unmarked = (line: string) =>
+  line
+    .replace(/\s*\[[^\]]*\]/gu, '')
+    .replace(/（来源：?）/gu, '')
+    .trim();
 
 /** A trace is written once and whole, so what was read of it stays. */
 const traces = new Map<string, readonly Said[]>();

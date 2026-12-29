@@ -375,7 +375,8 @@
     width: auto;
     max-height: 52dvh;
   }
-  .atlas:has(.st-person) .at-day {
+  .atlas:has(.st-person) .at-day,
+  .atlas:has(.st-person) .at-tools {
     display: none;
   }
   .atlas:has(.st-person) .at-timeline {

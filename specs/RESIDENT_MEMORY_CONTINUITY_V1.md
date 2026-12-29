@@ -1,5 +1,8 @@
 # 居民记忆的连续性：从交接硬切换到滚动软压缩（`memory-continuity-v1`，2026-12-12）
 
+> 2026-12-28 起本文的读法和“压缩前请居民写交接”已从代码删除：折叠不再问模型，回忆只走记忆图（`RESIDENT_MEMORY_V2.md`）。
+> 每次醒来记一条经历仍在用。下文是历史记录。
+
 > 2026-12-16 起：`memory-continuity-v1` 作为记忆策略通过 `memory/compactionHook.ts` 的适配器接入统一接续
 > 对话与原地三级软压缩（`unified-compaction-spec.md`，参数见 `operator/run.ts` 帮助）；`resident-memory-v2`
 > 是二代新镇默认策略。`dossier-v1` 保留仅作旧档历史兼容；旧策略/旧档的重放字节不变。

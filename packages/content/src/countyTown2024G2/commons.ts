@@ -1,11 +1,5 @@
-/** The public woodlot and fishpond: their land. */
-import type { CommodityConfig } from '@aivilization/economy';
+/** The public fishpond's land; the woodlot's is in the base definition. */
 import type { TownDefinition } from '@aivilization/world';
-import { COUNTY_V2B_WOODLOT_PARCEL } from './base/w2b';
-import { deepFreeze } from '../deepFreeze';
-
-export const COUNTY_G2_WOODLOT_LOCATION = 'county-woodlot';
-export const COUNTY_G2_FISHPOND_LOCATION = 'county-fishpond';
 export const COUNTY_G2_FISHPOND_PARCEL = 'parcel-commons-fishpond';
 
 /** The land of the two, which the town's map has as places. */

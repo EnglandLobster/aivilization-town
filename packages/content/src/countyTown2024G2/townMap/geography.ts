@@ -32,7 +32,6 @@ export type Plot = {
 };
 /** Where the town's stations stand, by the gate, once there are other towns to go to. */
 export const STATION_SITES = ['passenger-station', 'freight-station'] as const;
-export type StationSite = (typeof STATION_SITES)[number];
 export type SitedPlace = Plot & {
   /** The name of the street its door is on. */
   readonly street: string;

@@ -106,10 +106,6 @@ export type BankruptcyLiquidationReport = {
   readonly payouts: readonly BankruptcyClaimPayout[];
 };
 
-export function isBankruptcyOpen(b: FirmBankruptcy | undefined): boolean {
-  return b !== undefined && b.phase !== 'done';
-}
-
 /** Claims the extension/haircut terms rewrite (unpaid wages are protected, never haircut here). */
 export const restructuringTargets = (
   b: Pick<FirmBankruptcy, 'claims'>,

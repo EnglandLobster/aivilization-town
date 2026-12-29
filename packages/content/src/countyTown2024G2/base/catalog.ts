@@ -28,29 +28,6 @@ export type CountyV2GoodSpec = Omit<CountyGoodSpec, 'role'> & {
   readonly chain: CountyV2Chain;
 };
 
-/** A final good bought over a counter: retail price is the wholesale price times the margin. */
-const RETAIL_GOODS = new Set([
-  '大米',
-  '面粉',
-  '挂面',
-  '蔬菜',
-  '猪肉',
-  '鸡蛋',
-  '食用油',
-  '豆腐',
-  '熟食',
-  '日用品',
-  '药品',
-  '修缮耗材',
-  '家具',
-  '柴油',
-  '成衣',
-  '鞋',
-  '日化用品',
-  '家电',
-  '五金件',
-]);
-
 const NEW_SPECS: readonly CountyV2GoodSpec[] = [
   // Energy, packaging, freight and shop rent: the five D16 intermediate categories.
   {
@@ -467,8 +444,5 @@ export const COUNTY_CATALOG_GOODS = deepFreeze({
 export const COUNTY_WHOLESALE_PRICES: Readonly<Record<string, number>> = deepFreeze(
   Object.fromEntries(COUNTY_CATALOG_GOOD_SPECS.map((spec) => [spec.name, spec.referencePrice])),
 );
-
-/** Which goods are sold over a shop counter (retail margin applies). */
-export const COUNTY_RETAIL_GOODS: ReadonlySet<string> = new Set(RETAIL_GOODS);
 
 export type { CommodityTier, CommodityPriceCategory, GoodConsumption };

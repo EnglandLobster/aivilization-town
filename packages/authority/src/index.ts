@@ -1,4 +1,3 @@
-export * from './agreementTerms';
 export * from './principal';
 export * from './control';
 export * from './principalOperation';

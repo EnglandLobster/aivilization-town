@@ -7,7 +7,7 @@ import {
   type Building,
   type Style,
 } from './buildings';
-import { Ground, Line, mix, seed, stream, within, type Box, type P } from './shape';
+import { Ground, Line, mix, seed, within, type Box, type P } from './shape';
 
 /**
  * The town as it is drawn: one plan that streets, lots, traffic and people all read.
@@ -53,8 +53,6 @@ export function driving(kind: StreetKind) {
 }
 /** Height of all water in a town: the river, and the canals that lead to it. */
 export const waterline = -1.9;
-/** A canal has a quay on its right; on its left the houses stand with their feet in the water. */
-export const wet = (street: Street, side: number) => street.kind === 'canal' && side < 0;
 /** The stretches of the town's own water that lie open, between the streets that bridge it. */
 export function openWater(plan: Pick<TownPlan, 'streets' | 'junctions'>) {
   const span = ({ street, end }: { street: Street; end: 0 | 1 }) => {

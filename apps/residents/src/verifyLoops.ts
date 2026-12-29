@@ -3714,7 +3714,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           },
         },
         [
-          { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', hoursLeft: 64 },
+          { ownerId: shop!, parcelId: SHOP_LOT, use: 'commercial', hoursLeft: 40 },
           { ownerId: house!, parcelId: HOUSE_LOT, use: 'residential', hoursLeft: 12 },
         ],
       );

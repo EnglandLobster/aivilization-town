@@ -256,7 +256,6 @@ function addLedgerChannel(
         role: view.direction === 'out' ? 'payer' : 'payee',
         recordKind: 'ledger-money-entry',
         fullSummary: ledgerMoneySummary(view.direction === 'out', peerName, view, false),
-        ...(view.note === undefined || view.note.trim() === '' ? {} : { originalText: view.note }),
       },
     );
   }
@@ -288,7 +287,6 @@ function addLedgerChannel(
           view.direction === 'out'
             ? `你交给${peerName} ${what}${fullNote}`
             : `${peerName}交给你 ${what}${fullNote}`,
-        ...(view.note === undefined || view.note.trim() === '' ? {} : { originalText: view.note }),
       },
     );
   }

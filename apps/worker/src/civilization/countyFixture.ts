@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/civilization2024G2';
 import { readInterTownTradeState, type InterTownTradeState } from '@aivilization/world';
 import { expect } from 'vitest';
-import { createTownManifest, townLifeFeatures } from '../openSociety/runProfile';
+import { townLifeFeatures } from '../openSociety/runProfile';
 import { OpenSocietyRuntime } from '../openSociety/runtime';
 import { auditTown } from '../openSociety/townAudit';
 import { openCivLedger, type CivLedger } from './civLedger';
@@ -16,6 +16,7 @@ import {
   type CivTownHandle,
 } from './epochLoop';
 import { openSocietyTownHandle } from './townHandle';
+import { createTownManifest } from '../openSociety/testFixtures/manifests';
 
 export const HOUR = 3_600_000;
 export const SELLER = 'lingkou';
@@ -42,19 +43,20 @@ export class County {
   ledger: CivLedger;
   state: CivCoordinatorState;
   private calls = 0;
-  constructor() {
+  /** All three towns, or those a test has something to do with. */
+  constructor(readonly members: readonly string[] = Object.keys(towns)) {
     cleanup.push(() => {
       for (const runtime of Object.values(this.runtimes)) runtime.close();
       rmSync(this.root, { recursive: true, force: true });
     });
-    for (const [id, town] of Object.entries(towns))
+    for (const id of members)
       this.runtimes[id] = new OpenSocietyRuntime(
         join(this.root, id),
         // Founded whole, as `civ init` founds its members: with their families.
-        createTownManifest({ definition: town, ...townLifeFeatures(), vitality: true }),
+        createTownManifest({ definition: towns[id]!, ...townLifeFeatures(), vitality: true }),
       );
     this.ledger = this.openLedger();
-    this.state = recoverCivCoordinator(this.ledger.records(), Object.keys(towns));
+    this.state = recoverCivCoordinator(this.ledger.records(), this.members);
   }
   private openLedger = () =>
     openCivLedger({ genesisHash: 'between-towns', path: join(this.root, 'ledger.jsonl') });
@@ -98,7 +100,7 @@ export class County {
       this.runtimes[id] = new OpenSocietyRuntime(join(this.root, id));
     }
     this.ledger = this.openLedger();
-    this.state = recoverCivCoordinator(this.ledger.records(), Object.keys(towns));
+    this.state = recoverCivCoordinator(this.ledger.records(), this.members);
   }
 
   call(town: string, actorId: string, name: string, args: Record<string, unknown>) {
@@ -119,8 +121,10 @@ export const boss = (runtime: OpenSocietyRuntime, firm: string) =>
   String(runtime.state.world.enterprises[firm]!.ownerAgentId);
 
 /** The brickworks asks ten yuan for a brick over its counter, and the others have heard of it. */
-export async function bricksOnTheCounter(): Promise<{ county: County; counterId: string }> {
-  const county = new County();
+export async function bricksOnTheCounter(
+  members?: readonly string[],
+): Promise<{ county: County; counterId: string }> {
+  const county = new County(members);
   await county.until(9);
   const priced = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'set_shop_policy', {
     firm_id: 'brickworks',
@@ -144,4 +148,4 @@ export const buys = (county: County, town: string, counterId: string, quantity: 
 };
 export const ordersOf = (county: County, town: string) => Object.values(county.trade(town).orders);
 export const audits = (county: County) =>
-  Object.keys(towns).flatMap((id) => auditTown(county.town(id), join(county.root, id)));
+  county.members.flatMap((id) => auditTown(county.town(id), join(county.root, id)));

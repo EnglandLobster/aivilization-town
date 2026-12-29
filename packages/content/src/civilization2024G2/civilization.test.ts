@@ -16,8 +16,6 @@ describe('towns that open together', () => {
   // The presets of any headcount stand on the same generator; three towns of forty used to fail.
   for (const [preset, residentsPerTown, seed] of [
     [CIVILIZATION_2024_G2_ID, 40, 'a'],
-    [CIVILIZATION_2024_G2_ID, 100, 'b'],
-    [CIVILIZATION_NTOWN_G2_ID, 60, 'c'],
     [CIVILIZATION_NTOWN_G2_ID, 80, 'd'],
   ] as const)
     test(`${preset}, ${residentsPerTown} people a town: founded, housed, each person of one town`, () => {

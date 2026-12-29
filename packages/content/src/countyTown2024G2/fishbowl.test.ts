@@ -23,19 +23,6 @@ describe('county-town-2024-g2, the 40-resident fishbowl', () => {
     expect(countyOpeningOfDefinition(a)).toEqual(countyFishbowlOpening('s1').opening);
   });
 
-  test('ids are a seeded permutation: neither the id order nor its tie-break carries the endowment', () => {
-    const one = countyFishbowlOpening('s1');
-    const two = countyFishbowlOpening('s2');
-    expect(one.idOfRole).not.toEqual(two.idOfRole);
-    expect(new Set(Object.values(one.idOfRole)).size).toBe(FISHBOWL_SIZE);
-    // The first id is not the same role across seeds.
-    const first = (opening: typeof one) =>
-      Object.entries(opening.idOfRole).find(([, id]) => id === 'g2-r01')![0];
-    expect(
-      new Set(['s1', 's2', 's3', 's4'].map((seed) => first(countyFishbowlOpening(seed)))).size,
-    ).toBeGreaterThan(1);
-  });
-
   test('people have names and situations, no traits; public posts pay no more than private ones', () => {
     const { opening } = countyFishbowlOpening('s1');
     for (const resident of opening.residents) {

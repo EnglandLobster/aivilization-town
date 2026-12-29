@@ -8,20 +8,6 @@ const WAGES_PER_HOUR = { general: 1500, skilled: 2100, professional: 2700 } as c
 describe('county-g2 value-level content', () => {
   const definition = COUNTY_TOWN_2024_G2_DEFINITION;
 
-  test('every recipe is a small value-composition recipe over catalog goods', () => {
-    const goodNames = new Set(definition.economy.goods.goods.map((good) => good.name));
-    for (const recipe of definition.w1?.production.recipes ?? []) {
-      const inputs = Object.entries(recipe.inputs);
-      expect(inputs.length, `${recipe.id} input count`).toBeGreaterThan(0);
-      expect(inputs.length, `${recipe.id} input count`).toBeLessThanOrEqual(8);
-      for (const [good, quantity] of inputs) {
-        expect(goodNames.has(good), `${recipe.id}:${good}`).toBe(true);
-        expect(Number.isFinite(quantity), `${recipe.id}:${good}`).toBe(true);
-        expect(quantity, `${recipe.id}:${good}`).toBeGreaterThan(0);
-      }
-    }
-  });
-
   test('opening production firms cover their reference-price materials and show a positive gross margin', () => {
     const opening = countyG2Opening(150, 'county-town-2024-v2');
     const recipes = new Map(

@@ -35,6 +35,8 @@ export function smallCounty(count: number): TownDefinition {
             temperament: _temperament,
             intentions: _intentions,
             circumstances: _circumstances,
+            // Nor do hundreds of ordinary households stand around a handful of people.
+            settlement: _settlement,
             ...restGen2
           } = rawGen2;
           void _opening;
@@ -43,6 +45,7 @@ export function smallCounty(count: number): TownDefinition {
           void _temperament;
           void _intentions;
           void _circumstances;
+          void _settlement;
           return restGen2;
         })();
   const { w1 } = baseDef;
@@ -68,3 +71,5 @@ export function smallCounty(count: number): TownDefinition {
     },
   };
 }
+
+export { createOpenSocietyManifest, createTownManifest } from './manifests';

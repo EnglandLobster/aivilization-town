@@ -43,8 +43,8 @@ describe('a visit to another town', () => {
   const placeOf = (county: County, town: string, id: string) =>
     readCivPresence(county.town(town).state.world)?.residents[id]?.status ?? 'present';
 
-  test('there and back by go_to, with an order on the road, through twenty-five power cuts', async () => {
-    const { county, counterId } = await bricksOnTheCounter();
+  test('there and back by go_to, with an order on the road, through a power cut every hour', async () => {
+    const { county, counterId } = await bricksOnTheCounter([SELLER, BUYER]);
     const [visitor] = adultsAlone(county.town(BUYER)) as [string];
     const home = county.town(BUYER).state.world.agents[visitor]!;
     const total = home.balance;
@@ -91,6 +91,7 @@ describe('a visit to another town', () => {
         if (answer.ok) back = answer;
         else expect(JSON.stringify(answer)).toContain('下一班');
       }
+      if (letter !== undefined && placeOf(county, BUYER, visitor) === 'present') break;
     }
     expect(back).toBeDefined();
     await county.until(county.state.epoch + 6);
@@ -124,7 +125,7 @@ describe('a visit to another town', () => {
     // Mail that comes again settles nothing twice.
     const heads = Object.values(county.runtimes).map(({ journal }) => journal.headHash);
     for (const envelope of civLedgerEnvelopes(county.ledger.records()).filter(
-      ({ deliverAt }) => deliverAt <= county.now(),
+      ({ deliverAt, toTown }) => deliverAt <= county.now() && county.members.includes(toTown),
     ))
       for (const receipt of county.town(envelope.toTown).receiveFederationEnvelopes([envelope]))
         expect(receipt).toMatchObject({
@@ -135,25 +136,7 @@ describe('a visit to another town', () => {
     expect(audits(county)).toEqual([]);
   }, 120_000);
 
-  test('what stands in the way is said before they set off', async () => {
-    const county = new County();
-    await county.until(19);
-    const runtime = county.town(BUYER);
-    const [visitor] = adultsAlone(runtime) as [string];
-    const late = county.call(BUYER, visitor, 'go_to', { destination: 'lingkou' });
-    expect(JSON.stringify(late)).toMatch(/last-bus-gone.*第 2 天 07:30/u);
-    await county.until(31);
-    const short = county.call(BUYER, visitor, 'go_to', {
-      destination: 'lingkou',
-      cash_yuan: 10_000_000,
-    });
-    expect(JSON.stringify(short)).toContain('migration:fare-short');
-    expect(runtime.state.residents[visitor]!.body?.intent?.status).not.toBe('active');
-  });
-});
-
-describe('families of the county', () => {
-  test('are known, called what they are, and in reach in both towns from the start', () => {
+  test('what stands in the way is said before they set off, and families are known in both towns', async () => {
     const county = new County();
     for (const [id, town] of Object.entries(towns)) {
       const { state } = county.town(id);
@@ -172,5 +155,17 @@ describe('families of the county', () => {
           ]);
         }
     }
+    await county.until(19);
+    const runtime = county.town(BUYER);
+    const [visitor] = adultsAlone(runtime) as [string];
+    const late = county.call(BUYER, visitor, 'go_to', { destination: 'lingkou' });
+    expect(JSON.stringify(late)).toMatch(/last-bus-gone.*第 2 天 07:30/u);
+    await county.until(31);
+    const short = county.call(BUYER, visitor, 'go_to', {
+      destination: 'lingkou',
+      cash_yuan: 10_000_000,
+    });
+    expect(JSON.stringify(short)).toContain('migration:fare-short');
+    expect(runtime.state.residents[visitor]!.body?.intent?.status).not.toBe('active');
   });
 });

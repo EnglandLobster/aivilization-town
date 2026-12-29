@@ -20,7 +20,7 @@ import {
 afterEach(closeCounties);
 
 test('a deal between towns is offered, signed, delivered, changed and called off from home', async () => {
-  const county = new County();
+  const county = new County([SELLER, BUYER]);
   await county.until(9);
   const buyer = boss(county.town(BUYER), 'grocery');
   const seller = boss(county.town(SELLER), 'brickworks');

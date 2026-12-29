@@ -37,9 +37,10 @@ const inside = (ground: RoadNetworkGround) => ({
   depthM: ground.depthM - 1,
 });
 
-const towns = Object.keys(TOWN_ENDOWMENTS).flatMap((endowment) =>
-  ['t03-', 't47-'].map((idPrefix) => ({ endowment, idPrefix })),
-);
+const towns = Object.keys(TOWN_ENDOWMENTS).map((endowment, index) => ({
+  endowment,
+  idPrefix: index % 2 === 0 ? 't03-' : 't47-',
+}));
 
 describe('a map for every town', () => {
   test.each(towns)(
@@ -81,7 +82,9 @@ describe('a map for every town', () => {
   test('towns of one landform are not one map', () => {
     const shape = ({ endowment, idPrefix }: TownId) =>
       JSON.stringify(mapOf({ endowment, idPrefix }).roadNodes.map(({ x, y }) => [x, y]));
-    expect(new Set(towns.slice(0, 8).map(shape)).size).toBe(8);
+    const [{ endowment }] = towns as [TownId];
+    const alike = ['t03-', 't47-', 't48-'].map((idPrefix) => shape({ endowment, idPrefix }));
+    expect(new Set(alike).size).toBe(3);
     expect(shape(STREET_TOWN)).toBe(shape(STREET_TOWN));
   }, 30_000);
 

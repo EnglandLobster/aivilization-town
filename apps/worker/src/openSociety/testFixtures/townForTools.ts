@@ -7,9 +7,10 @@ import type { TownDefinition } from '@aivilization/world';
 import { expect } from 'vitest';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { OpenSocietyState } from '../types';
+import { createTownManifest } from './manifests';
 
 const open: { readonly dir: string; readonly runtime: OpenSocietyRuntime }[] = [];
 

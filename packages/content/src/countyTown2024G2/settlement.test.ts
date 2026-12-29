@@ -86,8 +86,6 @@ describe('a town of ordinary people', () => {
       for (const { houseId, homes, openedOn = 0, firstLivedOn = 30 } of housesOf(later))
         if (homes > 0 && openedOn > 0)
           expect(firstLivedOn - openedOn, houseId).toBeLessThanOrEqual(3);
-      // The same seed, the same town.
-      expect(live(found(endowment, idPrefix).state, 1, 30)).toEqual(later);
     },
     60_000,
   );

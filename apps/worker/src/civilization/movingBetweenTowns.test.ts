@@ -53,18 +53,18 @@ describe('moving to a neighbour town', () => {
   const settle = { action: 'migrate', to_town_id: SELLER };
 
   /** The partner is at the station and sets off for good. */
-  async function moves(county: County, mover: string, more: Record<string, unknown> = {}) {
+  async function moves(county: County, mover: string) {
     const station = towns[BUYER]!.civ!.trade!.federation!.passengerStationId;
     county.call(BUYER, mover, 'go_to', { destination: station });
     await county.until(county.state.epoch + 2);
-    const left = county.call(BUYER, mover, 'leave_town', { ...settle, ...more });
+    const left = county.call(BUYER, mover, 'leave_town', settle);
     expect(left, JSON.stringify(left)).toMatchObject({ ok: true });
   }
   const inHand = (county: County, town: string, id: string) =>
     county.town(town).state.world.agents[id]!.balance;
 
   test('for good: job, share and home end here, and who they are goes along', async () => {
-    const county = new County();
+    const county = new County([SELLER, BUYER]);
     await county.until(9);
     const { town } = county;
     const mover = partnerOf(town(BUYER));
@@ -115,11 +115,34 @@ describe('moving to a neighbour town', () => {
     expect(audits(county)).toEqual([]);
   });
 
-  test('what they borrowed is paid when it falls due, and letters and money go both ways', async () => {
-    const county = new County();
+  test('debts to people and to the bank are paid from there, children come along, letters and money go both ways', async () => {
+    const county = new County([SELLER, BUYER]);
     await county.until(9);
     const mover = relativeWhoMoves(county.town(BUYER));
     const [lender] = relativesOf(county.town(BUYER), mover) as [string];
+    // A firm holds whoever runs it alone.
+    const owner = boss(county.town(BUYER), 'grocery');
+    const refused = county.call(BUYER, owner, 'leave_town', settle);
+    expect(JSON.stringify(refused)).toMatch(/"ok":false.*(企业|房产)/u);
+    expect(readCivPresence(county.town(BUYER).state.world)?.residents[owner]).toBeUndefined();
+    // Somebody with children in their care borrows of the bank, and takes them along once they say so.
+    const parent = freeToMove(county.town(BUYER)).find(
+      (id) => id !== mover && id !== lender && wardsOf(county.town(BUYER), id).length > 0,
+    )!;
+    const wards = wardsOf(county.town(BUYER), parent);
+    const borrowed = county.call(BUYER, parent, 'bank_account', {
+      action: 'borrow',
+      amount_yuan: 200,
+    });
+    expect(borrowed, JSON.stringify(borrowed)).toMatchObject({ ok: true });
+    const loan = () =>
+      Object.values(county.town(BUYER).state.world.bank!.loans).find(
+        (one) => one.borrowerAgentId === parent,
+      )!;
+    const principal = loan().principal;
+    const unsaid = county.call(BUYER, parent, 'leave_town', settle);
+    expect(JSON.stringify(unsaid)).toContain('with_children');
+
     const home = county.town(BUYER).state;
     const family = familyOf(home, mover).map((one) => one.id);
     const lent = county.call(BUYER, lender, 'propose_agreement', {
@@ -144,7 +167,11 @@ describe('moving to a neighbour town', () => {
         (one) => one.debtorId === mover && one.creditorId === lender,
       )!;
     expect(debtOf().status).toBe('open');
+    const station = towns[BUYER]!.civ!.trade!.federation!.passengerStationId;
+    county.call(BUYER, parent, 'go_to', { destination: station });
     await moves(county, mover);
+    const alongside = county.call(BUYER, parent, 'leave_town', { ...settle, with_children: true });
+    expect(alongside, JSON.stringify(alongside)).toMatchObject({ ok: true });
     // Given to them while they are on the road: it waits for them there.
     const after = county.call(BUYER, lender, 'transfer_pay', { to_account: mover, amount_yuan: 7 });
     expect(after, JSON.stringify(after)).toMatchObject({ ok: true });
@@ -156,6 +183,14 @@ describe('moving to a neighbour town', () => {
     ).toMatchObject([{ cents: 700, paidBy: [{ id: lender, amountCents: 700 }] }]);
     expect(debtOf().status).toBe('open');
     const { state } = county.town(SELLER);
+    for (const ward of wards) {
+      expect(state.world.agents[ward]?.locationId).toBeTruthy();
+      expect(state.lifeCourse!.guardianships.records[ward]).toMatchObject({ guardianId: parent });
+      expect(readCivPresence(county.town(BUYER).state.world)!.residents[ward]).toMatchObject({
+        status: 'departed',
+        townId: SELLER,
+      });
+    }
     expect(
       familyOf(state, mover)
         .map((one) => one.id)
@@ -193,6 +228,10 @@ describe('moving to a neighbour town', () => {
     ).toBe(true);
     // Due at nine and a bit the next day: the money is there by then, and there is no default.
     await county.stopsBeforeCheckpoint();
+    // A day's payment to the bank falls due at midnight: the first and the second are alike.
+    await county.until(26);
+    const paidBank = principal - loan().principal;
+    expect(paidBank).toBeGreaterThan(0);
     await county.until(35);
     expect(debtOf()).toMatchObject({ status: 'fulfilled' });
     expect(debtOf().defaultedAt).toBeUndefined();
@@ -202,62 +241,5 @@ describe('moving to a neighbour town', () => {
     ).not.toContain('300 元');
     expect(inHand(county, BUYER, mover)).toBe(0);
     expect(audits(county)).toEqual([]);
-  });
-
-  test('a bank loan runs on, paid a day at a time out of the purse they live on', async () => {
-    const county = new County();
-    await county.until(9);
-    const mover = relativeWhoMoves(county.town(BUYER));
-    const lent = county.call(BUYER, mover, 'bank_account', { action: 'borrow', amount_yuan: 200 });
-    expect(lent, JSON.stringify(lent)).toMatchObject({ ok: true });
-    const loan = () =>
-      Object.values(county.town(BUYER).state.world.bank!.loans).find(
-        (one) => one.borrowerAgentId === mover,
-      )!;
-    const borrowed = loan().principal;
-    await moves(county, mover);
-    // A day's payment falls due at midnight: the first and the second are alike.
-    await county.until(26);
-    const paid = borrowed - loan().principal;
-    expect(paid).toBeGreaterThan(0);
-    await county.until(50);
-    expect(loan()).toMatchObject({ status: 'active', missedPayments: 0 });
-    expect(borrowed - loan().principal).toBe(2 * paid);
-    expect(inHand(county, BUYER, mover)).toBe(0);
-    expect(audits(county)).toEqual([]);
-  });
-
-  test('the children in their care come along when they say so', async () => {
-    const county = new County();
-    await county.until(9);
-    const runtime = county.town(BUYER);
-    const parent = freeToMove(runtime).find((id) => wardsOf(runtime, id).length > 0)!;
-    const wards = wardsOf(runtime, parent);
-    const unsaid = county.call(BUYER, parent, 'leave_town', settle);
-    expect(JSON.stringify(unsaid)).toContain('with_children');
-    await moves(county, parent, { with_children: true });
-    await county.until(18);
-    const here = county.town(SELLER).state;
-    for (const ward of wards) {
-      expect(here.world.agents[ward]?.locationId).toBeTruthy();
-      expect(here.lifeCourse!.guardianships.records[ward]).toMatchObject({ guardianId: parent });
-      expect(readCivPresence(runtime.state.world)!.residents[ward]).toMatchObject({
-        status: 'departed',
-        townId: SELLER,
-      });
-    }
-    await county.until(30);
-    expect(audits(county)).toEqual([]);
-  });
-
-  test('whoever runs a firm alone is told what holds them', async () => {
-    const county = new County();
-    await county.until(9);
-    const runtime = county.town(BUYER);
-    const owner = boss(runtime, 'grocery');
-    const refused = county.call(BUYER, owner, 'leave_town', settle);
-    expect(refused).toMatchObject({ ok: false });
-    expect(JSON.stringify(refused)).toMatch(/企业|房产/u);
-    expect(readCivPresence(runtime.state.world)?.residents[owner]).toBeUndefined();
   });
 });

@@ -122,10 +122,14 @@ export function Gazette({
           <StoryCard
             key={story.id}
             story={story}
+            brief
             from={told.commit}
             shown={data.commit}
             name={news.name}
-            go={(step, from, person) => go(step, from, person, story.id)}
+            go={(step, from, person) =>
+              // Somebody of another town is in the matter and not in the picture.
+              go(step, from, step.people.find((id) => residents.has(id)) ?? person, story.id)
+            }
           />
         ))}
       {daily && told && told.short.length > 0 && (

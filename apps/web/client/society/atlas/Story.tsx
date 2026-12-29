@@ -115,25 +115,41 @@ function Words({
         {name(who)}
         {how}
       </small>
-      {text}
+      <p>{text}</p>
     </blockquote>
   );
 }
 
 const SHOWN = 4;
-/** One matter from its beginning: the last steps at once, the earlier ones a press away. */
+const SHOWN_IN_BRIEF = 3;
+/**
+ * One matter from its beginning: the last steps at once, the earlier ones a press away. In brief it
+ * keeps only the latest words.
+ */
 export function StoryCard({
   story,
   open = false,
+  brief = false,
   ...reading
-}: Reading & { readonly story: TownStory; readonly open?: boolean }) {
+}: Reading & {
+  readonly story: TownStory;
+  readonly open?: boolean;
+  readonly brief?: boolean;
+}) {
   const [all, showAll] = useState(open);
   useEffect(() => {
     if (open) showAll(true);
   }, [open]);
-  const { steps } = story;
+  const spoken = story.steps.map(({ words }) => words !== undefined).lastIndexOf(true);
+  const steps =
+    brief && !all
+      ? story.steps.map(({ words, ...step }, i) =>
+          words === undefined || i !== spoken ? step : { ...step, words: words.slice(-1) },
+        )
+      : story.steps;
   const [first, ...rest] = steps;
-  const hidden = all || steps.length <= SHOWN + 1 ? 0 : rest.length - (SHOWN - 1);
+  const shown = brief ? SHOWN_IN_BRIEF : SHOWN;
+  const hidden = all || steps.length <= shown + 1 ? 0 : rest.length - (shown - 1);
   return (
     <article className="st-story">
       <header>
@@ -146,11 +162,7 @@ export function StoryCard({
           中间还有 {hidden} 步
         </button>
       )}
-      <Steps
-        steps={rest.slice(hidden)}
-        after={hidden > 0 ? rest[hidden - 1] : first}
-        {...reading}
-      />
+      <Steps steps={rest.slice(hidden)} after={hidden > 0 ? undefined : first} {...reading} />
       <small className="st-tie">连在一起，因为是{story.tie}</small>
     </article>
   );

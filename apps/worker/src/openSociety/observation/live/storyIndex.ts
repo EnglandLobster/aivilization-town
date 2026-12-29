@@ -8,7 +8,13 @@ import type { Agreement, AgreementEvent, AgreementLeg, Obligation } from '@aivil
 import { firmIdOfBorrower } from '@aivilization/credit';
 import { percentOf, type Share } from '@aivilization/enterprise';
 import type { StoryKind, StoryStep, StoryWords, TownStory } from '@aivilization/observability';
-import { parseEnterprisePartyId, readInterTownTradeState, TOWN_PARTY } from '@aivilization/world';
+import {
+  firmBookOf,
+  lastClosedDay,
+  parseEnterprisePartyId,
+  readInterTownTradeState,
+  TOWN_PARTY,
+} from '@aivilization/world';
 import { agreementStatusText } from '../../agreements/agreementStatus';
 import { firmWhy } from '../../enterprise/firmWhy';
 import {
@@ -86,7 +92,10 @@ export class StoryIndex {
   private readonly rows: StoryRow[] = [];
   private readonly spine: LifeSpineSourceEvent[] = [];
   private readonly spineCommits = new Map<string, number>();
-  private readonly slept = new Map<string, { commit: number; at: number; text: string }[]>();
+  private readonly slept = new Map<
+    string,
+    { readonly commit: number; readonly at: number; readonly turn: string; readonly text: string }[]
+  >();
   private readonly turns = new Map<number, { readonly id: string; readonly actorId: string }>();
   private readonly closed = new Map<string, number>();
   private nextSeq = 1;
@@ -167,21 +176,24 @@ export class StoryIndex {
       this.closed.set(turn.id, sequence);
       if (turn.summary === '') continue;
       const own = this.slept.get(turn.actorId) ?? [];
-      own.push({ commit: sequence, at, text: turn.summary });
+      own.push({ commit: sequence, at, turn: turn.id, text: turn.summary });
       this.slept.set(turn.actorId, own);
     }
 
-    if (Math.floor(at / this.dayMs) !== Math.floor(before.world.clock.now / this.dayMs))
-      for (const firm of Object.values(world.enterprises)) {
-        if (firm.ownership === 'state-owned') continue;
-        const why = firmWhy({ state, manifest: this.manifest }, firm);
-        if (why === undefined) continue;
-        // What was put in or taken out by hand is no part of how it did.
-        const text = `账：${plainWords(why.text).replace(/；另有经手.*$/u, '')}`;
-        tell([ofFirm(firm.enterpriseId)], 'money', text, people(firm.ownerAgentId), {
-          fold: { mark: 'books', cents: 0, text: () => text },
-        });
-      }
+    // The day of a shop is told when its books close, which is a moment after midnight.
+    for (const firm of Object.values(world.enterprises)) {
+      const { enterpriseId: id } = firm;
+      const closed = lastClosedDay(firmBookOf(world, id));
+      if (closed === undefined || firm.ownership === 'state-owned') continue;
+      if (closed === lastClosedDay(firmBookOf(before.world, id))) continue;
+      const why = firmWhy({ state, manifest: this.manifest }, firm);
+      if (why === undefined) continue;
+      // What was put in or taken out by hand is no part of how it did.
+      const text = `账：${plainWords(why.text).replace(/；另有经手.*$/u, '')}`;
+      tell([ofFirm(id)], 'money', text, people(firm.ownerAgentId), {
+        fold: { mark: 'books', cents: 0, text: () => text },
+      });
+    }
 
     for (const event of commit.worldEvents ?? [])
       switch (event.type) {
@@ -273,7 +285,7 @@ export class StoryIndex {
             'money',
             p.status === 'repaid'
               ? `${name(p.borrowerAgentId)}把这笔借款还清了，最后还了 ${yuanText(p.paidAmount)}`
-              : `${name(p.borrowerAgentId)}提前还了 ${yuanText(p.paidAmount)}`,
+              : `${name(p.borrowerAgentId)}${(commit.worldEvents ?? []).some((e) => e.type === 'EnterpriseLiquidated') ? '清算时' : '提前'}还了 ${yuanText(p.paidAmount)}`,
             people(p.borrowerAgentId),
             {
               by: commit.actorId,
@@ -329,14 +341,21 @@ export class StoryIndex {
           ]);
           const held = Object.entries(p.shares).map(([id, share]) => ({ id, share }));
           const was = Object.keys(before.world.enterprises[p.enterpriseId]?.ownershipShares ?? {});
-          if (held.length < 2 && was.length < 2 && moves.length === 0) break;
+          const shared = before.world.enterprises[p.enterpriseId]?.ownershipShares ?? {};
+          const same =
+            was.length === held.length && held.every(({ id, share }) => shared[id] === share);
+          if (moves.length === 0 && (same || (held.length < 2 && was.length < 2))) break;
           const ids = [...held.map(({ id }) => id), ...p.moves.map(({ agentId }) => agentId)];
           tell(
             [ofFirm(p.enterpriseId)],
             'firm',
             `${name(p.enterpriseId)}${held.length < 2 ? (was.length < 2 ? '' : '归一个人了') : '的份额定成'}${held.length < 2 ? '' : `：${sharesText(held, name)}`}${moves.length === 0 ? '' : `${held.length < 2 && was.length < 2 ? '：' : '；'}${moves.join('，')}`}`,
             people(...ids),
-            held.length > 1 || was.length > 1 ? { life: true } : {},
+            // A share bought as a certificate is told as that.
+            (held.length > 1 || was.length > 1) &&
+              !(commit.agreementEvents ?? []).some((e) => e.type === 'CertificateChanged')
+              ? { life: true }
+              : {},
           );
           break;
         }
@@ -608,6 +627,8 @@ export class StoryIndex {
               if (commodity === undefined) continue;
               const was = before.world.residentCommerce?.offers[id];
               if (!active || (was?.active === true && was.unitPrice === unitPrice)) continue;
+              if (!name.isPerson(sellerId)) continue;
+              this.traded(sellerId, commodity, name, open);
               tell(
                 [`trade:${sellerId}:${commodity}`],
                 'goods',
@@ -623,6 +644,33 @@ export class StoryIndex {
                       const asked = each.filter((one, i) => one !== each[i - 1]);
                       return `挂着卖，${asked.length < 2 ? '' : '一路改价：'}${asked.map((one) => one / 100).join(' → ')} 元一份`;
                     },
+                  },
+                },
+              );
+            }
+            if (
+              one.type === 'OrderChanged' &&
+              one.order.status === 'completed' &&
+              one.order.commodity !== undefined &&
+              name.isPerson(one.order.buyerId) &&
+              one.order.buyerAccount?.kind !== 'enterprise' &&
+              before.world.residentCommerce?.orders[one.order.id]?.status !== 'completed'
+            ) {
+              const { buyerId, commodity, quantity, total, sellerId, sellerAccount } = one.order;
+              this.traded(buyerId, commodity, name, open);
+              tell(
+                [`trade:${buyerId}:${commodity}`],
+                'goods',
+                `从${name(sellerAccount?.kind === 'enterprise' ? `enterprise:${sellerAccount.id}` : sellerId)}买进${commodity} ×${units(quantity)}，花了 ${yuanText(total)}`,
+                [buyerId],
+                {
+                  by: commit.actorId,
+                  named: [commodity],
+                  ...(total >= LIFE_CENTS ? { life: true } : {}),
+                  fold: {
+                    mark: `bought:${commodity}`,
+                    cents: total,
+                    text: (n, sum) => `进了 ${n} 回${commodity}，一共花了 ${yuanText(sum)}`,
                   },
                 },
               );
@@ -731,7 +779,7 @@ export class StoryIndex {
   ) {
     open(
       `trade:${id}:${commodity}`,
-      `${name(id)}进${plainWords(commodity)}来卖`,
+      `${name(id)}做${plainWords(commodity)}买卖`,
       '同一个人买进卖出的同一种货',
     );
   }
@@ -874,7 +922,15 @@ export class StoryIndex {
           'trouble',
           `过了日子，${name(one.debtorId)}还没${what.todo}${one.creditorId === TOWN_PARTY ? '' : `（该给${name(one.creditorId)}的）`}`,
           both,
-          { life: true },
+          {
+            life: true,
+            fold: {
+              mark: `late:${one.source.id}:${one.debtorId}`,
+              cents,
+              text: (n, sum) =>
+                `过了日子，${name(one.debtorId)}还有 ${n} 笔没办到${sum > 0 ? `，一共 ${yuanText(sum)}` : ''}`,
+            },
+          },
         );
       else if (change === 'extended')
         tell(matters, 'deal', `宽限到 ${time(one.dueAt)}`, both, {
@@ -947,7 +1003,7 @@ export class StoryIndex {
         tell(
           [matter, firm],
           'money',
-          `${name(commit.actorId)}${change === 'bought' ? '买了' : '从别人手里接了'} ${units} 份${kind}`,
+          `${name(commit.actorId)}${change === 'bought' ? '买了' : '从别人手里接了'}${name(one.issuerId)}的 ${units} 份${kind}`,
           people(commit.actorId, one.issuerId),
           { life: true, by: commit.actorId, named: [one.id] },
         );
@@ -959,7 +1015,14 @@ export class StoryIndex {
         'trouble',
         `出了保单上说的事，该赔 ${yuanText(event.totalForLossCents)}`,
         people(event.certificate.issuerId, ...event.certificate.lots.map((lot) => lot.holderId)),
-        { life: true },
+        {
+          life: true,
+          fold: {
+            mark: `claim:${event.certificate.id}`,
+            cents: event.totalForLossCents,
+            text: (n, sum) => `保单上说的事出了 ${n} 回，一共该赔 ${yuanText(sum)}`,
+          },
+        },
       );
   }
 
@@ -1080,12 +1143,9 @@ export class StoryIndex {
     return (this.closed.get(turn) ?? Infinity) <= commit;
   }
 
-  /** What somebody wrote for themselves when a wake of theirs last ended. */
-  said(id: string, commit: number) {
-    return this.slept
-      .get(id)
-      ?.filter((one) => one.commit <= commit)
-      .at(-1);
+  /** What every wake of somebody's was closed with up to a commit, the latest first. */
+  closings(id: string, commit: number) {
+    return (this.slept.get(id) ?? []).filter((one) => one.commit <= commit).reverse();
   }
 }
 
@@ -1109,12 +1169,22 @@ export function foldRows(rows: readonly StoryRow[]): (StoryRow & { readonly time
   });
 }
 
-/** Bought in worth telling, and offered on: a trade of their own, not the shopping. */
-export const isTrade = ({ rows }: Matter): boolean =>
-  rows.reduce(
-    (sum, { fold }) => sum + (fold?.mark.startsWith('bought:') === true ? fold.cents : 0),
-    0,
-  ) >= TRADE_CENTS && rows.some(({ fold }) => fold?.mark.startsWith('ask:') === true);
+/**
+ * A trade of their own, not the shopping: offered on or sold out of town, and worth telling by what
+ * it cost or brought. What was bought on a visit to another town is in that town's records alone.
+ */
+export const isTrade = ({ rows }: Matter): boolean => {
+  const sum = (...marks: string[]) =>
+    rows.reduce(
+      (all, { fold }) =>
+        marks.some((mark) => fold?.mark.startsWith(mark)) ? all + fold!.cents : all,
+      0,
+    );
+  return (
+    Math.max(sum('bought:'), sum('sold', 'exported:')) >= TRADE_CENTS &&
+    rows.some(({ fold }) => fold !== undefined && /^(?:ask|exported):/u.test(fold.mark))
+  );
+};
 
 const units = (quantity: number) => String(Number(quantity.toFixed(2)));
 const often = (repeat: { readonly count: number } | undefined) =>

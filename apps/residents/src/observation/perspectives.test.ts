@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { createTownObserver } from '@aivilization/worker/observation';
 import { perspectives } from './perspectives';
+import { storyReader } from './stories';
 import { smallCounty } from '@aivilization/worker/test-fixtures';
 
 const LOCK = 'writer.lock';
@@ -47,6 +48,27 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
       result: { ok: true, revision: runtime.state.revision, simulationTime: at, data: {} },
       effects: { turns: [{ ...turn, status: 'waiting' }] },
     });
+    const agreement = {
+      id: 'A1',
+      proposerId: id,
+      counterpartyIds: [b],
+      text: '你替我看一天店',
+      legs: [{ kind: 'deed', from: b, to: id, text: '看店', due: at + 1 }],
+      status: 'open',
+      proposedAt: at,
+      expiresAt: at + 1,
+    } as const;
+    runtime.journal.commit({
+      actorId: id,
+      requestId: 'offer',
+      fingerprint: 'offer',
+      capability: 'agreements.propose',
+      result: { ok: true, revision: runtime.state.revision, simulationTime: at, data: {} },
+      effects: {
+        turns: [{ ...turn, status: 'waiting' }],
+        agreementEvents: [{ type: 'AgreementChanged', change: 'proposed', agreement }],
+      },
+    });
     const pending = runtime.journal.commits.length;
     runtime.finishTurn(id, { summary: '要去集市', status: 'completed' });
     const done = runtime.journal.commits.length;
@@ -75,6 +97,18 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
         messages: [
           { role: 'system', content: 'hidden' },
           { role: 'assistant', content: '先找邻居', reasoningContent: 'hidden' },
+          {
+            role: 'assistant',
+            content: '先查查 A1',
+            toolCalls: [{ id: 'look', name: 'query_table', arguments: '{"filter":"A1"}' }],
+          },
+          { role: 'tool', callId: 'look', ok: true, output: 'A1' },
+          {
+            role: 'assistant',
+            content: '忙不过来，请他搭把手',
+            toolCalls: [{ id: 'offer', name: 'propose_agreement', arguments: '{}' }],
+          },
+          { role: 'tool', callId: 'offer', ok: true, output: '提出约定 A1' },
         ],
       }),
     );
@@ -116,6 +150,19 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
     expect(JSON.stringify(view[0])).toContain('先找邻居');
     expect(JSON.stringify(view)).not.toMatch(/hidden|私下约定/);
     expect(JSON.stringify(view[1])).not.toContain('开店');
+    // What was said over the deed is told with it, once the wake it was said in is over.
+    const said = (commit: number) =>
+      storyReader(observer.history, commit)
+        .resident(id)!
+        .mind.said?.text.concat(
+          ...observer.history.stories
+            .read(commit)
+            .map((one) => storyReader(observer.history, commit).told(one))
+            .flatMap(({ steps }) => steps.flatMap(({ words = [] }) => words))
+            .map(({ text }) => '|' + text),
+        );
+    expect(said(pending)).toBeUndefined();
+    expect(said(done)).toBe('要去集市|你替我看一天店|忙不过来，请他搭把手');
     const last = read(observer.history.revision);
     expect(JSON.stringify(last[0])).not.toContain('私下约定');
     expect(JSON.stringify(last[2])).toContain('私下约定');

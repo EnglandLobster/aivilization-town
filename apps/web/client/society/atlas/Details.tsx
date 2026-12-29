@@ -238,38 +238,10 @@ function Storefront({
       <h2>{site.building?.houseType?.name ?? (buildingUse(site.building?.uses) || sign)}</h2>
       {parcel ? (
         <p>
-          {parcel.block} · 地块 {parcel.areaSqm} m² · 西北角 ({parcel.x}, {parcel.y}) 米
+          {parcel.block} · 地块 {parcel.areaSqm} m²
         </p>
       ) : (
-        place?.block && (
-          <p>
-            {place.block} · ({place.x}, {place.y}) 米
-          </p>
-        )
-      )}
-      {site.footfall && site.kind !== 'residence' && (
-        <section className="at-footfall">
-          <h3>门前客流</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>日期</th>
-                <th>经过</th>
-                <th>进店</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(['today', 'yesterday'] as const).map((day) => (
-                <tr key={day}>
-                  <th>{day === 'today' ? '今日' : '昨日'}</th>
-                  <td>{site.footfall![day].passers} 人</td>
-                  <td>{site.footfall![day].visitors} 人</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <small>同址共计，每日分别去重。经过在出发时计，进店在到达时计。</small>
-        </section>
+        place?.block && <p>{place.block}</p>
       )}
       {site.id === 'place:county-office' &&
         data.people
@@ -337,23 +309,36 @@ function Storefront({
             <div className="at-why">
               <p>{f.why.text}</p>
               {f.why.factors.length > 0 && (
-                <table>
-                  <tbody>
-                    {f.why.factors.map((one) => (
-                      <tr key={one.what + one.text}>
-                        <td>{one.text}</td>
-                        <td className={one.yuan < 0 ? 'lost' : 'won'}>
-                          {one.yuan > 0 ? '+' : one.yuan < 0 ? '−' : ''}
-                          {Math.abs(one.yuan)} 元
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <details>
+                  <summary>一项一项看</summary>
+                  <table>
+                    <tbody>
+                      {f.why.factors.map((one) => (
+                        <tr key={one.what + one.text}>
+                          <td>{one.text}</td>
+                          <td className={one.yuan < 0 ? 'lost' : 'won'}>
+                            {one.yuan > 0 ? '+' : one.yuan < 0 ? '−' : ''}
+                            {Math.abs(one.yuan)} 元
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
               )}
               <small>店主看到的也是这句话。</small>
             </div>
           )}
+          <FirmMoney
+            firm={f.id}
+            token={books.token}
+            town={books.town}
+            commit={books.at}
+            shown={books.shown}
+            name={news.name}
+            go={books.go}
+            select={select}
+          />
           {f.lines && (
             <div className="at-history at-lines">
               <b>产线 · {f.lines.length} 条</b>
@@ -365,9 +350,7 @@ function Storefront({
                     : l.active
                       ? '已开设 · 暂无在制批次'
                       : '停用'}
-                  <time>
-                    {l.id} · 已完成 {l.completed} 批
-                  </time>
+                  <time>已完成 {l.completed} 批</time>
                 </p>
               ))}
             </div>
@@ -396,16 +379,6 @@ function Storefront({
                 ))}
             </div>
           )}
-          <FirmMoney
-            firm={f.id}
-            token={books.token}
-            town={books.town}
-            commit={books.at}
-            shown={books.shown}
-            name={news.name}
-            go={books.go}
-            select={select}
-          />
           <div className="at-values">
             <span>
               累计销售<b>{money(f.sales)}</b>
@@ -431,6 +404,30 @@ function Storefront({
           ) : null}
         </section>
       ))}
+      {site.footfall && site.kind !== 'residence' && (
+        <section className="at-footfall">
+          <h3>门前客流</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>经过</th>
+                <th>进店</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(['today', 'yesterday'] as const).map((day) => (
+                <tr key={day}>
+                  <th>{day === 'today' ? '今日' : '昨日'}</th>
+                  <td>{site.footfall![day].passers} 人</td>
+                  <td>{site.footfall![day].visitors} 人</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <small>同址共计，每日分别去重。经过在出发时计，进店在到达时计。</small>
+        </section>
+      )}
       {!site.building?.parcel && <Milestones news={news} id={site.id} />}
       {site.building?.parcel ? (
         <button

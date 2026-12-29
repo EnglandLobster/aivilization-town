@@ -57,7 +57,7 @@ export function Person({
 }) {
   const [found, find] = useState<ResidentStory>();
   const [failed, fail] = useState(false);
-  const [tab, turn] = useState<(typeof tabs)[number]>('近来的事');
+  const [turned, turn] = useState<(typeof tabs)[number]>();
   const [every, showEvery] = useState(false);
   useEffect(() => {
     if (!still) return;
@@ -81,6 +81,7 @@ export function Person({
   const person = data.people.find((p) => p.residentId === id);
   const name = story?.name ?? news.name(id);
   const worries = story?.mind.worries ?? [];
+  const tab = turned ?? (story?.stories.length === 0 ? '一生' : '近来的事');
   const read = story && { from: story.commit, shown: data.commit, name: news.name, go, whose: id };
   const stories = [...(story?.stories ?? [])].sort(
     (a, b) => Number(b.id === thread) - Number(a.id === thread),
@@ -107,12 +108,13 @@ export function Person({
           ))}
         </div>
       )}
-      {back && story && (
+      {back && story && data.at !== story.at && (
         <button className="st-back" onClick={back}>
           <History />
           画面在{simClock(data.at).label}，回到{simClock(story.at).label}
         </button>
       )}
+      {story && !person && <p>画面里的这一刻，{name}不在这个镇上。</p>}
       {!story ? (
         <p>{failed ? '读不到这位居民的记录。' : '正在翻记录…'}</p>
       ) : (
@@ -124,6 +126,9 @@ export function Person({
                 <q>{story.mind.said.text}</q>
                 <small>{simClock(story.mind.said.at).label} 写给自己</small>
               </button>
+            )}
+            {worries.length > 0 && story.mind.notedAt !== undefined && (
+              <small>记在本子上的，{simClock(story.mind.notedAt).label}</small>
             )}
             {(every ? worries : worries.slice(0, WORRIES)).map((one, i) => (
               <p key={i} className="st-worry">
@@ -157,7 +162,7 @@ export function Person({
           </nav>
           {tab === '近来的事' &&
             (stories.length === 0 ? (
-              <p>还没有前后连得起来的事。先看看「一生」。</p>
+              <p>还没有前后连得起来的事。</p>
             ) : (
               stories.map((one) => (
                 <StoryCard key={one.id} story={one} open={one.id === thread} {...read!} />

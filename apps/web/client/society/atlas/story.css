@@ -218,12 +218,18 @@
   font-size: 12.5px;
   line-height: 1.6;
   cursor: pointer;
+}
+.at-panel .st-words p {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
 }
-.st-words[data-whole='true'] {
+.at-panel .st-words[data-whole='true'] p {
   -webkit-line-clamp: none;
 }
 .at-panel .st-words small {
@@ -254,14 +260,14 @@
 .st-tieline[data-late='true'] {
   color: #ffab96;
 }
-.at-panel .st-money section {
+.at-panel.at-details .st-money section {
   border: 0;
   margin-top: 10px;
   padding-top: 0;
 }
 .st-money h4,
 .st-holders h4 {
-  margin: 10px 0 2px;
+  margin: 0 0 2px;
   font-size: 12px;
   color: var(--gold);
 }

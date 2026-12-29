@@ -22,6 +22,8 @@ export type ResidentLens = {
   self: string;
   impressions: { name: string; source: string; text: string }[];
   doors: string[];
+  /** When they last set their notebook in order; the worries are of that time. */
+  notedAt?: number;
   worries: string[];
   intentions: { horizon: string; status: string; text: string }[];
   obligations: { person: string; text: string; due: number }[];

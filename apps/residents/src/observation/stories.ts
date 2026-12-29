@@ -33,6 +33,7 @@ type Said = {
 
 const TODAY_AT_MOST = 6;
 const ALIKE_AT_MOST = 2;
+const CLOSINGS_BACK = 60;
 /** Looking something up does nothing: what was said over it is no word on the deed. */
 const LOOKING = new Set(['query_table', 'recall_memory']);
 const record = (value: unknown): Record<string, unknown> =>
@@ -200,7 +201,7 @@ export function storyReader(history: History, commit: number) {
         .sort((a, b) => a.dueAt - b.dueAt)[0];
       return next === undefined || next.content.kind === 'wages'
         ? undefined
-        : `下一次在 ${timeText(next.dueAt, dayMs)}`;
+        : `${next.dueAt <= at ? '还没办，说好' : '下一次在'} ${timeText(next.dueAt, dayMs)}`;
     }
     return undefined;
   }
@@ -262,7 +263,11 @@ export function storyReader(history: History, commit: number) {
       const held = world.enterprises[firm];
       return held?.ownerAgentId === id || (held?.ownershipShares?.[id] ?? 0) > 0;
     };
-    const said = index.said(id, commit);
+    // A habit runs without a wake of its own and leaves no trace: its closing is not their word.
+    const said = index
+      .closings(id, commit)
+      .slice(0, CLOSINGS_BACK)
+      .find(({ turn }) => wakeOf(root, id, turn).length > 0);
     const reminders = new Set(Object.values(state.reminders).map((one) => one.text));
     const life = index.life(id, commit, state);
     const opening = history.stateAt(0);
@@ -300,6 +305,7 @@ export function storyReader(history: History, commit: number) {
       })),
       mind: {
         ...(said === undefined ? {} : { said: { at: said.at, text: said.text } }),
+        ...(lens?.notedAt === undefined ? {} : { notedAt: lens.notedAt }),
         worries: (lens?.worries ?? []).filter((one) => !reminders.has(one)).map(unmarked),
       },
       next: books.ahead(id),
@@ -307,7 +313,10 @@ export function storyReader(history: History, commit: number) {
       firms: firms.flatMap(({ enterpriseId }) => books.firmBook(enterpriseId) ?? []),
       life: [...founder, ...stepsOf(life)],
       stories: matters()
-        .filter((one) => mine(one) && (goesOn(one) || one.id.startsWith('loan:')))
+        .filter(
+          (one) =>
+            mine(one) && (goesOn(one) || one.firm !== undefined || one.id.startsWith('loan:')),
+        )
         .sort(lastFirst)
         .map(told),
     };
@@ -376,5 +385,5 @@ export function storyReader(history: History, commit: number) {
       short,
     };
   }
-  return { resident, firm, paper };
+  return { resident, firm, paper, told };
 }

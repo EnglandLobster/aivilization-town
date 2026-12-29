@@ -22,6 +22,14 @@ import { timeText, yuanText } from '../../units/humanUnits';
 import { namesFor, plainWords } from './names';
 
 export const DUE_SOON_DAYS = 7;
+/** What a debt is for, where no agreement says it. */
+const FOR: Partial<Record<Obligation['source']['kind'], string>> = {
+  lease: '地租',
+  utility: '水电费',
+  support: '抚养费',
+  wage: '工钱',
+  case: '官司判的',
+};
 const COVER: Readonly<Record<string, string>> = {
   fire: '着火',
   injury: '受伤',
@@ -64,7 +72,21 @@ export function moneyBooks(state: OpenSocietyState, manifest: OpenSocietyManifes
   const debt = (one: Obligation, owes: boolean): MoneyTie | undefined => {
     const other = owes ? one.creditorId : one.debtorId;
     const { content, dueAt: due, priceCents } = one;
-    const bond = one.source.kind === 'certificate';
+    const paper =
+      one.source.kind === 'certificate'
+        ? agreements?.certificates?.series[one.source.id]?.kind
+        : undefined;
+    const reason =
+      content.kind === 'money' && content.deposit === true
+        ? '押金'
+        : paper === 'policy'
+          ? '保单的赔款'
+          : paper === 'bond'
+            ? owes
+              ? '债券到期'
+              : '买的债券到期'
+            : FOR[one.source.kind];
+    const why = reason === undefined ? '' : `（${reason}）`;
     const late = one.status === 'defaulted' || due <= now;
     const when = late ? `，说好 ${time(due)}，已经过了` : `，${time(due)} 前`;
     const base = { due, ...(late ? { late: true as const } : {}), ...who(other) };
@@ -72,10 +94,10 @@ export function moneyBooks(state: OpenSocietyState, manifest: OpenSocietyManifes
     if (content.kind === 'money')
       return {
         ...base,
-        kind: bond ? 'bond' : owes ? 'owes' : 'owed',
+        kind: paper === 'policy' ? 'policy' : paper === 'bond' ? 'bond' : owes ? 'owes' : 'owed',
         text: owes
-          ? `${content.deposit ? '要退' : '该给'}${name(other)} ${yuanText(content.amountCents)}${bond ? '（债券到期）' : content.deposit ? '押金' : ''}${when}`
-          : `${name(other)}该${content.deposit ? '退' : '给'}的 ${yuanText(content.amountCents)}${bond ? '（买的债券到期）' : content.deposit ? '押金' : ''}${when}`,
+          ? `${content.deposit ? '要退给' : '该给'}${name(other)} ${yuanText(content.amountCents)}${why}${when}`
+          : `${name(other)}该${content.deposit ? '退' : '给'}的 ${yuanText(content.amountCents)}${why}${when}`,
         cents: content.amountCents,
       };
     const what =
@@ -92,14 +114,30 @@ export function moneyBooks(state: OpenSocietyState, manifest: OpenSocietyManifes
     };
   };
 
-  /** Of the times one agreement asks for the same, the next, and how many more there are. */
+  /**
+   * Units due together as one sum; of the times one agreement asks for the same, the next, and how
+   * many more there are.
+   */
   const debtsOf = (of: readonly Obligation[], owes: boolean): readonly MoneyTie[] => {
     const next = new Map<string, { one: Obligation; more: number }>();
     for (const one of [...of].sort((a, b) => a.dueAt - b.dueAt)) {
-      const late = one.status === 'defaulted' || one.dueAt <= now;
-      const key = late ? one.id : `${one.source.id} ${one.content.kind} ${one.debtorId}`;
+      const { content, debtorId, creditorId, source, dueAt, status } = one;
+      const late = status === 'defaulted' || dueAt <= now;
+      const key = [source.id, content.kind, debtorId, creditorId, late ? dueAt : ''].join(' ');
       const first = next.get(key);
       if (first === undefined) next.set(key, { one, more: 0 });
+      else if (
+        first.one.dueAt === dueAt &&
+        first.one.content.kind === 'money' &&
+        content.kind === 'money'
+      )
+        first.one = {
+          ...first.one,
+          content: {
+            ...first.one.content,
+            amountCents: first.one.content.amountCents + content.amountCents,
+          },
+        };
       else first.more += 1;
     }
     return [...next.values()].flatMap(({ one, more }) => {
@@ -263,7 +301,7 @@ export function moneyBooks(state: OpenSocietyState, manifest: OpenSocietyManifes
           owes,
         ).map((tie) => ({
           at: tie.due!,
-          text: `${party === id ? '' : `${name(party)}的账：`}${tie.text.replace(`，${time(tie.due!)} 前`, '')}`,
+          text: `${party === id ? '' : `${name(party)}的账：`}${tie.text.replace(`，${time(tie.due!)} 前`, '').replace('，已经过了', '')}`,
         })),
       ),
     );

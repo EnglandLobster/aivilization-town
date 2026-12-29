@@ -269,6 +269,9 @@ export function perspectives(
           }))
         : [],
       doors: Array.isArray(blocks?.doors) ? blocks.doors.map(words) : [],
+      ...(blocks === undefined || memory.consolidation === undefined
+        ? {}
+        : { notedAt: memory.consolidation.at }),
       worries: [
         ...(Array.isArray(blocks?.worries) ? blocks.worries.map(words) : []),
         ...Object.values(state.reminders)

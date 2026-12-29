@@ -88,6 +88,8 @@ export type ResidentStory = {
   readonly mind: {
     readonly said?: { readonly at: number; readonly text: string };
     readonly worries: readonly string[];
+    /** When they last set their notebook in order. */
+    readonly notedAt?: number;
   };
   readonly next: readonly { readonly at: number; readonly text: string }[];
   readonly money: MoneyBook;

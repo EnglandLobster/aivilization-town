@@ -627,7 +627,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           }}
         />
       )}
-      {resident ? (
+      {resident && data.people.some((p) => p.residentId === resident) ? (
         <DayStrip
           id={resident}
           news={news}
@@ -660,7 +660,7 @@ export default function AtlasApp({ member }: { member: Member }) {
             }
           }}
         />
-      ) : target ? (
+      ) : target && !resident ? (
         <Details
           lots={lots}
           news={news}

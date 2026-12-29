@@ -11,3 +11,7 @@ export { TownObserver, createTownObserver } from './service';
 export type { ObservationQuery, TownObserverOptions } from './ports';
 export { observerDayLengthMs } from './source';
 export { countyMembers, createCountyReader } from './county';
+export { foldRows, isTrade, type Matter, type StoryRow } from './storyIndex';
+export { DUE_SOON_DAYS, moneyBooks } from './moneyBook';
+export { residentStanding } from '../../standing/residentStanding';
+export { familyOf } from '../../household/family';

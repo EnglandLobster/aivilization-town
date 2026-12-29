@@ -488,36 +488,6 @@ export function chronicle(data: TownAtlas) {
       related: [],
     });
   }
-  const order: Topic[] = [
-    '新房',
-    '民意',
-    '工艺',
-    '公报',
-    '出生',
-    '新店',
-    '新来',
-    '镇务',
-    '参选',
-    '求购',
-    '服务',
-    '水电',
-    '孕讯',
-    '去世',
-    '建设',
-    '离镇',
-    '抚养',
-    '出行',
-  ];
-  // Give each beat one headline before filling empty columns from the remaining stories.
-  const leads = order.flatMap((topic) => {
-    const rows = daily.filter((s) => s.topic === topic);
-    if (topic === '工艺') {
-      const registrations = rows.filter((s) => featured.has(s));
-      if (registrations.length) return registrations.slice(-1);
-    }
-    return rows.slice(-1);
-  });
-  const highlights = [...leads, ...daily.filter((s) => !leads.includes(s)).reverse()].slice(0, 5);
   return {
     roles,
     name: (id: string) => name(id),
@@ -526,7 +496,6 @@ export function chronicle(data: TownAtlas) {
     bills,
     stories,
     daily,
-    highlights,
     today,
     ordinary: ordinaryDay(data, today),
     additions,

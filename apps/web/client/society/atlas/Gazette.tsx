@@ -1,9 +1,12 @@
 import { CountyNotes } from './county/context';
 import { ChevronLeft, ChevronRight, Newspaper, X } from 'lucide-react';
-import type { TownAtlas } from '@aivilization/observability';
+import { useEffect, useState } from 'react';
+import type { TownAtlas, TownStories } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
 import type { Chronicle, Story, Topic } from './chronicle';
 import type { Selection } from './selection';
+import { readStory } from './source';
+import { StoryCard, type GoTo } from './Story';
 
 export type Edition = '日报' | Topic;
 export function Gazette({
@@ -15,6 +18,10 @@ export function Gazette({
   select,
   frames,
   jump,
+  token,
+  town,
+  still,
+  go,
 }: {
   data: TownAtlas;
   news: Chronicle;
@@ -24,11 +31,31 @@ export function Gazette({
   select: (target: Selection | null) => void;
   frames: TownAtlas['keyframes'];
   jump: (index: number) => void;
+  token: string;
+  town: string;
+  /** Whether the picture stands still; a running one is not told step by step. */
+  still: boolean;
+  go: GoTo;
 }) {
   const daily = mode === '日报';
-  const { today, highlights } = news;
-  const rows = daily ? highlights : news.stories.filter((s) => s.topic === mode).reverse();
-  const rest = daily ? news.daily.filter((s) => !rows.includes(s)).reverse() : [];
+  const { today } = news;
+  const rows = daily ? [] : news.stories.filter((s) => s.topic === mode).reverse();
+  const small = daily ? [...news.daily].reverse() : [];
+  const [told, tell] = useState<TownStories>();
+  const { commit } = data;
+  useEffect(() => {
+    if (!daily || !still) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      void readStory(token, town, commit, undefined, abort.signal)
+        .then(tell)
+        .catch(() => undefined);
+    }, 120);
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [daily, still, token, town, commit]);
   const days = frames.map((f) => simClock(f.at).day);
   const yesterday = days.lastIndexOf(today - 1);
   const tomorrow = days.lastIndexOf(today + 1);
@@ -88,12 +115,42 @@ export function Gazette({
           回到本日快报
         </button>
       )}
-      {daily && ordinary && (
-        <p>
-          <b>普通住户</b> {ordinary}
-        </p>
+      {daily && !told && <p>正在把今天的事连起来…</p>}
+      {daily && told?.stories.length === 0 && <p>今天还没有前后连得起来的事。</p>}
+      {daily &&
+        told?.stories.map((story) => (
+          <StoryCard
+            key={story.id}
+            story={story}
+            from={told.commit}
+            shown={data.commit}
+            name={news.name}
+            go={(step, from, person) => go(step, from, person, story.id)}
+          />
+        ))}
+      {daily && told && told.short.length > 0 && (
+        <section className="st-shortlist">
+          <h3>手上的钱不够付的店</h3>
+          <p>只把账上现金和七天内要付的钱放在一起，没算这几天的进账。</p>
+          {told.short.map((book) => (
+            <button
+              className="at-row"
+              key={book.firm}
+              onClick={() => select({ kind: 'site', id: 'firm:' + book.firm })}
+            >
+              <b>{book.name}</b> 现金 {formatAmount(book.cash, '元')}，要付{' '}
+              {formatAmount(book.dueSoon, '元')}
+              <small>
+                {book.ties
+                  .filter(({ kind }) => kind === 'bank' || kind === 'owes')
+                  .slice(0, 3)
+                  .map(({ text }) => text)
+                  .join('；')}
+              </small>
+            </button>
+          ))}
+        </section>
       )}
-      {daily && <CountyNotes data={data} />}
       {mode === '新房' && <p>含已竣工的住宅、商用楼等新建筑。</p>}
       {mode === '新来' && <p>统计新加入的居民。出生另计，入籍前的经历见「务工」。</p>}
       {mode === '镇务' &&
@@ -109,12 +166,21 @@ export function Gazette({
               <ChevronRight />
             </button>
           ))}
-      {rows.length ? list(rows) : <p>截至这一刻，暂无{daily ? '其他镇内消息' : mode + '记录'}。</p>}
-      {rest.length > 0 && (
+      {daily ? (
         <details>
-          <summary>其余 {rest.length} 条消息</summary>
-          {list(rest)}
+          <summary>今天的零散消息</summary>
+          {ordinary && (
+            <p>
+              <b>普通住户</b> {ordinary}
+            </p>
+          )}
+          <CountyNotes data={data} />
+          {list(small)}
         </details>
+      ) : rows.length ? (
+        list(rows)
+      ) : (
+        <p>截至这一刻，暂无{mode}记录。</p>
       )}
       <nav aria-label="专题">
         {(

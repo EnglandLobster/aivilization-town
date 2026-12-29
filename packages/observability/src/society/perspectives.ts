@@ -6,7 +6,6 @@ export type TownIncident = {
   title: string;
   people: string[];
   location?: string;
-  milestone?: true;
 };
 export type WitnessLine = {
   commit: number;
@@ -19,7 +18,6 @@ export type WitnessLine = {
 export type ResidentLens = {
   id: string;
   name: string;
-  moments: TownIncident[];
   temperament: string[];
   self: string;
   impressions: { name: string; source: string; text: string }[];

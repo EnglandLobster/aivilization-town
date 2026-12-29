@@ -8,7 +8,7 @@ test('pin identities and reject a post-cursor line even at the same simulation t
     schema: 'town-perspectives-v1',
     at: 1,
     commit: 3,
-    residents: [{ id: 'a', moments: [], notes: [], evidence: [], wakes: [] }],
+    residents: [{ id: 'a', notes: [], evidence: [], wakes: [] }],
     facts: [],
   } as unknown as TownPerspectives;
   expect(parsePerspectives(view, 3, ['a'])).toBe(view);

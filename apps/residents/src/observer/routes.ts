@@ -1,7 +1,7 @@
 /**
  * What the viewer reads of a civilization, `GET /api/civ/*`: `county` (every town together, and what
  * passes between them), and of one member (`?town=`) its `atlas`, one `day` of a resident or a lot,
- * and the `perspectives` of up to three people. Committed facts only; nothing is ever written.
+ * the `perspectives` of up to three people, and the `story` of the day, a resident or a firm. Committed facts only; nothing is ever written.
  */
 import { join } from 'node:path';
 import {
@@ -12,6 +12,7 @@ import {
   type TownObserver,
 } from '@aivilization/worker/observation';
 import { perspectives, validResidentKey } from '../observation/perspectives';
+import { storyReader } from '../observation/stories';
 
 export const OBSERVER_PREFIX = '/api/civ/';
 
@@ -73,7 +74,7 @@ export function readObserver(
   const { searchParams: params } = url;
   const what = url.pathname.slice(OBSERVER_PREFIX.length);
   if (what === 'county') return county();
-  if (what !== 'atlas' && what !== 'day' && what !== 'perspectives')
+  if (what !== 'atlas' && what !== 'day' && what !== 'perspectives' && what !== 'story')
     throw new ObserverRequestError(404, 'observer-not-found');
   const id = countyMembers.find((one) => one === params.get('town'));
   if (id === undefined) throw new ObserverRequestError(404, 'county-member-unknown');
@@ -105,6 +106,21 @@ export function readObserver(
     const view = perspectives(history, commit, ids);
     if (!view) throw new ObserverRequestError(404, 'observer-resident-not-found');
     return view;
+  }
+  if (what === 'story') {
+    const firm = params.get('firm') ?? undefined;
+    const people = params.getAll('resident');
+    if (people.length > 1 || (firm !== undefined && resident !== undefined)) throw invalid('story');
+    if (resident !== undefined && !validResidentKey(resident)) throw invalid('story');
+    const reader = storyReader(history, commit);
+    const told =
+      resident !== undefined
+        ? reader.resident(resident)
+        : firm !== undefined
+          ? reader.firm(firm)
+          : reader.paper();
+    if (told === undefined) throw new ObserverRequestError(404, 'observer-story-not-found');
+    return told;
   }
   const subjects = ['resident', 'parcel', 'location'].flatMap((name) => params.getAll(name));
   const parcel = params.get('parcel');

@@ -61,19 +61,18 @@ const town: TownAtlas = {
 test('the bulletin separates todays headlines from cumulative growth and cuts between simultaneous commits', () => {
   const before = chronicle({ ...town, commit: 2, keyframes: town.keyframes.slice(0, 3) });
   expect(before.counts).toEqual({ 出生: 1, 新来: 0, 去世: 0, 新房: 0, 新店: 0 });
-  expect(before.highlights.map((h) => h.commit)).toEqual([2]);
+  expect(before.daily.map((h) => h.commit)).toEqual([2]);
   expect(before.roles.get('a')).toEqual(['镇长']);
   expect(before.roles.get('worker-02')).toBeUndefined();
   expect(before.additions.size).toBe(0);
   const news = chronicle(town);
   expect(news.counts).toEqual({ 出生: 1, 新来: 1, 去世: 1, 新房: 1, 新店: 1 });
-  expect(news.highlights).toHaveLength(5);
-  expect(news.highlights.find((s) => s.topic === '新来')).toMatchObject({
+  expect(news.daily.find((s) => s.topic === '新来')).toMatchObject({
     commit: 3,
     target: { kind: 'person', id: 'worker-02' },
     text: '吴师傅从外地搬来镇上，干过泥瓦匠。',
   });
-  expect(news.highlights.find((s) => s.topic === '新房')?.target).toEqual({
+  expect(news.daily.find((s) => s.topic === '新房')?.target).toEqual({
     kind: 'site',
     id: 'place:home',
   });
@@ -137,8 +136,7 @@ test('a quiet day can feature a real outing but never invents one', () => {
   const quiet = { ...town, keyframes: [{ at: 0, commit: 0 }] };
   expect(chronicle(quiet).daily).toEqual([]);
   expect(
-    chronicle({ ...quiet, keyframes: [{ at: midnight, commit: 4, departures: ['a'] }] })
-      .highlights[0],
+    chronicle({ ...quiet, keyframes: [{ at: midnight, commit: 4, departures: ['a'] }] }).daily[0],
   ).toMatchObject({ topic: '出行', target: { kind: 'person', id: 'a' }, commit: 4 });
 });
 

@@ -30,7 +30,7 @@ const safeFile = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.i
 export const validResidentKey = (id: string) =>
   /^[\p{L}\p{N}_:-][\p{L}\p{N}_.:-]{0,159}$/u.test(id);
 
-function directoryOf(root: string, id: string) {
+export function residentDirectory(root: string, id: string) {
   const base = join(root, 'agent');
   const directory = join(base, id);
   if (
@@ -189,7 +189,7 @@ export function perspectives(
   const commits = history.commitsThrough(commit);
   const residents = ids.map((id): ResidentLens => {
     const { closed, evidence } = correspondence(commits, id, at);
-    const directory = directoryOf(history.root, id);
+    const directory = residentDirectory(history.root, id);
     const events =
       directory && safeFile(join(directory, 'memory.jsonl')) ? readMemoryLog(directory).events : [];
     const memory = projectWorkingMemory(
@@ -259,7 +259,6 @@ export function perspectives(
         state.arrivedResidents?.[id]?.displayName ??
         history.manifest.residents.find((r) => r.id === id)?.displayName ??
         id,
-      moments: history.incidents.moments(id, commit),
       temperament,
       self: words(blocks?.self ?? memory.checkpoint?.text),
       impressions: Array.isArray(blocks?.people)

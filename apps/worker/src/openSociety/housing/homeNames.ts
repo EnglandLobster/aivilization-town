@@ -131,3 +131,13 @@ export function homeToAskFor(
   );
   return theirs.length > 1 ? theirs[0]!.name : locationId;
 }
+
+/** The homes the town was founded with: parcel id to what it is called. */
+export const openingHomesOf = (
+  definition: TownDefinition | undefined,
+): ReadonlyMap<string, string> =>
+  new Map(
+    (definition?.society.housing.assignment.permit?.homes ?? []).map(
+      ({ parcelId }) => [parcelId, openingHomeName(definition!, parcelId)] as const,
+    ),
+  );

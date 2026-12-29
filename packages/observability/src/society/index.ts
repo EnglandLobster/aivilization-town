@@ -27,3 +27,4 @@ export * from './atlasDay';
 export * from './atlasStreet';
 export * from './marketDay';
 export * from './perspectives';
+export * from './stories';

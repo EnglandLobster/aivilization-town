@@ -264,7 +264,7 @@ import {
   type LaidRoad,
 } from '@aivilization/world';
 import { BUILDERS_PARTY } from '@aivilization/world';
-import { openingHomeName, propertyName } from './housing/homeNames';
+import { openingHomesOf, propertyName } from './housing/homeNames';
 import { homeToLet } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
@@ -380,19 +380,11 @@ export class OpenSocietyRuntime {
     read.commits = count;
     return read.events;
   }
-  private openingHomes(): ReadonlyMap<string, string> {
-    const definition = this.manifest.townDefinition;
-    return new Map(
-      (definition?.society.housing.assignment.permit?.homes ?? []).map(
-        ({ parcelId }) => [parcelId, openingHomeName(definition!, parcelId)] as const,
-      ),
-    );
-  }
   private lifeSpineFor(actorId: string): readonly LifeSpineMilestone[] | undefined {
     return projectLifeSpine({
       actorId,
       events: this.lifeSpineSources(),
-      openingHomes: this.openingHomes(),
+      openingHomes: openingHomesOf(this.manifest.townDefinition),
       now: this.state.world.clock.now,
     });
   }

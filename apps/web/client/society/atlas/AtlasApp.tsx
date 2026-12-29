@@ -44,6 +44,8 @@ import { StreetPanel } from './StreetPanel';
 import { isStreet, layerTitle } from './street';
 import type { Lots } from './Details';
 import { DayStrip } from './DayStrip';
+import { Person } from './Person';
+import type { GoTo } from './Story';
 import { dates } from './day';
 import { tripStory } from './roads';
 import type { Selection } from './selection';
@@ -76,7 +78,8 @@ export default function AtlasApp({ member }: { member: Member }) {
     mode: Mode;
     pair?: { commit: number; other: string };
   }>();
-  const [diary, showDiary] = useState(false);
+  /** The story that is being followed back: the commit it was read at, and which of them. */
+  const [pinned, pin] = useState<{ commit: number; thread?: string }>();
   const [steps, setSteps] = useState<readonly number[]>();
   const [dayError, setDayError] = useState('');
   const [travelAt, sampleTravel] = useState<number>();
@@ -106,7 +109,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       stop();
       if (s?.kind !== 'person') sampleTravel(undefined);
       remember(undefined);
-      showDiary(false);
+      pin(undefined);
       setTarget(s);
       publish(null);
       open(null);
@@ -119,6 +122,28 @@ export default function AtlasApp({ member }: { member: Member }) {
   const subframe = cursor === null ? 0 : cursor - current;
   const commit = cursor === null ? null : (frames[current]?.commit ?? null);
   const ready = !!data;
+  const frameOf = useCallback(
+    (c: number) => {
+      let found = 0;
+      for (const [i, f] of frames.entries()) if (f.commit <= c) found = i;
+      return found;
+    },
+    [frames],
+  );
+  const go = useCallback(
+    (step: { readonly commit: number }, from: number, person?: string, thread?: string) => {
+      if (person !== undefined && person !== resident) select({ kind: 'person', id: person });
+      stop();
+      sampleTravel(undefined);
+      pin((before) => ({
+        commit: before?.commit ?? from,
+        ...((thread ?? before?.thread) ? { thread: thread ?? before!.thread! } : {}),
+      }));
+      seek(frameOf(step.commit));
+      if (person !== undefined) setFollow(true);
+    },
+    [frameOf, resident, select, stop],
+  );
   // A completed project gains a street address. Keep the camera on its building across that boundary.
   useEffect(() => {
     if (target?.kind !== 'site' || !data) return;
@@ -315,11 +340,6 @@ export default function AtlasApp({ member }: { member: Member }) {
   latest.current = data;
   const head = frames.at(-1)?.commit ?? data?.commit ?? 0;
   const lots = useMemo<Lots>(() => {
-    const index = (c: number) => {
-      let found = 0;
-      for (const [i, f] of frames.entries()) if (f.commit <= c) found = i;
-      return found;
-    };
     return {
       head,
       read: (subject, until, signal) =>
@@ -336,16 +356,16 @@ export default function AtlasApp({ member }: { member: Member }) {
         play(false);
         setSteps(undefined);
         sampleTravel(undefined);
-        seek(index(c));
+        seek(frameOf(c));
       },
       visit: (id, c) => {
         select({ kind: 'person', id });
-        seek(index(c));
+        seek(frameOf(c));
         setFollow(true);
       },
     };
     // The day only labels the request; the history spans every day up to `head`.
-  }, [frames, head, token, member, select]);
+  }, [frameOf, head, token, member, select]);
   if (!data || !news)
     return (
       <main className="atlas at-login">
@@ -392,6 +412,7 @@ export default function AtlasApp({ member }: { member: Member }) {
   };
   const jump = (index: number | null) => {
     stop();
+    pin(undefined);
     sampleTravel(undefined);
     seek(index);
   };
@@ -559,6 +580,10 @@ export default function AtlasApp({ member }: { member: Member }) {
           select={select}
           frames={frames}
           jump={jump}
+          token={token}
+          town={member.town.id}
+          still={!playing}
+          go={go}
           visit={(story) => {
             const index = frames.findIndex((f) => f.commit === story.commit);
             if (index >= 0) jump(index);
@@ -573,7 +598,36 @@ export default function AtlasApp({ member }: { member: Member }) {
       {directory ? (
         <DirectoryList news={news} data={data} select={select} mode={directory} change={open} />
       ) : null}
-      {resident && !diary ? (
+      {resident && (
+        <Person
+          key={resident}
+          id={resident}
+          data={data}
+          news={news}
+          at={pinned?.commit ?? data.commit}
+          still={!playing}
+          token={token}
+          town={member.town.id}
+          thread={pinned?.thread}
+          follow={follow}
+          toggle={() => setFollow((v) => !v)}
+          select={select}
+          go={go}
+          back={
+            pinned && data.commit !== pinned.commit
+              ? () => {
+                  seek(frameOf(pinned.commit));
+                  pin(undefined);
+                }
+              : undefined
+          }
+          mind={() => {
+            stop();
+            setLens({ frame: data, mode: '内心世界' });
+          }}
+        />
+      )}
+      {resident ? (
         <DayStrip
           id={resident}
           news={news}
@@ -588,13 +642,10 @@ export default function AtlasApp({ member }: { member: Member }) {
             stop();
             setLens({ frame: data, mode: '多方视角', pair: { commit, other } });
           }}
-          token={token}
-          town={member.town.id}
           mind={() => {
             stop();
             setLens({ frame: data, mode: '内心世界' });
           }}
-          more={() => showDiary(true)}
           close={() => select(null)}
           select={(id) => {
             if (cursor === null) seek(current);
@@ -615,10 +666,15 @@ export default function AtlasApp({ member }: { member: Member }) {
           news={news}
           key={target.kind + target.id}
           data={data}
-          select={(s) => (diary && !s ? showDiary(false) : select(s))}
+          select={select}
           target={target}
-          follow={follow}
-          toggle={() => setFollow((v) => !v)}
+          books={{
+            token,
+            town: member.town.id,
+            at: pinned?.commit ?? data.commit,
+            shown: data.commit,
+            go,
+          }}
         />
       ) : null}
       {!edition && !directory && !target && street && (

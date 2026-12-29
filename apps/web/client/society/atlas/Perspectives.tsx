@@ -462,8 +462,6 @@ export function Perspectives({
                     .filter(Boolean)
                     .join(' · ')}
               </small>
-              <h3>人生节点</h3>
-              <Incidents data={frame} rows={one.moments} choose={choose} />
               <Wakes person={one} />
             </section>
             <section>

@@ -13,7 +13,6 @@ const milestones = new Map(
 /** A prefix index, separate from the day's routine. No names or affiliations from later frames. */
 export class IncidentIndex {
   private readonly rows: TownIncident[] = [];
-  private readonly life = new Map<string, TownIncident[]>();
   recent(commit: number, limit: number) {
     let end = this.rows.length;
     let low = 0;
@@ -27,9 +26,6 @@ export class IncidentIndex {
     while (start > 0 && this.rows[start]?.commit === this.rows[start - 1]?.commit) start--;
     return this.rows.slice(start, end).reverse();
   }
-  moments(id: string, commit: number) {
-    return (this.life.get(id) ?? []).filter((r) => r.commit <= commit).reverse();
-  }
   record(c: OpenSocietyCommit, state: OpenSocietyState, day: AtlasEntry[]) {
     const before = this.rows.length;
     const at = state.world.clock.now;
@@ -38,7 +34,6 @@ export class IncidentIndex {
       title: string,
       ids: (string | undefined)[],
       location?: string,
-      milestone = topic === '人生' || topic === '案件',
     ) => {
       const people = [...new Set(ids.filter((id): id is string => !!id))];
       const row: TownIncident = {
@@ -48,15 +43,8 @@ export class IncidentIndex {
         at,
         commit: c.sequence,
         ...(location ? { location } : {}),
-        ...(milestone ? { milestone: true } : {}),
       };
       this.rows.push(row);
-      if (milestone)
-        for (const id of people) {
-          const rows = this.life.get(id) ?? [];
-          rows.push(row);
-          this.life.set(id, rows);
-        }
     };
     for (const d of day) {
       const title = milestones.get(d.kind);
@@ -170,7 +158,6 @@ export class IncidentIndex {
             e.type === 'OnlineCourierJoined' ? '加入派件' : '离开驿站',
             [e.payload.agentId],
             w.enterprises[e.payload.enterpriseId]?.placeId,
-            true,
           );
           break;
         case 'OnlineDeliveryStarted':

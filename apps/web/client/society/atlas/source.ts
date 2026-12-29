@@ -1,4 +1,12 @@
-import type { AtlasDay, AtlasEntry, AtlasStreet, TownAtlas } from '@aivilization/observability';
+import type {
+  AtlasDay,
+  AtlasEntry,
+  AtlasStreet,
+  FirmStory,
+  ResidentStory,
+  TownAtlas,
+  TownStories,
+} from '@aivilization/observability';
 import { assertDocumentQuotes } from '../logic/card';
 
 export async function readAtlas(
@@ -186,6 +194,37 @@ export async function readLot(
   return data;
 }
 
+/** The matters of the day, of a resident, or of a firm, up to the pinned commit. */
+export async function readStory<T extends { resident: string } | { firm: string } | undefined>(
+  token: string,
+  town: string,
+  commit: number,
+  whose: T,
+  signal: AbortSignal,
+): Promise<
+  T extends { resident: string }
+    ? ResidentStory
+    : T extends { firm: string }
+      ? FirmStory
+      : TownStories
+> {
+  const params = new URLSearchParams({ town, commit: String(commit), ...whose });
+  const response = await fetch('/api/civ/story?' + params.toString(), {
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) throw Error('读不到这一刻的故事');
+  const data = (await response.json()) as ResidentStory | FirmStory | TownStories;
+  const told = [
+    ...(data.schema === 'resident-story-v1' ? data.life : []),
+    ...data.stories.flatMap(({ steps }) => steps),
+  ];
+  if (data.commit !== commit || told.some((step) => step.commit > commit))
+    throw Error('故事与所看的时刻不符');
+  return data as Awaited<ReturnType<typeof readStory<T>>>;
+}
+
 import type { TownPerspectives } from '@aivilization/observability';
 export async function readPerspectives(
   token: string,
@@ -217,7 +256,6 @@ export function parsePerspectives(input: unknown, commit: number, ids: string[])
     [
       ...v.facts,
       ...v.residents.flatMap((r) => [
-        ...r.moments,
         ...r.notes,
         ...r.evidence,
         ...r.wakes,

@@ -1,0 +1,379 @@
+/* A life, and matters step by step: a line down the days, and a mark for each kind of thing. */
+.atlas .st-person {
+  width: 392px;
+  max-height: calc(100dvh - 138px);
+  padding-top: 16px;
+}
+.st-person header {
+  padding-right: 34px;
+}
+.st-person header h2 {
+  font-size: 24px;
+}
+.at-panel p.st-who {
+  color: var(--text);
+  margin-top: 2px;
+}
+.st-family {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 6px;
+}
+.st-family button {
+  padding: 2px 8px;
+  font-size: 12px;
+  background: rgb(255 240 214 / 0.09);
+}
+.at-panel .st-back {
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--gold);
+  color: #35240c;
+}
+.at-panel .st-back:hover {
+  background: white;
+}
+.at-panel .st-now {
+  background: rgb(255 233 196 / 0.08);
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 13px 12px;
+}
+.st-now h3 {
+  color: var(--gold);
+  font-size: 12px !important;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+.st-now p + h3,
+.st-now button + h3 {
+  margin-top: 12px;
+}
+.atlas .st-said {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.st-said q {
+  font-size: 15px;
+  line-height: 1.6;
+  quotes: '“' '”';
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+.at-panel p.st-worry {
+  position: relative;
+  padding-left: 13px;
+  color: #ece4d4;
+  margin-top: 6px;
+}
+.st-worry::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.65em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.at-panel p.st-next {
+  color: var(--text);
+  margin-top: 5px;
+}
+.st-next b {
+  margin-right: 8px;
+  color: var(--mint);
+  font-size: 12px;
+}
+.st-next[data-late='true'] b {
+  color: #ffab96;
+}
+.atlas .st-more {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.st-person > nav {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  background: #242a43 !important;
+}
+
+.st-story {
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid rgb(255 255 255 / 0.16);
+}
+.at-panel .st-story > header {
+  align-items: baseline;
+  padding: 0;
+  gap: 10px;
+}
+.st-story strong {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.at-panel .st-story em {
+  flex: none;
+  background: none;
+  padding: 0;
+  color: var(--gold);
+  font-size: 12px;
+}
+.at-panel .st-tie {
+  display: block;
+  margin: 4px 0 0 30px;
+  opacity: 0.75;
+}
+.st-story .st-more {
+  margin-left: 22px;
+}
+.st-steps {
+  --rail: rgb(255 255 255 / 0.2);
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.st-steps li {
+  position: relative;
+}
+/* The rail runs from mark to mark. */
+.st-steps li::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--rail);
+}
+.st-steps h5 {
+  position: relative;
+  margin: 0;
+  padding: 8px 0 2px 30px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--quiet);
+}
+.atlas .st-steps button {
+  position: relative;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 6px 4px 1px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.55;
+  border-radius: 8px;
+}
+.st-steps button svg {
+  --tone: #9adcff;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  border-radius: 50%;
+  color: var(--tone);
+  background: #20263f;
+  border: 1.5px solid var(--tone);
+}
+.st-steps [data-kind='money'] svg,
+.st-steps [data-kind='firm'] svg {
+  --tone: #ffd08a;
+}
+.st-steps [data-kind='goods'] svg,
+.st-steps [data-kind='home'] svg {
+  --tone: #8df0cf;
+}
+.st-steps [data-kind='family'] svg,
+.st-steps [data-kind='health'] svg {
+  --tone: #ffb7cf;
+}
+.st-steps [data-kind='trouble'] svg {
+  --tone: #ff9d8a;
+}
+.st-steps time {
+  margin-right: 7px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.st-steps [aria-current='true'] > button {
+  background: rgb(255 208 138 / 0.2);
+}
+.st-words {
+  margin: 1px 0 6px 31px;
+  padding: 6px 10px;
+  border-radius: 0 9px 9px 9px;
+  background: rgb(141 240 207 / 0.08);
+  color: #d5f7ea;
+  font-size: 12.5px;
+  line-height: 1.6;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.st-words[data-whole='true'] {
+  -webkit-line-clamp: none;
+}
+.at-panel .st-words small {
+  display: block;
+  font-size: 11px;
+}
+
+.st-hand {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.st-hand span {
+  flex: 1;
+  padding: 8px 11px;
+  border-radius: 11px;
+  font-size: 12px;
+  color: var(--quiet);
+  background: rgb(255 240 214 / 0.07);
+}
+.st-hand b {
+  display: block;
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--text);
+}
+.st-hand [data-short='true'] b,
+.st-tieline[data-late='true'] {
+  color: #ffab96;
+}
+.at-panel .st-money section {
+  border: 0;
+  margin-top: 10px;
+  padding-top: 0;
+}
+.st-money h4,
+.st-holders h4 {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--gold);
+}
+.atlas .st-tieline {
+  width: 100%;
+  justify-content: space-between;
+  padding: 5px 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.st-tieline:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.st-tieline svg {
+  width: 15px !important;
+  color: var(--quiet);
+}
+.st-shares {
+  display: flex;
+  gap: 2px;
+  height: 7px;
+  margin: 6px 0;
+}
+.st-shares i {
+  border-radius: 3px;
+  background: var(--gold);
+}
+.st-shares i:nth-child(even) {
+  background: var(--mint);
+}
+
+/* On the paper the same lines are ink. */
+.at-paper .st-steps {
+  --rail: #17455333;
+}
+.at-paper .st-steps button svg {
+  background: #fffaf0;
+  --tone: #2f6f86;
+}
+.at-paper .st-steps [data-kind='money'] svg,
+.at-paper .st-steps [data-kind='firm'] svg {
+  --tone: #99602c;
+}
+.at-paper .st-steps [data-kind='goods'] svg,
+.at-paper .st-steps [data-kind='home'] svg {
+  --tone: #0c705d;
+}
+.at-paper .st-steps [data-kind='trouble'] svg {
+  --tone: #b5402a;
+}
+.at-paper .st-story {
+  border-top-color: #17455329;
+}
+.at-paper .st-story strong {
+  font:
+    700 16px/1.45 'Noto Serif CJK SC',
+    serif;
+}
+.at-panel.at-paper .st-story em {
+  color: #99602c;
+}
+.at-paper .st-words {
+  background: #0c705d12;
+  color: #1f5548;
+}
+.at-paper .st-hand span {
+  background: #19475a0e;
+}
+.at-paper .st-shortlist {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 3px double #33575d;
+}
+.at-paper .st-shortlist .at-row {
+  display: block;
+  padding: 7px 2px;
+  font-size: 13px;
+}
+.at-paper .st-shortlist .at-row small {
+  display: block;
+  margin: 0;
+}
+
+.atlas:has(.st-person) .at-day {
+  left: 20px;
+  right: 428px;
+  width: auto;
+  transform: none;
+}
+.atlas:has(.st-person) .at-timeline {
+  left: calc((100% - 408px) / 2);
+  width: min(760px, calc(100% - 450px));
+}
+.atlas:has(.st-person) .at-ticker {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .atlas .st-person {
+    top: auto;
+    bottom: 86px;
+    right: 9px;
+    left: 9px;
+    width: auto;
+    max-height: 52dvh;
+  }
+  .atlas:has(.st-person) .at-day {
+    display: none;
+  }
+  .atlas:has(.st-person) .at-timeline {
+    left: 50%;
+    width: 95%;
+  }
+}

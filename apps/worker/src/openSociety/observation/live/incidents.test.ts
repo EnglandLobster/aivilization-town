@@ -36,6 +36,5 @@ test('courier dispatch, court and work milestones stay at their own commits', ()
     [],
   );
   expect(index.recent(1, 1).map((r) => r.topic)).toEqual(['人生', '驿站']);
-  expect(index.moments('j', 1)).toEqual([]);
-  expect(index.moments('a', 2).map((r) => r.topic)).toEqual(['案件', '人生']);
+  expect(index.recent(2, 1)).toMatchObject([{ commit: 2, topic: '案件', people: ['a', 'b', 'j'] }]);
 });

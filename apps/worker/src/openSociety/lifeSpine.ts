@@ -327,7 +327,7 @@ function milestoneOfEvent(
             ? '因创办人离开而停业'
             : '停业';
       return [
-        make('enterprise', `${owner ? '我的企业' : '所在企业'} ${id} ${reason}`, [], {
+        make('enterprise', `${owner ? '自己开的企业' : '所在企业'} ${id} ${reason}`, [], {
           closesKey: `enterprise:${id}`,
         }),
       ];
@@ -363,7 +363,7 @@ function milestoneOfEvent(
           ),
         ];
       if (str(payload.builderOwnerId) !== actorId) return [];
-      return [make('enterprise', `我的工程队盖成了 ${name}`, residentPeers(owner))];
+      return [make('enterprise', `自己的工程队盖成了 ${name}`, residentPeers(owner))];
     }
     case 'PropertyTransferred': {
       const transfer = isObject(payload.transfer) ? payload.transfer : {};
@@ -410,7 +410,7 @@ function milestoneOfEvent(
       return [
         make(
           'contract',
-          `企业 ${str(payload.enterpriseId) ?? ''} 破产清算：欠我 ${sum('owedCents') / 100} 元，拿回 ${sum('paidCents') / 100} 元`,
+          `企业 ${str(payload.enterpriseId) ?? ''} 破产清算：被欠 ${sum('owedCents') / 100} 元，拿回 ${sum('paidCents') / 100} 元`,
         ),
       ];
     }
@@ -443,7 +443,7 @@ function milestoneOfEvent(
         '';
       if (child === actorId)
         return [
-          make('family', '我出生了', parents, {
+          make('family', '出生了', parents, {
             closesKey: `family:pregnancy:${str(payload.pregnancyId) ?? ''}`,
           }),
         ];
@@ -510,7 +510,7 @@ function milestoneOfEvent(
       return [
         make(
           'court',
-          `${filer === actorId ? '你告的' : '告你的'}案子 ${str(kase.id) ?? ''} 判了：${remediesText(ruling?.remedies)}`,
+          `${filer === actorId ? '告别人的' : '被人告的'}案子 ${str(kase.id) ?? ''} 判了：${remediesText(ruling?.remedies)}`,
           [filer, respondent].filter((id): id is string => id !== undefined),
         ),
       ];
@@ -545,7 +545,7 @@ function milestoneOfEvent(
     case 'AgentDied': {
       const deceased = str(payload.agentId) ?? str(payload.residentId);
       if (deceased === undefined) return [];
-      if (deceased === actorId) return [make('death', '我离世了')];
+      if (deceased === actorId) return [make('death', '离世了')];
       const related =
         input.closePeers.has(deceased) ||
         strs(payload.peerIds).includes(actorId) ||

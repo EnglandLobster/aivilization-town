@@ -1,6 +1,11 @@
 import { sayings } from '@aivilization/information';
 import { IncidentIndex } from './incidents';
-import { observedResidentName, openAir, type AtlasEntry } from '@aivilization/observability';
+import {
+  observedResidentName,
+  openAir,
+  parcelName,
+  type AtlasEntry,
+} from '@aivilization/observability';
 import { foundingTemperament } from '../../identity/temperament';
 import {
   isResidentPresent,
@@ -34,6 +39,8 @@ import { AtlasAddresses, atlasMoment } from './atlas';
 import { counterpartyOf } from './events';
 import { observerCurrency, observerDayLengthMs } from './source';
 import { committedTradeRecords } from './trades';
+import { StoryIndex } from './storyIndex';
+import { openingHomesOf } from '../../housing/homeNames';
 
 type StageRecord = {
   readonly absent?: true;
@@ -179,6 +186,7 @@ export class ObservationHistory {
     | undefined;
   readonly days: DayIndex;
   readonly incidents = new IncidentIndex();
+  readonly stories: StoryIndex;
   temperament(id: string) {
     return this.manifest.policy.temperament
       ? foundingTemperament(this.manifest.seed, id)
@@ -238,6 +246,12 @@ export class ObservationHistory {
     this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);
     this.dayLength = observerDayLengthMs(manifest);
+    this.stories = new StoryIndex(
+      manifest,
+      openingHomesOf(manifest.townDefinition),
+      this.dayLength,
+      (parcelId) => parcelName(this.map, parcelId),
+    );
     this.state = initialOpenSocietyState(manifest);
     this.street = new StreetIndex(manifest, this.state);
     this.addresses.record(this.state);
@@ -429,6 +443,7 @@ export class ObservationHistory {
     const day: AtlasEntry[] = [];
     const activity = this.days.record(commit, next, (entry) => day.push(entry));
     const incident = this.incidents.record(commit, next, day);
+    const story = this.stories.record(commit, this.state, next);
     this.street.record(commit, next);
     const moment = atlasMoment(
       this.state,
@@ -446,6 +461,7 @@ export class ObservationHistory {
       this.atlasFrames.push({ commit: this.revision, at: this.simulationTime });
     if (
       incident ||
+      story ||
       activity ||
       moment ||
       commit.sequence % this.keyframeEveryCommits === 0 ||

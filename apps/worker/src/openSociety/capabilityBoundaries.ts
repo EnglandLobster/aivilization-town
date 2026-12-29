@@ -48,7 +48,6 @@ type Boundary = {
   readonly participation: 'none' | 'personal-authorization' | 'personal-physical-action';
   readonly changes: string;
   readonly neverImplies: string;
-  readonly receiptOnly?: true;
 };
 type Declaration = Boundary & { readonly names: readonly string[] };
 const declare = (names: string, boundary: Boundary): Declaration => ({
@@ -281,7 +280,7 @@ for (const { names, ...boundary } of [...declarations, ...ROUTINE_CAPABILITY_DEC
 export function capabilityBoundary(tool: OpenToolDefinition) {
   const boundary = contracts.get(tool.name);
   if (!boundary) throw new Error(`missing-capability-boundary:${tool.name}`);
-  if (tool.mutates !== boundary.effects.length > 0 && !boundary.receiptOnly)
+  if (tool.mutates !== boundary.effects.length > 0)
     throw new Error(`capability-mutation-boundary-mismatch:${tool.name}`);
   return {
     version: CAPABILITY_BOUNDARY_VERSION,
@@ -334,11 +333,4 @@ export function assertCapabilityEffects(tool: OpenToolDefinition, effects: OpenS
     )
   )
     throw new Error(`capability-letters-only:${tool.name}`);
-  if (boundary.receiptOnly) {
-    const events = effects.informationEvents ?? [];
-    const allowed = new Set(['PublicationRead']);
-    for (const event of events)
-      if (!allowed.has(event.type))
-        throw new Error(`capability-receipt-boundary-violation:${tool.name}:${event.type}`);
-  }
 }

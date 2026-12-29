@@ -79,6 +79,11 @@ export class County {
       }));
   }
 
+  /** Until it is so, or until the hour it must be so by. */
+  async untilSo(isSo: () => boolean, latest: number): Promise<void> {
+    while (!isSo() && this.state.epoch < latest) await this.until(this.state.epoch + 1);
+  }
+
   /** The epoch runs in every town, and everything stops before the ledger hears of it. */
   async stopsBeforeCheckpoint(): Promise<void> {
     const broken = new Error('power cut');

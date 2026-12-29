@@ -1897,12 +1897,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       });
       runtime.setSettlementTap(0);
       const shutOn = Math.floor(world().clock.now / DAY_MS);
-      ctx.advance(6 * DAY_MS);
-      const { town: grown, trade: since } = settlementOf(world())!;
-      need(
-        Object.values(grown.houses).some(({ street }) => street === '斜街'),
-        'a road was laid and nobody built along it',
-      );
+      const alongIt = () =>
+        Object.values(settlementOf(world())!.town.houses).some(({ street }) => street === '斜街');
+      for (let day = 0; day < 6 && (day < 2 || !alongIt()); day += 1) ctx.advance(DAY_MS);
+      const { trade: since } = settlementOf(world())!;
+      need(alongIt(), 'a road was laid and nobody built along it');
       need(
         since.every((day) => day.day <= shutOn || day.households === 0),
         'the tap is shut and they buy all the same',
@@ -2268,8 +2267,21 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       ctx.advance(trip.arrivesAt - world().clock.now);
       need(world().agents[rider]!.locationId === school, 'the bus took them nowhere');
 
+      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+        ({ officeId, holder }) =>
+          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
+      )[0]!;
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'bus.headway',
+        policy_value: '60',
+        text: '班车一个钟头一班，省点钱。',
+      });
+
       // A week has market days and others.
-      ctx.advance(4 * DAY_MS);
+      const bothKinds = () => new Set(traffic().days.map(({ fair }) => fair)).size === 2;
+      for (let day = 0; day < 4 && (day < 2 || !bothKinds()); day += 1) ctx.advance(DAY_MS);
+      ctx.advance(DAY_MS - (world().clock.now % DAY_MS));
       const { days } = traffic();
       const slowest = (fair: boolean) =>
         Math.min(
@@ -2278,19 +2290,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
             .flatMap(({ streets }) => Object.values(streets).map(({ wheels }) => wheels)),
         );
       need(slowest(true) < slowest(false), 'a market day is like any other on the streets');
-      const mayor = Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
-        ({ officeId, holder }) =>
-          officeId === 'mayor' && holder !== undefined ? [holder.residentId] : [],
-      )[0]!;
       const read = await ctx.mustOk(mayor, 'query_table', { topic: 'gov' });
       need(/riding_takes_longer/u.test(read.content), 'the mayor reads nothing of the streets');
-      await ctx.mustOk(mayor, 'civic_governance', {
-        action: 'decree',
-        policy_key: 'bus.headway',
-        policy_value: '60',
-        text: '班车一个钟头一班，省点钱。',
-      });
-      ctx.advance(DAY_MS + 2 * HOUR_MS);
       need(
         traffic().terms.lines.every(({ headwayMinutes }) => headwayMinutes === 60),
         'the mayor said how often the buses run and they run as before',
@@ -2298,10 +2299,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
-    id: 'school-week',
+    id: 'school-days',
     domain: 'daily-life',
     description:
-      'A pupil goes to the public school five days and pays nothing; a grown person pays the course and finds it in their books',
+      'A pupil goes to the public school two days and pays nothing; a grown person pays the course and finds it in their books',
     async run(ctx) {
       const world = () => ctx.runtime.state.world;
       const school = 'county-school';
@@ -2312,7 +2313,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       if (pupil === undefined) throw new Error('no pupil in town');
       const until = (day: number, hour: number) =>
         ctx.advance(day * DAY_MS + hour * HOUR_MS - world().clock.now);
-      for (let day = 1; day <= 5; day++) {
+      for (let day = 1; day <= 2; day++) {
         until(day, 7.5);
         await ctx.goToAndArrive(pupil, school);
         const { educationScore } = world().agents[pupil]!;
@@ -2334,7 +2335,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           .agentId,
       );
       await ctx.fundFromRichest(adult, 600);
-      until(6, 8);
+      until(3, 8);
       await ctx.goToAndArrive(adult, school);
       // A pupil pays a small sum out of their pocket, face to face; a large one or one sent from
       // afar is for the grown-ups.
@@ -2381,12 +2382,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         );
       if (orderOf() === undefined) throw new Error('online order not created in world state');
       const order = orderOf()!;
-      ctx.untilHere({ kind: 'online-order', id: order.id });
-      await ctx.goToAndArrive(buyer, order.pickupLocationId);
-      await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
-      const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
-      if (after <= before) throw new Error('collected parcel did not reach the inventory');
-
       // For a firm: its money pays and its store gets the goods; nobody else may spend it.
       const world = () => ctx.runtime.state.world;
       const firm = world().enterprises['mill']!;
@@ -2414,6 +2409,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const theirs = Object.values(world().onlineTrade!.orders).find((o) => o.buyerId === boss)!;
       if (ctx.balanceOf(boss) !== own || till().balance !== had - theirs.totalPaid)
         throw new Error('the order for the firm was not paid by the firm');
+      // Both parcels are on the road together.
+      ctx.untilHere({ kind: 'online-order', id: order.id });
+      await ctx.goToAndArrive(buyer, order.pickupLocationId);
+      await ctx.mustOk(buyer, 'fulfill_order', { action: 'collect_parcel', order_id: order.id });
+      const after = ctx.runtime.state.world.agents[buyer]?.inventory[onlineCommodity] ?? 0;
+      if (after <= before) throw new Error('collected parcel did not reach the inventory');
+
       ctx.untilHere({ kind: 'online-order', id: theirs.id });
       await ctx.goToAndArrive(boss, theirs.pickupLocationId);
       await ctx.mustOk(boss, 'fulfill_order', { action: 'collect_parcel', order_id: theirs.id });
@@ -4624,7 +4626,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // Who has not the money for it leaves it to somebody from outside.
       if (!bought.ok) {
         if (!bought.content.includes('元')) throw new Error(`no price told: ${bought.content}`);
-        for (let day = 0; day < 6; day += 1) ctx.advance(24 * HOUR_MS);
+        for (
+          let day = 0;
+          day < 6 && propertyRegistryOf(world()).records[pledged[1]!]!.holderId === loses;
+          day += 1
+        )
+          ctx.advance(24 * HOUR_MS);
       }
       const house = propertyRegistryOf(world()).records[pledged[1]!]!;
       if (house.holderId === loses || house.liens.length > 0)

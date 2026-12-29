@@ -84,7 +84,8 @@ test('a deal between towns is offered, signed, delivered, changed and called off
 
   // Due at eight: paid from there, on the lorry, in the buyer's shop some hours later.
   const had = bricks();
-  await county.until(48 + 20);
+  await county.untilSo(() => ordersOf(county, BUYER)[0]?.status === 'arrived', 48 + 20);
+  await county.until(county.state.epoch + 2);
   const [order] = ordersOf(county, BUYER);
   expect(order).toMatchObject({ status: 'arrived', goodsCents: 4_000, deal: { townId: SELLER } });
   expect(bricks()).toBe(had + 4);
@@ -120,7 +121,8 @@ test('a deal between towns is offered, signed, delivered, changed and called off
   does(SELLER, seller, 'respond_agreement', { ref_id: `${BUYER}/${less.id}`, answer: 'accept' });
   does(BUYER, buyer, 'respond_agreement', { ref_id: `${SELLER}/${end.id}`, answer: 'accept' });
   const before = bricks();
-  await county.until(72 + 20);
+  await county.untilSo(() => ordersOf(county, BUYER)[1]?.status === 'arrived', 72 + 20);
+  await county.until(county.state.epoch + 2);
   expect(county.town(SELLER).state.agreements!.agreements[deal.id]).toMatchObject({
     status: 'ended',
   });

@@ -109,7 +109,9 @@ describe('an order at a counter in another town', () => {
     expect([stock(), orders()]).toEqual([HAS, []]);
     // What it is short of later can wait for the lorry; once ordered it is not ordered again.
     expect(keep(HAS + BRICKS)).toMatchObject({ ok: true });
-    await county.until(48);
+    await county.untilSo(() => stock() === HAS + BRICKS, 48);
+    // Past the next time the shop looks what it is short of.
+    await county.until(county.state.epoch + 7);
     expect(orders().map((one) => one.quantity)).toEqual([BRICKS]);
     expect(stock()).toBe(HAS + BRICKS);
     expect(audits(county)).toEqual([]);
@@ -154,7 +156,7 @@ test("a town's own works buy next door what lands cheaper than at the port, or d
   });
   expect(isBuilt(THIRD)).toBe(false);
 
-  await county.until(46);
+  await county.untilSo(() => isBuilt(BUYER) && isBuilt(THIRD), 46);
   expect(forWorks(BUYER).every((one) => one.status === 'arrived')).toBe(true);
   for (const town of [BUYER, THIRD]) {
     expect(isBuilt(town), town).toBe(true);

@@ -163,6 +163,20 @@ test('pin by commit even for simultaneous wakes, never include another mailbox o
         );
     expect(said(pending)).toBeUndefined();
     expect(said(done)).toBe('要去集市|你替我看一天店|忙不过来，请他搭把手');
+    // Whoever is party to an agreement is told of it in a town whose records do not have it, too.
+    const elsewhere = join(root, 'other');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'manifest.json'), readFileSync(join(root, 'manifest.json')));
+    writeFileSync(join(elsewhere, 'journal.jsonl'), '');
+    const other = storyReader(createTownObserver({ root: elsewhere }).history, 0);
+    const asked = (story: ReturnType<typeof other.resident>) => story!.next.map(({ text }) => text);
+    expect(asked(other.resident(b))).toEqual([]);
+    const part = storyReader(observer.history, done).part(b)!;
+    expect(asked(other.resident(b, [{ town: 'hewan', part }]))).toEqual(
+      part.next.map((one) => one.text),
+    );
+    expect(part.next).toHaveLength(1);
+    rmSync(elsewhere, { recursive: true });
     const last = read(observer.history.revision);
     expect(JSON.stringify(last[0])).not.toContain('私下约定');
     expect(JSON.stringify(last[2])).toContain('私下约定');

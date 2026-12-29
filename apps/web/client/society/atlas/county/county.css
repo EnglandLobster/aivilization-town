@@ -390,3 +390,14 @@
     scrollbar-width: thin;
   }
 }
+
+.ct-reading {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #ffd08a22;
+  font-size: 13px;
+}
+.ct-reading span {
+  display: block;
+}

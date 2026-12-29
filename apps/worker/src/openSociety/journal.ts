@@ -56,6 +56,7 @@ import {
   writeSnapshotFile,
 } from './journalStorage';
 import { stableJson, digest, sealCommit } from './jsonCommitments';
+import { CommittedRecords } from './committedRecords';
 import {
   scaleEngineV3SwitchesOf,
   type ScaleEngineChoice,
@@ -854,56 +855,6 @@ export function recoverOpenSocietyJournal(rootDir: string): JournalRecoveryRepor
 export function forEachCommittedRecord(
   rootDir: string,
   visit: (commit: OpenSocietyCommit) => void,
-  // An observer may retain a cursor scoped to this append-only journal. A rename
-  // to a sealed segment preserves the inode. A new active file starts at byte 0.
-  cursor?: { sequence: number; inode?: number; offset?: number },
 ): void {
-  let next = (cursor?.sequence ?? 0) + 1;
-  /** 'ahead': the file starts after `next` (renamed away since the listing); 'stopped': incomplete. */
-  const read = (path: string): 'complete' | 'missing' | 'ahead' | 'stopped' => {
-    let fd: number;
-    try {
-      fd = openSync(path, 'r');
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'missing';
-      throw error;
-    }
-    let status: 'complete' | 'ahead' | 'stopped' = 'complete';
-    try {
-      const { ino, size } = fstatSync(fd);
-      const from = cursor?.inode === ino ? (cursor.offset ?? 0) : 0;
-      forEachLine(fd, from, size, (line, offset) => {
-        let commit: OpenSocietyCommit;
-        try {
-          commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
-        } catch {
-          status = 'stopped';
-          return true;
-        }
-        if (commit.sequence < next) return false;
-        if (commit.sequence > next) {
-          status = 'ahead';
-          return true;
-        }
-        visit(commit);
-        if (cursor) {
-          cursor.sequence = commit.sequence;
-          cursor.inode = ino;
-          cursor.offset = offset + line.length + 1;
-        }
-        next++;
-        return false;
-      });
-    } finally {
-      closeSync(fd);
-    }
-    return status;
-  };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    for (const segment of listSealedSegments(rootDir))
-      if (segment.last >= next && read(segment.path) !== 'complete')
-        throw new Error('journal-segment-unreadable');
-    const status = read(join(rootDir, ACTIVE_SEGMENT));
-    if (status !== 'missing' && status !== 'ahead') return;
-  }
+  new CommittedRecords(rootDir).readOn(visit, () => true);
 }

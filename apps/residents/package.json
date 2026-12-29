@@ -12,8 +12,8 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts --format esm --clean",
-    "build:dts": "tsup src/index.ts src/cli.ts --format esm --dts --clean",
+    "build": "tsup src/index.ts src/cli.ts src/observer/townThread.ts --format esm --clean",
+    "build:dts": "tsup src/index.ts src/cli.ts src/observer/townThread.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "verify:loops": "node --max-old-space-size=4096 scripts/verify-loops.mjs",

@@ -1,7 +1,7 @@
-import { nameOf, type Member } from './county/model';
+import { nameOf, readingText, type Member } from './county/model';
 import type { Layer } from './city/overlay';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
-import type { TownAtlas } from '@aivilization/observability';
+import type { AtlasFrames, TownAtlas } from '@aivilization/observability';
 import {
   Snowflake,
   TrafficCone,
@@ -38,8 +38,8 @@ import { winterLight } from './city/light';
 import { styleOf } from './city/plan';
 import { StreetNotes } from './StreetNotes';
 import { Heard } from './Heard';
-import { playbackDuration, playbackTime } from './playback';
-import { readAtlas, readLot, readSteps } from './source';
+import { frameAt, framesThrough, playbackDuration, playbackTime } from './playback';
+import { readAtlas, readFrames, readLot, readSteps } from './source';
 import { StreetPanel } from './StreetPanel';
 import { isStreet, layerTitle } from './street';
 import type { Lots } from './Details';
@@ -55,23 +55,29 @@ import './street.css';
 
 /** One town of the county: its last frame, and every frame before it to go back to. */
 export default function AtlasApp({ member }: { member: Member }) {
-  const { focus } = member;
+  const { focus, cache, travel } = member;
+  const town = member.town.id;
+  const loading = member.reading !== undefined && !member.reading.ready;
   const [token, connect] = useState(storedToken);
   const [error, fail] = useState('');
   const [data, setData] = useState<TownAtlas>();
   const news = useMemo(() => (data ? chronicle(data) : undefined), [data]);
   const [edition, publish] = useState<Edition | '统计' | null>(() =>
-    focus?.kind === 'goods' || (!focus && window.innerWidth > 1000) ? '日报' : null,
+    focus?.resident === undefined && (!!focus || window.innerWidth > 1000) ? '日报' : null,
   );
-  const [frames, setFrames] = useState<TownAtlas['keyframes']>([]);
+  /** The timeline as far as the town's records are read. */
+  const [timeline, setTimeline] = useState<AtlasFrames | undefined>(() => cache.get(town));
+  const frames = useMemo(
+    () => (timeline ? framesThrough(timeline.frames, timeline.commit, timeline.at) : []),
+    [timeline],
+  );
   const [cursor, seek] = useState<number | null>(null);
-  const [liveAt, setLiveAt] = useState(0);
   const [playing, play] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [target, setTarget] = useState<Selection | null>(
-    focus && focus.kind !== 'goods' ? { kind: 'person', id: focus.resident } : null,
+    focus?.resident === undefined ? null : { kind: 'person', id: focus.resident },
   );
-  const [follow, setFollow] = useState(!!focus && focus.kind !== 'goods');
+  const [follow, setFollow] = useState(focus?.resident !== undefined);
   const [back, remember] = useState<string>();
   const [lens, setLens] = useState<{
     frame: TownAtlas;
@@ -80,6 +86,8 @@ export default function AtlasApp({ member }: { member: Member }) {
   }>();
   /** The story that is being followed back: the commit it was read at, and which of them. */
   const [pinned, pin] = useState<{ commit: number; thread?: string }>();
+  /** Where in another town a story led here from. */
+  const [cameFrom, comeFrom] = useState(focus?.from);
   const [steps, setSteps] = useState<readonly number[]>();
   const [dayError, setDayError] = useState('');
   const [travelAt, sampleTravel] = useState<number>();
@@ -110,6 +118,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       if (s?.kind !== 'person') sampleTravel(undefined);
       remember(undefined);
       pin(undefined);
+      comeFrom(undefined);
       setTarget(s);
       publish(null);
       open(null);
@@ -121,17 +130,25 @@ export default function AtlasApp({ member }: { member: Member }) {
   const current = cursor === null ? frames.length - 1 : Math.floor(cursor);
   const subframe = cursor === null ? 0 : cursor - current;
   const commit = cursor === null ? null : (frames[current]?.commit ?? null);
+  /** The commit to show, the last one read where none is chosen. */
+  const wanted = commit ?? timeline?.commit;
   const ready = !!data;
-  const frameOf = useCallback(
-    (c: number) => {
-      let found = 0;
-      for (const [i, f] of frames.entries()) if (f.commit <= c) found = i;
-      return found;
-    },
-    [frames],
-  );
-  const go = useCallback(
-    (step: { readonly commit: number }, from: number, person?: string, thread?: string) => {
+  const frameOf = useCallback((c: number) => frameAt(frames, c), [frames]);
+  const go = useCallback<GoTo>(
+    (step, from, person, thread) => {
+      if (step.town !== undefined) {
+        const story = thread === undefined ? {} : { thread };
+        travel(step.town, {
+          commit: step.commit,
+          ...(person === undefined ? {} : { resident: person }),
+          ...story,
+          from: {
+            town,
+            focus: { commit: from, ...(resident === undefined ? {} : { resident }), ...story },
+          },
+        });
+        return;
+      }
       if (person !== undefined && person !== resident) select({ kind: 'person', id: person });
       stop();
       sampleTravel(undefined);
@@ -142,7 +159,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       seek(frameOf(step.commit));
       if (person !== undefined) setFollow(true);
     },
-    [frameOf, resident, select, stop],
+    [frameOf, resident, select, stop, town, travel],
   );
   // A completed project gains a street address. Keep the camera on its building across that boundary.
   useEffect(() => {
@@ -158,7 +175,7 @@ export default function AtlasApp({ member }: { member: Member }) {
     travelAt ??
     (data
       ? cursor === null
-        ? Math.max(data.at, liveAt)
+        ? Math.max(data.at, timeline?.at ?? 0)
         : data.commit === commit
           ? playbackTime(data, frames[current + 1], subframe)
           : data.at
@@ -166,10 +183,10 @@ export default function AtlasApp({ member }: { member: Member }) {
   const light = winterLight(at);
   const day = simClock(data?.at ?? 0).day + 1;
   const days = useMemo(() => dates(frames, day), [frames, day]);
-  const openingStory = useRef(focus);
-  const opened = useRef(false);
+  /** Whether somebody has chosen what to look at; until then the town opens where it is liveliest. */
+  const placed = useRef(false);
   useEffect(() => {
-    document.title = nameOf(member.town.id) + ' · AIvilization';
+    document.title = nameOf(town) + ' · AIvilization';
     document.documentElement.lang = 'zh-CN';
     const url = new URL(location.href);
     url.searchParams.delete('token');
@@ -179,54 +196,57 @@ export default function AtlasApp({ member }: { member: Member }) {
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [select, member]);
+  }, [select, town]);
 
+  // The timeline comes by itself: as far as it is read now, and the rest once everything is.
+  const have = useRef(timeline);
+  const standing = useRef(cursor);
+  standing.current = cursor;
   useEffect(() => {
     if (!token) return;
     keepToken(token);
     const abort = new AbortController();
+    void readFrames(token, town, have.current?.frames.at(-1)?.commit, abort.signal)
+      .then((next) => {
+        const before = have.current;
+        const whole = { ...next, frames: [...(before?.frames ?? []), ...next.frames] };
+        const all = framesThrough(whole.frames, whole.commit, whole.at);
+        have.current = whole;
+        cache.set(town, whole);
+        setTimeline(whole);
+        fail('');
+        if (!placed.current) {
+          const to = focus?.commit ?? (loading ? undefined : next.opening);
+          // A moment that is not read yet is waited for.
+          if (to !== undefined && (to <= whole.commit || !loading)) {
+            seek(frameAt(all, to));
+            placed.current = true;
+          }
+        } else if (before && standing.current === null)
+          // The end has moved on; whoever was looking at it stays where they were.
+          seek(all.findIndex((f) => f.commit >= before.commit));
+      })
+      .catch((e: unknown) => {
+        if (abort.signal.aborted) return;
+        fail(e instanceof Error ? e.message : String(e));
+        connect('');
+      });
+    return () => abort.abort();
+  }, [token, town, loading, focus, cache]);
+  // What somebody does in the meantime is theirs to keep.
+  useEffect(() => {
+    if (cursor !== null || (target && !focus)) placed.current = true;
+  }, [cursor, target, focus]);
+
+  useEffect(() => {
+    if (!token || wanted === undefined) return;
+    const commitOfNow = wanted;
+    const abort = new AbortController();
     async function load() {
       try {
-        // Keep only the three public map frames for this snapshot. Resident cards and
-        // historical frames still go through the authenticated observer.
-        const cache =
-          commit === null && !street && (!resident || openingStory.current)
-            ? member.cache
-            : undefined;
-        const next =
-          cache?.get(member.town.id) ??
-          (await readAtlas(
-            token,
-            commit ?? member.town.commit,
-            openingStory.current ? undefined : resident,
-            abort.signal,
-            member.town.id,
-            street,
-          ));
+        const next = await readAtlas(token, commitOfNow, resident, abort.signal, town, street);
         if (abort.signal.aborted) return;
-        if (cache) cache.set(member.town.id, next);
-        if (openingStory.current) {
-          const requested = openingStory.current.commit;
-          const index = next.keyframes.findIndex((f) => f.commit === requested);
-          if (index < 0) throw Error('该到达记录不在小镇回放中。');
-          openingStory.current = undefined;
-          setFrames(next.keyframes);
-          seek(index);
-          return;
-        }
-        // A town that has stopped is first seen on its last lively day, not at the midnight it ended in.
-        const first = !opened.current;
-        opened.current = true;
-        const opening =
-          first && commit === null
-            ? next.keyframes.findIndex((f) => f.commit === next.opening)
-            : -1;
-        if (opening >= 0) {
-          setFrames(next.keyframes);
-          seek(opening);
-          return;
-        }
-        if (commit === null) setLiveAt(next.at);
+        const keyframes = framesThrough(frames, next.commit, next.at);
         setData((previous) =>
           previous?.commit === next.commit &&
           previous.street?.layer === next.street?.layer &&
@@ -234,10 +254,9 @@ export default function AtlasApp({ member }: { member: Member }) {
           JSON.stringify(previous.activityDay?.subject) ===
             JSON.stringify(next.activityDay?.subject)
             ? previous
-            : next,
+            : { ...next, keyframes },
         );
         fail('');
-        if (commit === null) setFrames(next.keyframes);
       } catch (e) {
         if (!abort.signal.aborted) {
           fail(e instanceof Error ? e.message : String(e));
@@ -245,7 +264,8 @@ export default function AtlasApp({ member }: { member: Member }) {
           setData(undefined);
           connect('');
           seek(null);
-          setFrames([]);
+          setTimeline(undefined);
+          have.current = undefined;
           select(null);
           showLabels(false);
         }
@@ -256,7 +276,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [token, commit, resident, select, member, street]);
+  }, [token, commit, wanted, frames, resident, select, town, street]);
 
   useEffect(() => {
     if (!playing || !data || data.commit !== commit) return;
@@ -320,7 +340,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           : '';
       select(parcel ? { kind: 'parcel', id: parcel } : s);
     };
-    const view = winterScene(canvas.current, overlay.current, member.town.id, pick, touch, () =>
+    const view = winterScene(canvas.current, overlay.current, town, pick, touch, () =>
       setFollow(false),
     );
     scene.current = view;
@@ -328,7 +348,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       view.dispose();
       scene.current = null;
     };
-  }, [ready, select, member]);
+  }, [ready, select, town]);
   useEffect(() => {
     if (data && news && (commit === null || data.commit === commit))
       scene.current?.update(data, target, follow, news, !!edition || !!street, layer);
@@ -343,14 +363,7 @@ export default function AtlasApp({ member }: { member: Member }) {
     return {
       head,
       read: (subject, until, signal) =>
-        readLot(
-          token,
-          subject,
-          simClock(latest.current?.at ?? 0).day + 1,
-          until,
-          signal,
-          member.town.id,
-        ),
+        readLot(token, subject, simClock(latest.current?.at ?? 0).day + 1, until, signal, town),
       jump: (c) => {
         pending.current?.abort();
         play(false);
@@ -365,7 +378,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       },
     };
     // The day only labels the request; the history spans every day up to `head`.
-  }, [frameOf, head, token, member, select]);
+  }, [frameOf, head, token, town, select]);
   if (!data || !news)
     return (
       <main className="atlas at-login">
@@ -379,10 +392,10 @@ export default function AtlasApp({ member }: { member: Member }) {
           }}
         >
           <Snowflake />
-          <h1>{nameOf(member.town.id)}</h1>
+          <h1>{nameOf(town)}</h1>
           {error ? <p role="alert">{error}</p> : null}
           {token && !error ? (
-            <p>正在读取小镇记录，首次回放可能需要几十秒…</p>
+            <p>正在读取小镇记录…{member.reading && loading ? readingText(member.reading) : ''}</p>
           ) : (
             <>
               <p>输入本次启动时打印的只读观察凭据。</p>
@@ -429,7 +442,7 @@ export default function AtlasApp({ member }: { member: Member }) {
       play(true);
       setSteps([]);
       const last = frames[days.end]!.commit;
-      void readSteps(token, resident, day, last, abort.signal, member.town.id)
+      void readSteps(token, resident, day, last, abort.signal, town)
         .then((commits) => {
           if (abort.signal.aborted) return;
           const ids = new Set(commits);
@@ -460,7 +473,7 @@ export default function AtlasApp({ member }: { member: Member }) {
   return (
     <main
       className={commit !== null && data.commit > commit ? 'atlas at-rewinding' : 'atlas'}
-      data-style={styleOf(member.town.id)}
+      data-style={styleOf(town)}
     >
       <canvas
         ref={canvas}
@@ -542,6 +555,13 @@ export default function AtlasApp({ member }: { member: Member }) {
       {fallback ? (
         <p className="at-fallback">此浏览器无法使用 WebGL 2，请用名录查阅记录。</p>
       ) : null}
+      {member.reading && loading && (
+        <p className="at-reading at-glass" role="status">
+          <b>正在读这个镇的记录</b> {readingText(member.reading)}
+          <progress max={member.reading.total} value={member.reading.read} />
+          读完的部分已经可以看了
+        </p>
+      )}
       <TownWire
         data={data}
         open={() => {
@@ -555,7 +575,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           mode={lens.mode}
           pair={lens.pair}
           token={token}
-          town={member.town.id}
+          town={town}
           person={resident}
           close={() => setLens(undefined)}
           locate={(id, c) => {
@@ -581,7 +601,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           frames={frames}
           jump={jump}
           token={token}
-          town={member.town.id}
+          town={town}
           still={!playing}
           go={go}
           visit={(story) => {
@@ -607,8 +627,8 @@ export default function AtlasApp({ member }: { member: Member }) {
           at={pinned?.commit ?? data.commit}
           still={!playing}
           token={token}
-          town={member.town.id}
-          thread={pinned?.thread}
+          town={town}
+          thread={pinned?.thread ?? focus?.thread}
           follow={follow}
           toggle={() => setFollow((v) => !v)}
           select={select}
@@ -618,6 +638,14 @@ export default function AtlasApp({ member }: { member: Member }) {
               ? () => {
                   seek(frameOf(pinned.commit));
                   pin(undefined);
+                }
+              : undefined
+          }
+          cameFrom={
+            cameFrom && !pinned
+              ? {
+                  name: nameOf(cameFrom.town),
+                  back: () => travel(cameFrom.town, cameFrom.focus),
                 }
               : undefined
           }
@@ -670,7 +698,7 @@ export default function AtlasApp({ member }: { member: Member }) {
           target={target}
           books={{
             token,
-            town: member.town.id,
+            town,
             at: pinned?.commit ?? data.commit,
             shown: data.commit,
             go,

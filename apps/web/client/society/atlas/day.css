@@ -158,7 +158,7 @@
 .atlas:has(.at-day) .at-timeline {
   width: min(885px, 94%);
 }
-.atlas:has(.at-day) footer {
+.atlas:has(.at-day, .st-person) footer {
   display: none;
 }
 .atlas.at-rewinding > :not(.at-timeline) {

@@ -1,12 +1,32 @@
-import type { CountyAtlas, CountyTown, CountyVisit, TownAtlas } from '@aivilization/observability';
+import type {
+  CountyAtlas,
+  CountyTown,
+  CountyVisit,
+  TownAtlas,
+  TownReading,
+  AtlasFrames,
+} from '@aivilization/observability';
 import { formatAmount } from '../../logic/format';
 
 export type Arrival = CountyAtlas['arrivals'][number];
 export type Member = {
   county: CountyAtlas;
   town: CountyTown;
-  cache: Map<string, TownAtlas>;
-  focus?: Arrival;
+  /** The timelines read, by town. */
+  cache: Map<string, AtlasFrames>;
+  /** How far the town's records are read. */
+  reading: TownReading | undefined;
+  focus?: Focus;
+  /** To another town's page, at a moment of it and with somebody in view. */
+  travel: (to: string, focus: Focus) => void;
+};
+/** What a town is opened at. */
+export type Focus = {
+  readonly commit: number;
+  readonly resident?: string;
+  /** The story it was come by, and where from. */
+  readonly thread?: string;
+  readonly from?: { readonly town: string; readonly focus: Focus };
 };
 export const towns = new Map([
   ['lingkou', { name: '岭口', role: '资源镇', x: 194, y: 254 }],
@@ -156,4 +176,9 @@ export function itinerary(
     (e): e is CountyVisit => e.kind !== 'goods' && e.resident === resident,
   );
   return visits.length ? [visits[0]!.from, ...visits.map((v) => v.to)] : [member.town.id];
+}
+
+/** 「读到第 3 天，43%」 */
+export function readingText({ at, read, total }: TownReading): string {
+  return `读到第 ${Math.floor(at / 86_400_000) + 1} 天，${total === 0 ? 0 : Math.floor((100 * read) / total)}%`;
 }

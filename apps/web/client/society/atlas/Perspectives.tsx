@@ -1,6 +1,6 @@
 import type {
   ResidentLens,
-  TownAtlas,
+  AtlasPicture,
   TownIncident,
   TownPerspectives,
   WitnessLine,
@@ -15,7 +15,7 @@ import './perspectives.css';
 
 import { calendar } from './calendar';
 import { nameless, placeName } from './labels';
-export function TownWire({ data, open }: { data: TownAtlas; open: () => void }) {
+export function TownWire({ data, open }: { data: AtlasPicture; open: () => void }) {
   const latest = data.incidents?.[0];
   const orders = data.onlineTrade?.orders;
   return (
@@ -90,7 +90,7 @@ function Incidents({
   choose,
 }: {
   rows: TownIncident[];
-  data: TownAtlas;
+  data: AtlasPicture;
   choose: PickIncident;
 }) {
   const names = new Map(data.people.map((p) => [p.residentId, p.displayName ?? nameless()]));
@@ -184,7 +184,7 @@ function Almanac({
   choose,
   locate,
 }: {
-  data: TownAtlas;
+  data: AtlasPicture;
   choose: PickIncident;
   locate: (place: string) => void;
 }) {
@@ -286,7 +286,7 @@ export function Perspectives({
   locate,
   pair,
 }: {
-  initial: TownAtlas;
+  initial: AtlasPicture;
   mode: Mode;
   pair: { commit: number; other: string } | undefined;
   person: string | undefined;

@@ -529,8 +529,7 @@ export type TownAtlas = {
   /** One street layer at this commit, when asked for. */
   readonly street?: AtlasStreet;
   readonly lately: AtlasLately;
-  /** With the last frame of a town that has stopped: the frame of its last lively daytime to open at. */
-  readonly opening?: number;
+  /** The moments the timeline can stop at up to this commit, the page's own from `AtlasFrames`. */
   readonly keyframes: readonly AtlasMoment[];
   /** Periodic Town Statistics Bulletin layer, when published on this town. */
   readonly townStats?: SocietyTownStatsLayer;
@@ -539,4 +538,29 @@ export type TownAtlas = {
   /** market-calendar-v1: lunar date, market-day crowd and festival demand facts. */
   readonly marketDay?: SocietyMarketDay;
   readonly incidents?: readonly TownIncident[];
+};
+
+/** A town at a commit as it is asked for: the timeline comes once and by itself. */
+export type AtlasPicture = Omit<TownAtlas, 'keyframes'>;
+export type AtlasFrames = {
+  readonly schema: 'atlas-frames-v1';
+  /** The last commit read, and its time. */
+  readonly commit: number;
+  readonly at: number;
+  /** After the commit that was asked from. */
+  readonly frames: readonly AtlasMoment[];
+  /** Of a town that has stopped: the frame of its last lively daytime, to open at. */
+  readonly opening?: number;
+};
+/** How far the observer has read a town's records since it was started. */
+export type TownReading = {
+  readonly id: string;
+  /** The last commit read, and its time. */
+  readonly commit: number;
+  readonly at: number;
+  /** Bytes. */
+  readonly read: number;
+  readonly total: number;
+  /** Everything there was at the start is read. */
+  readonly ready: boolean;
 };

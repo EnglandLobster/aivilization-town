@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { countyMembers } from '@aivilization/worker/observation';
-import { civilizationReader, OBSERVER_PREFIX, ObserverRequestError, readObserver } from './routes';
+import { openCounty } from './county';
+import { OBSERVER_PREFIX, ObserverRequestError } from './routes';
 
 export type ObserverAsset = {
   readonly path: string;
@@ -39,13 +39,17 @@ function equal(left: string, right: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function respond(response: ServerResponse, status: number, value: unknown): void {
+function respond(
+  response: ServerResponse,
+  status: number,
+  value: Readonly<Record<string, unknown>> | string,
+): void {
   response.writeHead(status, {
     'content-type': 'application/json',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   });
-  response.end(JSON.stringify(value));
+  response.end(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
 /**
@@ -58,7 +62,6 @@ export async function startObserverServer(options: {
   /** The one bearer token accepted. */
   readonly token: string;
   readonly port?: number;
-  readonly keyframeEveryCommits?: number;
   readonly assets: readonly ObserverAsset[];
   /** Where the viewer's 3D models lie (`catalog.json`, `models/`, `textures/`). They tell nothing of a town. */
   readonly models?: string;
@@ -66,7 +69,12 @@ export async function startObserverServer(options: {
   if (options.token === '') throw new Error('observer-token-required');
   if (!existsSync(join(options.root, 'civilization.json')))
     throw new Error('observer-root-is-no-civilization');
-  const reader = civilizationReader(options.root, options.keyframeEveryCommits);
+  let ready = false;
+  const county = openCounty(options.root, (towns) => {
+    if (ready || !towns.every((one) => one.ready)) return;
+    ready = true;
+    process.stdout.write(`${JSON.stringify({ event: 'observer-ready' })}\n`);
+  });
   const assets = new Map(options.assets.map((asset) => [asset.path, asset]));
   // Whoever wants to restart the viewer can see in its log whether somebody is looking.
   let said = 0;
@@ -118,8 +126,11 @@ export async function startObserverServer(options: {
         return;
       }
       sayAsked();
-      respond(response, 200, readObserver(reader, url));
+      county.read(url).then((text) => respond(response, 200, text), failed);
     } catch (error) {
+      failed(error);
+    }
+    function failed(error: unknown) {
       if (error instanceof ObserverRequestError) {
         respond(response, error.status, { error: error.message });
         return;
@@ -139,32 +150,14 @@ export async function startObserverServer(options: {
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('invalid-listen-address');
-  // Each town is read before anybody asks for it, one at a time so that others are answered between.
-  const waiting: string[] = [...countyMembers];
-  const readNext = () => {
-    const town = waiting.shift();
-    if (!server.listening) return;
-    if (town === undefined) {
-      process.stdout.write(`${JSON.stringify({ event: 'observer-ready' })}\n`);
-      return;
-    }
-    try {
-      readObserver(reader, new URL(`${OBSERVER_PREFIX}atlas?town=${town}`, 'http://127.0.0.1'));
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      process.stderr.write(
-        `${JSON.stringify({ event: 'observer-read-ahead', town, error: reason })}\n`,
-      );
-    }
-    setTimeout(readNext, 100).unref();
-  };
-  setTimeout(readNext, 100).unref();
   return {
     url: `http://127.0.0.1:${address.port}`,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
+    close: async () => {
+      await county.close();
+      await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         server.closeIdleConnections();
-      }),
+      });
+    },
   };
 }

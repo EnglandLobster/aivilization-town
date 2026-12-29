@@ -15,3 +15,22 @@ export function playbackDuration(frame: TownAtlas, next: AtlasMoment, follow?: s
   const watching = riding.some((p) => p.residentId === follow);
   return Math.max(450, Math.min(watching ? 20000 : 3600, delta / (watching ? 30 : 135)));
 }
+
+/** The timeline up to a commit, which itself is always a place on it. */
+export function framesThrough(
+  frames: readonly AtlasMoment[],
+  commit: number,
+  at: number,
+): readonly AtlasMoment[] {
+  let end = frames.length;
+  while (end > 0 && frames[end - 1]!.commit > commit) end--;
+  const past = frames.slice(0, end);
+  return past.at(-1)?.commit === commit ? past : [...past, { commit, at }];
+}
+
+/** Which place on the timeline shows a commit: its own, or the last one before it. */
+export function frameAt(frames: readonly AtlasMoment[], commit: number) {
+  let found = 0;
+  for (const [i, frame] of frames.entries()) if (frame.commit <= commit) found = i;
+  return found;
+}

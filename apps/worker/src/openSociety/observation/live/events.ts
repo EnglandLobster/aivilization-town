@@ -99,33 +99,45 @@ function stringValue(record_: Record<string, unknown>, key: string): string | un
   return typeof value === 'string' ? value : undefined;
 }
 
+/** Every transaction of a commit, looked for once and only when somebody's money moved. */
+export function transactionsOf(commit: OpenSocietyCommit): () => readonly AccountingTransaction[] {
+  let found: readonly AccountingTransaction[] | undefined;
+  return () =>
+    (found ??= (commit.worldEvents ?? []).flatMap(({ payload }) => [
+      ...accountingTransactions(payload),
+    ]));
+}
+
 /** The observer-side counterparty of one resident balance change inside a commit. */
-export function counterpartyOf(commit: OpenSocietyCommit, residentId: string): ObservationParty {
+export function counterpartyOf(
+  commit: OpenSocietyCommit,
+  transactions: readonly AccountingTransaction[],
+  residentId: string,
+): ObservationParty {
   const account = `agent:${residentId}`;
-  for (const event of commit.worldEvents ?? [])
-    for (const transaction of accountingTransactions(event.payload)) {
-      const mine = transaction.entries.find(
-        (entry) => entry.account.accountId === account && entry.amount !== 0,
+  for (const transaction of transactions) {
+    const mine = transaction.entries.find(
+      (entry) => entry.account.accountId === account && entry.amount !== 0,
+    );
+    if (!mine) continue;
+    const opposite = transaction.entries
+      .filter(
+        (entry) =>
+          entry.account.accountId !== account &&
+          Math.sign(entry.amount) === -Math.sign(mine.amount),
+      )
+      .sort(
+        (left, right) =>
+          Math.abs(right.amount) - Math.abs(left.amount) ||
+          left.account.accountId.localeCompare(right.account.accountId),
       );
-      if (!mine) continue;
-      const opposite = transaction.entries
-        .filter(
-          (entry) =>
-            entry.account.accountId !== account &&
-            Math.sign(entry.amount) === -Math.sign(mine.amount),
-        )
-        .sort(
-          (left, right) =>
-            Math.abs(right.amount) - Math.abs(left.amount) ||
-            left.account.accountId.localeCompare(right.account.accountId),
-        );
-      const other = opposite[0];
-      if (other)
-        return {
-          sector: observationSectorOf(other.account.sector),
-          id: other.account.accountId,
-        };
-    }
+    const other = opposite[0];
+    if (other)
+      return {
+        sector: observationSectorOf(other.account.sector),
+        id: other.account.accountId,
+      };
+  }
   // Events whose transfer is implicit: the direction is already known from the balance delta.
   for (const event of commit.worldEvents ?? []) {
     const type = eventType(event);

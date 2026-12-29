@@ -51,7 +51,7 @@ test('agreements are one matter only where a later one names an earlier one betw
   ]);
   expect(index.read(1)[0]!.rows[0]).toMatchObject({
     people: [a, b],
-    words: [{ who: a, text: '每天送十份面' }],
+    words: [{ who: manifest.residents[0]!.displayName, text: '每天送十份面' }],
   });
 });
 

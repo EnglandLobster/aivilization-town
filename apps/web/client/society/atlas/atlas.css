@@ -1090,3 +1090,31 @@
   line-height: 1.6;
   opacity: 0.78;
 }
+
+.atlas .at-reading {
+  position: absolute;
+  top: 128px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.at-reading progress {
+  width: 130px;
+  height: 6px;
+  accent-color: var(--gold);
+}
+@media (max-width: 840px) {
+  .atlas .at-reading {
+    top: 112px;
+    font-size: 11px;
+  }
+  .at-reading progress {
+    display: none;
+  }
+}

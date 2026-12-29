@@ -13,9 +13,22 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { countyMembers, createCountyReader } from './county';
+import { forEachCommittedRecord } from '../../journal';
+import { countyMembers, countyOf, CountyTownRecord } from './county';
+import { readObserverManifest } from './source';
 import { smallCounty } from '../../testFixtures/smallTownDefinition';
 import { createOpenSocietyManifest } from '../../testFixtures/manifests';
+
+/** What the threads of the towns do together: every record once, and their parts as one. */
+const countyIn = (root: string) =>
+  countyOf(
+    countyMembers.map((id) => {
+      const town = join(root, 'towns', id);
+      const record = new CountyTownRecord(id, readObserverManifest(town));
+      forEachCommittedRecord(town, (commit) => record.record(commit));
+      return record.part();
+    }),
+  );
 
 const trip = {
   actorId: 'lk:1',
@@ -97,7 +110,7 @@ test.each([0, 30])(
             .join('') + '{"sequence":',
         );
       }
-      const doc = createCountyReader(root)();
+      const doc = countyIn(root);
       expect(doc.roads).toHaveLength(1);
       expect(doc.arrivals).toMatchObject([
         {
@@ -163,7 +176,7 @@ test('move in, settle, and move back across segmented logs without double-counti
       );
       writeFileSync(log(id), '');
     }
-    const snapshot = createCountyReader(root);
+    const snapshot = () => countyIn(root);
     const count = new Map<string, number>();
     function add(id: string, ...worldEvents: object[]) {
       const sequence = (count.get(id) ?? 0) + 1;
@@ -174,7 +187,6 @@ test('move in, settle, and move back across segmented logs without double-counti
       const doc = snapshot();
       expect(doc.towns.map((t) => t.present)).toEqual(people);
       expect(doc.inTransit).toBe(transit);
-      expect(doc).toEqual(createCountyReader(root)());
     };
     const natural = event('ResidentMovedIn', { residentId: trip.actorId });
     add(a, natural);

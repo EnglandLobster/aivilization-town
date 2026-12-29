@@ -4,7 +4,9 @@ import type {
   AtlasStreet,
   FirmStory,
   ResidentStory,
-  TownAtlas,
+  AtlasFrames,
+  AtlasPicture,
+  TownReading,
   TownStories,
 } from '@aivilization/observability';
 import { assertDocumentQuotes } from '../logic/card';
@@ -16,7 +18,7 @@ export async function readAtlas(
   signal: AbortSignal,
   town: string,
   layer?: AtlasStreet['layer'],
-): Promise<TownAtlas> {
+): Promise<AtlasPicture> {
   const params = new URLSearchParams();
   if (commit !== null) params.set('commit', String(commit));
   if (resident) params.set('resident', resident);
@@ -38,13 +40,47 @@ export async function readAtlas(
   return parseAtlas(data, commit, resident, layer);
 }
 
+/** The moments of a town's timeline after a commit, or all of them. */
+export async function readFrames(
+  token: string,
+  town: string,
+  after: number | undefined,
+  signal: AbortSignal,
+): Promise<AtlasFrames> {
+  const params = new URLSearchParams({ town });
+  if (after !== undefined) params.set('after', String(after));
+  const response = await fetch('/api/civ/frames?' + params.toString(), {
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok)
+    throw new Error(
+      [401, 403].includes(response.status)
+        ? '观察凭据无效，请重新连接。'
+        : '读取失败 · HTTP ' + response.status,
+    );
+  return (await response.json()) as AtlasFrames;
+}
+
+/** How far each town's records are read. */
+export async function readReading(token: string, signal: AbortSignal) {
+  const response = await fetch('/api/civ/reading', {
+    headers: { authorization: 'Bearer ' + token },
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) throw new Error('读取失败 · HTTP ' + response.status);
+  return (await response.json()) as TownReading[];
+}
+
 export function parseAtlas(
   input: unknown,
   commit: number | null,
   resident?: string,
   layer?: AtlasStreet['layer'],
-): TownAtlas {
-  const data = input as TownAtlas;
+): AtlasPicture {
+  const data = input as AtlasPicture;
   if (
     !data ||
     !data.overview?.trades ||
@@ -56,17 +92,15 @@ export function parseAtlas(
     !Array.isArray(data.people) ||
     !Array.isArray(data.sites) ||
     data.people.some(
-      (p: TownAtlas['people'][number]) => typeof p?.residentId !== 'string' || !p.activity,
+      (p: AtlasPicture['people'][number]) => typeof p?.residentId !== 'string' || !p.activity,
     ) ||
     data.sites.some(
-      (s: TownAtlas['sites'][number]) =>
+      (s: AtlasPicture['sites'][number]) =>
         typeof s?.id !== 'string' ||
         !Number.isSafeInteger(s.slot) ||
         s.slot < 0 ||
         !Array.isArray(s.firms),
     ) ||
-    data.keyframes?.[data.keyframes.length - 1]?.commit !== data.commit ||
-    !Array.isArray(data.keyframes) ||
     (commit !== null && data.commit !== commit)
   )
     throw new Error('地图数据与请求的版本或提交不符。');
@@ -220,7 +254,10 @@ export async function readStory<T extends { resident: string } | { firm: string 
     ...(data.schema === 'resident-story-v1' ? data.life : []),
     ...data.stories.flatMap(({ steps }) => steps),
   ];
-  if (data.commit !== commit || told.some((step) => step.commit > commit))
+  if (
+    data.commit !== commit ||
+    told.some((step) => step.town === undefined && step.commit > commit)
+  )
     throw Error('故事与所看的时刻不符');
   return data as Awaited<ReturnType<typeof readStory<T>>>;
 }

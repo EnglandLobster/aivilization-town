@@ -18,6 +18,7 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
+import { DayPages } from './dayPages';
 import { observerDayLengthMs } from './source';
 
 /** One committed money movement, in cents, between two compact party keys. */
@@ -151,8 +152,10 @@ export function pairs(entries: readonly Entry[]): { from: string; to: string; am
  */
 export class StreetIndex {
   private readonly length: number;
-  private readonly transfers = new Map<number, Transfer[]>();
-  private readonly sales = new Map<number, Sale[]>();
+  private readonly money = new DayPages<{ transfers: Transfer[]; sales: Sale[] }>(() => ({
+    transfers: [],
+    sales: [],
+  }));
   private readonly moves = new Map<string, MoveIn[]>();
   private readonly orders = new Set<string>();
   private readonly founding: ReadonlyMap<string, string>;
@@ -170,13 +173,6 @@ export class StreetIndex {
     return Math.floor(at / this.length) + 1;
   }
 
-  private push<T>(map: Map<number, T[]>, at: number, value: T) {
-    const day = this.dayAt(at);
-    const list = map.get(day) ?? [];
-    list.push(value);
-    map.set(day, list);
-  }
-
   private moved(id: string, move: MoveIn) {
     const list = this.moves.get(id) ?? [];
     list.push(move);
@@ -191,7 +187,15 @@ export class StreetIndex {
     const at = state.world.clock.now;
     const transfer = (ref: string, from: string, to: string, amount: number, reason: string) => {
       if (from !== to && amount > 0)
-        this.push(this.transfers, at, { commit, at, ref, from, to, amount, reason });
+        this.money.write(this.dayAt(at)).transfers.push({
+          commit,
+          at,
+          ref,
+          from,
+          to,
+          amount,
+          reason,
+        });
     };
     const placeOf = (id: string | undefined) =>
       id ? state.world.enterprises[id]?.placeId : undefined;
@@ -213,7 +217,7 @@ export class StreetIndex {
             const seller = o.sellerAccount?.kind === 'enterprise' ? o.sellerAccount.id : o.sellerId;
             const location = o.placeId ?? placeOf(seller);
             if (!location) continue;
-            this.push(this.sales, at, {
+            this.money.write(this.dayAt(at)).sales.push({
               commit,
               at,
               ref: ref + '/payload/' + (auto ? 'commerce/' : '') + 'events/' + j,
@@ -274,7 +278,7 @@ export class StreetIndex {
   payments(from: number, at: number, commit: number, state: OpenSocietyState): AtlasPayment[] {
     const found: AtlasPayment[] = [];
     for (let day = this.dayAt(from); day <= this.dayAt(at); day++)
-      for (const t of this.transfers.get(day) ?? []) {
+      for (const t of this.money.read(day)?.transfers ?? []) {
         if (t.commit > commit) break;
         if (t.at < from || carried.has(t.reason) || t.from === 'b' || t.to === 'b') continue;
         const { commit: sequence, at: when, ref } = t;
@@ -328,7 +332,7 @@ export class StreetIndex {
 
   private trades(day: number, commit: number): AtlasTrade[] {
     const by = new Map<string, Sale[]>();
-    for (const sale of this.sales.get(day) ?? []) {
+    for (const sale of this.money.read(day)?.sales ?? []) {
       if (sale.commit > commit) break;
       const list = by.get(sale.location) ?? [];
       list.push(sale);
@@ -352,7 +356,7 @@ export class StreetIndex {
     state: OpenSocietyState,
   ): Pick<AtlasStreet, 'flows' | 'omitted'> {
     const by = new Map<string, Transfer[]>();
-    for (const t of this.transfers.get(day) ?? []) {
+    for (const t of this.money.read(day)?.transfers ?? []) {
       if (t.commit > commit) break;
       const key = t.from + '>' + t.to;
       const list = by.get(key) ?? [];

@@ -1,8 +1,9 @@
 import type { AtlasStreet } from '@aivilization/observability';
+import { CountyTownRecord } from './county';
 import { ObservationHistory } from './history';
 import type { ObservationQuery, TownObserverOptions } from './ports';
 import { readObserverManifest } from './source';
-import { observationAtlas } from './document';
+import { observationAtlas, observationFrames } from './document';
 
 function resolveQuery(history: ObservationHistory, query: ObservationQuery): number {
   if (query.commit !== undefined && query.at !== undefined)
@@ -18,19 +19,29 @@ function resolveQuery(history: ObservationHistory, query: ObservationQuery): num
  */
 export class TownObserver {
   readonly history: ObservationHistory;
+  /** What it says of the county, where it is a member of one. */
+  readonly county?: CountyTownRecord;
 
   constructor(options: TownObserverOptions) {
     const manifest = readObserverManifest(options.root);
-    this.history = new ObservationHistory(options.root, manifest, options.keyframeEveryCommits);
+    if (options.member !== undefined) this.county = new CountyTownRecord(options.member, manifest);
+    this.history = new ObservationHistory(options.root, manifest, (commit) =>
+      this.county?.record(commit),
+    );
   }
 
-  /** Reads any commits added since the previous call; returns how many. */
-  refresh(): number {
-    return this.history.refresh();
+  /** Reads the commits added since, or some of them for so many milliseconds; true when none is left. */
+  refresh(forMs?: number): boolean {
+    return this.history.refresh(forMs);
   }
 
   atlas(query: ObservationQuery = {}, residentId?: string, layer?: AtlasStreet['layer']) {
     return observationAtlas(this.history, resolveQuery(this.history, query), residentId, layer);
+  }
+
+  /** The moments of the timeline after a commit somebody already has, up to the last one read. */
+  frames(after = -1) {
+    return observationFrames(this.history, after);
   }
 }
 

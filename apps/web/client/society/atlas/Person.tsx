@@ -6,6 +6,7 @@ import { formatAmount, simClock } from '../logic/format';
 import { factLabel, stageLabel } from '../logic/stage';
 import type { Chronicle } from './chronicle';
 import { Passport } from './county/context';
+import { nameOf } from './county/model';
 import { placeName } from './labels';
 import type { Selection } from './selection';
 import { readStory } from './source';
@@ -34,6 +35,7 @@ export function Person({
   select,
   go,
   back,
+  cameFrom,
   mind,
 }: {
   id: string;
@@ -53,6 +55,8 @@ export function Person({
   go: GoTo;
   /** Set while the picture shows an earlier step. */
   back: (() => void) | undefined;
+  /** Set when a story led here from another town. */
+  cameFrom: { readonly name: string; readonly back: () => void } | undefined;
   mind: () => void;
 }) {
   const [found, find] = useState<ResidentStory>();
@@ -69,7 +73,10 @@ export function Person({
           fail(false);
         })
         .catch(() => {
-          if (!abort.signal.aborted) fail(true);
+          if (abort.signal.aborted) return;
+          // What was read for another moment may not have happened yet at this one.
+          find(undefined);
+          fail(true);
         });
     }, 120);
     return () => {
@@ -82,7 +89,7 @@ export function Person({
   const name = story?.name ?? news.name(id);
   const worries = story?.mind.worries ?? [];
   const tab = turned ?? (story?.stories.length === 0 ? '一生' : '近来的事');
-  const read = story && { from: story.commit, shown: data.commit, name: news.name, go, whose: id };
+  const read = story && { from: story.commit, shown: data.commit, go, whose: id };
   const stories = [...(story?.stories ?? [])].sort(
     (a, b) => Number(b.id === thread) - Number(a.id === thread),
   );
@@ -115,8 +122,14 @@ export function Person({
         </button>
       )}
       {story && !person && <p>画面里的这一刻，{name}不在这个镇上。</p>}
+      {cameFrom && (
+        <button className="st-back" onClick={cameFrom.back}>
+          <History />
+          回到{cameFrom.name}刚才那一页
+        </button>
+      )}
       {!story ? (
-        <p>{failed ? '读不到这位居民的记录。' : '正在翻记录…'}</p>
+        <p>{failed ? '读不到这个人在这一刻的记录，也许那时还没来镇上。' : '正在翻记录…'}</p>
       ) : (
         <>
           <section className="st-now">
@@ -176,10 +189,13 @@ export function Person({
                 <section key={firm.firm}>
                   <button
                     className="at-row"
+                    disabled={firm.town !== undefined}
                     onClick={() => select({ kind: 'site', id: 'firm:' + firm.firm })}
                   >
-                    <b>自己开的「{firm.name}」</b>
-                    <ChevronRight />
+                    <b>
+                      自己开的「{firm.name}」{firm.town && `（在${nameOf(firm.town)}）`}
+                    </b>
+                    {!firm.town && <ChevronRight />}
                   </button>
                   <Money book={firm} select={select} />
                 </section>

@@ -31,24 +31,18 @@ import type {
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import { residentActivityStage } from '../../body/activityStage';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
-import { forEachCommittedRecord } from '../../journal';
+import { CommittedRecords } from '../../committedRecords';
+import { DayPages } from './dayPages';
+import { WakeIndex } from './wakes';
 import { DayIndex } from './dayIndex';
 import { StreetIndex } from './streetIndex';
 import { atlasFacts } from './atlasFacts';
 import { AtlasAddresses, atlasMoment } from './atlas';
-import { counterpartyOf } from './events';
+import { counterpartyOf, transactionsOf } from './events';
 import { observerCurrency, observerDayLengthMs } from './source';
 import { committedTradeRecords } from './trades';
 import { StoryIndex } from './storyIndex';
 import { openingHomesOf } from '../../housing/homeNames';
-
-type StageRecord = {
-  readonly absent?: true;
-  readonly stage: string;
-  readonly since: number;
-  readonly detail?: string;
-  readonly locationId: string;
-};
 
 /** The town's bus lines, with what a ride takes on empty streets. */
 function busLines(world: OpenSocietyState['world']): AtlasMap['transitLines'] {
@@ -72,12 +66,6 @@ function busLines(world: OpenSocietyState['world']): AtlasMap['transitLines'] {
   }));
 }
 
-export type ObservationTransition = StageRecord & {
-  readonly residentId: string;
-  readonly at: number;
-  readonly commit: number;
-};
-
 export type ObservationLedgerLine = SocietyLedgerLine & {
   readonly residentId: string;
   readonly seq: number;
@@ -97,18 +85,17 @@ export type ObservationInteraction = {
   readonly factId: string;
 };
 
-export type ObservationKeyframe = {
-  readonly commit: number;
-  readonly at: number;
-  readonly state: OpenSocietyState;
-};
-
 export type ObservationCounters = {
   readonly trades: { readonly total: number; readonly insideTown: number };
   readonly speech: { readonly inPerson: number; readonly directMessages: number };
 };
 
-const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
+/** The timeline can stop at least this often. */
+const FRAME_EVERY_COMMITS = 50;
+/** States of the town kept to go back from; with twice as many every other one is let go. */
+const STATES_KEPT = 48;
+/** States somebody was shown last: dragging goes on from where it was. */
+const STATES_SHOWN = 3;
 const LATELY_MS = 20 * 60_000;
 
 const messagesOf = (commit: OpenSocietyCommit) =>
@@ -118,21 +105,6 @@ const messagesOf = (commit: OpenSocietyCommit) =>
 
 function residentIds(state: OpenSocietyState): string[] {
   return Object.keys(state.residents).sort((left, right) => left.localeCompare(right));
-}
-
-function locationOf(state: OpenSocietyState, residentId: string): string {
-  return state.world.agents[residentId]?.locationId ?? 'unknown';
-}
-
-function stageOf(state: OpenSocietyState, residentId: string): StageRecord {
-  const view = residentActivityStage(state, residentId);
-  return {
-    ...(!isResidentPresent(state.world, residentId) ? { absent: true as const } : {}),
-    stage: view.stage,
-    since: view.since,
-    ...(view.detail === undefined ? {} : { detail: view.detail }),
-    locationId: locationOf(state, residentId),
-  };
 }
 
 function quote(
@@ -168,16 +140,22 @@ function largestCommitAtOrBefore(times: readonly number[], at: number): number {
   return found;
 }
 
+/** The state after a commit, to go on from. */
+type Held = { readonly commit: number; readonly state: OpenSocietyState };
+
 /**
- * The observer's in-process replay: committed records in sequence order, a pure applier and a
- * sparse activity/ledger/quote history. It takes no lock and writes nothing; `forEachCommittedRecord`
- * stops before an incomplete tail, so a town that is being written is read as of its last complete
- * commit.
+ * The observer's replay: committed records in sequence order, a pure applier and what the page asks
+ * for by person and day. It takes no lock and writes nothing; reading stops before an incomplete tail,
+ * so a town that is being written is read as of its last complete commit.
+ *
+ * What it holds does not grow with the records: they stay on disk and are read again from their
+ * place; so many states are kept and no more, further apart the longer the town has lived; days gone
+ * by are packed. The residents' money statements, most of an old town's state, are not kept: nobody
+ * reads them here.
  */
 export class ObservationHistory {
   readonly root: string;
   readonly manifest: OpenSocietyManifest;
-  readonly keyframeEveryCommits: number;
   readonly currency: string;
   readonly map?: AtlasMap;
   private readonly spatial?: RoadNetworkSpatial;
@@ -193,23 +171,23 @@ export class ObservationHistory {
       : undefined;
   }
   readonly street: StreetIndex;
-  private readonly cursor = { sequence: 0 };
+  readonly wakes = new WakeIndex();
+  private readonly records: CommittedRecords;
   readonly addresses = new AtlasAddresses();
   private state: OpenSocietyState;
-  private readonly commits: OpenSocietyCommit[] = [];
   /** `times[commit]`, where commit 0 is the founding state. */
   private readonly times: number[] = [];
-  private readonly keyframes: ObservationKeyframe[] = [];
+  private held: Held[] = [];
+  private heldEvery = 1;
+  private shown: Held[] = [];
   private readonly atlasFrames: AtlasMoment[] = [];
-  private readonly transitions: ObservationTransition[] = [];
-  private readonly ledger = new Map<string, ObservationLedgerLine[]>();
+  private readonly ledger = new DayPages<Record<string, ObservationLedgerLine[]>>(() => ({}));
   private readonly quotes = new Map<string, ObservationQuote[]>();
   /** What was said to people's faces and posted where all can read. Letters and whispers are not. */
   private readonly public: AtlasSaying[] = [];
-  /** Every frame of a daytime: how many were to be seen in the streets, and who of them had spoken. */
-  private readonly daytimes: { commit: number; day: number; out: number; heard: number }[] = [];
+  /** Of the last daytime with talk in the streets, the frame with the most people in them. */
+  private liveliest: { commit: number; day: number; out: number; heard: number } | undefined;
   private readonly interactions: ObservationInteraction[] = [];
-  private readonly stages = new Map<string, StageRecord>();
   private readonly balances = new Map<string, number>();
   private readonly reviewAuthors = new Map<string, string>();
   private counters: ObservationCounters = {
@@ -217,18 +195,21 @@ export class ObservationHistory {
     speech: { inPerson: 0, directMessages: 0 },
   };
   private readonly countedOrders = new Set<string>();
-  private readonly counterHistory: ObservationCounters[] = [];
+  /** The counters from a commit on, where they changed. */
+  private readonly counted: { readonly commit: number; readonly counters: ObservationCounters }[] =
+    [];
   private readonly dayLength: number;
   private readonly foundingNames: ReadonlyMap<string, string>;
   private readonly foundingMoneySupply: number;
   private lastSequence = 0;
 
-  constructor(root: string, manifest: OpenSocietyManifest, keyframeEveryCommits?: number) {
-    if (
-      keyframeEveryCommits !== undefined &&
-      (!Number.isSafeInteger(keyframeEveryCommits) || keyframeEveryCommits < 1)
-    )
-      throw new Error('invalid-observer-keyframe-interval');
+  constructor(
+    root: string,
+    manifest: OpenSocietyManifest,
+    /** Whoever else wants every record, once and in order. */
+    private readonly onRecord: (commit: OpenSocietyCommit) => void = () => undefined,
+  ) {
+    this.records = new CommittedRecords(root);
     this.root = root;
     this.manifest = manifest;
     this.days = new DayIndex(manifest);
@@ -243,7 +224,6 @@ export class ObservationHistory {
         return name === undefined ? [] : [[r.id, name] as const];
       }),
     );
-    this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
     this.currency = observerCurrency(manifest);
     this.dayLength = observerDayLengthMs(manifest);
     this.stories = new StoryIndex(
@@ -252,21 +232,19 @@ export class ObservationHistory {
       this.dayLength,
       (parcelId) => parcelName(this.map, parcelId),
     );
-    this.state = initialOpenSocietyState(manifest);
+    const { ledger: _statements, ...opening } = initialOpenSocietyState(manifest);
+    void _statements;
+    this.state = opening;
     this.street = new StreetIndex(manifest, this.state);
     this.addresses.record(this.state);
     this.foundingMoneySupply = this.state.world.moneySupply;
     const foundingAt = this.state.world.clock.now;
     this.times.push(foundingAt);
     this.atlasFrames.push({ commit: 0, at: foundingAt });
-    this.keyframes.push({ commit: 0, at: foundingAt, state: this.state });
-    this.counterHistory.push(this.counters);
-    for (const residentId of residentIds(this.state)) {
-      const stage = stageOf(this.state, residentId);
-      this.stages.set(residentId, stage);
-      this.transitions.push({ residentId, at: foundingAt, commit: 0, ...stage });
+    this.held.push({ commit: 0, state: this.state });
+    this.counted.push({ commit: 0, counters: this.counters });
+    for (const residentId of residentIds(this.state))
       this.balances.set(residentId, this.state.world.agents[residentId]?.balance ?? 0);
-    }
   }
 
   /** Reads every committed record not yet applied; returns how many were added. */
@@ -284,19 +262,21 @@ export class ObservationHistory {
     return this.roads.map;
   }
 
-  refresh(): number {
-    let appended = 0;
-    forEachCommittedRecord(
-      this.root,
-      (commit) => {
-        if (commit.sequence <= this.lastSequence) return;
-        if (commit.sequence !== this.lastSequence + 1) throw new Error('observer-journal-gap');
-        this.apply(commit);
-        appended += 1;
-      },
-      this.cursor,
+  /**
+   * Reads the records not read yet, for so many milliseconds where that is said. True when there is no
+   * complete one left.
+   */
+  refresh(forMs = Infinity): boolean {
+    const until = performance.now() + forMs;
+    return this.records.readOn(
+      (commit) => this.apply(commit),
+      () => performance.now() < until,
     );
-    return appended;
+  }
+
+  /** How much of the town's records was read. */
+  progress() {
+    return this.records.progress();
   }
 
   get revision(): number {
@@ -312,7 +292,10 @@ export class ObservationHistory {
   }
 
   countersAt(commit: number): ObservationCounters {
-    return this.counterHistory[this.clampCommit(commit)] ?? this.counters;
+    const target = this.clampCommit(commit);
+    let i = this.counted.length - 1;
+    while (this.counted[i]!.commit > target) i--;
+    return this.counted[i]!.counters;
   }
 
   day(
@@ -332,31 +315,42 @@ export class ObservationHistory {
     return this.days.history(subject, this.days.dayAt(at), target, at);
   }
 
+  framesAfter(commit: number): AtlasMoment[] {
+    return this.atlasFrames.filter((f) => f.commit > commit);
+  }
+
   atlasThrough(commit: number): AtlasMoment[] {
     const frames = this.atlasFrames.filter((f) => f.commit <= commit);
     if (frames.at(-1)?.commit !== commit) frames.push({ commit, at: this.times[commit]! });
     return frames;
   }
 
-  commitsThrough(commit: number): readonly OpenSocietyCommit[] {
-    return this.commits.slice(0, this.clampCommit(commit));
+  /** The records of so many commits, read from the disk one after the other. */
+  commits(from: number, to: number): Iterable<OpenSocietyCommit> {
+    return this.records.range(from, this.clampCommit(to));
   }
 
-  /** The state after exactly `commit`, replayed from the nearest keyframe. */
+  commitOf(commit: number): OpenSocietyCommit {
+    return this.records.at(commit);
+  }
+
+  /** The state after exactly `commit`, replayed from the nearest one before it that is held. */
   stateAt(commit: number): OpenSocietyState {
     const target = this.clampCommit(commit);
-    let keyframe = this.keyframes[0]!;
-    for (const candidate of this.keyframes) {
-      if (candidate.commit > target) break;
-      keyframe = candidate;
-    }
-    let state = keyframe.state;
-    for (let sequence = keyframe.commit + 1; sequence <= target; sequence += 1) {
-      const record = this.commits[sequence - 1];
-      if (record === undefined) throw new Error('observer-journal-gap');
+    if (target === this.lastSequence) return this.state;
+    let from = this.held[0]!;
+    for (const one of [...this.held, ...this.shown])
+      if (one.commit <= target && one.commit > from.commit) from = one;
+    let { state } = from;
+    for (const record of this.commits(from.commit + 1, target))
       state = applyOpenSocietyCommit(state, record);
-    }
+    if (from.commit !== target)
+      this.shown = [{ commit: target, state }, ...this.shown].slice(0, STATES_SHOWN);
     return state;
+  }
+
+  timeOf(commit: number): number {
+    return this.times[this.clampCommit(commit)]!;
   }
 
   /** The last commit whose post-commit simulation clock is at or before `at`. */
@@ -374,33 +368,16 @@ export class ObservationHistory {
     return Math.min(at, this.simulationTime);
   }
 
-  /** Transitions that describe the resident's stage at least once inside `[from, to]`, up to `seq`. */
-  transitionsFor(
-    residentId: string,
-    from: number,
-    to: number,
-    seq: number,
-  ): readonly ObservationTransition[] {
-    const all = this.transitions.filter(
-      (entry) => entry.residentId === residentId && entry.commit <= seq,
-    );
-    let first = 0;
-    for (const [index, entry] of all.entries()) {
-      if (entry.at <= from) first = index;
-      else break;
-    }
-    return all.slice(first).filter((entry) => entry.at <= to);
-  }
-
   ledgerFor(
     residentId: string,
     from: number,
     to: number,
     seq: number,
   ): readonly ObservationLedgerLine[] {
-    return (this.ledger.get(residentId) ?? []).filter(
-      (line) => line.seq <= seq && line.at >= from && line.at <= to,
-    );
+    const lines: ObservationLedgerLine[] = [];
+    for (let day = this.days.dayAt(from); day <= this.days.dayAt(to); day++)
+      lines.push(...(this.ledger.read(day)?.[residentId] ?? []));
+    return lines.filter((line) => line.seq <= seq && line.at >= from && line.at <= to);
   }
 
   quotesFor(
@@ -430,14 +407,15 @@ export class ObservationHistory {
   }
 
   private apply(commit: OpenSocietyCommit): void {
+    this.onRecord(commit);
     this.rememberReviewAuthors(commit);
     const next = applyOpenSocietyCommit(this.state, commit);
     const residents = residentIds(next);
     const at = next.world.clock.now;
-    this.recordStages(next, residents, commit.sequence, at);
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
     this.recordPublic(commit, next);
+    this.wakes.record(commit);
     this.recordCounters(commit, next);
     const facts = atlasFacts(this.state, next, commit, this.foundingNames, this.manifest);
     const day: AtlasEntry[] = [];
@@ -464,45 +442,22 @@ export class ObservationHistory {
       story ||
       activity ||
       moment ||
-      commit.sequence % this.keyframeEveryCommits === 0 ||
+      commit.sequence % FRAME_EVERY_COMMITS === 0 ||
       changedDay
     )
-      this.showFrame(moment ?? { commit: commit.sequence, at });
+      this.showFrame(moment ?? { commit: commit.sequence, at }, next);
     this.addresses.record(next, this.state);
     this.state = next;
     this.lastSequence = commit.sequence;
-    this.commits.push(commit);
     this.times.push(at);
-    this.counterHistory.push(this.counters);
-    if (commit.sequence % this.keyframeEveryCommits === 0)
-      this.keyframes.push({ commit: commit.sequence, at, state: next });
-  }
-
-  private recordStages(
-    state: OpenSocietyState,
-    residents: readonly string[],
-    commit: number,
-    at: number,
-  ): void {
-    for (const residentId of residents) {
-      const next = stageOf(state, residentId);
-      const previous = this.stages.get(residentId);
-      // A legal record can remain at home for the whole stay abroad. End its last activity
-      // at departure and reopen the timeline only when this town records the return.
-      if (next.absent && previous?.absent) continue;
-      if (
-        previous !== undefined &&
-        previous.absent === next.absent &&
-        previous.stage === next.stage &&
-        previous.since === next.since &&
-        previous.locationId === next.locationId &&
-        previous.detail === next.detail
-      )
-        continue;
-      this.stages.set(residentId, next);
-      this.transitions.push({ residentId, at, commit, ...next });
-      if (!this.balances.has(residentId))
-        this.balances.set(residentId, state.world.agents[residentId]?.balance ?? 0);
+    if (this.counted.at(-1)!.counters !== this.counters)
+      this.counted.push({ commit: commit.sequence, counters: this.counters });
+    if (commit.sequence % this.heldEvery === 0) {
+      this.held.push({ commit: commit.sequence, state: next });
+      if (this.held.length === 2 * STATES_KEPT) {
+        this.held = this.held.filter((_, i) => i % 2 === 0);
+        this.heldEvery *= 2;
+      }
     }
   }
 
@@ -512,26 +467,28 @@ export class ObservationHistory {
     commit: OpenSocietyCommit,
     at: number,
   ): void {
+    const page = this.ledger.write(this.days.dayAt(at));
+    const transactions = transactionsOf(commit);
     for (const residentId of residents) {
+      const agent = state.world.agents[residentId];
+      if (agent === this.state.world.agents[residentId] && this.balances.has(residentId)) continue;
       const before = this.balances.get(residentId);
-      const after = state.world.agents[residentId]?.balance ?? before ?? 0;
+      const after = agent?.balance ?? before ?? 0;
       this.balances.set(residentId, after);
       if (before === undefined) continue;
       const delta = after - before;
       if (!Number.isFinite(delta) || Math.abs(delta) < 1e-9) continue;
-      const lines = this.ledger.get(residentId) ?? [];
-      lines.push({
+      (page[residentId] ??= []).push({
         residentId,
         seq: commit.sequence,
         at,
         direction: delta > 0 ? 'in' : 'out',
         amount: Math.abs(delta),
         currency: this.currency,
-        counterparty: counterpartyOf(commit, residentId),
+        counterparty: counterpartyOf(commit, transactions(), residentId),
         description: commit.capability,
         factId: `f-${commit.sequence}-ledger-${residentId}`,
       });
-      this.ledger.set(residentId, lines);
     }
   }
 
@@ -608,35 +565,43 @@ export class ObservationHistory {
     }
   }
 
-  private showFrame(frame: AtlasMoment): void {
+  private showFrame(frame: AtlasMoment, state: OpenSocietyState): void {
     this.atlasFrames.push(frame);
     const { commit, at } = frame,
       hour = ((at % this.dayLength) / this.dayLength) * 24;
     if (hour < 8.5 || hour > 15.5) return;
+    const heard = new Set(this.said(commit, at).map(({ resident }) => resident));
+    if (heard.size === 0) return;
     const out = new Set(
-      [...this.stages].flatMap(([id, { absent, stage, locationId }]) =>
-        !absent &&
-        (/^(?:walking|riding|waiting-transit|leaving)$/u.test(stage) ||
-          (stage !== 'sleeping' && openAir.test(locationId)))
-          ? [id]
-          : [],
-      ),
+      Object.keys(state.residents).filter((id) => {
+        if (!isResidentPresent(state.world, id)) return false;
+        const { stage } = residentActivityStage(state, id);
+        return (
+          /^(?:walking|riding|waiting-transit|leaving)$/u.test(stage) ||
+          (stage !== 'sleeping' && openAir.test(state.world.agents[id]?.locationId ?? 'unknown'))
+        );
+      }),
     );
-    const heard = new Set(this.said(commit, at).map((said) => said.resident));
-    this.daytimes.push({
+    const one = {
       commit,
       day: Math.floor(at / this.dayLength),
       out: out.size,
       heard: [...heard].filter((id) => out.has(id)).length,
-    });
+    };
+    const best = this.liveliest;
+    if (
+      one.heard > 0 &&
+      (best === undefined ||
+        one.day > best.day ||
+        one.out > best.out ||
+        (one.out === best.out && one.heard > best.heard))
+    )
+      this.liveliest = one;
   }
 
   /** Of the last daytime with talk in the streets, the frame with the most people in them. */
   lively(): number | undefined {
-    const day = this.daytimes.filter((one) => one.heard > 0).at(-1)?.day;
-    return this.daytimes
-      .filter((one) => one.day === day && one.heard > 0)
-      .sort((a, b) => b.out - a.out || b.heard - a.heard)[0]?.commit;
+    return this.liveliest?.commit;
   }
 
   private said(commit: number, at: number): AtlasSaying[] {
@@ -676,11 +641,15 @@ export class ObservationHistory {
       total += 1;
       if (trade.insideTown) insideTown += 1;
     }
+    const inPerson = commit.inPersonStatements?.length ?? 0;
+    const directMessages = sayings(messagesOf(commit)).length;
+    const { trades, speech } = this.counters;
+    if (total === trades.total && inPerson + directMessages === 0) return;
     this.counters = {
       trades: { total, insideTown },
       speech: {
-        inPerson: this.counters.speech.inPerson + (commit.inPersonStatements?.length ?? 0),
-        directMessages: this.counters.speech.directMessages + sayings(messagesOf(commit)).length,
+        inPerson: speech.inPerson + inPerson,
+        directMessages: speech.directMessages + directMessages,
       },
     };
   }

@@ -2,15 +2,15 @@ import { observedResidentName } from '@aivilization/observability';
 import { flatsLet, isResidentPresent, settlementOf } from '@aivilization/world';
 import { dayText } from '../../settlement';
 import type {
+  AtlasFrames,
   AtlasSettlement,
   AtlasStreet,
-  TownAtlas,
+  AtlasPicture,
   SocietyLedgerLine,
   SocietyOverview,
   SocietyPersonFrame,
   SocietyRelationship,
   SocietyResidentCard,
-  SocietyTimelineEntry,
   AtlasOnlineTrade,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
@@ -159,47 +159,6 @@ function overviewOf(
   };
 }
 
-function timelineEntry(
-  at: number,
-  until: number | undefined,
-  kind: SocietyTimelineEntry['kind'],
-  label: string,
-  options: { readonly factId?: string; readonly locationId?: string } = {},
-): SocietyTimelineEntry {
-  return {
-    at,
-    ...(until === undefined ? {} : { until }),
-    kind,
-    label,
-    ...(options.factId === undefined ? {} : { factId: options.factId }),
-    ...(options.locationId === undefined ? {} : { locationId: options.locationId }),
-  };
-}
-
-function activityTimeline(
-  history: ObservationHistory,
-  residentId: string,
-  from: number,
-  to: number,
-  commit: number,
-): SocietyTimelineEntry[] {
-  const transitions = history.transitionsFor(residentId, from, to, commit);
-  const entries: SocietyTimelineEntry[] = [];
-  for (const [index, transition] of transitions.entries()) {
-    if (transition.absent) continue;
-    const at = Math.max(transition.at, from);
-    const next = transitions[index + 1];
-    const until = Math.min(next?.at ?? to, to);
-    if (until < at) continue;
-    entries.push(
-      timelineEntry(at, until > at ? until : undefined, 'activity', transition.stage, {
-        locationId: transition.locationId,
-      }),
-    );
-  }
-  return entries;
-}
-
 function relationshipsOf(
   history: ObservationHistory,
   state: OpenSocietyState,
@@ -257,17 +216,6 @@ function cardOf(
   const from = Math.max(0, at - dayLengthMs);
   const to = at;
   const quotes = history.quotesFor(residentId, from, to, commit);
-  const timeline = [
-    ...activityTimeline(history, residentId, from, to, commit),
-    ...quotes.map((entry) =>
-      timelineEntry(entry.at, undefined, 'fact', `居民原话 · ${entry.channel}`, {
-        factId: entry.factId,
-      }),
-    ),
-  ].sort(
-    (left, right) =>
-      left.at - right.at || (left.kind === right.kind ? 0 : left.kind === 'activity' ? -1 : 1),
-  );
   const name = names.get(residentId);
   return {
     residentId,
@@ -276,7 +224,6 @@ function cardOf(
     day: {
       from,
       to,
-      timeline,
       ledger: history.ledgerFor(residentId, from, to, commit).map(ledgerLine),
       relationships: relationshipsOf(history, state, residentId, from, to, commit),
       quotes: quotes.map(({ seq, ...entry }) => {
@@ -290,13 +237,11 @@ function cardOf(
 /** Street view carries public reviews only. Speech is represented by the day index. */
 function publicCard(card: SocietyResidentCard): SocietyResidentCard {
   const quotes = card.day.quotes.filter((q) => q.channel === 'review');
-  const visible = new Set(quotes.map((q) => q.factId));
   return {
     ...card,
     day: {
       ...card.day,
       quotes,
-      timeline: card.day.timeline.filter((row) => !row.factId || visible.has(row.factId)),
       relationships: card.day.relationships.filter((r) => r.kind !== 'message'),
     },
   };
@@ -348,13 +293,11 @@ export function observationAtlas(
   commit: number,
   residentId?: string,
   layer?: AtlasStreet['layer'],
-): TownAtlas {
+): AtlasPicture {
   const state = commit === history.revision ? history.currentState : history.stateAt(commit);
   const names = displayNames(history.manifest, state);
   const at = state.world.clock.now;
   const keyframes = history.atlasThrough(commit);
-  const opening =
-    commit === history.revision && !isBeingWritten(history.root) ? history.lively() : undefined;
   const offices = officeHolders(state);
   const people = residentIdsOf(state)
     .filter((id) => Object.hasOwn(state.world.agents, id) && isResidentPresent(state.world, id))
@@ -387,8 +330,6 @@ export function observationAtlas(
       },
     },
     lately: history.lately(commit, state),
-    ...(opening === undefined ? {} : { opening }),
-    keyframes,
     ...(() => {
       const traffic = atlasTraffic(state);
       return traffic === undefined ? {} : { traffic };
@@ -432,5 +373,17 @@ export function observationAtlas(
         ...(marketDay === undefined ? {} : { marketDay }),
       };
     })(),
+  };
+}
+
+/** The moments the timeline can stop at after a commit, and the one a stopped town is first seen at. */
+export function observationFrames(history: ObservationHistory, after: number): AtlasFrames {
+  const opening = isBeingWritten(history.root) ? undefined : history.lively();
+  return {
+    schema: 'atlas-frames-v1',
+    commit: history.revision,
+    at: history.simulationTime,
+    frames: history.framesAfter(after),
+    ...(opening === undefined ? {} : { opening }),
   };
 }

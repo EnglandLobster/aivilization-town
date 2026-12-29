@@ -11,7 +11,6 @@ const { values } = parseArgs({
     models: { type: 'string' },
     'token-file': { type: 'string' },
     port: { type: 'string', default: '4321' },
-    'keyframe-interval': { type: 'string', default: '50' },
   },
 });
 if (values.root === undefined)
@@ -35,7 +34,6 @@ const token = file === undefined ? randomBytes(32).toString('hex') : kept(file);
 const { url } = await startObserverServer({
   root: resolve(values.root),
   port: whole(values.port, 65_535),
-  keyframeEveryCommits: Math.max(1, whole(values['keyframe-interval'], 1_000_000)),
   token,
   assets: createTownWebAssets(),
   ...(values.models === undefined ? {} : { models: resolve(values.models) }),

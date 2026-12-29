@@ -1,13 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Snowflake, RefreshCw, MoveRight, Newspaper, ChartColumn, MapPinned } from 'lucide-react';
-import type { CountyAtlas, TownAtlas } from '@aivilization/observability';
+import type { AtlasFrames, CountyAtlas, TownReading } from '@aivilization/observability';
 import { keepToken, storedToken } from '../token';
 import { formatNumber, formatPercent, simClock } from '../../logic/format';
 import AtlasApp from '../AtlasApp';
-import { comparison, nameOf, parseCounty, story, towns, type Member, type Arrival } from './model';
+import {
+  comparison,
+  nameOf,
+  parseCounty,
+  readingText,
+  story,
+  towns,
+  type Arrival,
+  type Focus,
+  type Member,
+} from './model';
+import { readReading } from '../source';
 import { TownContext } from './context';
 import { CountyMap } from './Map';
 import './county.css';
+
+const READING_EVERY_MS = 1_000;
+const readingPart = (one: TownReading | undefined) =>
+  one === undefined
+    ? ''
+    : one.ready
+      ? '读完了'
+      : `已读 ${Math.floor((100 * one.read) / Math.max(1, one.total))}%`;
 
 function Status({ data }: { data: CountyAtlas }) {
   const { gazette, period, rows } = comparison(data);
@@ -146,8 +165,11 @@ export default function CountyApp() {
   const [token, connect] = useState(storedToken);
   const [error, fail] = useState('');
   const [data, load] = useState<CountyAtlas>();
-  const [cache] = useState(() => new Map<string, TownAtlas>());
-  const [member, enter] = useState<Member | null>(null);
+  const [cache] = useState(() => new Map<string, AtlasFrames>());
+  /** The town whose page is open; every visit by a story is a page of its own. */
+  const [entered, enter] = useState<{ id: string; focus?: Focus; visit: number } | null>(null);
+  const [reading, read] = useState<readonly TownReading[]>();
+  const ready = reading?.every((one) => one.ready) ?? false;
   const [revision, refresh] = useState(0);
   useEffect(() => {
     const url = new URL(location.href);
@@ -182,10 +204,34 @@ export default function CountyApp() {
         }
       });
     return () => controller.abort();
-  }, [token, revision]);
+    // What the towns say together is asked again once all of it is read.
+  }, [token, revision, ready]);
   useEffect(() => {
-    if (!member) document.title = '冬日三镇 · 县域总图';
-  }, [member]);
+    if (!token || ready) return;
+    const controller = new AbortController();
+    const ask = () =>
+      void readReading(token, controller.signal)
+        .then(read)
+        .catch(() => undefined);
+    ask();
+    const timer = window.setInterval(ask, READING_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [token, ready]);
+  useEffect(() => {
+    if (!entered) document.title = '冬日三镇 · 县域总图';
+  }, [entered]);
+  const show = useCallback(
+    (id: string, focus?: Focus) =>
+      enter((before) => ({
+        id,
+        ...(focus ? { focus } : {}),
+        visit: (before?.visit ?? 0) + (focus ? 1 : 0),
+      })),
+    [],
+  );
   if (!data)
     return (
       <main className="atlas at-login">
@@ -219,13 +265,17 @@ export default function CountyApp() {
         </form>
       </main>
     );
-  const show = (id: string, focus?: Arrival) =>
-    enter({
-      county: data,
-      cache,
-      town: data.towns.find((t) => t.id === id)!,
-      ...(focus ? { focus } : {}),
-    });
+  const town = entered && data.towns.find((t) => t.id === entered.id);
+  const member: Member | null = town
+    ? {
+        county: data,
+        cache,
+        town,
+        reading: reading?.find(({ id }) => id === town.id),
+        travel: show,
+        ...(entered.focus ? { focus: entered.focus } : {}),
+      }
+    : null;
   return (
     <div className="ct-shell">
       <header className="ct-bar">
@@ -241,7 +291,11 @@ export default function CountyApp() {
           {data.towns.map((t) => (
             <button key={t.id} aria-pressed={member?.town.id === t.id} onClick={() => show(t.id)}>
               {nameOf(t.id)}
-              <small>{towns.get(t.id)?.role}</small>
+              <small>
+                {ready
+                  ? towns.get(t.id)?.role
+                  : readingPart(reading?.find(({ id }) => id === t.id))}
+              </small>
             </button>
           ))}
         </nav>
@@ -261,14 +315,32 @@ export default function CountyApp() {
       </header>
       {member ? (
         <TownContext.Provider value={member}>
-          <AtlasApp key={member.town.id} member={member} />
+          <AtlasApp key={`${member.town.id} ${entered!.visit}`} member={member} />
         </TownContext.Provider>
       ) : (
         <main className="ct-grid">
           <CountyMap data={data} show={show} />
           <aside>
+            {!ready && (
+              <p className="ct-reading" role="status">
+                正在读三镇的记录，下面的数字是读到的那一刻的。
+                {reading?.map((one) => (
+                  <span key={one.id}>
+                    {nameOf(one.id)} {one.ready ? '读完了' : readingText(one)}
+                  </span>
+                ))}
+              </p>
+            )}
             <Status data={data} />
-            <Paper events={data.arrivals} open={(e) => show(e.to, e)} />
+            <Paper
+              events={data.arrivals}
+              open={(e) =>
+                show(e.to, {
+                  commit: e.commit,
+                  ...(e.kind === 'goods' ? {} : { resident: e.resident }),
+                })
+              }
+            />
           </aside>
         </main>
       )}

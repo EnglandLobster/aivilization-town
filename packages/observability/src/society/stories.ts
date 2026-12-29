@@ -17,10 +17,12 @@ export type StoryKind =
   | 'road'
   | 'trouble';
 
-/** Somebody's own words for it, as they were written or said. */
+/** Somebody's own words for it, as they were written or said; `who` is their name. */
 export type StoryWords = { readonly who: string; readonly how: string; readonly text: string };
 
 export type StoryStep = {
+  /** The other town whose records have it, and whose commit it is; absent: the town being looked at. */
+  readonly town?: string;
   /** Where the picture of it is. */
   readonly commit: number;
   readonly at: number;
@@ -55,6 +57,8 @@ export type MoneyTie = {
   readonly late?: true;
   readonly person?: string;
   readonly firm?: string;
+  /** The other town whose books have it. */
+  readonly town?: string;
 };
 
 export type MoneyBook = {
@@ -66,6 +70,8 @@ export type MoneyBook = {
 };
 
 export type FirmBook = MoneyBook & {
+  /** The other town it is in. */
+  readonly town?: string;
   readonly firm: string;
   readonly name: string;
   readonly owner: string;

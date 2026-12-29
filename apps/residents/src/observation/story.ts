@@ -16,9 +16,7 @@ import {
 import { createTownObserver, observerDayLengthMs, sayings } from '@aivilization/worker/observation';
 import { crossingsIn, type Crossing } from './betweenTowns';
 
-type Commit = ReturnType<
-  ReturnType<typeof createTownObserver>['history']['commitsThrough']
->[number];
+type Commit = ReturnType<ReturnType<typeof createTownObserver>['history']['commitOf']>;
 type AgreementEvent = NonNullable<Commit['agreementEvents']>[number];
 type Agreement = Extract<AgreementEvent, { type: 'AgreementChanged' }>['agreement'];
 type Obligation = Extract<AgreementEvent, { type: 'ObligationChanged' }>['obligation'];
@@ -225,12 +223,11 @@ function writeTownStory(input: { readonly root: string; readonly out: string }) 
     }，${time(one.dueAt)} 到期`;
 
   // The committed events: what is a fact whoever tells it.
-  const commits = history.commitsThrough(history.revision);
   const turns = new Map<string, { actorId: string; at: number; summary: string }>();
   const nthOf = new Map<string, number>();
   const proposals: string[] = [];
   const groupTitles = new Map<string, string>();
-  for (const commit of commits) {
+  for (const commit of history.commits(1, history.revision)) {
     for (const turn of commit.turns ?? [])
       if (turn.status !== 'running' && turn.requeued !== true)
         turns.set(turn.id, { actorId: turn.actorId, at: turn.startedAt, summary: turn.summary });
@@ -331,10 +328,14 @@ function writeTownStory(input: { readonly root: string; readonly out: string }) 
   }
   const federation = manifest.townDefinition?.civ?.trade?.federation;
   const town = (id: string) => federation?.townNames[id] ?? id;
-  const passed = crossingsIn(
-    commits.flatMap(({ at, worldEvents = [] }) => worldEvents.map((event) => ({ at, event }))),
-    { who, town },
-  ).map((one) => ({ ...one, time: time(one.at) }));
+  function* events() {
+    for (const { at, worldEvents = [] } of history.commits(1, history.revision))
+      for (const event of worldEvents) yield { at, event };
+  }
+  const passed = crossingsIn(events(), { who, town }).map((one) => ({
+    ...one,
+    time: time(one.at),
+  }));
   // Letters are told where they were written, like any other message.
   for (const one of passed) if (one.kind !== 'letter') fact(one.at, one.people, one.text);
   const milestones = [...history.incidents.recent(history.revision, Number.MAX_SAFE_INTEGER)]

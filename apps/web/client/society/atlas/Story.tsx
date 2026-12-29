@@ -24,6 +24,7 @@ import type {
   TownStory,
 } from '@aivilization/observability';
 import { formatAmount, simClock } from '../logic/format';
+import { nameOf } from './county/model';
 import type { Selection } from './selection';
 import { readStory } from './source';
 import './story.css';
@@ -50,7 +51,6 @@ type Reading = {
   readonly from: number;
   /** The commit the picture shows. */
   readonly shown: number;
-  readonly name: (id: string) => string;
   readonly go: GoTo;
   readonly whose?: string | undefined;
 };
@@ -60,7 +60,6 @@ export function Steps({
   steps,
   from,
   shown,
-  name,
   go,
   whose,
   after,
@@ -78,17 +77,25 @@ export function Steps({
         const fresh = before === undefined || simClock(before.at).day !== day;
         const who = whose ?? step.people[0];
         return (
-          <li key={i} data-kind={step.kind} aria-current={step.commit === shown}>
+          <li
+            key={i}
+            data-kind={step.kind}
+            aria-current={step.town === undefined && step.commit === shown}
+          >
             {fresh && <h5>第 {day + 1} 天</h5>}
-            <button onClick={() => go(step, from, who)} title="回到当时的画面">
+            <button
+              onClick={() => go(step, from, who)}
+              title={step.town ? `去${nameOf(step.town)}看当时的画面` : '回到当时的画面'}
+            >
               <Mark />
               <span>
                 <time>{short}</time>
+                {step.town && <i className="st-town">{nameOf(step.town)}</i>}
                 {step.text}
               </span>
             </button>
             {step.words?.map((one, j) => (
-              <Words key={j} {...one} name={name} />
+              <Words key={j} {...one} />
             ))}
           </li>
         );
@@ -97,22 +104,12 @@ export function Steps({
   );
 }
 
-function Words({
-  who,
-  how,
-  text,
-  name,
-}: {
-  who: string;
-  how: string;
-  text: string;
-  name: (id: string) => string;
-}) {
+function Words({ who, how, text }: { who: string; how: string; text: string }) {
   const [whole, open] = useState(false);
   return (
     <blockquote className="st-words" data-whole={whole} onClick={() => open(!whole)}>
       <small>
-        {name(who)}
+        {who}
         {how}
       </small>
       <p>{text}</p>
@@ -130,12 +127,18 @@ export function StoryCard({
   story,
   open = false,
   brief = false,
-  ...reading
+  go,
+  ...others
 }: Reading & {
   readonly story: TownStory;
   readonly open?: boolean;
   readonly brief?: boolean;
 }) {
+  const reading = {
+    ...others,
+    // Whoever goes to a step elsewhere finds the same matter open there.
+    go: ((step, from, person) => go(step, from, person, story.id)) satisfies GoTo,
+  };
   const [all, showAll] = useState(open);
   useEffect(() => {
     if (open) showAll(true);
@@ -212,8 +215,9 @@ export function Money({
           <section key={heading}>
             <h4>{heading}</h4>
             {ties.map((tie, i) => {
-              const target: Selection | undefined =
-                tie.person !== undefined
+              const target: Selection | undefined = tie.town
+                ? undefined
+                : tie.person !== undefined
                   ? { kind: 'person', id: tie.person }
                   : tie.firm !== undefined
                     ? { kind: 'site', id: 'firm:' + tie.firm }
@@ -226,7 +230,10 @@ export function Money({
                   disabled={!target}
                   onClick={() => target && select(target)}
                 >
-                  <span>{tie.text}</span>
+                  <span>
+                    {tie.town && <i className="st-town">{nameOf(tie.town)}</i>}
+                    {tie.text}
+                  </span>
                   {target && <ChevronRight />}
                 </button>
               );
@@ -246,8 +253,10 @@ export function FirmMoney({
   town,
   commit,
   select,
+  name,
   ...reading
 }: Omit<Reading, 'from'> & {
+  name: (id: string) => string;
   firm: string;
   token: string;
   town: string;
@@ -265,7 +274,7 @@ export function FirmMoney({
   if (found?.book.firm !== firm) return <p>正在翻账…</p>;
   return (
     <>
-      <Holders book={found.book} name={reading.name} select={select} />
+      <Holders book={found.book} name={name} select={select} />
       <Money book={found.book} select={select} />
       {found.stories.map((story) => (
         <StoryCard key={story.id} story={story} from={found.commit} {...reading} />

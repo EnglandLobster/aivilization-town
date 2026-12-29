@@ -109,16 +109,35 @@ function hashTree(root: string): string {
 describe('read-only observation of a committed town', () => {
   test('keyframe positioning equals a replay from genesis for every chosen commit', () => {
     const { root } = foundedTown();
-    const observer = createTownObserver({ root, keyframeEveryCommits: 7 });
+    const observer = createTownObserver({ root });
     observer.refresh();
     expect(observer.history.revision).toBeGreaterThan(20);
     const chosen = [1, 2, 5, 7, 8, 13, 20, observer.history.revision];
     for (const commit of chosen) {
       let replay = initialOpenSocietyState(observer.history.manifest);
-      for (const record of observer.history.commitsThrough(commit))
+      for (const record of observer.history.commits(1, commit))
         replay = applyOpenSocietyCommit(replay, record);
-      expect(observer.history.stateAt(commit)).toEqual(replay);
+      // The residents' money statements are not kept; everything else is.
+      expect({ ...observer.history.stateAt(commit), ledger: replay.ledger }).toEqual(replay);
     }
+  });
+
+  test('read in short turns it is the same town, and answers of what it has read in between', () => {
+    const { root, a } = foundedTown();
+    const whole = createTownObserver({ root });
+    whole.refresh();
+    const observer = createTownObserver({ root });
+    let turns = 0;
+    while (!observer.refresh(0)) {
+      const { revision } = observer.history;
+      expect(revision).toBe(++turns);
+      if (revision % 9 === 0)
+        expect(observer.atlas({}, a)).toEqual(whole.atlas({ commit: revision }, a));
+    }
+    expect(observer.atlas({}, a)).toEqual(whole.atlas({}, a));
+    expect(observer.frames()).toEqual(whole.frames());
+    const { read, total } = observer.history.progress();
+    expect(read).toBe(total);
   });
 
   test('a same-time later commit cannot leak into an earlier revision', () => {
@@ -281,14 +300,14 @@ test('the street hears what was said aloud in its minutes, and no letters', () =
   const first = o.atlas({ at: 7 * HOUR });
   expect(first.lately.sayings.map((s) => s.text)).toEqual(['我先去市场，回来再聊。']);
   // Somebody still writes this town, so it is seen as it is now; once it has stopped, by daylight.
-  expect(o.atlas().opening).toBeUndefined();
+  expect(o.frames().opening).toBeUndefined();
   for (let i = 0; i < 80; i += 1) runtime.advanceTime(10 * 60_000, `night-${i}`);
   runtime.close();
   o.refresh();
-  const opening = o.atlas({ commit: o.atlas().opening! });
-  expect(opening.keyframes.at(-1)!.commit).toBe(opening.commit);
+  const { frames, opening: liveliest } = o.frames();
+  expect(frames.map((frame) => frame.commit)).toContain(liveliest);
+  const opening = o.atlas({ commit: liveliest! });
   expect(opening.lately.sayings.map((s) => s.text)).toEqual(['你回来了。']);
-  expect(opening.opening).toBeUndefined();
   // The letters of the same minute are in the record and not in the street.
   expect(JSON.stringify(first)).not.toMatch(/晚上一起|看完医生/);
 });

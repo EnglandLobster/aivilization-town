@@ -6,6 +6,7 @@ import type {
   TownPerspectives,
   WitnessLine,
 } from '@aivilization/worker/observation';
+import { closingOf, excerpt, witnessed, type Closing } from '@aivilization/worker/observation';
 import { readMemoryLog } from '../memory/memoryLog';
 import {
   projectWorkingMemory,
@@ -16,16 +17,14 @@ import { PROVENANCE_LABEL, type MemoryProvenance } from '../memory/provenance';
 import { INTENTION_HORIZON_LABELS, INTENTION_STATUS_LABELS } from '../memory/intentions';
 
 type History = TownObserver['history'];
-type Records = ReturnType<History['commitsThrough']>;
-type Close = { commit: number; at: number; summary: string; reason: string; start: number };
 const sourceOf = (p?: unknown) =>
   typeof p === 'string' && Object.hasOwn(PROVENANCE_LABEL, p)
     ? PROVENANCE_LABEL[p as MemoryProvenance]
     : '来源未记';
+const EVIDENCE_LINES = 24;
 const plain = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === 'object' && !Array.isArray(x);
 const words = (x: unknown) => (typeof x === 'string' ? x : '');
-const excerpt = (x: string) => (x.length > 600 ? x.slice(0, 600) + '…' : x);
 const safeFile = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isFile();
 export const validResidentKey = (id: string) =>
   /^[\p{L}\p{N}_:-][\p{L}\p{N}_.:-]{0,159}$/u.test(id);
@@ -43,13 +42,15 @@ export function residentDirectory(root: string, id: string) {
 }
 
 // A trace is written at wake end. Its opening timestamp alone cannot authorize any of its lines.
-function wake(directory: string | undefined, id: string, turn: string, end: Close) {
+function wake(history: History, directory: string | undefined, id: string, end: Closing) {
+  const { turn } = end;
+  const { summary = '', reason = '' } = closingOf(history.commitOf(end.commit), turn) ?? {};
   const lines: WitnessLine[] = [];
   const add = (label: WitnessLine['label'], source: string, text: string) => {
     if (text.trim())
       lines.push({ label, source, text: excerpt(text), commit: end.commit, at: end.at });
   };
-  add('事件事实', '醒来', end.reason === 'free-activity' ? '自由活动' : end.reason);
+  add('事件事实', '醒来', reason === 'free-activity' ? '自由活动' : reason);
   const file =
     directory && /^turn-[\p{L}\p{N}_.:-]+$/u.test(turn)
       ? join(directory, turn + '.json')
@@ -80,7 +81,7 @@ function wake(directory: string | undefined, id: string, turn: string, end: Clos
       }
     }
   }
-  add('居民自述', '交接', end.summary);
+  add('居民自述', '交接', summary);
   add(
     '旁观推断',
     '仅按时间串联',
@@ -89,92 +90,14 @@ function wake(directory: string | undefined, id: string, turn: string, end: Clos
   return { id: turn, at: end.start, commit: end.commit, lines };
 }
 
-// Deliberately narrower than the CLI trace. A name in a payload, membership or a readable
-// document is not evidence that this person saw it. For groups require their own read receipt.
-function correspondence(commits: Records, id: string, at: number) {
-  const evidence: WitnessLine[] = [];
-  const closed = new Map<string, Close>();
-  for (const c of commits) {
-    if (c.at > at) continue;
-    const add = (source: string, text: string, self = false, recordId?: string) => {
-      evidence.push({
-        commit: c.sequence,
-        at: c.at,
-        label: self ? '居民自述' : '事件事实',
-        source,
-        text: excerpt(text),
-        ...(recordId ? { recordId } : {}),
-      });
-    };
-    // schedule.wait and budget exhaustion already mark the turn non-running before the
-    // final journal record. Only the explicit close authorizes its private file.
-    if (c.capability === 'turn.finished' && c.result.ok)
-      for (const t of c.turns ?? [])
-        if (
-          t.actorId === id &&
-          t.status !== 'running' &&
-          t.status !== 'provider-error' &&
-          !t.requeued &&
-          t.startedAt <= at
-        ) {
-          closed.set(t.id, {
-            commit: c.sequence,
-            at: c.at,
-            summary: t.summary,
-            reason: t.reason,
-            start: t.startedAt,
-          });
-          if (t.summary) add('醒来交接', t.summary, true);
-        }
-    for (const s of c.inPersonStatements ?? [])
-      if (s.at <= at) {
-        if (s.speakerId === id) add('亲口说', s.content, true, 'talk:' + s.id);
-        else if (s.recipientIds.includes(id))
-          add('当面听到 · ' + s.speakerId, s.content, false, 'talk:' + s.id);
-        else if (s.overheardBy?.includes(id))
-          add(
-            '在场 · ' + s.speakerId,
-            s.whisper ? '看见低声交谈，未听见内容' : s.content,
-            false,
-            s.whisper ? undefined : 'talk:' + s.id,
-          );
-      }
-    for (const e of c.informationEvents ?? [])
-      if (e.type === 'MessageSent' && e.message.sentAt <= at) {
-        const m = e.message;
-        if (m.senderId === id && e.type === 'MessageSent')
-          add('发出私信', m.content, true, 'mail:' + m.id);
-        if (m.recipientId === id)
-          add('送达未证已读' + ' · ' + m.senderId, m.content, false, 'mail:' + m.id);
-      }
-    for (const e of c.cognitiveEvents ?? [])
-      if (e.entry.ownerId === id && e.entry.updatedAt <= at)
-        add('个人认知', e.entry.statement, true);
-    for (const e of c.worldEvents ?? []) {
-      if (e.type === 'ResidentCommerceCommitted')
-        for (const item of e.payload.events) {
-          if (item.type !== 'PaymentReceiptRecorded') continue;
-          const r = item.receipt;
-          if (r.at <= at && (r.fromId === id || r.toId === id)) {
-            add(
-              '本人收付凭证',
-              (r.fromId === id ? '付给 ' + r.toId : '收到 ' + r.fromId) + ' · ' + r.amount + ' 分',
-              false,
-              'receipt:' + r.id,
-            );
-          }
-        }
-    }
-    for (const e of c.agreementEvents ?? [])
-      if (e.type === 'CaseChanged') {
-        if (e.change === 'filed' && e.case.filerId === id) add('本人诉求', e.case.claim, true);
-        if (e.change === 'answered' && e.case.respondentId === id && e.case.answer)
-          add('本人答辩', e.case.answer, true);
-        if (e.change === 'ruled' && e.case.judgeId === id && e.case.ruling)
-          add('裁决原文', e.case.ruling.text, true);
-      }
+/** What last reached somebody or came from them, the latest first. */
+function evidenceOf(history: History, id: string, commit: number): WitnessLine[] {
+  const lines: WitnessLine[] = [];
+  for (const sequence of history.wakes.toldTo(id, commit)) {
+    if (lines.length >= EVIDENCE_LINES) break;
+    lines.push(...[...(witnessed(history.commitOf(sequence)).get(id) ?? [])].reverse());
   }
-  return { closed, evidence: evidence.slice(-24).reverse() };
+  return lines.slice(0, EVIDENCE_LINES);
 }
 
 export function perspectives(
@@ -186,9 +109,13 @@ export function perspectives(
   if (ids.some((id) => !validResidentKey(id) || !Object.hasOwn(state.residents, id)))
     return undefined;
   const at = state.world.clock.now;
-  const commits = history.commitsThrough(commit);
   const residents = ids.map((id): ResidentLens => {
-    const { closed, evidence } = correspondence(commits, id, at);
+    const closed = new Map(
+      history.wakes
+        .closed(id, commit)
+        .filter(({ clean }) => clean)
+        .map((one) => [one.turn, one]),
+    );
     const directory = residentDirectory(history.root, id);
     const events =
       directory && safeFile(join(directory, 'memory.jsonl')) ? readMemoryLog(directory).events : [];
@@ -289,15 +216,15 @@ export function perspectives(
       ),
       obligations,
       notes,
-      evidence,
-      wakes: [...closed]
+      evidence: evidenceOf(history, id, commit),
+      wakes: [...closed.values()]
         .slice(-5)
         .reverse()
-        .map(([turn, end]) => wake(directory, id, turn, end)),
+        .map((end) => wake(history, directory, id, end)),
     };
   });
   const facts = history.incidents.recent(commit, 24);
-  const target = commits.at(-1);
+  const target = commit === 0 ? undefined : history.commitOf(commit);
   if (target && !facts.some((r) => r.commit === commit)) {
     const actor = target.actorId;
     const people = Object.hasOwn(state.residents, actor) ? [actor] : [];

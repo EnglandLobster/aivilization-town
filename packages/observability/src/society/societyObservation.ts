@@ -83,15 +83,6 @@ export type SocietyPersonFrame = {
   readonly mood?: { readonly mood: number; readonly stress: number };
 };
 
-export type SocietyTimelineEntry = {
-  readonly at: number;
-  readonly until?: number;
-  readonly kind: 'activity' | 'fact';
-  readonly label: string;
-  readonly factId?: string;
-  readonly locationId?: string;
-};
-
 export type SocietyLedgerLine = {
   readonly at: number;
   readonly direction: 'in' | 'out';
@@ -138,7 +129,6 @@ export type SocietyResidentCard = {
   readonly day: {
     readonly from: number;
     readonly to: number;
-    readonly timeline: readonly SocietyTimelineEntry[];
     readonly ledger: readonly SocietyLedgerLine[];
     readonly relationships: readonly SocietyRelationship[];
     readonly quotes: readonly SocietyQuote[];

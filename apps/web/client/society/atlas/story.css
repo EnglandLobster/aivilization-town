@@ -384,3 +384,14 @@
     width: 95%;
   }
 }
+
+/* What another town's records have. */
+.st-town {
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-style: normal;
+  font-size: 11px;
+  color: #35240c;
+  background: var(--gold);
+}

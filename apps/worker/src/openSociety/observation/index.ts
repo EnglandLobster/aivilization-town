@@ -4,7 +4,12 @@
  */
 export * from './live';
 export type {
+  AtlasFrames,
+  CountyAtlas,
+  FirmBook,
   FirmStory,
+  MoneyBook,
+  TownReading,
   ResidentLens,
   ResidentStory,
   StoryStep,

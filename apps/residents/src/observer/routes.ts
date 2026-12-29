@@ -1,18 +1,11 @@
 /**
- * What the viewer reads of a civilization, `GET /api/civ/*`: `county` (every town together, and what
- * passes between them), and of one member (`?town=`) its `atlas`, one `day` of a resident or a lot,
- * the `perspectives` of up to three people, and the `story` of the day, a resident or a firm. Committed facts only; nothing is ever written.
+ * What the viewer reads of one town, `GET /api/civ/*?town=`: its `atlas` at a commit, the `frames` its
+ * timeline can stop at, one `day` of a resident or a lot, the `perspectives` of up to three people,
+ * and the `story` of the day, a resident or a firm. Committed facts only; nothing is ever written.
  */
-import { join } from 'node:path';
-import {
-  countyMembers,
-  createCountyReader,
-  createTownObserver,
-  type ObservationQuery,
-  type TownObserver,
-} from '@aivilization/worker/observation';
+import type { ObservationQuery, TownObserver } from '@aivilization/worker/observation';
 import { perspectives, validResidentKey } from '../observation/perspectives';
-import { storyReader } from '../observation/stories';
+import { storyReader, type Elsewhere } from '../observation/stories';
 
 export const OBSERVER_PREFIX = '/api/civ/';
 
@@ -27,64 +20,40 @@ export class ObserverRequestError extends Error {
 
 const invalid = (what: string) => new ObserverRequestError(400, `observer-${what}-invalid`);
 
+function wholeOf(params: URLSearchParams, name: string): number | undefined {
+  const text = params.get(name);
+  if (text === null) return undefined;
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || params.getAll(name).length > 1)
+    throw invalid(`query-${name}`);
+  return Number(text);
+}
 function queryOf(params: URLSearchParams): ObservationQuery {
-  const whole = (name: string) => {
-    const text = params.get(name);
-    if (text === null) return undefined;
-    if (
-      !/^\d+$/.test(text) ||
-      !Number.isSafeInteger(Number(text)) ||
-      params.getAll(name).length > 1
-    )
-      throw invalid(`query-${name}`);
-    return Number(text);
-  };
-  const commit = whole('commit');
-  const at = whole('at');
+  const commit = wholeOf(params, 'commit');
+  const at = wholeOf(params, 'at');
   if (commit !== undefined && at !== undefined)
     throw new ObserverRequestError(400, 'observer-query-commit-and-at');
   return { ...(commit === undefined ? {} : { commit }), ...(at === undefined ? {} : { at }) };
 }
 
-/** The answers about one civilization; each read of a town is of its records as they stand. */
-export function civilizationReader(root: string, keyframeEveryCommits?: number) {
-  const county = createCountyReader(root);
-  // Every town stays in memory once it was read: reading one again from its first record takes many
-  // seconds, and whoever looks at three towns goes to and fro between them.
-  const held = new Map<string, TownObserver>();
-  const member = (id: string): TownObserver => {
-    let observer = held.get(id);
-    if (observer === undefined) {
-      observer = createTownObserver({
-        root: join(root, 'towns', id),
-        ...(keyframeEveryCommits === undefined ? {} : { keyframeEveryCommits }),
-      });
-      held.set(id, observer);
-    }
-    return observer;
-  };
-  return { county, member };
-}
-
-/** The document at a path; throws `ObserverRequestError` where there is none. */
-export function readObserver(
-  { county, member }: { county: () => unknown; member: (id: string) => TownObserver },
+/** The document at a path of a town; throws `ObserverRequestError` where there is none. */
+export function readTown(
+  observer: TownObserver,
   url: URL,
+  /** What the other towns have of the person a story is asked of (`personOf`). */
+  elsewhere: readonly Elsewhere[] = [],
 ): unknown {
   const { searchParams: params } = url;
   const what = url.pathname.slice(OBSERVER_PREFIX.length);
-  if (what === 'county') return county();
+  const { history } = observer;
+  if (what === 'frames') {
+    const after = wholeOf(params, 'after');
+    return observer.frames(after);
+  }
   if (what !== 'atlas' && what !== 'day' && what !== 'perspectives' && what !== 'story')
     throw new ObserverRequestError(404, 'observer-not-found');
-  const id = countyMembers.find((one) => one === params.get('town'));
-  if (id === undefined) throw new ObserverRequestError(404, 'county-member-unknown');
   const query = queryOf(params);
-  const observer = member(id);
-  // A pinned prefix already in memory is immutable: scrubbing does not rescan a live journal.
-  if (query.commit === undefined || query.commit > observer.history.revision) observer.refresh();
-  if (query.commit !== undefined && query.commit > observer.history.revision)
+  if (query.commit !== undefined && query.commit > history.revision)
     throw new ObserverRequestError(400, 'observer-query-commit-out-of-range');
-  const { history } = observer;
   const resident = params.get('resident') ?? undefined;
   if (what === 'atlas') {
     const layer = params.get('layer') ?? undefined;
@@ -109,13 +78,11 @@ export function readObserver(
   }
   if (what === 'story') {
     const firm = params.get('firm') ?? undefined;
-    const people = params.getAll('resident');
-    if (people.length > 1 || (firm !== undefined && resident !== undefined)) throw invalid('story');
-    if (resident !== undefined && !validResidentKey(resident)) throw invalid('story');
+    const person = personOf(url);
     const reader = storyReader(history, commit);
     const told =
-      resident !== undefined
-        ? reader.resident(resident)
+      person !== undefined
+        ? reader.resident(person, elsewhere)
         : firm !== undefined
           ? reader.firm(firm)
           : reader.paper();
@@ -141,4 +108,21 @@ export function readObserver(
   return params.get('view') === 'steps'
     ? { ...result, entries: undefined, steps: [...new Set(result.entries.map((e) => e.commit))] }
     : result;
+}
+
+/** The person a story is asked of: the other towns are asked what they have of them first. */
+export function personOf(url: URL): string | undefined {
+  const { searchParams: params } = url;
+  if (url.pathname !== `${OBSERVER_PREFIX}story` || !params.has('resident')) return undefined;
+  const people = params.getAll('resident');
+  if (people.length > 1 || params.has('firm') || !validResidentKey(people[0]!))
+    throw invalid('story');
+  return people[0]!;
+}
+
+/** When the moment is that a path asks for, for the other towns to be read at it. */
+export function momentOf(observer: TownObserver, url: URL): number {
+  const { commit, at } = queryOf(url.searchParams);
+  const { history } = observer;
+  return at ?? history.timeOf(Math.min(commit ?? history.revision, history.revision));
 }

@@ -4,16 +4,20 @@
  * the thing. Their words come from the trace of that wake, once it is over, and are not touched.
  */
 import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { timeText, yuanText } from '@aivilization/worker';
 import {
+  closingOf,
   familyOf,
+  isResidentPresent,
   foldRows,
   isTrade,
   moneyBooks,
   observerDayLengthMs,
   residentStanding,
+  type FirmBook,
   type FirmStory,
+  type MoneyBook,
   type Matter,
   type ResidentStory,
   type StoryRow,
@@ -86,6 +90,32 @@ function wakeOf(root: string, id: string, turn: string): readonly Said[] {
   return said;
 }
 
+/** What a town's records and books have of one person, wherever they live: plain data. */
+export type PersonPart = {
+  readonly matters: readonly (Matter & { readonly now?: string })[];
+  readonly life: readonly StoryRow[];
+  readonly said?: { readonly at: number; readonly text: string };
+  readonly notedAt?: number;
+  readonly worries: readonly string[];
+  readonly next: ResidentStory['next'];
+  readonly book: MoneyBook;
+  readonly firms: readonly FirmBook[];
+  /** Whether they are in that town at the moment. */
+  readonly here: boolean;
+};
+export type Elsewhere = { readonly town: string; readonly part: PersonPart };
+
+/** Two lists in their own order as one, by when things happened. */
+function together(own: readonly StoryRow[], others: readonly StoryRow[]): StoryRow[] {
+  const rows: StoryRow[] = [];
+  let i = 0;
+  for (const row of own) {
+    while (i < others.length && others[i]!.at < row.at) rows.push(others[i++]!);
+    rows.push(row);
+  }
+  return [...rows, ...others.slice(i)];
+}
+
 export function storyReader(history: History, commit: number) {
   const state = commit === history.revision ? history.currentState : history.stateAt(commit);
   const { manifest, stories: index, root } = history;
@@ -99,11 +129,28 @@ export function storyReader(history: History, commit: number) {
   const frame = { commit, at };
 
   /** What whoever did it said in the same answer, and what they wrote it was for. */
+  /** A row's words are written down only at the end of the wake something was done in. */
+  const early = new Map<StoryRow, StoryRow>();
+  const readable = (row: StoryRow): StoryRow => {
+    const { turn, by, ...rest } = row;
+    if (turn === undefined || by === undefined) return row;
+    if (history.wakes.closed(by, commit).some((one) => one.turn === turn)) return row;
+    // One and the same row of several matters stays one.
+    const wordless = early.get(row) ?? { ...rest, by };
+    early.set(row, wordless);
+    return wordless;
+  };
+  const spoken = (row: StoryRow): StoryRow =>
+    row.by === undefined ? row : { ...row, speaker: name(row.by) };
   function wordsOf(row: StoryRow): readonly StoryWords[] {
     const { by, turn, named = [] } = row;
+    const speaker = row.speaker ?? name(by ?? '');
     if (by === undefined || turn === undefined || named.length === 0) return [];
-    if (!index.wasOver(turn, commit)) return [];
-    for (const said of wakeOf(root, by, turn))
+    for (const said of wakeOf(
+      row.town === undefined ? root : join(dirname(root), row.town),
+      by,
+      turn,
+    ))
       for (const { args, output } of said.calls)
         if (named.every((word) => args.includes(word) || output.includes(word))) {
           let purpose = '';
@@ -113,17 +160,18 @@ export function storyReader(history: History, commit: number) {
             // Arguments nobody can read say nothing.
           }
           return [
-            ...(purpose === '' ? [] : [{ who: by, how: '借钱时写的用途', text: purpose }]),
-            ...(said.text === '' ? [] : [{ who: by, how: '当时对自己说', text: said.text }]),
+            ...(purpose === '' ? [] : [{ who: speaker, how: '借钱时写的用途', text: purpose }]),
+            ...(said.text === '' ? [] : [{ who: speaker, how: '当时对自己说', text: said.text }]),
           ];
         }
     return [];
   }
   const stepsOf = (rows: readonly StoryRow[]): readonly StoryStep[] =>
     foldRows(rows).map((row) => {
-      const { commit: when, at: hour, kind, text: line, people, times } = row;
+      const { commit: when, at: hour, kind, text: line, people, times, town } = row;
       const words = [...(row.words ?? []), ...wordsOf(row)];
       return {
+        ...(town === undefined ? {} : { town }),
         commit: when,
         at: hour,
         kind,
@@ -141,7 +189,9 @@ export function storyReader(history: History, commit: number) {
   let known: readonly Matter[] | undefined;
   const matters = (): readonly Matter[] => {
     if (known !== undefined) return known;
-    const all = new Map(index.read(commit).map((one) => [one.id, one]));
+    const all = new Map(
+      index.read(commit).map((one) => [one.id, { ...one, rows: one.rows.map(readable) }]),
+    );
     for (const loan of [...all.values()].filter(({ id }) => id.startsWith('loan:'))) {
       const [taken] = loan.rows;
       const said =
@@ -209,9 +259,8 @@ export function storyReader(history: History, commit: number) {
     }
     return undefined;
   }
-  const told = (matter: Matter): TownStory => {
-    const { id, title, tie, firm, rows } = matter;
-    const now = standing(matter);
+  const told = (matter: Matter & { readonly now?: string }): TownStory => {
+    const { id, title, tie, firm, rows, now = standing(matter) } = matter;
     return {
       id,
       title,
@@ -241,26 +290,16 @@ export function storyReader(history: History, commit: number) {
     const lent = rows.some(({ kind, life }) => kind === 'deal' && life === true);
     return lent || troubled(matter) || foldRows(rows).length >= 3;
   };
-  const lastFirst = (a: Matter, b: Matter) => b.rows.at(-1)!.commit - a.rows.at(-1)!.commit;
+  const lastFirst = (a: Matter, b: Matter) => {
+    const [x, y] = [a.rows.at(-1)!, b.rows.at(-1)!];
+    return y.at - x.at || y.commit - x.commit;
+  };
 
-  function resident(id: string): ResidentStory | undefined {
-    const agent = world.agents[id];
+  /** What this town has of somebody, for the page of whichever town it is asked. */
+  function part(id: string): PersonPart | undefined {
     if (!name.isPerson(id)) return undefined;
     // Whoever died or moved away has no notebook here any more, and still had a life.
     const lens = perspectives(history, commit, [id])?.residents[0];
-    const stood =
-      agent === undefined
-        ? undefined
-        : residentStanding(
-            state,
-            manifest,
-            id,
-            manifest.worldPolicies as Parameters<typeof residentStanding>[3],
-          );
-    const firms = Object.values(world.enterprises).filter(
-      ({ ownerAgentId, ownership, status }) =>
-        ownerAgentId === id && ownership !== 'state-owned' && status !== 'closed',
-    );
     const mine = ({ id: matter, rows, firm }: Matter): boolean => {
       if (!rows.some(({ people }) => people.includes(id))) return false;
       if (firm === undefined) return !matter.startsWith('trade:') || matter.includes(`:${id}:`);
@@ -268,25 +307,106 @@ export function storyReader(history: History, commit: number) {
       return held?.ownerAgentId === id || (held?.ownershipShares?.[id] ?? 0) > 0;
     };
     // A habit runs without a wake of its own and leaves no trace: its closing is not their word.
-    const said = index
-      .closings(id, commit)
-      .slice(0, CLOSINGS_BACK)
+    const closing = history.wakes
+      .closed(id, commit)
+      .slice(-CLOSINGS_BACK)
+      .reverse()
       .find(({ turn }) => wakeOf(root, id, turn).length > 0);
+    const text = closing && closingOf(history.commitOf(closing.commit), closing.turn)?.summary;
     const reminders = new Set(Object.values(state.reminders).map((one) => one.text));
-    const life = index.life(id, commit, state);
     const opening = history.stateAt(0);
-    const founder =
-      opening.world.agents[id] !== undefined
-        ? [
+    const founder: readonly StoryRow[] =
+      opening.world.agents[id] === undefined || !isResidentPresent(opening.world, id)
+        ? []
+        : [
             {
               commit: 0,
               at: opening.world.clock.now,
-              kind: 'home' as const,
+              kind: 'home',
               text: ['开镇时就住在镇上', openingJob(opening, id)].filter(Boolean).join('，'),
               people: [id],
             },
-          ]
-        : [];
+          ];
+    return {
+      matters: matters()
+        .filter(mine)
+        .map((matter) => {
+          const now = standing(matter);
+          const rows = matter.rows.map(spoken);
+          return now === undefined ? { ...matter, rows } : { ...matter, rows, now };
+        }),
+      life: [...founder, ...index.life(id, commit, state).map(readable).map(spoken)],
+      ...(closing === undefined || !text ? {} : { said: { at: closing.at, text } }),
+      ...(lens?.notedAt === undefined ? {} : { notedAt: lens.notedAt }),
+      worries: (lens?.worries ?? []).filter((one) => !reminders.has(one)).map(unmarked),
+      next: books.ahead(id),
+      book: books.book(id),
+      firms: Object.values(world.enterprises)
+        .filter(
+          ({ ownerAgentId, ownership, status }) =>
+            ownerAgentId === id && ownership !== 'state-owned' && status !== 'closed',
+        )
+        .flatMap(({ enterpriseId }) => books.firmBook(enterpriseId) ?? []),
+      here: world.agents[id] !== undefined && isResidentPresent(world, id),
+    };
+  }
+
+  /**
+   * Somebody as this town's page tells them, with what the other towns' records have of them: whoever
+   * is party to a matter is told of it wherever it was written down.
+   */
+  function resident(id: string, elsewhere: readonly Elsewhere[] = []): ResidentStory | undefined {
+    const own = part(id);
+    if (own === undefined) return undefined;
+    const stood =
+      world.agents[id] === undefined
+        ? undefined
+        : residentStanding(
+            state,
+            manifest,
+            id,
+            manifest.worldPolicies as Parameters<typeof residentStanding>[3],
+          );
+    const of = (town: string, rows: readonly StoryRow[]) => rows.map((row) => ({ ...row, town }));
+    const all = new Map(own.matters.map((one) => [one.id, one]));
+    let life = own.life;
+    for (const { town, part: theirs } of elsewhere) {
+      for (const matter of theirs.matters) {
+        const mine = all.get(matter.id);
+        const rows = of(town, matter.rows);
+        all.set(
+          matter.id,
+          mine === undefined
+            ? { ...matter, rows }
+            : { ...matter, ...mine, rows: together(mine.rows, rows) },
+        );
+      }
+      // A journey is written down at both its ends; this town's records have theirs.
+      life = together(
+        life,
+        of(
+          town,
+          theirs.life.filter(({ kind }) => kind !== 'road'),
+        ),
+      );
+    }
+    const parts = [own, ...elsewhere.map((one) => one.part)];
+    const latest = <T>(of: (part: PersonPart) => T | undefined, when: (one: T) => number) =>
+      parts
+        .flatMap((one) => of(one) ?? [])
+        .reduce<
+          T | undefined
+        >((last, one) => (last === undefined || when(one) > when(last) ? one : last), undefined);
+    const said = latest(
+      (one) => one.said,
+      ({ at: when }) => when,
+    );
+    const noted =
+      latest(
+        (one) => (one.notedAt === undefined ? undefined : one),
+        (one) => one.notedAt!,
+      ) ?? own;
+    const present = own.here ? own : (elsewhere.find((one) => one.part.here)?.part ?? own);
     return {
       schema: 'resident-story-v1',
       ...frame,
@@ -299,7 +419,7 @@ export function storyReader(history: History, commit: number) {
           : [
               `${stood.job.employer === undefined ? '' : `在${name(stood.job.employer.id)}`}做${stood.job.occupation}`,
             ]),
-        ...firms.map(({ enterpriseId }) => `开着${name(enterpriseId)}`),
+        ...parts.flatMap(({ firms }) => firms.map((firm) => `开着「${firm.name}」`)),
         ...(stood?.residence == null ? [] : [`住${stood.residence.name}`]),
       ],
       family: familyOf(state, id).map((one) => ({
@@ -308,19 +428,31 @@ export function storyReader(history: History, commit: number) {
         how: one.relation,
       })),
       mind: {
-        ...(said === undefined ? {} : { said: { at: said.at, text: said.text } }),
-        ...(lens?.notedAt === undefined ? {} : { notedAt: lens.notedAt }),
-        worries: (lens?.worries ?? []).filter((one) => !reminders.has(one)).map(unmarked),
+        ...(said === undefined ? {} : { said }),
+        worries: noted.worries,
+        ...(noted.notedAt === undefined ? {} : { notedAt: noted.notedAt }),
       },
-      next: books.ahead(id),
-      money: books.book(id),
-      firms: firms.flatMap(({ enterpriseId }) => books.firmBook(enterpriseId) ?? []),
-      life: [...founder, ...stepsOf(life)],
-      stories: matters()
-        .filter(
-          (one) =>
-            mine(one) && (goesOn(one) || one.firm !== undefined || one.id.startsWith('loan:')),
-        )
+      next: parts.flatMap(({ next }) => next).sort((a, b) => a.at - b.at),
+      money: {
+        ...own.book,
+        cash: present.book.cash,
+        ties: [
+          ...own.book.ties,
+          ...elsewhere.flatMap(({ town, part: { book } }) =>
+            book.ties.map((tie) => ({ ...tie, town })),
+          ),
+        ],
+        dueSoon: parts.reduce((sum, { book }) => sum + book.dueSoon, 0),
+      },
+      firms: [
+        ...own.firms,
+        ...elsewhere.flatMap(({ town, part: { firms } }) =>
+          firms.map((firm) => ({ ...firm, town })),
+        ),
+      ],
+      life: stepsOf(life),
+      stories: [...all.values()]
+        .filter((one) => goesOn(one) || one.firm !== undefined || one.id.startsWith('loan:'))
         .sort(lastFirst)
         .map(told),
     };
@@ -389,5 +521,5 @@ export function storyReader(history: History, commit: number) {
       short,
     };
   }
-  return { resident, firm, paper, told };
+  return { part, resident, firm, paper, told };
 }

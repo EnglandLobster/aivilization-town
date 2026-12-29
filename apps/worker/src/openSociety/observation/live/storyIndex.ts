@@ -31,6 +31,8 @@ import { namesFor, plainWords } from './names';
 export type StoryRow = Omit<StoryStep, 'times'> & {
   /** Who did it, and what the call they did it with names: their words of that moment are told with it. */
   readonly by?: string;
+  /** What `by` is called, for a reader in another town. */
+  readonly speaker?: string;
   readonly turn?: string;
   readonly named?: readonly string[];
   /**
@@ -95,12 +97,7 @@ export class StoryIndex {
   private readonly rows: StoryRow[] = [];
   private readonly spine: LifeSpineSourceEvent[] = [];
   private readonly spineCommits = new Map<string, number>();
-  private readonly slept = new Map<
-    string,
-    { readonly commit: number; readonly at: number; readonly turn: string; readonly text: string }[]
-  >();
   private readonly turns = new Map<number, { readonly id: string; readonly actorId: string }>();
-  private readonly closed = new Map<string, number>();
   private nextSeq = 1;
 
   constructor(
@@ -174,15 +171,6 @@ export class StoryIndex {
       const turn = commit.turns?.find(({ actorId }) => actorId === commit.actorId);
       if (turn !== undefined) this.turns.set(sequence, turn);
     }
-    for (const turn of commit.capability === 'turn.finished' ? (commit.turns ?? []) : []) {
-      if (turn.status === 'running' || turn.requeued === true) continue;
-      this.closed.set(turn.id, sequence);
-      if (turn.summary === '') continue;
-      const own = this.slept.get(turn.actorId) ?? [];
-      own.push({ commit: sequence, at, turn: turn.id, text: turn.summary });
-      this.slept.set(turn.actorId, own);
-    }
-
     // The day of a shop is told when its books close, which is a moment after midnight.
     for (const firm of Object.values(world.enterprises)) {
       const { enterpriseId: id } = firm;
@@ -382,7 +370,7 @@ export class StoryIndex {
             people(p.agentId, `enterprise:${p.enterpriseId}`),
             p.words === undefined
               ? {}
-              : { words: [{ who: commit.actorId, how: '辞人时说', text: p.words }] },
+              : { words: [{ who: name(commit.actorId), how: '辞人时说', text: p.words }] },
           );
           break;
         }
@@ -471,7 +459,7 @@ export class StoryIndex {
               const { residentId, statement } = inner.candidacy;
               tell([], 'office', `报名竞选${name.office(inner.officeId)}`, [residentId], {
                 life: true,
-                words: [{ who: residentId, how: '竞选时说', text: statement }],
+                words: [{ who: name(residentId), how: '竞选时说', text: statement }],
               });
             }
             if (inner.type === 'PublicOfficeActed') {
@@ -496,7 +484,7 @@ export class StoryIndex {
                   ...(paid === undefined ? {} : { life: true }),
                   ...(act.text === undefined
                     ? {}
-                    : { words: [{ who: act.holderId, how: '公示写的', text: act.text }] }),
+                    : { words: [{ who: name(act.holderId), how: '公示写的', text: act.text }] }),
                 },
               );
               for (const [named] of (act.text ?? '').matchAll(/office-act-\d+/gu))
@@ -826,7 +814,9 @@ export class StoryIndex {
         if (taken.has(one.id)) return;
       }
       const words: readonly StoryWords[] =
-        written || fromTown ? [] : [{ who: one.proposerId, how: '约定里写的', text: one.text }];
+        written || fromTown
+          ? []
+          : [{ who: name(one.proposerId), how: '约定里写的', text: one.text }];
       const terms = written ? plainWords(one.text) : dealText(one.legs, name, time);
       const others = one.counterpartyIds.map(name).join('、');
       const firms = parties.map(firmOfParty);
@@ -958,12 +948,12 @@ export class StoryIndex {
           both,
           {
             life: true,
-            words: [{ who: one.filerId, how: '状子上写的', text: one.claim }],
+            words: [{ who: name(one.filerId), how: '状子上写的', text: one.claim }],
           },
         );
       else if (change === 'answered' && one.answer !== undefined)
         tell(matters, 'trouble', `${name(one.respondentId)}答辩了`, both, {
-          words: [{ who: one.respondentId, how: '答辩写的', text: one.answer }],
+          words: [{ who: name(one.respondentId), how: '答辩写的', text: one.answer }],
         });
       else if (change === 'ruled' && one.ruling !== undefined) {
         const judge = one.actingJudgeId ?? one.judgeId;
@@ -974,7 +964,13 @@ export class StoryIndex {
           people(one.filerId, one.respondentId, judge),
           {
             life: true,
-            words: [{ who: judge ?? '', how: '判词', text: one.ruling.text }],
+            words: [
+              {
+                who: judge === undefined ? '法官' : name(judge),
+                how: '判词',
+                text: one.ruling.text,
+              },
+            ],
           },
         );
       } else if (change === 'withdrawn') tell(matters, 'trouble', '状子撤了', both);
@@ -990,7 +986,7 @@ export class StoryIndex {
           `${name(one.issuerId)}发了${kind}，每份 ${yuanText(one.priceCents)}，共 ${one.unitsTotal} 份${one.repayCents === undefined || one.dueAt === undefined ? '' : `，${time(one.dueAt)} 每份还 ${yuanText(one.repayCents)}`}`,
           people(one.issuerId),
           {
-            words: [{ who: one.issuerId, how: '发的时候写的', text: one.text }],
+            words: [{ who: name(one.issuerId), how: '发的时候写的', text: one.text }],
             by: commit.actorId,
             named: [one.id],
           },
@@ -1133,16 +1129,6 @@ export class StoryIndex {
   private ownDoing(commit: number, id: string): Pick<StoryRow, 'by' | 'turn'> {
     const turn = this.turns.get(commit);
     return turn?.actorId === id ? { by: id, turn: turn.id } : {};
-  }
-
-  /** Whether the wake something was done in had ended by then: its words are written down only at its end. */
-  wasOver(turn: string, commit: number): boolean {
-    return (this.closed.get(turn) ?? Infinity) <= commit;
-  }
-
-  /** What every wake of somebody's was closed with up to a commit, the latest first. */
-  closings(id: string, commit: number) {
-    return (this.slept.get(id) ?? []).filter((one) => one.commit <= commit).reverse();
   }
 }
 

@@ -1913,7 +1913,18 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'shop-of-the-town',
     domain: 'employment-business',
     description:
-      'Read from the first day what a shop rented of the town costs and until when; open in an empty one at the going price, pay the month and read what time it was for; the mayor asks more, signed leases stay, one that ends goes on at the new price; give a shop back',
+      'A month in a town whose treasury opens empty: a shop rented of the town, what it costs and until when, a lease that ends and goes on dearer; the monthly sector tax the mayor sets, paid at the new rate and told; a town loan nobody can pay, a public default',
+    town: (m) => {
+      const oldTreasury = m.initialWorld.treasury ?? 0;
+      return {
+        ...m,
+        initialWorld: {
+          ...m.initialWorld,
+          treasury: 0,
+          moneySupply: m.initialWorld.moneySupply - oldTreasury,
+        },
+      };
+    },
     async run(ctx) {
       const { runtime } = ctx;
       const world = () => runtime.state.world;
@@ -1954,7 +1965,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const asked = shopRentCents(world(), shop);
       const table = await ctx.mustOk(founder, 'query_table', { topic: 'property' });
       need(table.content.includes('比镇上一般的'), `prices without a reason: ${table.content}`);
-      await ctx.fundFromRichest(founder, 3_000);
+      await ctx.fundFromRichest(founder, 4_000);
       await ctx.goToAndArrive(founder, shop.placeId);
       const treasury = world().treasury!;
       const opened = await ctx.mustOk(founder, 'manage_enterprise', {
@@ -1982,61 +1993,244 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '镇上的铺面按行情加五成收。',
       });
 
-      // The first month that falls due: what it was for, and when the next is.
+      // The monthly tax of its trade: read before and set by the mayor, and by nobody else.
+      const seed = runtime.townDefinition.w2?.sectorTax ?? runtime.townDefinition.w1?.sectorTax;
+      need(seed !== undefined, 'town has no sector tax schedule');
+      const rateOf = (tag: string) =>
+        sectorTaxScheduleOf(world(), seed!).items.find((one) => one.industryTag === tag)?.rate;
+      const startRate = rateOf('retail');
+      need(startRate !== undefined && startRate > 0, 'retail has no positive sector tax');
+
+      const buyer = ctx.adult(4);
+      need(mayor !== founder && buyer !== founder && buyer !== mayor, 'roles collide');
+      const firmId = mine.enterpriseId;
+      // Before any change the owner sees rate, threshold and when in their ledger.
+      const ledgerBefore = await ctx.mustOk(founder, 'query_table', { topic: 'ledger' });
+      const beforePercent = Math.round(startRate * 10_000) / 100;
+      need(
+        ledgerBefore.content.includes('行业税') &&
+          ledgerBefore.content.includes('500') &&
+          ledgerBefore.content.includes(String(beforePercent)),
+        `owner cannot read the sector tax terms up front: ${ledgerBefore.content}`,
+      );
+      const govBefore = await ctx.mustOk(mayor, 'query_table', { topic: 'gov' });
+      need(
+        /^sector_tax\.retail_percent\t/mu.test(govBefore.content),
+        `sector tax is not in the gov policy table: ${govBefore.content.slice(0, 2000)}`,
+      );
+
+      // Not the mayor's office -> refused; out of bounds -> refused.
+      const outsider = await ctx.call(founder, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: '8',
+      });
+      need(!outsider.ok, 'a non-office resident decreed sector tax');
+      const outOfRange = await ctx.call(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: '120',
+      });
+      need(!outOfRange.ok, 'sector tax of 120% was accepted');
+
+      const newPercent = Math.round((startRate + 0.05) * 100);
+      const newRate = newPercent / 100;
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'decree',
+        policy_key: 'sector_tax.retail_percent',
+        policy_value: String(newPercent),
+        text: '本月起调整零售行业月税',
+      });
+      for (let hours = 0; hours < 48 && rateOf('retail') !== newRate; hours += 3)
+        ctx.advance(3 * HOUR_MS);
+      need(rateOf('retail') === newRate, `decreed rate is not in force: ${rateOf('retail')}`);
+
+      // Real stock and a real counter sale well above the 500-yuan threshold.
+      await ctx.mustOk(founder, 'set_shop_policy', {
+        firm_id: firmId,
+        auto_restock: true,
+        buy_from: 'town-first',
+        cash_reserve_yuan: 50,
+        skus: [
+          {
+            commodity: '大米',
+            retail_price_yuan: 30,
+            target_shelf: 20,
+            target_stock: 20,
+            max_buy_price_yuan: 20,
+          },
+        ],
+      });
+      await ctx.fromPort(founder, { 大米: 20 }, firmId);
+      ctx.advance(HOUR_MS);
+      await ctx.fundFromRichest(buyer, 800);
+      await ctx.goToAndArrive(buyer, shop.placeId);
+      await ctx.mustOk(buyer, 'market_buy', {
+        item_or_offer_id: '大米',
+        quantity: 20,
+        place_id: shop.placeId,
+        max_price_yuan: 30,
+      });
+      const sales = firmSalesBetween(world(), firmId, 0, 10_000);
+      need(sales > 50_000, `firm sales ${sales} did not clear the threshold`);
+
+      // A loan voted for that the treasury cannot pay.
+      await ctx.mustOk(mayor, 'civic_governance', {
+        action: 'propose_borrow',
+        amount_yuan: 75_000,
+        monthly_payment_yuan: 70_000,
+        project: 'road',
+        lender: 'superior',
+        text: '镇库收入（本镇库空将违约）',
+      });
+      const bill = Object.values(world().publicGovernance!.authority.proposals)
+        .filter((p) => p.action.kind === 'town-borrow' && p.status === 'voting')
+        .sort((x, y) => y.createdAt - x.createdAt)[0]!;
+      for (const voter of bill.procedure.electorate)
+        await ctx.mustOk(voter, 'vote', { bill_id: bill.id, choice: 'yes' });
+      ctx.advance(bill.closesAt - world().clock.now + HOUR_MS);
+      const loan = townBorrowingList(world())[0]!;
+      need(loan !== undefined, 'the town loan was not disbursed');
+      const fundBefore = publicServiceBalance(world(), loan.projectFundService);
+      need(fundBefore === loan.principalCents, 'project fund principal missing before default');
+      // The first month's rent that falls due, the month's end, the lease that ends and the loan's first
+      // payment, each looked at as it comes.
       const due = Object.values(runtime.state.agreements!.obligations)
         .filter((one) => one.dueAt > world().clock.now + DAY_MS)
         .filter((one) => one.creditorId === 'public' && one.source.id.startsWith('g2-tl-'))
         .filter((one) => ctx.wakeableIds.includes(ownerOf(one.source.id.slice('g2-tl-'.length))))
         .sort((a, b) => a.dueAt - b.dueAt)[0]!;
-      until(due.dueAt + HOUR_MS);
-      need(
-        runtime.state.agreements!.obligations[due.id]!.status === 'fulfilled',
-        'the rent fell due and nobody paid',
-      );
-      const told = ctx.brief(ownerOf(due.source.id.slice('g2-tl-'.length)));
-      need(
-        /算的是 .* 到 .*；每 30 天一次，下次/u.test(told),
-        `paid, and not told what for: ${told}`,
-      );
-
-      need(
-        shopRentCents(world(), other!) > 1.3 * before,
-        'the mayor asks more and nothing changes',
-      );
-      need(rentOf(mine.agreement.id) === asked, 'a signed lease costs more');
-
-      // Given back on any day: nothing more is owed, and the shop is to let.
-      const back = await ctx.mustOk(founder, 'propose_agreement', {
-        template: 'end',
-        to_person: '镇上',
-        text: '不做了',
-      });
-      need(back.content.includes('退给镇上了'), back.content);
-      need(
-        vacantShopfronts(world(), [shop]).length === 1 &&
-          Object.values(runtime.state.agreements!.obligations).every(
-            ({ source, status }) => source.id !== mine.agreement.id || status !== 'open',
-          ),
-        'given back, and still let or owed for',
-      );
-
-      // One that ends goes on by itself, at what the shop goes for by then.
       const priced = landPricesOf(world())!.at;
-      until(next.right.to - 2 * DAY_MS);
-      const later = leases().find(
-        ({ placeId, right }) => placeId === next.placeId && right.from === next.right.to,
-      )!;
-      need(later !== undefined, 'a lease ends in two days and does not go on');
-      need(
-        rentOf(later.agreement.id) > rentOf(next.agreement.id),
-        'signed anew, and not at the new price',
-      );
-      until(next.right.to + HOUR_MS);
-      need(landPricesOf(world())!.at > priced, 'days went by and no price was reckoned');
-      need(
-        world().enterprises[next.enterpriseId]!.placeId === next.placeId,
-        'the lease went on and the firm is out',
-      );
+      const monthMs = 30 * DAY_MS;
+      const moments: [number, () => Promise<void> | void][] = [
+        [
+          due.dueAt + HOUR_MS,
+          () => {
+            need(
+              runtime.state.agreements!.obligations[due.id]!.status === 'fulfilled',
+              'the rent fell due and nobody paid',
+            );
+            const told = ctx.brief(ownerOf(due.source.id.slice('g2-tl-'.length)));
+            need(
+              /算的是 .* 到 .*；每 30 天一次，下次/u.test(told),
+              `paid, and not told what for: ${told}`,
+            );
+          },
+        ],
+        [
+          (Math.floor(world().clock.now / monthMs) + 1) * monthMs,
+          async () => {
+            const taxEvents = runtime.journal.commits
+              .flatMap((commit) => commit.worldEvents ?? [])
+              .filter(
+                (event) => event.type === 'SectorTaxCharged' && event.payload.payerId === firmId,
+              );
+            need(taxEvents.length === 1, `expected one sector tax charge, got ${taxEvents.length}`);
+            const tax = taxEvents[0]!;
+            need(tax.type === 'SectorTaxCharged', 'wrong event type');
+            if (tax.type !== 'SectorTaxCharged') return;
+            need(
+              Math.abs(tax.payload.rate - newRate) < 1e-9 &&
+                tax.payload.amount ===
+                  Math.round((tax.payload.base - tax.payload.threshold) * newRate) &&
+                tax.payload.amount > 0,
+              `sector tax did not use the decreed rate: ${JSON.stringify(tax.payload)}`,
+            );
+            const entries = tax.payload.transaction?.entries ?? [];
+            const firmDebit = entries.find(
+              (entry) => entry.account.accountId === `enterprise:${firmId}`,
+            );
+            const purseCredit = entries.find(
+              (entry) => entry.account.accountId === 'treasury:public-treasury',
+            );
+            need(
+              firmDebit?.amount === -tax.payload.amount &&
+                purseCredit?.amount === tax.payload.amount,
+              `sector tax transaction does not debit firm and credit treasury: ${JSON.stringify(entries)}`,
+            );
+            // Below-threshold check: a firm with no sales over the threshold is not charged here.
+            const told = ctx.brief(founder);
+            const yuanText = (tax.payload.amount / 100).toLocaleString('en-US');
+            need(
+              told.includes(yuanText) && (told.includes('行业月税') || told.includes('行业税')),
+              `owner is not told how much sector tax was paid: ${yuanText}\n${told}`,
+            );
+            const govAfter = await ctx.mustOk(mayor, 'query_table', { topic: 'gov' });
+            need(
+              govAfter.content.includes('行业月税'),
+              `treasury books do not name sector-tax income: ${govAfter.content}`,
+            );
+            need(
+              shopRentCents(world(), other!) > 1.3 * before,
+              'the mayor asks more and nothing changes',
+            );
+            need(rentOf(mine.agreement.id) === asked, 'a signed lease costs more');
+
+            // Given back on any day: nothing more is owed, and the shop is to let.
+            const back = await ctx.mustOk(founder, 'propose_agreement', {
+              template: 'end',
+              to_person: '镇上',
+              text: '不做了',
+            });
+            need(back.content.includes('退给镇上了'), back.content);
+            need(
+              vacantShopfronts(world(), [shop]).length === 1 &&
+                Object.values(runtime.state.agreements!.obligations).every(
+                  ({ source, status }) => source.id !== mine.agreement.id || status !== 'open',
+                ),
+              'given back, and still let or owed for',
+            );
+          },
+        ],
+        [
+          next.right.to - 2 * DAY_MS,
+          () => {
+            const later = leases().find(
+              ({ placeId, right }) => placeId === next.placeId && right.from === next.right.to,
+            )!;
+            need(later !== undefined, 'a lease ends in two days and does not go on');
+            need(
+              rentOf(later.agreement.id) > rentOf(next.agreement.id),
+              'signed anew, and not at the new price',
+            );
+          },
+        ],
+        [
+          next.right.to + HOUR_MS,
+          () => {
+            need(landPricesOf(world())!.at > priced, 'days went by and no price was reckoned');
+            need(
+              world().enterprises[next.enterpriseId]!.placeId === next.placeId,
+              'the lease went on and the firm is out',
+            );
+          },
+        ],
+        [
+          loan.nextPaymentAt + HOUR_MS,
+          () => {
+            const after = townBorrowingList(world())[0]!;
+            need(
+              after.status === 'defaulted' &&
+                after.missedPayments >= 1 &&
+                after.defaultedAt !== undefined,
+              `unpaid town loan did not record default: ${JSON.stringify(after)}`,
+            );
+            need(
+              publicServiceBalance(world(), after.projectFundService) === fundBefore,
+              'default settlement touched ring-fenced project principal',
+            );
+            const witness = Object.keys(world().agents).find((id) => id !== mayor)!;
+            need(
+              ctx.brief(witness).includes('公开违约'),
+              'a resident did not read the public loan default on waking',
+            );
+          },
+        ],
+      ];
+      for (const [at, look] of moments.sort(([a], [b]) => a - b)) {
+        until(at);
+        await look();
+      }
     },
   },
   {
@@ -3844,160 +4038,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
-    id: 'sector-tax-monthly',
-    domain: 'governance-court',
-    description:
-      'Mayor reads and decrees the real monthly sector tax, a shop sees rate/threshold/when, pays the new rate at month end into the treasury, and is told',
-    async run(ctx) {
-      const { runtime } = ctx;
-      const world = () => runtime.state.world;
-      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
-        if (!ok) throw new Error(why);
-      };
-      const seed = runtime.townDefinition.w2?.sectorTax ?? runtime.townDefinition.w1?.sectorTax;
-      need(seed !== undefined, 'town has no sector tax schedule');
-      const rateOf = (tag: string) =>
-        sectorTaxScheduleOf(world(), seed!).items.find((one) => one.industryTag === tag)?.rate;
-      const startRate = rateOf('retail');
-      need(startRate !== undefined && startRate > 0, 'retail has no positive sector tax');
-
-      const mayor = world().publicGovernance!.authority.offices!.seats.mayor?.holder?.residentId;
-      need(mayor !== undefined, 'no mayor in office');
-      const mayorId = mayor!;
-      const founder = ctx.adult(2);
-      const buyer = ctx.adult(4);
-      need(mayorId !== founder && buyer !== founder, 'roles collide');
-
-      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
-      await ctx.fundFromRichest(founder, 2_000);
-      await ctx.goToAndArrive(founder, shop.placeId);
-      await ctx.mustOk(founder, 'manage_enterprise', {
-        action: 'found',
-        firm_name: '月税验证铺',
-        amount_yuan: 1_200,
-        place_id: shop.placeId,
-        industry_tag: 'retail',
-      });
-      const firm = Object.values(world().enterprises).find(
-        (one) => one.ownerAgentId === founder && one.name === '月税验证铺',
-      )!;
-      const firmId = firm.enterpriseId;
-      const firmPlaceId = firm.placeId;
-      need(firmPlaceId !== undefined, 'founded firm has no place');
-
-      // Before any change the owner sees rate, threshold and when in their ledger.
-      const ledgerBefore = await ctx.mustOk(founder, 'query_table', { topic: 'ledger' });
-      const beforePercent = Math.round(startRate * 10_000) / 100;
-      need(
-        ledgerBefore.content.includes('行业税') &&
-          ledgerBefore.content.includes('500') &&
-          ledgerBefore.content.includes(String(beforePercent)),
-        `owner cannot read the sector tax terms up front: ${ledgerBefore.content}`,
-      );
-      const govBefore = await ctx.mustOk(mayorId, 'query_table', { topic: 'gov' });
-      need(
-        /^sector_tax\.retail_percent\t/mu.test(govBefore.content),
-        `sector tax is not in the gov policy table: ${govBefore.content.slice(0, 2000)}`,
-      );
-
-      // Not the mayor's office -> refused; out of bounds -> refused.
-      const outsider = await ctx.call(founder, 'civic_governance', {
-        action: 'decree',
-        policy_key: 'sector_tax.retail_percent',
-        policy_value: '8',
-      });
-      need(!outsider.ok, 'a non-office resident decreed sector tax');
-      const outOfRange = await ctx.call(mayorId, 'civic_governance', {
-        action: 'decree',
-        policy_key: 'sector_tax.retail_percent',
-        policy_value: '120',
-      });
-      need(!outOfRange.ok, 'sector tax of 120% was accepted');
-
-      const newPercent = Math.round((startRate + 0.05) * 100);
-      const newRate = newPercent / 100;
-      await ctx.mustOk(mayorId, 'civic_governance', {
-        action: 'decree',
-        policy_key: 'sector_tax.retail_percent',
-        policy_value: String(newPercent),
-        text: '本月起调整零售行业月税',
-      });
-      for (let hours = 0; hours < 48 && rateOf('retail') !== newRate; hours += 3)
-        ctx.advance(3 * HOUR_MS);
-      need(rateOf('retail') === newRate, `decreed rate is not in force: ${rateOf('retail')}`);
-
-      // Real stock and a real counter sale well above the 500-yuan threshold.
-      await ctx.mustOk(founder, 'set_shop_policy', {
-        firm_id: firmId,
-        auto_restock: true,
-        buy_from: 'town-first',
-        cash_reserve_yuan: 50,
-        skus: [
-          {
-            commodity: '大米',
-            retail_price_yuan: 30,
-            target_shelf: 20,
-            target_stock: 20,
-            max_buy_price_yuan: 20,
-          },
-        ],
-      });
-      await ctx.fromPort(founder, { 大米: 20 }, firmId);
-      ctx.advance(HOUR_MS);
-      await ctx.fundFromRichest(buyer, 800);
-      await ctx.goToAndArrive(buyer, firmPlaceId);
-      await ctx.mustOk(buyer, 'market_buy', {
-        item_or_offer_id: '大米',
-        quantity: 20,
-        place_id: firmPlaceId,
-        max_price_yuan: 30,
-      });
-      const sales = firmSalesBetween(world(), firmId, 0, 10_000);
-      need(sales > 50_000, `firm sales ${sales} did not clear the threshold`);
-
-      // Reach the next 30-day boundary and check collection at the new rate.
-      const monthMs = 30 * DAY_MS;
-      const boundary = (Math.floor(world().clock.now / monthMs) + 1) * monthMs;
-      ctx.advance(boundary - world().clock.now);
-      need(world().clock.now >= boundary, 'clock did not reach the monthly boundary');
-
-      const taxEvents = runtime.journal.commits
-        .flatMap((commit) => commit.worldEvents ?? [])
-        .filter((event) => event.type === 'SectorTaxCharged' && event.payload.payerId === firmId);
-      need(taxEvents.length === 1, `expected one sector tax charge, got ${taxEvents.length}`);
-      const tax = taxEvents[0]!;
-      need(tax.type === 'SectorTaxCharged', 'wrong event type');
-      if (tax.type !== 'SectorTaxCharged') return;
-      need(
-        Math.abs(tax.payload.rate - newRate) < 1e-9 &&
-          tax.payload.amount === Math.round((tax.payload.base - tax.payload.threshold) * newRate) &&
-          tax.payload.amount > 0,
-        `sector tax did not use the decreed rate: ${JSON.stringify(tax.payload)}`,
-      );
-      const entries = tax.payload.transaction?.entries ?? [];
-      const firmDebit = entries.find((entry) => entry.account.accountId === `enterprise:${firmId}`);
-      const purseCredit = entries.find(
-        (entry) => entry.account.accountId === 'treasury:public-treasury',
-      );
-      need(
-        firmDebit?.amount === -tax.payload.amount && purseCredit?.amount === tax.payload.amount,
-        `sector tax transaction does not debit firm and credit treasury: ${JSON.stringify(entries)}`,
-      );
-      // Below-threshold check: a firm with no sales over the threshold is not charged here.
-      const told = ctx.brief(founder);
-      const yuanText = (tax.payload.amount / 100).toLocaleString('en-US');
-      need(
-        told.includes(yuanText) && (told.includes('行业月税') || told.includes('行业税')),
-        `owner is not told how much sector tax was paid: ${yuanText}\n${told}`,
-      );
-      const govAfter = await ctx.mustOk(mayorId, 'query_table', { topic: 'gov' });
-      need(
-        govAfter.content.includes('行业月税'),
-        `treasury books do not name sector-tax income: ${govAfter.content}`,
-      );
-    },
-  },
-  {
     id: 'social-insurance-wages-and-care',
     domain: 'employment-business',
     description:
@@ -4890,7 +4930,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'town-project-loan',
     domain: 'governance-court',
     description:
-      'Mayor proposes a ring-fenced project loan by referendum (refusals, failed vote, passed vote), spends from the project fund not the treasury, and pays from treasury on schedule; both town-bank and superior lenders work',
+      'Mayor proposes a ring-fenced project loan by referendum (refusals, failed vote, passed vote), spends from the project fund not the treasury, and pays from treasury on schedule; both town-bank and superior lenders work; a bond residents buy, resell and are paid for in full',
     async run(ctx) {
       const { runtime } = ctx;
       const world = () => runtime.state.world;
@@ -5037,13 +5077,66 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         'superior principal not ring-fenced in project account',
       );
 
+      // A bond needs the same vote; the money stays with its project, and units change hands.
+      const ag = () => runtime.state.agreements!;
+      // By now somebody else may hold the office.
+      const issuer = world().publicGovernance!.authority.offices!.seats.mayor!.holder!.residentId;
+      const citizen = ctx.adult(9);
+      need(citizen !== issuer, 'roles collide');
+      const terms = {
+        action: 'propose_borrow',
+        lender: 'residents',
+        project: 'road',
+        amount_yuan: 10000,
+        monthly_payment_yuan: 10500,
+        text: '修桥工程专款，靠税收还',
+      };
+      need(!(await ctx.call(citizen, 'civic_governance', terms)).ok, 'non-mayor issued bonds');
+      await ctx.mustOk(issuer, 'civic_governance', terms);
+      const proposal = currentBill()!;
+      need(proposal !== undefined && !ag().certificates, 'issued before vote');
+      for (const voter of proposal.procedure.electorate)
+        await ctx.mustOk(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
+      ctx.advance(proposal.closesAt - world().clock.now + HOUR_MS);
+      const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
+      need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
+
+      const buyer = ctx.adult(10);
+      const holder2 = ctx.adult(11);
+      await ctx.fundFromRichest(buyer, 2_000);
+      await ctx.fundFromRichest(holder2, 2_000);
+      const treasury0 = world().treasury!;
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
+      need(
+        world().treasury === treasury0 &&
+          publicServiceBalance(
+            world(),
+            townBorrowingList(world()).find((one) => one.lenderKind === 'residents')!
+              .projectFundService,
+          ) === 30000,
+        'town bond was not ring fenced',
+      );
+
+      await ctx.mustOk(buyer, 'market_sell', {
+        action: 'list',
+        offer_id: series.id,
+        quantity: 1,
+        unit_price_yuan: 104,
+      });
+      const ask = Object.values(ag().certificates!.asks).find(
+        (a) => a.seriesId === series.id && a.status === 'open',
+      )!;
+      await ctx.mustOk(holder2, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
+
       // Cross the next monthly due date: treasury pays on schedule and project funds stay untouched.
       const roadAfterSpendFund = publicServiceBalance(world(), roadLoan.projectFundService);
       const supFundBefore = publicServiceBalance(world(), supLoan.projectFundService);
       const roadPaid0 = roadLoan.paidTotalCents;
       const supPaid0 = supLoan.paidTotalCents;
       ctx.advance(
-        Math.max(roadLoan.nextPaymentAt, supLoan.nextPaymentAt) - world().clock.now + HOUR_MS,
+        Math.max(roadLoan.nextPaymentAt, supLoan.nextPaymentAt, series.dueAt!) -
+          world().clock.now +
+          HOUR_MS,
       );
       const afterRoad = townBorrowingList(world()).find((l) => l.loanId === roadLoan.loanId)!;
       const afterSup = townBorrowingList(world()).find((l) => l.loanId === supLoan.loanId)!;
@@ -5060,146 +5153,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           publicServiceBalance(world(), supLoan.projectFundService) === supFundBefore,
         'monthly repayments drew on ring-fenced project funds',
       );
-    },
-  },
-  {
-    id: 'town-loan-public-default',
-    domain: 'governance-court',
-    description:
-      'When treasury cannot pay a town loan installment at its monthly due date, default is a public committed fact: ring-fenced principal is untouched and residents read it on waking',
-    town: (m) => {
-      const oldTreasury = m.initialWorld.treasury ?? 0;
-      return {
-        ...m,
-        initialWorld: {
-          ...m.initialWorld,
-          treasury: 0,
-          moneySupply: m.initialWorld.moneySupply - oldTreasury,
-        },
-      };
-    },
-    async run(ctx) {
-      const { runtime } = ctx;
-      const world = () => runtime.state.world;
-      const need = (ok: boolean, what: string) => {
-        if (!ok) throw new Error(what);
-      };
-      for (let i = 0; i < 48; i += 1) {
-        if (world().publicGovernance?.authority.offices?.seats.mayor?.holder !== undefined) break;
-        ctx.advance(HOUR_MS);
-      }
-      const mayorSeat =
-        world().publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId;
-      if (mayorSeat === undefined) throw new Error('no mayor for default loan proposal');
-      const mayor: string = mayorSeat;
-      await ctx.mustOk(mayor, 'civic_governance', {
-        action: 'propose_borrow',
-        amount_yuan: 75_000,
-        monthly_payment_yuan: 70_000,
-        project: 'road',
-        lender: 'superior',
-        text: '镇库收入（本镇库空将违约）',
-      });
-      const bill = Object.values(world().publicGovernance!.authority.proposals)
-        .filter((p) => p.action.kind === 'town-borrow' && p.status === 'voting')
-        .sort((x, y) => y.createdAt - x.createdAt)[0]!;
-      for (const voter of bill.procedure.electorate)
-        await ctx.mustOk(voter, 'vote', { bill_id: bill.id, choice: 'yes' });
-      ctx.advance(bill.closesAt - world().clock.now + HOUR_MS);
-      const loan = townBorrowingList(world())[0]!;
-      need(loan !== undefined, 'default-test town loan not disbursed');
-      const fundBefore = publicServiceBalance(world(), loan.projectFundService);
-      need(fundBefore === loan.principalCents, 'project fund principal missing before default');
-      ctx.advance(loan.nextPaymentAt - world().clock.now + HOUR_MS);
-      const after = townBorrowingList(world())[0]!;
-      need(
-        after.status === 'defaulted' &&
-          after.missedPayments >= 1 &&
-          after.defaultedAt !== undefined,
-        `unpaid town loan did not record default: ${JSON.stringify(after)}`,
-      );
-      need(
-        publicServiceBalance(world(), after.projectFundService) === fundBefore,
-        'default settlement touched ring-fenced project principal',
-      );
-      const witness = Object.keys(world().agents).find((id) => id !== mayor)!;
-      need(
-        ctx.brief(witness).includes('公开违约'),
-        'a resident did not read the public loan default on waking',
-      );
-    },
-  },
-  {
-    id: 'town-bond-vote',
-    domain: 'governance-court',
-    description:
-      'Town bonds need a mayor and an approved public bill with matching stated purpose; residents buy, resell, and treasury pays the current holders in full at maturity',
-    async run(ctx) {
-      const { runtime } = ctx;
-      const need = (ok: boolean, what: string) => {
-        if (!ok) throw new Error(what);
-      };
-      const ag = () => runtime.state.agreements!;
-      const proposals = () => runtime.state.world.publicGovernance!.authority.proposals;
-      const mayor = ctx.adult(7);
-      await ctx.mustOk(mayor, 'civic_governance', {
-        action: 'stand',
-        office: 'mayor',
-        text: '主持公共工程',
-      });
-      await ctx.mustOk(ctx.adult(8), 'vote', { candidate_id: mayor });
-      const isMayor = () =>
-        runtime.state.world.publicGovernance?.authority.offices?.seats.mayor?.holder?.residentId ===
-        mayor;
-      for (let hours = 0; hours < 96 && !isMayor(); hours += 6) ctx.advance(6 * HOUR_MS);
-      need(isMayor(), 'mayor not elected for town bond loop');
 
-      const terms = {
-        action: 'propose_borrow',
-        lender: 'residents',
-        project: 'road',
-        amount_yuan: 10000,
-        monthly_payment_yuan: 10500,
-        text: '修桥工程专款，靠税收还',
-      };
-      need(!(await ctx.call(ctx.adult(9), 'civic_governance', terms)).ok, 'non-mayor issued bonds');
-      await ctx.mustOk(mayor, 'civic_governance', terms);
-      const proposal = Object.values(proposals()).find((p) => p.action.kind === 'town-borrow')!;
-      need(proposal !== undefined && !ag().certificates, 'issued before vote');
-      for (const voter of proposal.procedure.electorate)
-        await ctx.mustOk(voter, 'vote', { bill_id: proposal.id, choice: 'yes' });
-      ctx.advance(proposal.closesAt - runtime.state.world.clock.now + HOUR_MS);
-      const series = Object.values(ag().certificates!.series).find((s) => s.issuerId === 'public')!;
-      need(series !== undefined && series.purpose !== undefined, 'town bond series missing');
-
-      const buyer = ctx.adult(10);
-      const holder2 = ctx.adult(11);
-      await ctx.fundFromRichest(buyer, 2_000);
-      await ctx.fundFromRichest(holder2, 2_000);
-      const treasury0 = runtime.state.world.treasury!;
-      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: series.id, quantity: 3 });
-      need(
-        runtime.state.world.treasury === treasury0 &&
-          publicServiceBalance(
-            runtime.state.world,
-            townBorrowingList(runtime.state.world)[0]!.projectFundService,
-          ) === 30000,
-        'town bond was not ring fenced',
-      );
-
-      await ctx.mustOk(buyer, 'market_sell', {
-        action: 'list',
-        offer_id: series.id,
-        quantity: 1,
-        unit_price_yuan: 104,
-      });
-      const ask = Object.values(ag().certificates!.asks).find(
-        (a) => a.seriesId === series.id && a.status === 'open',
-      )!;
-      await ctx.mustOk(holder2, 'market_buy', { item_or_offer_id: ask.id, quantity: 1 });
-
-      const dueAt = series.dueAt!;
-      ctx.advance(Math.max(0, dueAt - runtime.state.world.clock.now + HOUR_MS));
+      // The bond is paid to whoever holds it now.
       const units = Object.values(ag().obligations).filter(
         (o) => o.source.kind === 'certificate' && o.source.id === series.id,
       );

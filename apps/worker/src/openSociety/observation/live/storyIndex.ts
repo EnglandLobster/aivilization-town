@@ -33,12 +33,15 @@ export type StoryRow = Omit<StoryStep, 'times'> & {
   readonly by?: string;
   readonly turn?: string;
   readonly named?: readonly string[];
-  /** Rows of one matter with the same mark right after one another are told as one. */
-  readonly fold?: { readonly mark: string; readonly cents: number; readonly text: Folded };
+  /**
+   * Rows of one matter with the same mark right after one another are told as one, in this text:
+   * `{n}` of them, `{sum}` in all, `{asked}` one after the other. Rows are kept for the whole run, so
+   * they hold words and numbers and nothing that would keep a state of the town.
+   */
+  readonly fold?: { readonly mark: string; readonly cents: number; readonly text: string };
   /** It belongs in the lives of those it is about. */
   readonly life?: true;
 };
-type Folded = (times: number, cents: number, each: readonly number[]) => string;
 export type Matter = Omit<TownStory, 'steps' | 'now' | 'people'> & {
   readonly rows: StoryRow[];
   /** Hiring, letting and the like: worth telling only where it went wrong. */
@@ -191,7 +194,7 @@ export class StoryIndex {
       // What was put in or taken out by hand is no part of how it did.
       const text = `账：${plainWords(why.text).replace(/；另有经手.*$/u, '')}`;
       tell([ofFirm(id)], 'money', text, people(firm.ownerAgentId), {
-        fold: { mark: 'books', cents: 0, text: () => text },
+        fold: { mark: 'books', cents: 0, text },
       });
     }
 
@@ -250,7 +253,7 @@ export class StoryIndex {
                 fold: {
                   mark: 'missed',
                   cents: paid,
-                  text: (n, sum) => `连着 ${n} 天，账上的钱不够还的，只扣走 ${yuanText(sum)}`,
+                  text: `连着 {n} 天，账上的钱不够还的，只扣走 {sum}`,
                 },
               },
             );
@@ -272,7 +275,7 @@ export class StoryIndex {
                 fold: {
                   mark: 'installment',
                   cents: paid,
-                  text: (n, sum) => `银行每天从账上扣，已扣 ${n} 次，共 ${yuanText(sum)}`,
+                  text: `银行每天从账上扣，已扣 {n} 次，共 {sum}`,
                 },
               },
             );
@@ -391,7 +394,7 @@ export class StoryIndex {
             `${name(p.agentId)}来上工，做${p.occupationName}`,
             people(p.agentId),
             {
-              fold: { mark: 'joined', cents: 0, text: (n) => `前后来了 ${n} 个人上工` },
+              fold: { mark: 'joined', cents: 0, text: `前后来了 {n} 个人上工` },
             },
           );
           break;
@@ -525,7 +528,7 @@ export class StoryIndex {
               life: true,
               ...(settles
                 ? {}
-                : { fold: { mark: 'road', cents: 0, text: (n) => `在几个镇之间跑了 ${n} 段路` } }),
+                : { fold: { mark: 'road', cents: 0, text: `在几个镇之间跑了 {n} 段路` } }),
             },
           );
           break;
@@ -539,7 +542,7 @@ export class StoryIndex {
             [j.actorId],
             {
               life: true,
-              fold: { mark: 'road', cents: 0, text: (n) => `在几个镇之间跑了 ${n} 段路` },
+              fold: { mark: 'road', cents: 0, text: `在几个镇之间跑了 {n} 段路` },
             },
           );
           break;
@@ -562,7 +565,7 @@ export class StoryIndex {
                 fold: {
                   mark: `bought:${o.commodity}`,
                   cents: paid,
-                  text: (n, sum) => `进了 ${n} 回${o.commodity}，一共花了 ${yuanText(sum)}`,
+                  text: `进了 {n} 回${o.commodity}，一共花了 {sum}`,
                 },
               },
             );
@@ -584,7 +587,7 @@ export class StoryIndex {
               fold: {
                 mark: `refund:${commodity}`,
                 cents: 0,
-                text: (n) => `想进${commodity}，接连 ${n} 回没买成，钱都退回来了`,
+                text: `想进${commodity}，接连 {n} 回没买成，钱都退回来了`,
               },
             },
           );
@@ -611,10 +614,9 @@ export class StoryIndex {
               fold: {
                 mark: `${bought ? 'bought' : 'exported'}:${p.commodity}`,
                 cents: p.total,
-                text: (n, sum) =>
-                  bought
-                    ? `进了 ${n} 回${p.commodity}，一共花了 ${yuanText(sum)}`
-                    : `分 ${n} 回卖给口岸，一共得了 ${yuanText(sum)}`,
+                text: bought
+                  ? `进了 {n} 回${p.commodity}，一共花了 {sum}`
+                  : '分 {n} 回卖给口岸，一共得了 {sum}',
               },
             },
           );
@@ -640,10 +642,7 @@ export class StoryIndex {
                   fold: {
                     mark: `ask:${commodity}`,
                     cents: unitPrice,
-                    text: (_n, _sum, each) => {
-                      const asked = each.filter((one, i) => one !== each[i - 1]);
-                      return `挂着卖，${asked.length < 2 ? '' : '一路改价：'}${asked.map((one) => one / 100).join(' → ')} 元一份`;
-                    },
+                    text: '挂着卖，{asked} 元一份',
                   },
                 },
               );
@@ -670,7 +669,7 @@ export class StoryIndex {
                   fold: {
                     mark: `bought:${commodity}`,
                     cents: total,
-                    text: (n, sum) => `进了 ${n} 回${commodity}，一共花了 ${yuanText(sum)}`,
+                    text: `进了 {n} 回${commodity}，一共花了 {sum}`,
                   },
                 },
               );
@@ -692,7 +691,7 @@ export class StoryIndex {
                   fold: {
                     mark: 'sold',
                     cents: total,
-                    text: (n, sum) => `又卖出 ${n} 回，一共收了 ${yuanText(sum)}`,
+                    text: `又卖出 {n} 回，一共收了 {sum}`,
                   },
                 },
               );
@@ -911,8 +910,7 @@ export class StoryIndex {
             fold: {
               mark: `done:${one.debtorId}:${one.content.kind}`,
               cents,
-              text: (n: number, sum: number) =>
-                `${name(one.debtorId)}照约定办到 ${n} 回${sum > 0 ? `，一共 ${yuanText(sum)}` : ''}`,
+              text: `${name(one.debtorId)}照约定办到 {n} 回${cents > 0 ? '，一共 {sum}' : ''}`,
             },
           },
         );
@@ -927,8 +925,7 @@ export class StoryIndex {
             fold: {
               mark: `late:${one.source.id}:${one.debtorId}`,
               cents,
-              text: (n, sum) =>
-                `过了日子，${name(one.debtorId)}还有 ${n} 笔没办到${sum > 0 ? `，一共 ${yuanText(sum)}` : ''}`,
+              text: `过了日子，${name(one.debtorId)}还有 {n} 笔没办到${cents > 0 ? '，一共 {sum}' : ''}`,
             },
           },
         );
@@ -1020,7 +1017,7 @@ export class StoryIndex {
           fold: {
             mark: `claim:${event.certificate.id}`,
             cents: event.totalForLossCents,
-            text: (n, sum) => `保单上说的事出了 ${n} 回，一共该赔 ${yuanText(sum)}`,
+            text: `保单上说的事出了 {n} 回，一共该赔 {sum}`,
           },
         },
       );
@@ -1165,7 +1162,12 @@ export function foldRows(rows: readonly StoryRow[]): (StoryRow & { readonly time
     const times = each.length;
     const cents = each.reduce((sum, one) => sum + one, 0);
     const { mark, text } = row.fold!;
-    return { ...row, ...(mark === 'books' ? {} : { times }), text: text(times, cents, each) };
+    const asked = each.filter((one, i) => one !== each[i - 1]).map((one) => one / 100);
+    const told = text
+      .replace('{n}', String(times))
+      .replace('{sum}', yuanText(cents))
+      .replace('{asked}', `${asked.length < 2 ? '' : '一路改价：'}${asked.join(' → ')}`);
+    return { ...row, ...(mark === 'books' ? {} : { times }), text: told };
   });
 }
 

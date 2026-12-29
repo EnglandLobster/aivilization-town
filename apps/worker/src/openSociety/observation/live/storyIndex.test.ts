@@ -62,14 +62,17 @@ test('only rows of one mark right after one another are told as one', () => {
     kind: 'money' as const,
     text: `${cents}`,
     people: ['a'],
-    fold: { mark, cents, text: (times: number, sum: number) => `${times} 次共 ${sum}` },
+    fold: { mark, cents, text: '{n} 次共 {sum}' },
   });
   expect(
-    foldRows([row(1, 'paid', 1), row(2, 'paid', 2), row(3, 'missed', 0), row(4, 'paid', 4)]).map(
-      ({ commit, text }) => [commit, text],
-    ),
+    foldRows([
+      row(1, 'paid', 10_000),
+      row(2, 'paid', 20_000),
+      row(3, 'missed', 0),
+      row(4, 'paid', 4),
+    ]).map(({ commit, text }) => [commit, text]),
   ).toEqual([
-    [2, '2 次共 3'],
+    [2, '2 次共 300 元'],
     [3, '0'],
     [4, '4'],
   ]);

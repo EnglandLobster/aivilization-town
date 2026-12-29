@@ -8,10 +8,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { renderDossier } from '../brainInput/dossier';
-import { identityBrief } from '../residentAgentBrief';
+import { temperamentOf } from '../residentAgentBrief';
 import { createResidentMemorySession } from './memorySession';
 import { loadWorkingMemory, readMemoryLog } from './memoryLog';
+import { prepareResidentMemoryGraph } from './shadowRecall';
 import { applyIntentionCall, triggeredIntentions } from './intentions';
 import { applyTemperamentChanges } from './temperament';
 import {
@@ -243,6 +243,14 @@ describe('memory-v2 session integration', () => {
       context,
       memory: after,
       turnId: 't2',
+      ...(await prepareResidentMemoryGraph({
+        connection,
+        context,
+        memory: after,
+        actorId: 'r1',
+        turnId: 't2',
+        directory: dir,
+      })),
     });
     const recalled = JSON.parse(recallSession.recall({ query: '开个小铺' }).content) as {
       ok: boolean;
@@ -267,9 +275,7 @@ describe('memory-v2 session integration', () => {
     const recTemperament = JSON.parse(recallSession.recall({ query: '够用' }).content) as {
       items: Record<string, unknown>[];
     };
-    expect(recTemperament.items).toEqual([
-      expect.objectContaining({ kind: 'memory', section: '气质' }),
-    ]);
+    expect(recTemperament.items).toEqual([expect.objectContaining({ sourceType: 'temperament' })]);
 
     const shelve = await recallSession.remember(
       { text: '攒钱给母亲看病', status: 'shelved' },
@@ -287,9 +293,8 @@ describe('memory-v2 session integration', () => {
 
     // The revised temperament overlays the founding phrase for display, without touching identity.
     const effective = applyTemperamentChanges(context, after.temperamentChanges);
-    expect(identityBrief(effective)).toContain('如今觉得够用就好，不必样样都攒。');
-    expect(identityBrief(effective)).toContain('先天气质');
-    expect(identityBrief(context)).toContain('日子安稳就挺好。');
+    expect(temperamentOf(effective)?.material).toContain('如今觉得够用就好，不必样样都攒。');
+    expect(temperamentOf(context)?.material).not.toContain('如今觉得够用就好');
   });
 });
 
@@ -328,22 +333,5 @@ describe('cue-triggered reminders', () => {
       '有机会：买茶',
       '时间到了',
     ]);
-
-    const rendered = renderDossier(context, 2_600, { memory });
-    expect(rendered.text).toContain('【此刻想起】');
-    expect(rendered.text).toContain('当面问王二工钱');
-    expect(rendered.text).toContain('去茶馆找老板');
-    expect(rendered.text).toContain('看到买茶机会就下手');
-    expect(rendered.text).toContain('到点还茶钱');
-    expect(rendered.text).not.toContain('没有线索的心事');
-    expect(rendered.text).not.toContain('早已搁置的计划');
-    expect(rendered.text).not.toContain('已经失败的计划');
-    expect(rendered.text).not.toContain('已经放弃的计划');
-    expect(rendered.tokens).toBeLessThanOrEqual(2_600);
-
-    // A town without the intentions clause never shows the scene section or reminders.
-    const legacy = renderDossier({ ...context, intentionsVersion: undefined }, 2_600, { memory });
-    expect(legacy.text).not.toContain('【此刻想起】');
-    expect(legacy.text).not.toContain('当面问王二工钱');
   });
 });

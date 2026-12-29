@@ -8,7 +8,6 @@ export * from './wakeLocality';
 
 export * from './residentAgent';
 export * from './residentAgentPrompt';
-export { renderDossier, renderWake } from './brainInput/dossier';
 export { estimateTokens } from './brainInput/tokens';
 export { estimateRequestTokens, messageTokens } from './softCompaction';
 export * from './residentAgentTools';

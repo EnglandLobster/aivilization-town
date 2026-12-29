@@ -28,7 +28,6 @@ import {
   describeResidentDriver,
   residentDriverDirectory,
   resolveResidentDriver,
-  withTownMemoryDefault,
 } from '../residentDriver';
 import {
   resolveWakeLocalityConfig,
@@ -155,15 +154,13 @@ export function beginResidentRun(root: string, values: OperatorValues) {
       env = {},
     ) =>
     (fetch: OpenAiCompatibleFetch | undefined) =>
-      withTownMemoryDefault(
-        resolveResidentDriver(
-          {
-            ...one,
-            brain: values.brain,
-            fetch,
-          },
-          { ...process.env, ...env },
-        ),
+      resolveResidentDriver(
+        {
+          ...one,
+          brain: values.brain,
+          fetch,
+        },
+        { ...process.env, ...env },
       );
   // Resolved before the town is opened or anyone's opportunity is taken.
   const plans: readonly BackendPlan[] = several

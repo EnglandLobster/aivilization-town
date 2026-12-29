@@ -47,7 +47,6 @@ test('a long conversation is folded to the size of the backend it goes to, and c
         configure: (fetch) => ({
           kind: 'agent' as const,
           model: 'm',
-          memory: 'resident-memory-v2' as const,
           softCompactTokens: 0,
           tailTokens: 2_000,
           compactTokens: limits[name][0],

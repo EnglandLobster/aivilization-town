@@ -1,8 +1,7 @@
 /**
- * Phase-1 runtime shadow wiring for the memory graph: fetch the viewer-scoped authorised-fact
- * projection from the resident's own town route, freeze one wake snapshot and build the private
- * experience graph for this wake's active recall. Nothing here changes prompts, briefs or tool
- * tables; failures stay non-fatal and graph-off/legacy wakes issue no request at all.
+ * What one wake's memory graph is built from: the viewer-scoped authorised-fact projection of the
+ * resident's own town route, one frozen wake snapshot and the private experience graph. Failures
+ * stay non-fatal: the wake then has a smaller graph, or none.
  */
 import {
   AUTHORIZED_FACT_PROJECTION_VERSION,
@@ -44,7 +43,6 @@ export type LoadMemoryShadowDetail = (
 ) => Promise<AuthorizedFactDetail | null>;
 
 export type PreparedResidentMemoryGraph = {
-  readonly experienceGraph: true;
   readonly memoryGraph: MemoryGraph;
   readonly wakeSnapshot: MemoryWakeSnapshot;
   readonly recallDetailLookup: ResidentRecallDetailLookup;
@@ -179,7 +177,6 @@ export function contextLifeSpine(
 }
 
 function contextPolicyVersion(context: Readonly<Record<string, unknown>>): string {
-  if (typeof context.memoryPolicyVersion === 'string') return context.memoryPolicyVersion;
   if (typeof context.memoryVersion === 'string') return context.memoryVersion;
   return RESIDENT_MEMORY_V2_VERSION;
 }
@@ -203,10 +200,10 @@ function fallbackPrivateSequence(
 }
 
 /**
- * Prepare the graph inputs for one split-strategy wake. The town projection fetch and detail
+ * Prepare the graph inputs for one wake. The town projection fetch and detail
  * resolution are best-effort: a failing route leaves a private-only graph (or the no-op graph)
- * and never throws into the wake. The caller still passes `experienceGraph: true` so an empty or
- * failed shadow path never silently falls back to scanning the raw private diary.
+ * and never throws into the wake. Recall and brief
+ * then find less; nothing scans the raw private diary instead.
  */
 export async function prepareResidentMemoryGraph(input: {
   readonly connection: TownConnection;
@@ -345,7 +342,6 @@ export async function prepareResidentMemoryGraph(input: {
       ? undefined
       : parseNecessaryFacts(acceptedShadow.necessary, input.actorId, acceptedShadow.revision);
   return {
-    experienceGraph: true,
     memoryGraph: graph,
     wakeSnapshot: snapshot,
     recallDetailLookup,

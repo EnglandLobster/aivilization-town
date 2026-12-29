@@ -1,5 +1,5 @@
 import type { WakeLimits } from './residentAgentWake';
-import { RESIDENT_MEMORY_V2_VERSION, type ResidentMemoryPolicy } from './memory/workingMemory';
+import { RESIDENT_MEMORY_V2_VERSION } from './memory/workingMemory';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -70,11 +70,6 @@ export type ResidentDriverConfig = {
   readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
   /** Unified continuing conversation (`continuing-v1`). */
   readonly promptPolicy?: 'continuing-v1';
-  /**
-   * memory-continuity-v1 (default off): one memory per resident for both paths, plugged into
-   * the unified compaction hook (`memory/compactionHook.ts`).
-   */
-  readonly memory?: ResidentMemoryPolicy;
   /** brain-providers-v2: a non-model brain behind the same client (no endpoint, no key). */
   readonly brain?: BrainConfig;
   /** The slot pool of its model server, shared by everybody in the process, for the record. */
@@ -126,24 +121,6 @@ const optionalBoolean = (value: string | undefined, name: string): boolean | und
   if (value === 'off' || value === 'false') return false;
   throw new Error(`${name} must be on, true, off or false`);
 };
-/**
- * Default resident configuration uses `resident-memory-v2` unconditionally.
- */
-export function withTownMemoryDefault<T extends ResidentDriverConfig>(
-  config: T,
-  _manifest?: unknown,
-  _env?: Readonly<Record<string, string | undefined>>,
-): T {
-  void _manifest;
-  void _env;
-  if (config.kind !== 'agent') return config;
-  if (config.memory !== undefined) return config;
-  return {
-    ...config,
-    memory: RESIDENT_MEMORY_V2_VERSION,
-  };
-}
-
 /** The key, or the first thing in the file that holds it, so that no command line carries it. */
 function apiKeyFrom(env: Readonly<Record<string, string | undefined>>): string | undefined {
   const file = env.AIVILIZATION_LLM_API_KEY_FILE || undefined;
@@ -268,7 +245,6 @@ export function resolveResidentDriver(
   const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
   if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
     throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
-  const memory: ResidentMemoryPolicy = RESIDENT_MEMORY_V2_VERSION;
   const effectiveCompact = compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const effectiveHard = hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   if (effectiveCompact >= effectiveHard)
@@ -279,9 +255,7 @@ export function resolveResidentDriver(
     throw new Error(
       'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS must not exceed AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS',
     );
-  // softCompactTokens >= compactTokens is valid: level 1 then stays off until level 2, only
-  // running as an emergency at hardLimitTokens. softCompactTokens === 0 disables level 1 and
-  // still accepts an explicit low watermark as that emergency target.
+  // softCompactTokens at 0, or at or above compactTokens, leaves level 1 off.
   const effectiveSoft = softCompactTokens ?? defaultSoftCompactTokens(effectiveCompact);
   if (
     effectiveSoft > 0 &&
@@ -304,7 +278,6 @@ export function resolveResidentDriver(
     ...(tailTokens === undefined ? {} : { tailTokens }),
     ...(toolSoftCompactChars === undefined ? {} : { toolSoftCompactChars }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
-    memory,
     ...(extraBody === undefined ? {} : { extraBody }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
@@ -411,7 +384,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     toolSoftCompactChars: config.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS,
     reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
     promptPolicy: 'continuing-v1' as const,
-    ...(config.memory === undefined ? {} : { memory: config.memory }),
+    memory: RESIDENT_MEMORY_V2_VERSION,
     ...(config.brain === undefined
       ? {}
       : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
@@ -476,7 +449,6 @@ export function createResidentDriver(
     ...(config.reasoningAcrossWakes === undefined
       ? {}
       : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
-    ...(config.memory === undefined ? {} : { memory: config.memory }),
     ...task,
   });
 }

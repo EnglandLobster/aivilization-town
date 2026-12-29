@@ -2,7 +2,7 @@
  * resident-memory-v2 (step 2): append-only `remember` and read-only `recall` on a frozen snapshot.
  * `remember` writes only the resident's own `memory.jsonl` (one `jot`), says whether its reminder was set, is
  * idempotent within one wake, sets a best-effort reminder only for a town-time `when`, and never
- * echoes into the wake; `recall` searches the frozen snapshot and returns at most five entries.
+ * echoes into the wake; `recall` searches the graph of the frozen snapshot.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { afterEach, expect, test } from 'vitest';
 import { createResidentMemorySession } from './memorySession';
 import { appendMemoryEvent, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import { projectWorkingMemory, type MemoryEvent } from './workingMemory';
+import { prepareResidentMemoryGraph } from './shadowRecall';
 import type { ResidentAgentInvoke } from '../residentAgentTools';
 
 const dirs: string[] = [];
@@ -268,6 +269,14 @@ test('a new wake sees jots written in the previous wake in its snapshot', async 
     context: context(),
     memory,
     turnId: 't2',
+    ...(await prepareResidentMemoryGraph({
+      connection,
+      context: context(),
+      memory,
+      actorId: 'r1',
+      turnId: 't2',
+      directory: dir,
+    })),
   });
   expect(second.snapshot.jots).toHaveLength(1);
   const recalled = JSON.parse(second.recall({ person: '王二' }).content) as { items: unknown[] };

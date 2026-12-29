@@ -206,7 +206,6 @@ function graphSession(input: {
     ),
     memory,
     turnId: input.wake.wakeId ?? 'wake-p1-accept',
-    experienceGraph: true,
     memoryGraph: graph,
     wakeSnapshot: input.wake,
     recallDetailLookup: ({ lookupBasis, snapshot: frozen }) => {
@@ -494,7 +493,6 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
       context: wakeContext(bystander, t.manifest.simulationId, now, t.names.get(bystander)),
       memory: projectWorkingMemory([]),
       turnId: wake.wakeId ?? 'wake-p1-accept',
-      experienceGraph: true,
       memoryGraph: graphA,
       wakeSnapshot: wake,
     });
@@ -503,7 +501,6 @@ describe('phase 1 integration acceptance (production graph + authorised facts + 
       context: wakeContext(bystander, t.manifest.simulationId, now, t.names.get(bystander)),
       memory: projectWorkingMemory([]),
       turnId: wake.wakeId ?? 'wake-p1-accept',
-      experienceGraph: true,
       memoryGraph: graphB,
       wakeSnapshot: wake,
     });

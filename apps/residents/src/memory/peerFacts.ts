@@ -86,19 +86,3 @@ export function peerFactsOfContext(
   }
   return { version: RESIDENT_PEER_FACTS_VERSION, viewerId, peers };
 }
-
-/** Find the peer a `person` query names, by id or display name. */
-export function peerFactsPeerFor(
-  peerFacts: ResidentPeerFacts,
-  query: {
-    readonly raw?: string | undefined;
-    readonly ids?: readonly string[];
-    readonly names?: readonly string[];
-  },
-): ResidentPeerFactSummary | undefined {
-  const ids = new Set(query.ids ?? []);
-  if (query.raw !== undefined && query.raw !== '') ids.add(query.raw);
-  const names = new Set((query.names ?? []).filter((name) => name !== ''));
-  if (query.raw !== undefined && query.raw !== '') names.add(query.raw);
-  return peerFacts.peers.find((peer) => ids.has(peer.peerId) || names.has(peer.peerName));
-}

@@ -16,7 +16,6 @@ import { brainRng } from '../brains/random';
 import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
 import { resolveCalmHabitAutopilotConfig } from '../habitAutopilot';
 import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
-import { RESIDENT_MEMORY_V2_VERSION } from '../memory/workingMemory';
 import { townManifest } from '../operator/init';
 import { askOutsiders, populationLimitOf } from '../outsiders';
 import { runResidentOpportunities, type ResidentDriverFactory } from '../opportunityRunner';
@@ -634,7 +633,6 @@ export function playerOf(
         kind: 'agent',
         model: 'rehearsal',
         client,
-        memory: RESIDENT_MEMORY_V2_VERSION,
         debugFeedback: false,
       },
       {

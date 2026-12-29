@@ -1,32 +1,5 @@
 import { provenanceTag, staleNote, type MemoryProvenance } from './provenance';
-
-/**
- * memory-continuity-v1: a resident's working memory across wakes, the same for both model tiers
- * (a run setting, default off). It replaces the hard switch of a handoff with soft compaction, as
- * coding agents compact a long session (research and design: `specs/RESIDENT_MEMORY_CONTINUITY_V1.md`).
- *
- * - Every wake becomes one **episode** (E1, E2, …): the handoff as the resident wrote it, the acts
- *   the town accepted in that wake (with the ids it returned), the people involved, and the source
- *   ids `memory_search {"sourceId": …}` reads the original records by.
- * - Now and then the resident's own model folds the newest episodes into a **checkpoint**: their own
- *   structured account under fixed headings, each line citing an episode or a record. A fold updates
- *   the previous checkpoint from the raw episodes (never a summary of a summary only), and a fold
- *   that misses a heading is not kept: the episodes stay and the next fold tries again.
- * - A wake reads: the checkpoint, the episodes not yet folded (as written, newest first), older
- *   episodes about the people this wake involves (as written), and in the large tier the last wakes
- *   before a conversation was closed, nearly verbatim.
- *
- * Everything here is a pure function of the memory log (`memoryLog.ts`), so a replay of the log
- * reproduces the same memory byte for byte. Nothing here is a town fact: the text is the
- * resident's, the facts are the town's records.
- */
-export const MEMORY_CONTINUITY_VERSION = 'memory-continuity-v1';
 export const RESIDENT_MEMORY_V2_VERSION = 'resident-memory-v2';
-export const RESIDENT_MEMORY_POLICIES = [
-  MEMORY_CONTINUITY_VERSION,
-  RESIDENT_MEMORY_V2_VERSION,
-] as const;
-export type ResidentMemoryPolicy = (typeof RESIDENT_MEMORY_POLICIES)[number];
 
 export type Episode = {
   readonly type: 'episode';
@@ -516,7 +489,7 @@ export function recordVisibleAt(
 }
 
 /** Compact stale annotation for a superseded/expired record, empty while current. */
-export function recordStaleNote(
+function recordStaleNote(
   record: {
     readonly supersededBy?: string;
     readonly revisedAt?: number;
@@ -648,116 +621,8 @@ export function jotWeight(jot: {
   return jot.when === undefined ? 2 : 3;
 }
 
-/** How many simulated days each weight stays in automatic scenario retrieval (heavy never). */
-export const WEIGHT_FORGET_DAYS: Readonly<Record<MemoryWeight, number | undefined>> = {
-  1: 2,
-  2: 14,
-  3: undefined,
-};
-
-/** Episode refs the accepted memory blocks cite; cited experiences never fade. */
-export function referencedEpisodeSeqs(
-  memory: Pick<WorkingMemory, 'consolidation' | 'checkpoint'>,
-): Set<number> {
-  const text = [
-    ...(memory.consolidation?.accepted === true
-      ? [
-          memory.consolidation.blocks.self,
-          ...memory.consolidation.blocks.people.map((person) => person.text),
-          ...memory.consolidation.blocks.doors,
-          ...memory.consolidation.blocks.worries,
-        ]
-      : []),
-    memory.checkpoint?.text ?? '',
-  ].join('\n');
-  const out = new Set<number>();
-  for (const match of text.matchAll(/\[E(\d+)\]/gu)) out.add(Number(match[1]));
-  return out;
-}
-
-/**
- * Whether an experience is still brought into automatic context at `now`: weight 1 fades after
- * 2 simulated days, weight 2 after 14, weight 3 never; anything the blocks cite never fades.
- * Expired episodes remain in the log and `recall` still finds them.
- */
-export function episodeVisible(
-  episode: Pick<Episode, 'seq' | 'at' | 'acts' | 'text' | 'weight'>,
-  input: {
-    readonly now: number;
-    readonly dayLengthMs: number;
-    readonly referenced?: ReadonlySet<number> | undefined;
-    readonly dailyIncome?: number | undefined;
-  },
-): boolean {
-  if (input.referenced?.has(episode.seq) === true) return true;
-  const weight = episodeWeight(episode, input.dailyIncome);
-  const days = WEIGHT_FORGET_DAYS[weight];
-  if (days === undefined) return true;
-  if (input.dayLengthMs <= 0) return true;
-  return input.now - episode.at <= days * input.dayLengthMs;
-}
-
 export const JOT_TEXT_CHARS = 120;
-
-/** The simulated day of a moment (0-based, the clock's Day N counts from 1). */
-export function townDayOf(at: number, dayLengthMs: number): number {
-  return dayLengthMs > 0 ? Math.floor(at / dayLengthMs) : 0;
-}
-
-/** Jots written on the same simulated day as `at` (oldest first). */
-export function jotsOfDay(
-  memory: Pick<WorkingMemory, 'jots'>,
-  input: { readonly at: number; readonly dayLengthMs: number; readonly afterSeq?: number },
-): readonly Jot[] {
-  const day = townDayOf(input.at, input.dayLengthMs);
-  return memory.jots.filter(
-    (jot) => townDayOf(jot.at, input.dayLengthMs) === day && jot.seq > (input.afterSeq ?? 0),
-  );
-}
-
-/** Today's unconsolidated `remember` sentences, as the dossier's 【今天记下的】 shows them. */
-export function todayJotTexts(
-  memory: Pick<WorkingMemory, 'jots'>,
-  input: {
-    readonly at: number;
-    readonly dayLengthMs: number;
-    readonly afterSeq?: number;
-    readonly limit?: number;
-  },
-): readonly string[] {
-  return jotsOfDay(memory, input)
-    .slice(0, input.limit ?? 3)
-    .map((jot) => jot.text);
-}
 export const EPISODE_TEXT_CHARS = 2_000;
-
-/** The budgets of one tier. */
-export type MemoryBudget = {
-  /** Tokens of the memory a wake reads (checkpoint, related and recent episodes). */
-  readonly memoryTokens: number;
-  /** Large tier: tokens of the last wakes kept nearly verbatim at a compaction. */
-  readonly tailTokens: number;
-  /** About how many characters a checkpoint may take (asked of the resident). */
-  readonly checkpointChars: number;
-  /** One episode as a wake reads it or a fold takes it in, in tokens (longer ones are cut). */
-  readonly episodeTokens: number;
-  /**
-   * Small tier: fold once this many episodes wait, or their lines reach `foldTokens` (so the fold
-   * request stays within the cold budget), or before sleep once `sleepFoldEpisodes` do.
-   */
-  readonly foldEpisodes: number;
-  readonly foldTokens: number;
-  readonly sleepFoldEpisodes: number;
-};
-export const LARGE_TIER_MEMORY_BUDGET: MemoryBudget = {
-  memoryTokens: 6_000,
-  tailTokens: 12_000,
-  checkpointChars: 4_000,
-  episodeTokens: 600,
-  foldEpisodes: 8,
-  foldTokens: 12_000,
-  sleepFoldEpisodes: 3,
-};
 
 const oneLine = (text: string) => text.replace(/\s*\n+\s*/gu, ' / ').trim();
 const when = (episode: { readonly at: number; readonly atLabel?: string }) =>

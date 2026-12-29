@@ -651,12 +651,7 @@ function flashLines(input: ResidentBriefInput): BriefLine[] {
   const slice = isObject(context.associativeRecall) ? context.associativeRecall : undefined;
   if (slice?.spontaneousRecall === false) return [];
   if (isUrgentBriefScene(context)) return [];
-  const shown =
-    spontaneousRecall !== undefined
-      ? str(spontaneousRecall.text)
-      : slice === undefined
-        ? undefined
-        : str(slice.shown);
+  const shown = spontaneousRecall !== undefined ? str(spontaneousRecall.text) : undefined;
   return shown === undefined
     ? []
     : [

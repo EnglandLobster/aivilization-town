@@ -61,8 +61,13 @@ import { layoutResidentBrief } from './brainInput/residentBrief';
 import { townManifest } from './operator/init';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
+import { prepareResidentMemoryGraph } from './memory/shadowRecall';
 import { noteTown, nothingSeen, type Seen } from './offlineSeen';
-import { executeResidentAgentTool, type ResidentAgentToolOutcome } from './residentAgentTools';
+import {
+  executeResidentAgentTool,
+  MEMORY_TOOLS,
+  type ResidentAgentToolOutcome,
+} from './residentAgentTools';
 import { inProcessConnection } from './residentRoutes';
 import type { TownConnection } from './townConnection';
 
@@ -167,7 +172,6 @@ class LoopContext {
     actorId: string,
     toolName: string,
     args: Readonly<Record<string, unknown>> = {},
-    options: { readonly useMemory?: boolean } = {},
   ): Promise<CallResult> {
     this.steps += 1;
     let raw: unknown;
@@ -175,20 +179,11 @@ class LoopContext {
       raw = this.runtime.invoke(actorId, req);
       return Promise.resolve(raw);
     };
-    const memory = options.useMemory
-      ? createResidentMemorySession({
-          directory: join(this.memoryDir, actorId),
-          context: {
-            simulationTime: this.runtime.state.world.clock.now,
-            identity: { id: actorId },
-          },
-          memory: loadWorkingMemory(join(this.memoryDir, actorId)),
-          turnId: `vl-turn-${this.steps}`,
-        })
-      : undefined;
-
     this.runtime.beginTurn(actorId);
     try {
+      const memory = MEMORY_TOOLS.some(({ name }) => name === toolName)
+        ? await this.memoryOf(actorId)
+        : undefined;
       const out = await executeResidentAgentTool(
         { name: toolName, arguments: JSON.stringify(args) },
         this.connectionFor(actorId),
@@ -204,13 +199,27 @@ class LoopContext {
     }
   }
 
+  /** A resident's own memory in a wake that begins now, with the graph of it a wake reads. */
+  private async memoryOf(actorId: string) {
+    const directory = join(this.memoryDir, actorId);
+    const wake = {
+      directory,
+      context: this.runtime.context(actorId) as Readonly<Record<string, unknown>>,
+      memory: loadWorkingMemory(directory),
+      turnId: `vl-turn-${this.steps}`,
+    };
+    const connection = this.connectionFor(actorId);
+    const graph = await prepareResidentMemoryGraph({ ...wake, actorId, connection });
+    if (graph === undefined) throw new Error(`no memory graph for ${actorId}`);
+    return createResidentMemorySession({ ...wake, ...graph });
+  }
+
   async mustOk(
     actorId: string,
     toolName: string,
     args: Readonly<Record<string, unknown>> = {},
-    options: { readonly useMemory?: boolean } = {},
   ): Promise<CallResult> {
-    const res = await this.call(actorId, toolName, args, options);
+    const res = await this.call(actorId, toolName, args);
     if (!res.ok || res.content.startsWith('Error [')) {
       throw new Error(`${toolName}(${JSON.stringify(args)}) failed: ${res.content}`);
     }
@@ -5648,37 +5657,36 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
   {
     id: 'memory-and-habits',
     domain: 'memory-habits',
-    description: 'remember_note, recall_memory, and wait_until round-trip with strict ok',
+    description:
+      'What a resident notes and what the town has on record are both recalled; a reminder is set or said not to be',
     async run(ctx) {
       const actor = ctx.adult(9);
       const before = ctx.totalDomesticMoneyCents();
-      await ctx.mustOk(
-        actor,
-        'remember_note',
-        { text: '明天上午去集市看看大米价格', about: actor },
-        { useMemory: true },
-      );
-      const recalled = await ctx.mustOk(
-        actor,
-        'recall_memory',
-        { query: '大米' },
-        { useMemory: true },
-      );
+      await ctx.mustOk(actor, 'remember_note', {
+        text: '明天上午去集市看看大米价格',
+        about: actor,
+      });
+      const recalled = await ctx.mustOk(actor, 'recall_memory', { query: '大米' });
       if (!recalled.content.includes('看看大米价格')) {
         throw new Error(`the note just written was not recalled: ${recalled.content}`);
       }
+      // What the town has on record between two people is found by the other's name.
+      const other = ctx.adult(8);
+      await ctx.mustOk(actor, 'transfer_pay', {
+        to_account: other,
+        amount_yuan: 13,
+        purpose: 'other',
+      });
+      const between = await ctx.mustOk(actor, 'recall_memory', { person: other });
+      if (!/13(?:\.00)? ?元/u.test(between.content))
+        throw new Error(`the payment just made was not recalled: ${between.content}`);
       // Town-1: the second and third were noted, set no reminder, and the resident was not told.
       for (const [when, said] of [
         ['明天 08:00', '提醒设好了：第 2 天 08:00'],
         ['每天 15:40', '提醒没设成'],
         ['第 5 天 放学', '提醒没设成'],
       ] as const) {
-        const noted = await ctx.call(
-          actor,
-          'remember_note',
-          { text: `去看看（${when}）`, when },
-          { useMemory: true },
-        );
+        const noted = await ctx.call(actor, 'remember_note', { text: `去看看（${when}）`, when });
         const set = Object.values(ctx.runtime.state.reminders).some(
           (one) => one.ownerId === actor && one.text.includes(when),
         );

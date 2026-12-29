@@ -34,10 +34,9 @@ import {
  * already ends with the wake's user message, until the resident replies, waits, or a guardrail
  * (the one step guardrail, the repeated-failure guardrail, the hard size limit, or the soft
  * deadline passed at the end of a step) closes the wake with one text-only completion that keeps
- * the same tools prefix and asks for the handoff in the user message. In the unified pipeline (`softCompact`) reaching `compactTokens` or
- * `hardLimitTokens` reports `compaction` for the caller to compact the SAME conversation in place
- * after its memory/handoff flush; absent it, the historical behavior sets `compactNext` and the
- * next conversation opens with the handoff. A provider answer that the conversation exceeds the
+ * the same tools prefix and asks for the handoff in the user message. Reaching `compactTokens` or
+ * `hardLimitTokens` ends the wake with `compaction`: the caller folds the SAME conversation, with no
+ * further request to the model. A provider answer that the conversation exceeds the
  * model's context ends the wake as `context-overflow`; what to keep is the caller's decision. A
  * refusal of what was sent (`rejection: 'request'`, a 4xx other than one about access or timing)
  * also sets `compactNext`. The caller owns the conversation and the trace; this only grows
@@ -81,11 +80,6 @@ const reminder = (text: string): string => `<system-reminder>${text}</system-rem
 /** What the resident is asked for in a reply that ends a wake: text, which becomes the handoff. */
 export const HANDOFF_ONLY =
   '现在不能再用工具了，不要调用任何工具，只用文字回复：简短写下你停在哪、接下来打算做什么、欠着谁什么、在等谁。';
-const compactionPrompt = (reason: 'threshold' | 'hard-limit'): string =>
-  reminder(
-    `${reason === 'threshold' ? '这段对话已经很长' : '这段对话到了长度上限'}，回复之后会把较早的部分压短，最近的原话留着，然后在同一段对话里继续；记忆和镇上的记录都还在。${HANDOFF_ONLY}`,
-  );
-
 const NOT_RUN_WAKE_ENDED = reminder('没有执行：这次醒来在轮到它之前已经结束。');
 /** The answer to each call of a reply cut at the output limit. */
 const NOT_RUN_OUTPUT_LIMIT = reminder(
@@ -230,8 +224,6 @@ type WakeInput = {
    * running (`highRiskGate.ts`). Absent: every call runs as before, byte for byte.
    */
   readonly highRiskCheck?: HighRiskActionCheckLoader;
-  /** Phase-2 split policy: compaction is deterministic (no extra closing model request). */
-  readonly deterministicCompaction?: boolean;
   /** Phase-2 lane C: class of the wake's first request (defaults to continuation). */
   readonly initialRequestClass?: RequestClass;
   /** Rebuild only the wire view. Original messages stay intact for checkpoints and memory. */
@@ -262,7 +254,6 @@ export type WakeOutcome = {
   readonly commands: number;
   readonly sizeTokens: number;
   readonly compactNext: boolean;
-  readonly handoff: 'written' | 'failed' | undefined;
   /**
    * Length of `messages` after the wake's last completed tool step (an assistant message and an
    * answer to each of its calls); undefined before the first. What a cut-off wake keeps.
@@ -272,11 +263,7 @@ export type WakeOutcome = {
   readonly sizeAtComplete: number;
   /** This wake's calls whose answer the conversation holds (index into `messages`). */
   readonly heldCalls: readonly HeldCall[];
-  /** With `closingPrompt`: the reply to it, when one was written. */
-  readonly closingText?: string;
-  /** Length of `messages` before the closing began (the notebook step), when it did. */
-  readonly closingAt?: number;
-  /** Unified soft compaction was requested at the threshold or the hard limit and its closing succeeded. */
+  /** The conversation reached the threshold or the hard limit: the caller folds it. */
   readonly compaction?: 'threshold' | 'hard-limit';
   /** Set when identical failing calls in a row stopped the wake (`end: 'loop-stopped'`). */
   readonly loopStop?: LoopStop;
@@ -423,7 +410,6 @@ export async function runResidentAgentWake(
   let sizeTokens = 0;
   let compactNext = false;
   let compaction: 'threshold' | 'hard-limit' | undefined;
-  let handoff: 'written' | 'failed' | undefined;
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
   const heldCalls: HeldCall[] = [];
@@ -434,8 +420,6 @@ export async function runResidentAgentWake(
   let guardrailNoticed = false;
   let unheardSaid = false;
   const guardrailNoticeAt = Math.max(1, Math.min(5, Math.floor(input.maxSteps * 0.2)));
-  let closingText: string | undefined;
-  let closingAt: number | undefined;
   // The request ID of the call being run, once the town has answered it. The driver generates
   // every request ID, so it knows the source of the town's record of the call.
   let answered: string | undefined;
@@ -445,9 +429,9 @@ export async function runResidentAgentWake(
     answered = request.requestId;
     return result;
   };
-  // After the step guardrail, loop guardrail, soft deadline or hard size limit, one closing
+  // After the step guardrail, loop guardrail or soft deadline, one closing
   // completion keeps the same tools prefix and asks for the handoff in its user message.
-  let closing: 'step-limit' | 'loop-stopped' | 'time-limit' | 'conversation-full' | undefined;
+  let closing: 'step-limit' | 'loop-stopped' | 'time-limit' | undefined;
   let aiSameToolFailure:
     | {
         readonly tool: string;
@@ -476,7 +460,6 @@ export async function runResidentAgentWake(
   let recovered: readonly ChatMessage[] | undefined;
   let resumeAt = 0;
   const briefingIndex = messages.length - 1;
-  const deterministic = input.deterministicCompaction === true;
   const rebuild = (recover: NonNullable<WakeInput['recoverOverflow']>) => {
     recovered = recover(messages);
     resumeAt = messages.length;
@@ -505,7 +488,7 @@ export async function runResidentAgentWake(
         result = await input.client.complete({
           model: input.model,
           messages: sent,
-          ...(deterministic ? { measureRequest: true } : {}),
+          measureRequest: true,
           tools: offered,
           signal: input.signal,
           ...(input.admission === undefined ? {} : { admission: input.admission }),
@@ -514,17 +497,16 @@ export async function runResidentAgentWake(
       } catch (failure) {
         const provider = failure instanceof ChatCompletionError ? failure : undefined;
         const overflow = provider?.contextOverflow === true;
-        if (deterministic)
-          requestMeasurements.push(
-            measureRequest({
-              ...measurement,
-              ok: false,
-              error: failure instanceof Error ? failure.message : String(failure),
-              contextOverflow: overflow,
-              ...(provider?.status === undefined ? {} : { status: provider.status }),
-              elapsedMs: input.now() - from,
-            }),
-          );
+        requestMeasurements.push(
+          measureRequest({
+            ...measurement,
+            ok: false,
+            error: failure instanceof Error ? failure.message : String(failure),
+            contextOverflow: overflow,
+            ...(provider?.status === undefined ? {} : { status: provider.status }),
+            elapsedMs: input.now() - from,
+          }),
+        );
         if (overflow && input.recoverOverflow && !recovered && !input.signal.aborted) {
           rebuild(input.recoverOverflow);
           continue;
@@ -533,22 +515,21 @@ export async function runResidentAgentWake(
       }
       addUsage(usage, result.usage);
       sizeTokens = sizeOf(result.usage, sent, offered);
-      if (deterministic)
-        requestMeasurements.push(
-          measureRequest({
-            ...measurement,
-            ok: true,
-            actualPromptTokens: result.usage?.promptTokens,
-            serializedChars: result.measurement?.serializedChars,
-            cachedPromptTokens:
-              result.measurement?.cacheReported === false
-                ? undefined
-                : result.usage?.cachedPromptTokens,
-            completionTokens: result.usage?.completionTokens,
-            providerAttempts: result.attempts,
-            elapsedMs: input.now() - from,
-          }),
-        );
+      requestMeasurements.push(
+        measureRequest({
+          ...measurement,
+          ok: true,
+          actualPromptTokens: result.usage?.promptTokens,
+          serializedChars: result.measurement?.serializedChars,
+          cachedPromptTokens:
+            result.measurement?.cacheReported === false
+              ? undefined
+              : result.usage?.cachedPromptTokens,
+          completionTokens: result.usage?.completionTokens,
+          providerAttempts: result.attempts,
+          elapsedMs: input.now() - from,
+        }),
+      );
       requestClass = 'continuation';
       const message: ChatAssistantMessage = result.message;
       messages.push(keepable(message));
@@ -580,7 +561,6 @@ export async function runResidentAgentWake(
       }
       if (closing || calls.length === 0) {
         answerUnrun(calls);
-        if (closing === 'conversation-full') closingText = text;
         summary = text || lastText;
         end = closing ?? 'reply';
         break;
@@ -747,19 +727,11 @@ export async function runResidentAgentWake(
         heldCalls: [...heldCalls],
       });
       if (sizeTokens >= input.limits().hardLimitTokens) {
-        if (deterministic) {
-          // Split new policy: rebuild the conversation deterministically from raw material at
-          // the hard limit; never send a closing request with tool_choice none or rewrite old
-          // messages in place.
-          compaction = 'hard-limit';
-          end = 'conversation-full';
-          summary = lastText;
-          break;
-        }
-        closing = 'conversation-full';
+        // The conversation is folded from raw material at the hard limit; no closing request.
         compaction = 'hard-limit';
-        closingAt = messages.length;
-        messages.push({ role: 'user', content: compactionPrompt('hard-limit') });
+        end = 'conversation-full';
+        summary = lastText;
+        break;
       } else if (stop === 'loop-stopped' || stop === 'step-limit' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
         messages.push({ role: 'user', content: wakeEnded(closing, loopStop) });
@@ -783,35 +755,11 @@ export async function runResidentAgentWake(
         }
       }
     }
-    if (closing === 'conversation-full') handoff = 'written';
-    else if (
+    if (
       compaction === undefined &&
       (recovered !== undefined || sizeTokens >= input.limits().compactTokens)
-    ) {
-      // Over the threshold: the resident writes the handoff/memory flush the next conversation
-      // opens with, or (unified pipeline) the compaction that continues this conversation in place.
+    )
       compaction = recovered ? 'hard-limit' : 'threshold';
-      if (!deterministic) {
-        const before = messages.length;
-        closingAt = before;
-        messages.push({ role: 'user', content: compactionPrompt('threshold') });
-        try {
-          const { message, text } = await complete();
-          answerUnrun(message.toolCalls ?? []);
-          closingText = text;
-          if (text) summary = text;
-          handoff = 'written';
-        } catch (caught) {
-          if (!(caught instanceof ProviderFailure)) throw caught;
-          // The wake itself completed; the next conversation opens with the earlier handoff.
-          messages.length = before;
-          closingAt = undefined;
-          handoff = 'failed';
-          compaction = undefined;
-          compactNext = true;
-        }
-      }
-    }
   } catch (thrown) {
     // Only the provider's failure or the wake's own abort ends the wake here; a local fault (a
     // step that could not be saved) or a program error is not a provider failure.
@@ -844,11 +792,8 @@ export async function runResidentAgentWake(
       rejection = REFUSED_FOR_ACCESS.includes(status) ? 'access' : 'request';
     // The conversation cannot take another request: whatever is kept of it opens anew next. So
     // too when the provider refused what was sent: the conversation may hold what it refuses, and
-    // continuing it would be refused the same way in every later wake. A closing that did not
-    // complete in place (threshold or hard limit) also falls back to reopening next wake.
-    if (end === 'context-overflow' || rejection === 'request' || compaction !== undefined)
-      compactNext = true;
-    compaction = undefined;
+    // continuing it would be refused the same way in every later wake.
+    if (end === 'context-overflow' || rejection === 'request') compactNext = true;
   }
   return {
     end,
@@ -862,12 +807,9 @@ export async function runResidentAgentWake(
     commands,
     sizeTokens,
     compactNext,
-    handoff,
     completeAt,
     sizeAtComplete,
     heldCalls,
-    ...(closingText === undefined ? {} : { closingText }),
-    ...(closingAt === undefined ? {} : { closingAt }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(loopStop === undefined ? {} : { loopStop }),
     ...(gate === undefined ? {} : { necessaryChecks: { ...gate.stats } }),

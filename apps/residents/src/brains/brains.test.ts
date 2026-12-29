@@ -56,7 +56,6 @@ async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatM
     {
       kind: 'agent',
       model: brain.kind,
-      memory: 'resident-memory-v2',
       client: {
         url: 'http://brain.test/v1',
         complete: (request: ChatCompletionRequest) => {

@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  associativeHistoryOfTraces,
-  associativeTraceOf,
   planAssociativeRecall,
   type AssociativeEntry,
   type AssociativeScene,
@@ -124,7 +122,9 @@ describe('eight deterministic scenarios', () => {
     const repeated = planAssociativeRecall({
       scene: sceneAt,
       entries: commute,
-      shownHistory: associativeHistoryOfTraces([associativeTraceOf(first)]),
+      shownHistory: [
+        { depth: first.depth, family: 'place', ...(first.entryId && { entryId: first.entryId }) },
+      ],
       seed: 'commute-seed',
       actorId: 'r2',
       turnId: 'commute-2',

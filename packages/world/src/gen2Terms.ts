@@ -70,21 +70,8 @@ import { assertTownRulesTerms, type TownRulesTerms } from '@aivilization/governa
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
 export const RENQING_CUSTOMS_VERSION = 'renqing-customs-v1' as const;
-export const ASSOCIATIVE_RECALL_TERMS_VERSION = 'resident-associative-recall-v1' as const;
 export const EXPERIENCE_GRAPH_TERMS_VERSION = 'resident-experience-graph-v1' as const;
 export const SPONTANEOUS_RECALL_TERMS_VERSION = 'resident-spontaneous-recall-v1' as const;
-
-/**
- * `resident-associative-recall-v1` (memory P1): a rebuildable read-only multi-entry experience
- * index and low-frequency voluntary associative recall at natural wakes, behind its own
- * default-off switch. It reuses the memory-v2 log and the existing perception attention/weather;
- * `variant` selects which of the two snippet wordings a real-model comparison runs (`facts` is
- * the default). It needs `resident-memory-v2` (its experience source).
- */
-export type AssociativeRecallTerms = {
-  readonly version: typeof ASSOCIATIVE_RECALL_TERMS_VERSION;
-  readonly variant?: 'facts' | 'thought';
-};
 
 /**
  * `resident-experience-graph-v1` (memory architecture rework phase 1): the rebuildable private
@@ -725,11 +712,6 @@ export type Gen2Terms = {
    */
   readonly intentions?: { readonly version: 'resident-intentions-v1' };
   readonly renqing?: RenqingTerms;
-  /**
-   * `resident-associative-recall-v1` (memory P1): default-off voluntary associative recall over
-   * a rebuildable multi-entry experience index; requires `resident-memory-v2`.
-   */
-  readonly associativeRecall?: AssociativeRecallTerms;
   /** `resident-experience-graph-v1`: private experience graph + extended active recall (L3). */
   readonly experienceGraph?: ExperienceGraphTerms;
   /**
@@ -778,7 +760,6 @@ export const GEN2_TERM_CLAUSES = [
   'temperament',
   'intentions',
   'renqing',
-  'associativeRecall',
   'experienceGraph',
   'spontaneousRecall',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -1168,14 +1149,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (!isRecord(r) || r.version !== RENQING_CUSTOMS_VERSION) throw new Error('renqing:version');
     if (!smallCount(r.maxInvitees)) throw new Error('renqing:max-invitees');
     if (!positiveInteger(r.defaultCeremonyLeadMs)) throw new Error('renqing:default-lead');
-  }
-  if (terms.associativeRecall !== undefined) {
-    const a = terms.associativeRecall;
-    if (!isRecord(a) || a.version !== ASSOCIATIVE_RECALL_TERMS_VERSION)
-      throw new Error('associativeRecall:version');
-    if (a.variant !== undefined && a.variant !== 'facts' && a.variant !== 'thought')
-      throw new Error('associativeRecall:variant');
-    if (terms.memory === undefined) throw new Error('associativeRecall:needs-memory');
   }
   if (terms.experienceGraph !== undefined) {
     const g = terms.experienceGraph;

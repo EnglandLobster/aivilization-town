@@ -8,13 +8,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { memoryHookFor } from './compactionHook';
+import { recordWake } from './compactionHook';
 import { appendMemoryEvent, loadWorkingMemory } from './memoryLog';
-import {
-  LARGE_TIER_MEMORY_BUDGET,
-  RESIDENT_MEMORY_V2_VERSION,
-  type Episode,
-} from './workingMemory';
+import { RESIDENT_MEMORY_V2_VERSION, type Episode } from './workingMemory';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -89,7 +85,6 @@ test('v2 recordWake enriches the episode, links related experiences', () => {
     }),
   );
   const before = loadWorkingMemory(dir);
-  const hook = memoryHookFor(RESIDENT_MEMORY_V2_VERSION);
   const messages = [
     { role: 'user' as const, content: '新的一觉醒来。' },
     {
@@ -97,12 +92,10 @@ test('v2 recordWake enriches the episode, links related experiences', () => {
       content: '今天在茶馆见到王二，答应明天还他茶钱。',
     },
   ];
-  const result = hook.recordWake({
+  const result = recordWake({
     directory: dir,
-    policy: RESIDENT_MEMORY_V2_VERSION,
     turnId: 'turn-2',
     context: context(),
-    budget: LARGE_TIER_MEMORY_BUDGET,
     current: before,
     end: 'reply',
     status: 'completed',
@@ -110,11 +103,7 @@ test('v2 recordWake enriches the episode, links related experiences', () => {
     lastText: '今天在茶馆见到王二，答应明天还他茶钱。',
     messages,
     startIndex: 0,
-    closingAt: undefined,
-    closingText: undefined,
     heldCalls: [],
-    tailTokens: 0,
-    promptVersion: 'p',
   });
 
   expect(result.trace).toMatchObject({

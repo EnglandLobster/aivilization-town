@@ -264,31 +264,3 @@ export function detectNature(text: string, acts: readonly string[] = []): string
   if (/(吵|打架|冲突|拒绝|被辞|开除|绝交|被拒)/u.test(text)) return '冲突';
   return undefined;
 }
-
-/** The cited episode or jot refs (`[E3]`, `[J2]`) in a line, as plain tokens. */
-export function citationRefs(text: string): {
-  readonly episodes: number[];
-  readonly jots: number[];
-} {
-  const episodes: number[] = [];
-  const jots: number[] = [];
-  for (const match of text.matchAll(/\[E(\d+)\]/gu)) episodes.push(Number(match[1]));
-  for (const match of text.matchAll(/\[J(\d+)\]/gu)) jots.push(Number(match[1]));
-  return { episodes, jots };
-}
-
-/** Life-spine milestone refs (`[L12]`) in a line, kept separate for old citationRefs shape. */
-export function lifeSpineRefs(text: string): number[] {
-  const out: number[] = [];
-  for (const match of text.matchAll(/\[L(\d+)\]/gu)) out.push(Number(match[1]));
-  return out;
-}
-
-/** All memory anchors in a line, including `[L#]` life-spine refs. */
-export function allCitationRefs(text: string): {
-  readonly episodes: number[];
-  readonly jots: number[];
-  readonly lifeSpine: number[];
-} {
-  return { ...citationRefs(text), lifeSpine: lifeSpineRefs(text) };
-}

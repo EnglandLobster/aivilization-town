@@ -85,7 +85,6 @@ test('every recall_memory call a brief writes finds what it stands for', async (
       context,
       memory,
       turnId: 'routes',
-      experienceGraph: true,
       memoryGraph: prepared!.memoryGraph,
       wakeSnapshot: prepared!.wakeSnapshot,
       recallDetailLookup: prepared!.recallDetailLookup,

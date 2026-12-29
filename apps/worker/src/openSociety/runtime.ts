@@ -33,17 +33,11 @@ import {
   mortalityHazardPerDay,
   residentAgeDays,
   residentDeathCause,
-  type ResidentDeathCause,
 } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { capacityRefusal, hasMindToWake } from './lifeCourse/legalCapacity';
 import { MIN_CALM_FREE_ACTIVITY_MS } from './roundSchedule';
-import {
-  careForWard,
-  guardianOfWard,
-  guardianshipEvent,
-  wardsWithoutMind,
-} from './household/wardCare';
+import { careForWard, wardsWithoutMind } from './household/wardCare';
 import { supportForWard } from './household/wardSupport';
 import { bodyEatForResident } from './body/bodySurvival';
 import { bodySleepForResident } from './body/bodySleep';
@@ -118,9 +112,6 @@ import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import {
   commerceFreedomStateOf,
   applyWorldEvent,
-  prepareResidentDeath,
-  heirsOfTitles,
-  prepareResidentEstateSettlement,
   residentsDueToDie,
   readSocialInsuranceState,
   socialInsuranceBenefitEvent,
@@ -324,97 +315,6 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.townStatsBulletin !== undefined ||
     effects.effectOrder !== undefined,
   );
-}
-
-export type SpontaneousRecallOverride = boolean | { readonly variant?: 'facts' | 'thought' };
-
-/** Replay/counterfactual overrides for the phase-1 split memory switches. */
-export type MemoryArchitectureOverride = {
-  /** `resident-experience-graph`: graph + extended active recall fields (default unchanged). */
-  readonly experienceGraph?: boolean;
-  /** `resident-spontaneous-recall`: L1/L2 natural-wake surfacing; requires the graph switch. */
-  readonly spontaneousRecall?: SpontaneousRecallOverride;
-};
-
-function applySplitRecallOverrides(
-  manifest: OpenSocietyManifest,
-  override: MemoryArchitectureOverride,
-): OpenSocietyManifest {
-  const graphChoice = override.experienceGraph;
-  const spontChoice = override.spontaneousRecall;
-  if (graphChoice === undefined && spontChoice === undefined) return manifest;
-  const gen2 = manifest.townDefinition?.gen2;
-  const currentGraph = gen2?.experienceGraph !== undefined;
-  const currentSpont = gen2?.spontaneousRecall !== undefined;
-  const graphOn = graphChoice === undefined ? currentGraph : graphChoice;
-  const spontRequestedOn =
-    typeof spontChoice === 'object' && spontChoice !== null ? true : spontChoice;
-  if (spontRequestedOn === true && !graphOn)
-    throw new Error('spontaneous-recall-needs-experience-graph');
-  const spontOn = spontRequestedOn === undefined ? currentSpont : spontRequestedOn;
-  const variant =
-    typeof spontChoice === 'object' && spontChoice !== null ? spontChoice.variant : undefined;
-  const wantGraphClause = graphOn;
-  const wantSpontClause = graphOn && spontOn;
-  const currentSpontClause = gen2?.spontaneousRecall;
-  const preservedVariant =
-    variant ??
-    (currentSpontClause?.version === 'resident-spontaneous-recall-v1'
-      ? currentSpontClause.variant
-      : undefined);
-  const graphClauseOk = gen2?.experienceGraph !== undefined;
-  const spontClauseOk =
-    currentSpontClause !== undefined && currentSpontClause.variant === preservedVariant;
-  const needsClauseChanges =
-    (!wantGraphClause && gen2?.experienceGraph !== undefined) ||
-    (wantGraphClause && !graphClauseOk) ||
-    (!wantSpontClause && currentSpontClause !== undefined) ||
-    (wantSpontClause && !spontClauseOk);
-  if (!needsClauseChanges) return manifest;
-  if ((wantGraphClause || wantSpontClause) && manifest.townDefinition?.gen2 === undefined)
-    throw new Error('experience-graph-override-needs-gen2-definition');
-  if ((wantGraphClause || wantSpontClause) && manifest.townDefinition?.gen2?.memory === undefined)
-    throw new Error('experience-graph-override-needs-resident-memory-v2');
-  const townDefinition =
-    manifest.townDefinition === undefined
-      ? undefined
-      : (() => {
-          const baseGen2 = manifest.townDefinition.gen2;
-          if (baseGen2 === undefined) return manifest.townDefinition;
-          const nextGen2 = { ...baseGen2 };
-          if (!wantGraphClause) delete nextGen2.experienceGraph;
-          else if (nextGen2.experienceGraph === undefined)
-            nextGen2.experienceGraph = { version: 'resident-experience-graph-v1' };
-          if (!wantSpontClause) delete nextGen2.spontaneousRecall;
-          else {
-            nextGen2.spontaneousRecall = {
-              version: 'resident-spontaneous-recall-v1',
-              ...(preservedVariant === undefined ? {} : { variant: preservedVariant }),
-            };
-          }
-          return { ...manifest.townDefinition, gen2: nextGen2 };
-        })();
-  const rest = { ...manifest };
-  delete rest.townDefinition;
-  return {
-    ...rest,
-    ...(townDefinition === undefined ? {} : { townDefinition }),
-  };
-}
-
-/**
- * Memory replay/counterfactual hook: weave `resident-experience-graph` /
- * `resident-spontaneous-recall` into an in-memory effective manifest without rewriting the archive
- * manifest. The journal keeps its original manifest bytes and hash chain; the runtime/context/wake
- * see the woven features. Fails closed when the town has no gen2 definition to carry the clause
- * or when spontaneous recall is requested without the experience graph.
- */
-export function effectiveManifestWithOverrides(
-  manifest: OpenSocietyManifest,
-  override: MemoryArchitectureOverride | undefined,
-): OpenSocietyManifest {
-  if (override === undefined) return manifest;
-  return applySplitRecallOverrides(manifest, override);
 }
 
 /** A refusal as a tool result says it. */
@@ -1484,20 +1384,13 @@ export class OpenSocietyRuntime {
     rootDir: string,
     manifest?: OpenSocietyManifest,
     storage?: OpenSocietyJournalStorage,
-    options: {
-      /** Memory architecture phase 1: split graph/spontaneous overrides (default unchanged). */
-      readonly experienceGraph?: boolean;
-      readonly spontaneousRecall?: SpontaneousRecallOverride;
-    } = {},
   ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
     this.dueIndexes = this.journal.engineV3?.dueIndexes ? new InterruptDueIndexes() : undefined;
     this.residentDue = this.journal.engineV3?.dueIndexes ? new ResidentDueIndex() : undefined;
     const storedManifest = this.journal.manifest;
-    this.effectiveManifest = storedManifest;
     try {
-      this.effectiveManifest = effectiveManifestWithOverrides(storedManifest, options);
       this.townDefinition = verifiedTownDefinition(storedManifest);
       const envGuardrail = process.env.AIVILIZATION_RESIDENT_WAKE_STEPS;
       const fromEnv =
@@ -1540,10 +1433,8 @@ export class OpenSocietyRuntime {
       throw error;
     }
   }
-  /** The in-memory effective manifest (same as the journal's unless a replay override wove a feature). */
-  private effectiveManifest: OpenSocietyManifest;
   get manifest() {
-    return this.effectiveManifest;
+    return this.journal.manifest;
   }
   get state() {
     return this.journal.state;

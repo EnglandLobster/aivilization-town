@@ -304,60 +304,6 @@ export function temperamentOf(context: Readonly<Record<string, unknown>>):
   };
 }
 
-/** One gentle line of founding tendencies; empty without the temperament slice. */
-export function temperamentBrief(context: Readonly<Record<string, unknown>>): string | undefined {
-  const temperament = temperamentOf(context);
-  if (temperament === undefined) return undefined;
-  return `先天气质（开镇时由镇子的种子给你的一点温和倾向，不是评分，也不是要你照做的命令；你可以在重大经历后按自己的感受慢慢调整）：风险——${temperament.risk} 好奇——${temperament.curiosity} 对钱物——${temperament.material} 与人相较——${temperament.competition}`;
-}
-
-/**
- * The identity brief that opens a conversation (about 600–1,000 characters): name and life stage,
- * home, work, roles, schooling, money, how long in town, household and acquaintances by name.
- */
-export function identityBrief(context: Readonly<Record<string, unknown>>): string | undefined {
-  const standing = standingOf(context);
-  if (standing === undefined) return undefined;
-  const unit = unitOf(context);
-  const identity = isObject(context.identity) ? context.identity : {};
-  const background =
-    typeof identity.background === 'string' && identity.background !== ''
-      ? `开镇记录写的背景：${identity.background}。`
-      : '';
-  const life = 'life' in standing ? standing.life : undefined;
-  const stage =
-    life !== undefined
-      ? `，今年 ${life.ageYears} 岁（${LIFE_COURSE_STAGE[life.stage] ?? life.stage}）`
-      : 'lifeStage' in standing && standing.lifeStage !== undefined
-        ? `，${LIFE_STAGE[standing.lifeStage] ?? standing.lifeStage}`
-        : '';
-  const capacity = life === undefined ? undefined : CAPACITY_TEXT[life.capacity];
-  const since = `你${sinceText(standing)}`;
-  const roles =
-    standing.rolesTotal === 0
-      ? `你${noRolesText(standing)}`
-      : `你现在的职权：${standing.roles.map((role) => role.title).join('；')}${standing.rolesTotal > standing.roles.length ? `，另有 ${standing.rolesTotal - standing.roles.length} 项` : ''}。`;
-  const debt =
-    'debt' in standing && standing.debt !== undefined ? `，欠款 ${money(standing.debt, unit)}` : '';
-  const temperament = temperamentBrief(context);
-  return [
-    `你叫${standing.name}${stage}。${since}，今天是第 ${standing.day} 天。${background}`,
-    ...('town' in standing && standing.town !== undefined ? [`${standing.town}。`] : []),
-    ...(capacity === undefined ? [] : [capacity]),
-    `住处：${residenceText(standing, '暂无')}。工作：${jobText(standing)}${practisedText(standing)}。`,
-    roles,
-    `${standing.schooling}。现金 ${money(standing.balance, unit)}${debt}。`,
-    standing.householdTotal === 0
-      ? '你没有登记的家人。'
-      : `家里有：${people(standing.household)}。`,
-    standing.acquaintancesTotal === 0
-      ? '开镇记录里没有你认识的人。'
-      : `你认识：${people(standing.acquaintances)}${standing.acquaintancesTotal > standing.acquaintances.length ? ` 等 ${standing.acquaintancesTotal} 人` : ''}。`,
-    ...(temperament === undefined ? [] : [temperament]),
-    '以上由镇上已提交的事实生成，不是性格描写；你是谁、想要什么，由你自己决定。',
-  ].join('\n');
-}
-
 /**
  * Role, job and household changes between two standings, one line each, with the day they began:
  * they are not left to a path in the context diff.

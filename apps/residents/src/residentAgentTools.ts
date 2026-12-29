@@ -114,7 +114,7 @@ export const REMEMBER_NOTE_TOOL: ResidentToolDefinition = {
   },
 };
 
-const MEMORY_TOOLS = [RECALL_MEMORY_TOOL, REMEMBER_NOTE_TOOL] as const;
+export const MEMORY_TOOLS = [RECALL_MEMORY_TOOL, REMEMBER_NOTE_TOOL] as const;
 
 /** The tools every resident has, in one fixed order (the provider caches this prefix). */
 export const RESIDENT_TOOLS: readonly ResidentToolDefinition[] = [

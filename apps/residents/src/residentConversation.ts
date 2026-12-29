@@ -49,15 +49,10 @@ export type ResidentConversation = {
    * above the soft watermark. Absent: trigger at `softCompactTokens` (all older files).
    */
   readonly softCompactNextTokens?: number;
-  /**
-   * Memory architecture phase 1: compact activation state kept only by the split
-   * graph+spontaneous strategy with its existing wake record. Absent for old archives, the legacy
-   * switch, and graph-only towns; the read-only diagnostics trace is never used as state.
-   */
+  /** Activation state of spontaneous recall; absent where the town does not have it. */
   readonly associativeRecallState?: AssociativeRecallState;
   /**
-   * Memory architecture phase 2: the last wake compacted this conversation deterministically
-   * from raw material, so the next wake's first request is measured as `compaction-rebuild`.
+   * The last wake folded this conversation, so the next wake's first request is measured as `compaction-rebuild`.
    * Optional additive field; cleared on the next ordinary save.
    */
   readonly compactionRebuildPending?: true;
@@ -79,12 +74,10 @@ export type ConversationKey = {
 export type ConversationOpenReason =
   | 'first'
   | 'compaction'
-  /** The provider found the saved conversation larger than the model's context. */
-  | 'context-overflow'
   /** The saved conversation file could not be read and was moved aside. */
   | 'unreadable'
   | 'prompt-changed'
-  /** A model change forced a safe reopen: incompatible protocol or smaller window. */
+  /** The new model's protocol cannot hold the saved messages. */
   | 'model-changed';
 
 export function residentConversationPath(directory: string) {
@@ -186,12 +179,8 @@ export function conversationOpenReason(
   return undefined;
 }
 
-/** Context-window limits of the driver a wake is about to run on. */
+/** What of the driver a wake is about to run on a continued conversation takes over. */
 export type ConversationLimits = {
-  /** One too long for this backend is folded by the caller; else it is left for a new one. */
-  readonly folds?: boolean;
-  readonly hardLimitTokens: number;
-  readonly contextWindowTokens: number;
   /** Level-1 trigger the new driver starts from; a model switch drops the old debounce. */
   readonly softCompactTokens: number;
 };
@@ -203,13 +192,12 @@ export type ModelSwitchTrace = {
   readonly action: 'continued' | 'reopened';
   readonly reason?: string;
   readonly strippedProviderPrivateFields: boolean;
-  readonly persistentMemoryReloaded?: boolean;
 };
 export type ConversationPlan = {
   readonly openReason?: ConversationOpenReason;
   readonly continued?: ResidentConversation;
   readonly modelSwitch?: ModelSwitchTrace;
-  readonly resetReason?: 'protocol-incompatible' | 'window-shrink';
+  readonly resetReason?: 'protocol-incompatible';
   readonly resetNote?: string;
 };
 
@@ -292,8 +280,6 @@ export function standardizeConversationMessages(
   return { messages: out, strippedProviderPrivateFields: stripped };
 }
 
-export const MODEL_SWITCH_WINDOW_REOPENED_NOTE =
-  '之前那段对话太长，这次换了一段新的；记忆和镇上的记录都还在。';
 export const MODEL_SWITCH_PROTOCOL_REOPENED_NOTE =
   '之前那段对话接不上了，这次换了一段新的；记忆和镇上的记录都还在。';
 
@@ -301,7 +287,7 @@ export const MODEL_SWITCH_PROTOCOL_REOPENED_NOTE =
  * What the next wake does with the saved conversation: continue it (the standard cross-model
  * message history survives a compatible model change, with provider-private fields stripped),
  * open a new one for the existing reasons, or safely reopen after a model switch whose protocol
- * or window cannot hold it. A reset always says why so the caller can carry the handoff/memory.
+ * cannot hold it. One too long for its backend is continued: the driver folds it. A reset always says why so the caller can carry the handoff/memory.
  */
 export function planConversation(
   saved: ResidentConversation | undefined,
@@ -330,18 +316,7 @@ export function planConversation(
     };
   }
   if (saved === undefined) return {};
-  const sizeTokens = saved.sizeTokens ?? 0;
-  const tooLong =
-    limits.folds !== true &&
-    (sizeTokens >= limits.hardLimitTokens || sizeTokens >= limits.contextWindowTokens);
-  if (switching === undefined)
-    return tooLong
-      ? {
-          openReason: 'context-overflow',
-          resetReason: 'window-shrink',
-          resetNote: MODEL_SWITCH_WINDOW_REOPENED_NOTE,
-        }
-      : { continued: saved };
+  if (switching === undefined) return { continued: saved };
   const standardized = standardizeConversationMessages(saved.messages, {
     stripProviderPrivateFields: true,
   });
@@ -356,20 +331,6 @@ export function planConversation(
         action: 'reopened',
         reason: 'protocol-incompatible',
         strippedProviderPrivateFields: false,
-      },
-    };
-  }
-  if (tooLong) {
-    return {
-      openReason: 'model-changed',
-      resetReason: 'window-shrink',
-      resetNote: MODEL_SWITCH_WINDOW_REOPENED_NOTE,
-      modelSwitch: {
-        event: 'model-switch',
-        ...switching,
-        action: 'reopened',
-        reason: 'window-shrink',
-        strippedProviderPrivateFields: standardized.strippedProviderPrivateFields,
       },
     };
   }
@@ -423,9 +384,6 @@ export function cutOffNote(cutOff: ConversationCutOff, continued: boolean): stri
 }
 export const CONVERSATION_UNREADABLE_NOTE =
   '之前那段对话读不出来了，这次换了一段新的；记忆和镇上的记录都还在。';
-/** The note a conversation opened in place of one the provider found too large carries. */
-export const CONTEXT_OVERFLOW_REOPENED_NOTE = MODEL_SWITCH_WINDOW_REOPENED_NOTE;
-
 /**
  * The mark written before a wake runs, so a runner stopped mid-wake is noticed at the next wake.
  * A first wake has no file yet; an empty conversation holds the mark.

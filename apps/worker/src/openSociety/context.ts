@@ -6,11 +6,7 @@ import { ownLaborContext } from './laborContext';
 import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
-import {
-  RESIDENT_CONTEXT_DELIVERY as delivery,
-  residentPresentSelf,
-  residentSelfContextFragments,
-} from './contextDelivery';
+import { RESIDENT_CONTEXT_DELIVERY as delivery, residentPresentSelf } from './contextDelivery';
 import { isDelegatedManager } from '@aivilization/enterprise';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { marketCalendarScheduleOf, marketDayFactsAt } from '@aivilization/world';
@@ -123,10 +119,9 @@ function visiblePeople(state: OpenSocietyState, manifest: OpenSocietyManifest, a
     }));
 }
 /**
- * `resident-associative-recall-v1` (memory P1): the bounded, read-only scene slice sent to a
- * resident's wake. It reuses the existing perception attention ranking / activity stage,
- * the existing market calendar for season/festival/date, and the resident's
- * own encounter-recall fragments. It is built only when the switch is on; old towns get no key.
+ * The bounded, read-only scene of a resident's wake that their memory graph is asked by. It reuses
+ * the perception attention ranking and activity stage, and the market calendar for season, festival
+ * and date.
  */
 export function buildAssociativeRecallContext(
   state: OpenSocietyState,
@@ -135,10 +130,7 @@ export function buildAssociativeRecallContext(
   actorId: string,
   options: {
     readonly perception?: ResidentPerception | undefined;
-    readonly selfFragments?: ReturnType<typeof residentSelfContextFragments>;
-    /** `true` in a split graph town (new strategy); omitted for the legacy switch bytes. */
-    readonly experienceGraph?: boolean;
-    /** `false` in a split graph-only town: the slice is present for active recall, not flashes. */
+    /** `false` where nothing comes to mind by itself: the slice is only the scene. */
     readonly spontaneousRecall?: boolean;
   } = {},
 ) {
@@ -177,9 +169,8 @@ export function buildAssociativeRecallContext(
             ? '秋'
             : '冬';
   const activeFestival = facts?.festival.active.find((item) => item.phase === 'day');
-  const legacyTerms = manifest.townDefinition?.gen2?.associativeRecall;
   const spontaneousTerms = manifest.townDefinition?.gen2?.spontaneousRecall;
-  const variant = legacyTerms?.variant ?? spontaneousTerms?.variant ?? 'facts';
+  const variant = spontaneousTerms?.variant ?? 'facts';
   // Goods taxonomy from the town definition: category/subcategory stay separate from a shop's
   // product and from one particular experience.
   const goodsCatalog = (manifest.townDefinition?.economy.goods.goods ?? [])
@@ -209,7 +200,6 @@ export function buildAssociativeRecallContext(
       ? undefined
       : pendingRequestsFor(state, manifest, policies, actorId);
   const pendingCount = pendingNow === undefined ? 0 : (pendingNow.total ?? pendingNow.lines.length);
-  const selfFragments = options.selfFragments ?? residentSelfContextFragments(state, actorId);
   const items = (perception?.attention.items ?? []).map((item) => ({
     kind: item.kind,
     text: item.text,
@@ -240,7 +230,6 @@ export function buildAssociativeRecallContext(
     version: 'resident-associative-recall-v1' as const,
     variant,
     seed: manifest.seed,
-    ...(options.experienceGraph === true ? { experienceGraph: true as const } : {}),
     ...(options.spontaneousRecall === false ? { spontaneousRecall: false as const } : {}),
     scene: {
       at: state.world.clock.now,
@@ -267,7 +256,6 @@ export function buildAssociativeRecallContext(
       pendingRequests: pendingCount,
     },
     ...(goodsCatalog.length === 0 ? {} : { goodsCatalog }),
-    encounters: selfFragments,
   } as const;
 }
 
@@ -395,15 +383,10 @@ export function buildOpenResidentContext(
     policy.stakesFeed === undefined || stakesView === undefined
       ? undefined
       : stakesFeed(state, manifest, actorId, stakesView, sinceLastWake, policy.stakesFeed);
-  const selfFragments = residentSelfContextFragments(state, actorId);
-  const experienceGraphOn = true;
-  const associativeOn = true;
   // Owner-retained runtime toggle: spontaneous recall on top of the experience graph.
   const spontaneousRecallOn = manifest.townDefinition?.gen2?.spontaneousRecall !== undefined;
   const associativeRecallView = buildAssociativeRecallContext(state, manifest, policies, actorId, {
     ...(perceptionView === undefined ? {} : { perception: perceptionView }),
-    selfFragments,
-    experienceGraph: experienceGraphOn,
     ...(spontaneousRecallOn ? {} : { spontaneousRecall: false }),
   });
   const self = {

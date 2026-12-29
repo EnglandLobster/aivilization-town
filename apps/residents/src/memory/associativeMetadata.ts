@@ -123,18 +123,6 @@ export function associativeTextCues(text: string): AssociativeTextCues {
   };
 }
 
-export function associativeTextCueWords(cues: AssociativeTextCues): string[] {
-  return [
-    ...(cues.season === undefined ? [] : [cues.season]),
-    ...cues.seasonWords,
-    ...(cues.festival === undefined ? [] : [cues.festival]),
-    ...(cues.weather === undefined ? [] : [cues.weather]),
-    ...cues.weatherWords,
-    ...(cues.activity === undefined ? [] : [cues.activity]),
-    ...cues.activityWords,
-  ];
-}
-
 /** Goods named in `text`, with category/subcategory taxonomy from the town's own catalog. */
 export function associativeGoodsMatches(
   text: string,
@@ -166,16 +154,4 @@ export function associativeGoodsMatches(
     });
   }
   return out;
-}
-
-export function associativeGoodsCatalogTerms(matches: readonly AssociativeGoodsMatch[]): string[] {
-  const out: string[] = [];
-  for (const match of matches) {
-    if (match.product !== undefined) out.push(match.product);
-    if (match.category !== undefined)
-      out.push(match.category, ...(CATEGORY_LABELS[match.category] ?? []));
-    if (match.subcategory !== undefined)
-      out.push(match.subcategory, ...(SUBCATEGORY_LABELS[match.subcategory] ?? []));
-  }
-  return [...new Set(out.filter((value) => value !== ''))];
 }

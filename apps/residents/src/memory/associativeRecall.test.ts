@@ -1,28 +1,11 @@
-/**
- * Resident-side adapter for `resident-associative-recall-v1` (memory P1): rebuilds the read-only
- * experience index from the resident's own memory + bounded scene slice, renders at most one
- * optional line in two wording variants, records one trace, and never mutates memory.
- */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
-import { planAssociativeRecallForWake, readAssociativeTraces } from './associativeRecall';
+/** Spontaneous recall over the resident's graph, with what earlier wakes showed. */
+import { expect, test } from 'vitest';
+import { planAssociativeRecallForWake, type AssociativeRecallState } from './associativeRecall';
 import { projectWorkingMemory, type Episode, type Jot, type WorkingMemory } from './workingMemory';
 import { buildExperienceGraph } from './experienceGraph';
 import type { MemoryWakeSnapshot } from '@aivilization/memory';
 
 const DAY = 86_400_000;
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-const directory = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'associative-adapter-'));
-  dirs.push(dir);
-  return dir;
-};
-
 const now = 190 * DAY;
 const shop = { id: 'bai-lu', name: '白鹿咖啡馆' };
 const episode: Episode = {
@@ -116,64 +99,18 @@ const splitGraph = (mem: WorkingMemory = memory()) =>
     roster: new Map([['r2', '小雪']]),
   });
 
-describe('associative recall adapter', () => {
-  test('split strategy keeps compact state in the wake record and ignores/deletes diagnostics', () => {
-    const base = context('facts');
-    const raw = base.associativeRecall as Record<string, unknown>;
-    const split = {
-      ...base,
-      associativeRecall: { ...raw, experienceGraph: true as const },
-    };
-    const dir = directory();
-    const graph = splitGraph();
-    const first = planAssociativeRecallForWake({
-      context: split,
-      memory: memory(),
+test('what came to mind once does not come again while the scene stays the same', () => {
+  const ask = (turnId: string, priorState?: AssociativeRecallState) =>
+    planAssociativeRecallForWake({
+      context: context(),
       actorId: 'r1',
-      turnId: 'turn-split-1',
-      directory: dir,
-      memoryGraph: graph,
+      turnId,
+      memoryGraph: splitGraph(),
       wakeSnapshot: splitSnapshot,
-    });
-    expect(first?.plan.depth).toBe('L2');
-    expect(first?.state).toBeDefined();
-    expect(first?.state?.lastSceneSignature).toBeTruthy();
-    expect(first?.state?.lastDepth).toBe('L2');
-
-    // The diagnostics trace is written for readers but never read as state: a forged prior trace
-    // with a different depth/signature cannot alter the next split-planning decision.
-    const traceBefore = readAssociativeTraces(dir);
-    expect(traceBefore).toHaveLength(1);
-    const forged = { ...traceBefore[0], depth: 'L0', sceneSignature: 'forged-scene' };
-    rmSync(join(dir, 'associative-trace.jsonl'));
-    writeFileSync(join(dir, 'associative-trace.jsonl'), `${JSON.stringify(forged)}\n`);
-    // Compare identical priorState where the diagnostics trace is forged against a clean directory.
-    const cleanDir = directory();
-    const prior = first!.state!;
-    const next = planAssociativeRecallForWake({
-      context: split,
-      memory: memory(),
-      actorId: 'r1',
-      turnId: 'turn-split-2',
-      directory: dir,
-      priorState: prior,
-      memoryGraph: graph,
-      wakeSnapshot: splitSnapshot,
-    });
-    const nextClean = planAssociativeRecallForWake({
-      context: split,
-      memory: memory(),
-      actorId: 'r1',
-      turnId: 'turn-split-2',
-      directory: cleanDir,
-      priorState: prior,
-      memoryGraph: graph,
-      wakeSnapshot: splitSnapshot,
-    });
-    expect(next?.plan).toEqual(nextClean?.plan);
-    expect(next?.shown).toEqual(nextClean?.shown);
-    // Same scene, next wake: no scene change, so nothing repeats even though the diagnostics
-    // trace file was deleted between the two wakes.
-    expect(next?.plan.depth).toBe('L0');
-  });
+      ...(priorState === undefined ? {} : { priorState }),
+    })!;
+  const first = ask('turn-1');
+  expect(first.plan.depth).toBe('L2');
+  expect(first.state).toMatchObject({ lastDepth: 'L2' });
+  expect(ask('turn-2', first.state).plan.depth).toBe('L0');
 });

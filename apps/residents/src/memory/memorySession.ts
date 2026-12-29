@@ -18,10 +18,8 @@ import {
   parseIntentionTemperament,
 } from './intentions';
 import {
-  episodeWeight,
   JOT_TEXT_CHARS,
   jotWeight,
-  recordStaleNote,
   recordVisibleAt,
   RESIDENT_INTENTIONS_VERSION,
   RESIDENT_MEMORY_V2_VERSION,
@@ -29,13 +27,11 @@ import {
   type TemperamentChange,
   type Jot,
   type JotAbout,
-  type ResidentMemoryPolicy,
   type WorkingMemory,
 } from './workingMemory';
 import {
   detectNature,
   detectProvenance,
-  isTurningPointLine,
   MEMORY_PROVENANCES,
   provenanceOfOwnMemory,
   provenanceTag,
@@ -43,8 +39,6 @@ import {
   type MemoryProvenance,
 } from './provenance';
 import { lifeSpineOfContext } from './lifeSpine';
-import { peerFactsOfContext, peerFactsPeerFor } from './peerFacts';
-import { associativeRecallMetadataTerms } from './associativeRecall';
 
 /**
  * resident-memory-v2's per-wake memory session. The dossier and `recall` read the snapshot frozen
@@ -52,7 +46,7 @@ import { associativeRecallMetadataTerms } from './associativeRecall';
  * echoes it back into this wake. The session is private state of one wake, not a town fact.
  */
 export type ResidentMemorySession = {
-  readonly policy: ResidentMemoryPolicy;
+  readonly policy: typeof RESIDENT_MEMORY_V2_VERSION;
   readonly turnId: string;
   /** The snapshot frozen when the wake began (recall and the dossier read this). */
   readonly snapshot: WorkingMemory;
@@ -164,12 +158,6 @@ function clampJotText(text: string): string {
   return chars.length <= JOT_TEXT_CHARS ? trimmed : chars.slice(0, JOT_TEXT_CHARS).join('');
 }
 
-function matchTerms(haystack: string, terms: readonly string[]): boolean {
-  if (terms.length === 0) return true;
-  const lower = haystack.toLowerCase();
-  return terms.every((term) => lower.includes(term.toLowerCase()));
-}
-
 const GENERIC_TIME_WORDS = new Set([
   '最近',
   '近来',
@@ -214,46 +202,6 @@ function queryTerms(value: string): string[] {
   }
   return terms;
 }
-
-function personTerms(
-  value: string,
-  roster: ReadonlyMap<string, string>,
-): { readonly ids: string[]; readonly names: string[] } {
-  const ids: string[] = [];
-  const names: string[] = [value];
-  if (roster.has(value)) {
-    ids.push(value);
-    const name = roster.get(value);
-    if (name !== undefined && name !== value) names.push(name);
-  } else {
-    for (const [id, name] of roster)
-      if (name === value) {
-        ids.push(id);
-        if (!names.includes(name)) names.push(name);
-      }
-  }
-  return { ids, names };
-}
-
-function placeTerms(
-  value: string,
-  places: readonly PlaceName[],
-): { readonly ids: string[]; readonly names: string[] } {
-  const ids: string[] = [];
-  const names: string[] = [value];
-  for (const place of places) {
-    if (place.id !== value && place.name !== value) continue;
-    ids.push(place.id);
-    if (!names.includes(place.name)) names.push(place.name);
-  }
-  return { ids, names };
-}
-
-type RecallEntry = {
-  readonly at: number;
-  readonly seq: number;
-  value: Record<string, unknown>;
-};
 
 /** Earlier experiences related by person or place (newest first, at most three). */
 function relatedSeqsFor(
@@ -302,24 +250,19 @@ function derivedWakeSnapshot(input: {
   const townId = str(context.townId) ?? str(town?.id) ?? str(identity?.townId) ?? '';
   const residentId = str(identity?.id) ?? str(context.residentId) ?? str(context.actorId) ?? '';
   const simTime = atOf(context);
-  const worldCommitSequence =
-    finiteNumber(context.worldCommitSequence) ?? finiteNumber(context.revision) ?? 0;
+  const worldCommitSequence = finiteNumber(context.revision) ?? 0;
   const intentSeq = (memory.intentions ?? []).reduce(
     (max, intention) => Math.max(max, intention.seq),
     0,
   );
-  const privateSequence =
-    finiteNumber(context.memoryPrivateSequence) ??
-    finiteNumber(context.privateSequence) ??
-    Math.max(
-      0,
-      memory.nextSeq - 1,
-      memory.nextJotSeq - 1,
-      intentSeq,
-      memory.temperamentChanges?.length ?? 0,
-    );
-  const policyVersion =
-    str(context.memoryPolicyVersion) ?? str(context.memoryVersion) ?? RESIDENT_MEMORY_V2_VERSION;
+  const privateSequence = Math.max(
+    0,
+    memory.nextSeq - 1,
+    memory.nextJotSeq - 1,
+    intentSeq,
+    memory.temperamentChanges?.length ?? 0,
+  );
+  const policyVersion = str(context.memoryVersion) ?? RESIDENT_MEMORY_V2_VERSION;
   return {
     version: MEMORY_WAKE_SNAPSHOT_VERSION,
     townId,
@@ -336,11 +279,11 @@ function lookupRefOfBasis(basis: MemoryLookupBasis, fallback: string): string {
   if (basis.kind === 'authorized-fact-detail' || basis.kind === 'world-record')
     return basis.originalRef;
   if (basis.kind === 'source-fragment') {
-    // Production source-fragments carry a stable E#/J#/L# sourceId and the writing turn id as
+    // Production source-fragments carry a stable E#/I#/J#/L# sourceId and the writing turn id as
     // originalRef; active recall keeps the familiar anchor as `ref` while dereference can use both.
     const anchor = (value: string | undefined): string | undefined => {
       const clean = value?.trim().replace(/^\s*\[|\]\s*$/gu, '');
-      return clean !== undefined && /^[EJL]\d+$/iu.test(clean) ? clean.toUpperCase() : undefined;
+      return clean !== undefined && /^[EIJL]\d+$/iu.test(clean) ? clean.toUpperCase() : undefined;
     };
     return (
       anchor(basis.originalRef) ?? anchor(basis.sourceId) ?? basis.originalRef ?? basis.sourceId
@@ -366,11 +309,13 @@ function candidateLegacyProvenance(candidate: MemoryGraphCandidate): MemoryProve
   return detectProvenance(candidate.summary) ?? 'witnessed';
 }
 
-/** Exact source-fragment metadata for a returned candidate (used only to label/hide stale rows). */
+/** What the private record behind a candidate says of itself: revised since, and to be reminded when. */
 function sourceFragmentSupersession(
   memory: WorkingMemory,
   basis: MemoryLookupBasis,
-): { readonly supersededBy?: string; readonly revisedAt?: number } | undefined {
+):
+  | { readonly supersededBy?: string; readonly revisedAt?: number; readonly when?: string }
+  | undefined {
   if (basis.kind !== 'source-fragment') return undefined;
   for (const raw of [basis.sourceId, basis.originalRef]) {
     if (raw === undefined || raw.trim() === '') continue;
@@ -386,6 +331,7 @@ function sourceFragmentSupersession(
     return {
       ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
       ...(record.revisedAt === undefined ? {} : { revisedAt: record.revisedAt }),
+      ...(record.type !== 'jot' || record.when === undefined ? {} : { when: record.when }),
     };
   }
   return undefined;
@@ -534,15 +480,7 @@ export function createResidentMemorySession(input: {
   readonly context: Readonly<Record<string, unknown>>;
   readonly memory: WorkingMemory;
   readonly turnId: string;
-  /** `resident-associative-recall-v1`: enables the extended experience lookup fields. */
-  readonly associativeRecall?: boolean;
-  /**
-   * `resident-experience-graph` (phase 1): route active `recall` through the shared `MemoryGraph`
-   * voluntary port instead of scanning the frozen snapshot. Default off keeps the legacy path
-   * byte-identical; spontaneous surfacing is a separate switch and is not needed here.
-   */
-  readonly experienceGraph?: boolean;
-  /** Shared graph port used when `experienceGraph` is on (absent means the empty no-op graph). */
+  /** The wake's private graph `recall` reads (absent means the empty no-op graph). */
   readonly memoryGraph?: MemoryGraph;
   /** Frozen wake coordinates for graph queries; derived from context/memory when omitted. */
   readonly wakeSnapshot?: MemoryWakeSnapshot;
@@ -553,20 +491,16 @@ export function createResidentMemorySession(input: {
   // this wake changes what this wake sees.
   const context = input.context;
   const snapshot = input.memory;
-  const graphRecallOn = input.experienceGraph === true;
-  const graphWakeSnapshot = graphRecallOn
-    ? derivedWakeSnapshot({
-        context,
-        memory: snapshot,
-        turnId: input.turnId,
-        ...(input.wakeSnapshot === undefined ? {} : { wakeSnapshot: input.wakeSnapshot }),
-      })
-    : undefined;
+  const graphSnapshot = derivedWakeSnapshot({
+    context,
+    memory: snapshot,
+    turnId: input.turnId,
+    ...(input.wakeSnapshot === undefined ? {} : { wakeSnapshot: input.wakeSnapshot }),
+  });
   const roster = townRoster(context);
   const places = placesInContext(context);
   const nowAt = atOf(context);
   const nowLabel = atLabelOf(context);
-  const peerFacts = peerFactsOfContext(context);
   let nextJotSeq = snapshot.nextJotSeq;
   const remembered = new Map<string, string>();
   const dayLengthMsOf = (): number => {
@@ -833,18 +767,11 @@ export function createResidentMemorySession(input: {
     return { capability: 'memory.remember', ok: true, content };
   };
 
-  const recallCache = new Map<string, string>();
-
-  const recallViaGraph = (
-    args: Readonly<Record<string, unknown>>,
-    graphSnapshot: MemoryWakeSnapshot,
-  ): ResidentAgentToolOutcome => {
+  const recall = (args: Readonly<Record<string, unknown>>): ResidentAgentToolOutcome => {
     const query = str(args.query);
     const personRaw = str(args.person);
     const placeRaw = str(args.place);
     const aboutRaw = str(args.about);
-    // `resident-experience-graph` owns the extended active lookup fields even when the separate
-    // spontaneous-surfacing switch (`associativeRecall`) is off.
     const goodsRaw = str(args.goods);
     const categoryRaw = str(args.category);
     const subcategoryRaw = str(args.subcategory);
@@ -1038,7 +965,12 @@ export function createResidentMemorySession(input: {
         role: candidate.role,
         nature: candidate.nature,
         summary: candidate.summary,
-        text: detail.access === 'full' ? detail.text : candidate.summary,
+        text:
+          candidate.intention?.text ?? (detail.access === 'full' ? detail.text : candidate.summary),
+        ...(candidate.intention === undefined
+          ? {}
+          : { horizon: candidate.intention.horizon, status: candidate.intention.status }),
+        ...(fragmentMeta?.when === undefined ? {} : { when: fragmentMeta.when }),
         at: atLabel ?? timeText(candidate.occurredAt, dayLengthMs),
         ...(atLabel === undefined ? {} : { atLabel }),
         occurredAt: candidate.occurredAt,
@@ -1086,625 +1018,6 @@ export function createResidentMemorySession(input: {
       limit,
       ...(hint === undefined ? {} : { hint }),
     });
-    return { capability: 'memory.recall', ok: true, content };
-  };
-
-  const recall = (args: Readonly<Record<string, unknown>>): ResidentAgentToolOutcome => {
-    if (graphRecallOn && graphWakeSnapshot !== undefined)
-      return recallViaGraph(args, graphWakeSnapshot);
-    const query = str(args.query);
-    const personRaw = str(args.person);
-    const placeRaw = str(args.place);
-    const aboutRaw = str(args.about);
-    // Memory P1: place/goods/time/activity lookup reuses the existing recall tool name and
-    // result shape. Category/subcategory/experience/product are separate optional terms, never
-    // merged into a single "all goods" bucket; time/activity are plain terms matched against the
-    // resident's own experiences and metadata. Only the gated associative variant accepts them;
-    // with the switch off the old tool schema and behavior stay byte-identical.
-    const extendedOn = input.associativeRecall === true;
-    const goodsRaw = extendedOn ? str(args.goods) : undefined;
-    const categoryRaw = extendedOn ? str(args.category) : undefined;
-    const subcategoryRaw = extendedOn ? str(args.subcategory) : undefined;
-    const experienceRaw = extendedOn ? str(args.experience) : undefined;
-    const timeRaw = extendedOn ? str(args.time) : undefined;
-    const activityRaw = extendedOn ? str(args.activity) : undefined;
-    const extendedArgs =
-      goodsRaw !== undefined ||
-      categoryRaw !== undefined ||
-      subcategoryRaw !== undefined ||
-      experienceRaw !== undefined ||
-      timeRaw !== undefined ||
-      activityRaw !== undefined;
-    const fromMs = finiteNumber(args.fromMs);
-    const toMs = finiteNumber(args.toMs);
-    const fromDay = finiteNumber(args.fromDay);
-    const toDay = finiteNumber(args.toDay);
-    const provenanceRaw = str(args.provenance);
-    const includeLifeSpineArg = args.includeLifeSpine;
-    const hasNewArgs =
-      fromMs !== undefined ||
-      toMs !== undefined ||
-      fromDay !== undefined ||
-      toDay !== undefined ||
-      provenanceRaw !== undefined ||
-      includeLifeSpineArg !== undefined ||
-      (extendedOn && extendedArgs);
-    // A model may call recall with no arguments just to look over what it has recently kept.
-    // That is a deterministic overview of the frozen snapshot (bounded to five), not an error;
-    // optional filters still narrow the same snapshot when supplied.
-    const browse =
-      query === undefined &&
-      personRaw === undefined &&
-      placeRaw === undefined &&
-      aboutRaw === undefined &&
-      !extendedArgs &&
-      !hasNewArgs;
-    if (
-      provenanceRaw !== undefined &&
-      !(MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
-    )
-      return {
-        capability: 'memory.recall',
-        ok: false,
-        content: JSON.stringify({
-          ok: false,
-          error: 'recall: provenance must be witnessed, told, hearsay or guess',
-        }),
-      };
-    const cacheKey = JSON.stringify([
-      query ?? '',
-      personRaw ?? '',
-      placeRaw ?? '',
-      aboutRaw ?? '',
-      goodsRaw ?? '',
-      categoryRaw ?? '',
-      subcategoryRaw ?? '',
-      experienceRaw ?? '',
-      timeRaw ?? '',
-      activityRaw ?? '',
-      fromMs ?? '',
-      toMs ?? '',
-      fromDay ?? '',
-      toDay ?? '',
-      provenanceRaw ?? '',
-      includeLifeSpineArg === undefined ? '' : includeLifeSpineArg === true,
-    ]);
-    const cached = recallCache.get(cacheKey);
-    if (cached !== undefined) return { capability: 'memory.recall', ok: true, content: cached };
-
-    const rawQueryWords = query === undefined ? [] : queryTerms(query);
-    // Models often pass natural multi-word queries such as "合作社 工人 生产" or a generic
-    // "最近" want-to-see-recent-things query. Split on whitespace/punctuation, search each
-    // substantive term, and treat a pure recency word as an overview request, never a literal
-    // substring search that would return nothing.
-    const substantiveQueryWords = rawQueryWords.filter((word) => !isGenericTimeWord(word));
-    const genericTimeQuery =
-      query !== undefined && rawQueryWords.length > 0 && substantiveQueryWords.length === 0;
-    const extendedRawTerms = [
-      ...(goodsRaw === undefined ? [] : queryTerms(goodsRaw)),
-      ...(categoryRaw === undefined ? [] : queryTerms(categoryRaw)),
-      ...(subcategoryRaw === undefined ? [] : queryTerms(subcategoryRaw)),
-      ...(experienceRaw === undefined ? [] : queryTerms(experienceRaw)),
-      ...(timeRaw === undefined ? [] : queryTerms(timeRaw)),
-      ...(activityRaw === undefined ? [] : queryTerms(activityRaw)),
-    ];
-    // Gated extended recall: expand goods/time/activity query words through the same pure
-    // metadata helper the associative index uses (season/weather/activity aliases and the town's
-    // goods category/subcategory taxonomy). With the switch off this list is empty and old
-    // search terms/bytes are unchanged.
-    const extendedMetadataTerms = extendedOn
-      ? associativeRecallMetadataTerms(extendedRawTerms.join(' '), context)
-      : [];
-    const words = [
-      ...substantiveQueryWords,
-      ...(aboutRaw === undefined ? [] : queryTerms(aboutRaw)),
-      ...extendedRawTerms,
-      ...extendedMetadataTerms,
-    ];
-    const extraWords = [...extendedRawTerms, ...extendedMetadataTerms].map((word) =>
-      word.toLowerCase(),
-    );
-    const person = personRaw === undefined ? undefined : personTerms(personRaw, roster);
-    const matchedPeerFacts =
-      personRaw === undefined || peerFacts === undefined
-        ? undefined
-        : peerFactsPeerFor(peerFacts, {
-            raw: personRaw,
-            ids: person?.ids ?? [],
-            names: person?.names ?? [],
-          });
-    const place = placeRaw === undefined ? undefined : placeTerms(placeRaw, places);
-    const spineAll = lifeSpineOfContext(context);
-    const hybrid =
-      hasNewArgs || browse || genericTimeQuery || spineAll.length > 0 || rawQueryWords.length > 1;
-    const includeLifeSpine = includeLifeSpineArg !== false;
-    const provenanceFilter =
-      provenanceRaw !== undefined &&
-      (MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
-        ? (provenanceRaw as MemoryProvenance)
-        : undefined;
-    const fromAt = fromMs ?? (fromDay === undefined ? undefined : (fromDay - 1) * dayLengthMs);
-    const toAt = toMs ?? (toDay === undefined ? undefined : toDay * dayLengthMs);
-    const inWindow = (at: number | undefined): boolean => {
-      if (at === undefined) return fromAt === undefined && toAt === undefined;
-      if (fromAt !== undefined && at < fromAt) return false;
-      if (toAt !== undefined && at >= toAt) return false;
-      return true;
-    };
-    const effectiveProvenance = (
-      value: MemoryProvenance | undefined,
-      text: string,
-    ): MemoryProvenance => value ?? detectProvenance(text) ?? 'witnessed';
-    const matchesPerson = (ids: readonly string[] | undefined, haystack: string): boolean => {
-      if (person === undefined) return true;
-      if (ids !== undefined && person.ids.some((id) => ids.includes(id))) return true;
-      return matchTerms(haystack, person.names);
-    };
-    const matchesPlace = (ids: readonly string[] | undefined, haystack: string): boolean => {
-      if (place === undefined) return true;
-      if (ids !== undefined && place.ids.some((id) => ids.includes(id))) return true;
-      return matchTerms(haystack, place.names);
-    };
-    const terms = words;
-
-    type Entry = RecallEntry & {
-      readonly text: string;
-      readonly haystack: string;
-      readonly provenance: MemoryProvenance;
-      readonly occurredAt?: number;
-      readonly anchor?: string;
-      readonly milestone?: boolean;
-      readonly turning?: boolean;
-      readonly weight?: number;
-      readonly people?: readonly string[];
-      readonly places?: readonly string[];
-    };
-    const entries: Entry[] = [];
-    const rawPush = (
-      entry: Omit<Entry, 'provenance'> & { readonly provenance?: MemoryProvenance | undefined },
-    ) => {
-      const provenance = effectiveProvenance(entry.provenance, entry.text);
-      if (provenanceFilter !== undefined && provenance !== provenanceFilter) return;
-      const occurred = entry.occurredAt ?? entry.at;
-      if (!inWindow(occurred)) return;
-      // Extended recall enriches the entry's searchable text with metadata derived from its
-      // own words (season/weather/activity aliases and goods taxonomy), never altering what a
-      // legacy recall with the switch off sees.
-      const metadata = extendedOn
-        ? associativeRecallMetadataTerms(`${entry.haystack}\n${entry.text}`, context)
-        : [];
-      const haystack =
-        metadata.length === 0 ? entry.haystack : `${entry.haystack}\n${metadata.join(' ')}`;
-      if (terms.length > 0) {
-        // Legacy recall keeps its exact all-term filter; hybrid retrieval admits partial lexical
-        // coverage and ranks complete/high-coverage matches first with BM25-like scoring.
-        const anchored =
-          entry.anchor === undefined ? haystack : `${haystack}\n${entry.anchor}\n[${entry.anchor}]`;
-        const lower = anchored.toLowerCase();
-        const ok = hybrid
-          ? terms.some((term) => lower.includes(term.toLowerCase()))
-          : matchTerms(haystack, terms);
-        if (!ok) return;
-      }
-      if (!matchesPerson(entry.people, haystack)) return;
-      if (!matchesPlace(entry.places, haystack)) return;
-      entries.push({ ...entry, haystack, provenance });
-    };
-
-    const noteFor = (record: {
-      supersededBy?: string;
-      revisedAt?: number;
-      validUntil?: number;
-    }): string => recordStaleNote(record, { now: nowAt, dayLengthMs });
-
-    for (const episode of snapshot.episodes) {
-      if (!recordVisibleAt(episode, nowAt)) continue;
-      const names = Object.values(episode.names ?? {}).join(' ');
-      const haystack = [
-        episode.text,
-        ...episode.acts,
-        ...episode.people,
-        names,
-        ...(episode.places ?? []),
-        ...(episode.nature === undefined ? [] : [episode.nature]),
-      ].join('\n');
-      const stale = noteFor(episode);
-      rawPush({
-        at: episode.at,
-        seq: episode.seq,
-        occurredAt: episode.occurredAt ?? episode.at,
-        provenance: episode.provenance,
-        anchor: `E${episode.seq}`,
-        text: episode.text,
-        haystack,
-        weight: episodeWeight(episode),
-        people: episode.people,
-        ...(episode.places === undefined ? {} : { places: episode.places }),
-        ...(episode.turningPoint === true ? { turning: true } : {}),
-        value: {
-          kind: 'episode',
-          ref: `E${episode.seq}`,
-          ...(episode.atLabel === undefined ? {} : { at: episode.atLabel }),
-          ...(episode.occurredAt === undefined ? {} : { occurredAt: episode.occurredAt }),
-          ...(episode.learnedAt === undefined ? {} : { learnedAt: episode.learnedAt }),
-          text: episode.text,
-          ...(episode.acts.length === 0 ? {} : { acts: episode.acts }),
-          ...(episode.people.length === 0 ? {} : { people: episode.people }),
-          ...(episode.provenance === undefined ? {} : { provenance: episode.provenance }),
-          ...(episode.places === undefined || episode.places.length === 0
-            ? {}
-            : { places: episode.places }),
-          ...(episode.nature === undefined ? {} : { nature: episode.nature }),
-          ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
-            ? {}
-            : { relatedSeqs: episode.relatedSeqs }),
-          ...(episode.turningPoint === true ? { turningPoint: true } : {}),
-          ...(stale === '' ? {} : { stale }),
-        },
-      });
-    }
-    for (const jot of snapshot.jots) {
-      if (!recordVisibleAt(jot, nowAt)) continue;
-      const aboutText =
-        jot.about === undefined
-          ? ''
-          : `${jot.about.kind} ${jot.about.id ?? ''} ${jot.about.name ?? ''}`;
-      const haystack = [
-        jot.text,
-        jot.when ?? '',
-        aboutText,
-        jot.nature ?? '',
-        ...(jot.people ?? []),
-        ...(jot.places ?? []),
-      ].join('\n');
-      const stale = noteFor(jot);
-      rawPush({
-        at: jot.at,
-        seq: jot.seq,
-        occurredAt: jot.occurredAt ?? jot.at,
-        provenance: jot.stance === 'guess' ? 'guess' : jot.provenance,
-        anchor: `J${jot.seq}`,
-        text: jot.text,
-        haystack,
-        weight: jotWeight(jot),
-        ...(jot.people === undefined ? {} : { people: jot.people }),
-        ...(jot.places === undefined ? {} : { places: jot.places }),
-        ...(jot.turningPoint === true ? { turning: true } : {}),
-        value: {
-          kind: 'jot',
-          ref: `J${jot.seq}`,
-          ...(jot.atLabel === undefined ? {} : { at: jot.atLabel }),
-          ...(jot.occurredAt === undefined ? {} : { occurredAt: jot.occurredAt }),
-          ...(jot.learnedAt === undefined ? {} : { learnedAt: jot.learnedAt }),
-          text: jot.text,
-          ...(jot.when === undefined ? {} : { when: jot.when }),
-          ...(jot.about === undefined ? {} : { about: jot.about }),
-          ...(jot.provenance === undefined ? {} : { provenance: jot.provenance }),
-          ...(jot.stance === undefined ? {} : { stance: jot.stance }),
-          ...(jot.nature === undefined ? {} : { nature: jot.nature }),
-          ...(jot.relatedSeqs === undefined ? {} : { relatedSeqs: jot.relatedSeqs }),
-          ...(jot.supersedes === undefined ? {} : { supersedes: jot.supersedes }),
-          ...(jot.supersededBy === undefined ? {} : { supersededBy: jot.supersededBy }),
-          ...(jot.turningPoint === true ? { turningPoint: true } : {}),
-          ...(stale === '' ? {} : { stale }),
-        },
-      });
-    }
-    for (const intention of snapshot.intentions ?? []) {
-      const cueTokens = [
-        ...(intention.cues?.people ?? []),
-        ...(intention.cues?.place === undefined ? [] : [intention.cues.place]),
-        ...(intention.cues?.opportunity === undefined ? [] : [intention.cues.opportunity]),
-        ...(intention.cues?.time === undefined ? [] : [intention.cues.time]),
-      ];
-      const expandedTokens = cueTokens.flatMap((token) => {
-        const name = roster.get(token);
-        if (name !== undefined && name !== token) return [token, name];
-        const found = [...roster].filter(([, value]) => value === token).map(([id]) => id);
-        return [token, ...found];
-      });
-      const haystack = [
-        intention.id,
-        intention.text,
-        intention.horizon,
-        intention.status,
-        INTENTION_HORIZON_LABELS[intention.horizon],
-        ...expandedTokens,
-      ].join('\n');
-      const cuePeopleIds = (intention.cues?.people ?? []).flatMap((token) => {
-        if (roster.has(token)) return [token];
-        const found = [...roster].filter(([, value]) => value === token).map(([id]) => id);
-        return found;
-      });
-      rawPush({
-        at: intention.updatedAt,
-        seq: intention.seq,
-        occurredAt: intention.updatedAt,
-        provenance: 'witnessed',
-        anchor: intention.id,
-        text: intention.text,
-        haystack,
-        people: cuePeopleIds,
-        value: {
-          kind: 'intention',
-          ref: intention.id,
-          horizon: intention.horizon,
-          status: intention.status,
-          text: intention.text,
-          ...(intention.cues === undefined ? {} : { cues: intention.cues }),
-        },
-      });
-    }
-    for (const change of snapshot.temperamentChanges ?? []) {
-      const text = `${change.dimension}：${change.wording}`;
-      rawPush({
-        at: change.at,
-        seq: 0,
-        occurredAt: change.at,
-        provenance: 'witnessed',
-        anchor: 'temperament',
-        text,
-        haystack: text,
-        value: { kind: 'memory', section: '气质', text },
-      });
-    }
-    const consolidation = snapshot.consolidation;
-    if (consolidation !== undefined && consolidation.accepted) {
-      const pushBlock = (section: string, line: string) => {
-        const text = line.replace(/^[-*]\s*/u, '').trim();
-        if (text === '') return;
-        const turning = isTurningPointLine(text);
-        const provenance = detectProvenance(text);
-        rawPush({
-          at: consolidation.at,
-          seq: snapshot.nextSeq,
-          occurredAt: consolidation.at,
-          provenance,
-          anchor: text.match(/\[(?:E|J|L)\d+\]/u)?.[0] ?? section,
-          text,
-          haystack: text,
-          ...(turning ? { turning: true } : {}),
-          value: {
-            kind: 'memory',
-            section,
-            text,
-            ...(provenance === undefined ? {} : { provenance }),
-            ...(turning ? { turningPoint: true } : {}),
-          },
-        });
-      };
-      if (hybrid) {
-        for (const line of consolidation.blocks.self.split('\n')) pushBlock('我', line);
-        for (const person of consolidation.blocks.people) {
-          pushBlock(`人｜${person.name}`, person.text);
-          if (person.guess !== undefined && person.guess.trim() !== '')
-            pushBlock(`人｜${person.name}｜猜测`, person.guess);
-        }
-      } else {
-        pushBlock('我', consolidation.blocks.self);
-        for (const person of consolidation.blocks.people)
-          pushBlock(`人｜${person.name}`, person.text);
-      }
-      for (const line of consolidation.blocks.doors) pushBlock('门道', line);
-      for (const line of consolidation.blocks.worries) pushBlock('心事', line);
-    }
-    const checkpoint = snapshot.checkpoint;
-    if (checkpoint !== undefined) {
-      let section: string | undefined;
-      for (const rawLine of checkpoint.text.split('\n')) {
-        const line = rawLine.trim();
-        if (line.startsWith('## ')) {
-          section = line.slice(3).trim();
-          continue;
-        }
-        if (line === '' || section === undefined) continue;
-        const text = line.replace(/^[-*]\s*/u, '');
-        rawPush({
-          at: checkpoint.at,
-          seq: snapshot.nextSeq,
-          occurredAt: checkpoint.at,
-          provenance: detectProvenance(text),
-          anchor: text.match(/\[(?:E|J)\d+\]/u)?.[0] ?? section,
-          text,
-          haystack: text,
-          value: {
-            kind: 'memory',
-            ...(section === undefined ? {} : { section }),
-            text,
-          },
-        });
-      }
-    }
-    if (includeLifeSpine && spineAll.length > 0) {
-      const visibleSpine = spineAll.filter(
-        (milestone) => (milestone.learnedAt ?? milestone.occurredAt) <= nowAt,
-      );
-      for (const milestone of visibleSpine) {
-        const peersText = milestone.peerIds.map((id) => `${id} ${roster.get(id) ?? ''}`).join(' ');
-        const haystack = `${milestone.text}\n${milestone.category}\n${peersText}\n${milestone.eventId}`;
-        const stale = staleNote({
-          ...(milestone.invalidatedAt === undefined
-            ? {}
-            : { invalidatedAt: milestone.invalidatedAt }),
-          dayLengthMs,
-        });
-        rawPush({
-          at: milestone.occurredAt,
-          seq: milestone.seq,
-          occurredAt: milestone.occurredAt,
-          provenance: 'witnessed',
-          anchor: `L${milestone.seq}`,
-          text: milestone.text,
-          haystack,
-          milestone: true,
-          people: milestone.peerIds,
-          value: {
-            kind: 'lifeSpine',
-            ref: `L${milestone.seq}`,
-            eventId: milestone.eventId,
-            seq: milestone.seq,
-            category: milestone.category,
-            occurredAt: milestone.occurredAt,
-            ...(milestone.learnedAt === undefined ? {} : { learnedAt: milestone.learnedAt }),
-            ...(milestone.invalidatedAt === undefined
-              ? {}
-              : { invalidatedAt: milestone.invalidatedAt }),
-            text: milestone.text,
-            ...(milestone.peerIds.length === 0 ? {} : { peerIds: milestone.peerIds }),
-            ...(stale === '' ? {} : { stale }),
-          },
-        });
-      }
-    }
-
-    if (hybrid) {
-      const labelValue = (entry: Entry): Record<string, unknown> => {
-        const value = entry.value;
-        if (value.kind === 'episode' || value.kind === 'jot') {
-          const occurredAt =
-            typeof value.occurredAt === 'number'
-              ? value.occurredAt
-              : (entry.occurredAt ?? entry.at);
-          const learnedAt = typeof value.learnedAt === 'number' ? value.learnedAt : entry.at;
-          return {
-            ...value,
-            occurredAt,
-            learnedAt,
-            provenance: entry.provenance,
-            provenanceLabel: provenanceTag(entry.provenance),
-          };
-        }
-        return {
-          ...value,
-          ...(value.kind === 'lifeSpine' &&
-          typeof value.learnedAt !== 'number' &&
-          typeof value.occurredAt === 'number'
-            ? { learnedAt: value.occurredAt }
-            : {}),
-          ...(value.kind === 'lifeSpine' ? { provenance: 'witnessed' } : {}),
-          provenanceLabel: provenanceTag(entry.provenance),
-        };
-      };
-      for (const entry of entries) entry.value = labelValue(entry);
-    }
-    type Scored = Entry & { readonly order: number; readonly score: number };
-    const indexed = entries.map((entry, order) => ({ ...entry, order }));
-    const overview = browse || genericTimeQuery;
-    let ordered: Scored[];
-    if (!hybrid) {
-      ordered = indexed
-        .map((entry) => ({ ...entry, score: 0 }))
-        .sort((a, b) => b.at - a.at || b.seq - a.seq || a.order - b.order);
-    } else {
-      if (overview) {
-        // Overview ranking: key life milestones, unfinished worries/active intentions, turning
-        // points and heavier memories first; recency is the deterministic tie-breaker. This
-        // orders retrieval only and never scores people or importance.
-        ordered = indexed
-          .map((entry) => {
-            const kind = entry.value.kind;
-            const section = entry.value.section;
-            let score = (entry.weight ?? 0) * 5;
-            if (entry.milestone === true) score += 40;
-            if (kind === 'intention' && entry.value.status === 'active') score += 30;
-            if (kind === 'memory' && section === '心事') score += 30;
-            if (entry.turning === true) score += 25;
-            if (typeof entry.value.stale === 'string' && entry.value.stale !== '') score -= 4;
-            return { ...entry, score };
-          })
-          .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
-      } else {
-        const queryRaw = query ?? '';
-        const queryAnchors = [...queryRaw.matchAll(/\[?([EJL])(\d+)\]?/giu)].map(
-          (match) => `${match[1]!.toUpperCase()}${match[2]}`,
-        );
-        const rawQueryTerms = words;
-        const expandedTerms = new Set<string>();
-        for (const term of rawQueryTerms) {
-          expandedTerms.add(term.toLowerCase());
-          if (term.length > 2)
-            for (let index = 0; index + 2 <= term.length; index++)
-              expandedTerms.add(term.slice(index, index + 2).toLowerCase());
-        }
-        const allTerms = [...expandedTerms].filter((term) => term !== '');
-        const docs = indexed.map((entry) => entry.haystack.toLowerCase());
-        const df = new Map<string, number>();
-        for (const term of allTerms) {
-          let count = 0;
-          for (const doc of docs) if (doc.includes(term)) count++;
-          df.set(term, count);
-        }
-        const personIds = person?.ids ?? [];
-        const personNames = (person?.names ?? []).filter((name) => name !== '');
-        const placeIds = place?.ids ?? [];
-        const placeNames = (place?.names ?? []).filter((name) => name !== '');
-        const dayHit =
-          fromDay !== undefined ||
-          toDay !== undefined ||
-          fromMs !== undefined ||
-          toMs !== undefined;
-        ordered = indexed
-          .map((entry) => {
-            const haystack = entry.haystack.toLowerCase();
-            const docLen = Math.max(1, [...haystack].length);
-            let lexical = 0;
-            for (const term of allTerms) {
-              const count = haystack.split(term).length - 1;
-              if (count === 0) continue;
-              const idf = Math.log(1 + (indexed.length + 1) / ((df.get(term) ?? 0) + 1));
-              lexical += (idf * count * 2.2) / (count + 1.2 * (0.25 + 0.75 * (docLen / 120)));
-            }
-            // Reward covering more distinct query terms (term coverage), so a record matching
-            // "合作社" + "工人" outranks one matching only a bigram/one term.
-            let matchedWords = 0;
-            for (const term of rawQueryTerms) {
-              if (term !== '' && haystack.includes(term)) matchedWords++;
-            }
-            if (matchedWords > 0) lexical += matchedWords * 5;
-            let score = lexical;
-            const exactIds = [
-              ...personIds,
-              ...placeIds,
-              ...(entry.people ?? []),
-              ...(entry.places ?? []),
-            ];
-            for (const id of exactIds)
-              if (id !== '' && haystack.includes(id.toLowerCase()))
-                score += personIds.includes(id) || placeIds.includes(id) ? 6 : 2;
-            for (const name of [...personNames, ...placeNames])
-              if (haystack.includes(name.toLowerCase())) score += 5;
-            if (entry.anchor !== undefined && queryAnchors.includes(entry.anchor.toUpperCase()))
-              score += 12;
-            if (
-              entry.milestone &&
-              (entry.turning === true || entry.anchor?.startsWith('L') === true)
-            )
-              score += 0.5;
-            if (entry.turning === true) score += 0.25;
-            if (dayHit) score += 0.1;
-            if (extraWords.length > 0) {
-              const extraHits = extraWords.filter((word) =>
-                haystack.includes(word.toLowerCase()),
-              ).length;
-              score += extraHits * 4;
-            }
-            // Recency is only a deterministic tie-breaker, never a judgement of people/importance.
-            return { ...entry, score };
-          })
-          .sort((a, b) => b.score - a.score || b.at - a.at || b.seq - a.seq || a.order - b.order);
-      }
-    }
-    const items = ordered.slice(0, 5).map((entry) => entry.value);
-    const content = JSON.stringify({
-      ok: true,
-      items,
-      total: entries.length,
-      returned: items.length,
-      ...(entries.length > items.length ? { more: entries.length - items.length } : {}),
-      ...(overview ? { hint: RECALL_HINT } : {}),
-      ...(matchedPeerFacts === undefined ? {} : { peerFacts: matchedPeerFacts }),
-    });
-    recallCache.set(cacheKey, content);
     return { capability: 'memory.recall', ok: true, content };
   };
 

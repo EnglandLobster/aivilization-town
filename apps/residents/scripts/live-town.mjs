@@ -351,7 +351,6 @@ async function start() {
     // machines it keeps them on the machine that holds their prefix.
     AIVILIZATION_LLM_SESSION_SCOPE: 'resident',
     AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: 0,
-    AIVILIZATION_RESIDENT_SOFT_COMPACT_LOW_TOKENS: 12_000,
     AIVILIZATION_RESIDENT_TAIL_TOKENS: 5_000,
     AIVILIZATION_RESIDENT_FEEDBACK: 'on',
   };

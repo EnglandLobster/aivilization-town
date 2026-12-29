@@ -1,6 +1,6 @@
 /**
- * W3 block Ⅱ's `feature.invoke` operations: composite artifacts, patents, formats and franchise,
- * permits and the construction ledger, land grants and property (RFC W3 §4 D9–D10).
+ * W3 block Ⅱ's `feature.invoke` operations: permits and the construction ledger,
+ * land grants and property (RFC W3 §4 D9–D10).
  *
  * Each operation names the W3 key that enables it; a town whose manifest did not enable the key is
  * refused by name before any argument is read. No operation is a direct function tool: they are

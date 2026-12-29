@@ -2,9 +2,8 @@
  * Block Ⅱ's additive event vocabulary (RFC W3 §4 D9–D10).
  *
  * The Wave 0 vocabulary (`w3Events.ts`) stays frozen. Block Ⅱ needs a few facts it does not name
- * (a composite production run, a royalty payment, a patent suit and its ruling, the construction
- * ledger's start and completion) and a few final values beside frozen payloads (a composite's
- * registrant and law reading, a grant's parcel data, a mortgage's lien). Each is declared here as
+ * (the construction ledger's start and completion) and a few final values beside frozen payloads
+ * (a grant's parcel data, a mortgage's lien). Each is declared here as
  * an additive type: a frozen payload plus optional fields, or a new event that only the block Ⅱ
  * applier owns. A replay applies exactly these committed values and never decides again
  * (AGENTS.md §4); no other family ever sees one of these events.
@@ -12,7 +11,6 @@
  * Types and the event-type list only; no decision and no state lives here.
  */
 import type { Stand } from '@aivilization/traffic';
-import type { PropertyInheritedPayload } from './residentEstateTitles';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { ConstructionLedger } from '@aivilization/materials';
 import type {

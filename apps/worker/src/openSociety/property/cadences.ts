@@ -1,17 +1,12 @@
 /**
  * Block Ⅱ's live cadences (`live-cadences-v1` entries, RFC W3 §4 D3, invariant 13).
  *
- * Five entries, each only enumerating its boundaries and calling the owning decision:
+ * Each entry only enumerates its boundaries and calls the owning decision:
  *
  * - `construction-done`: a building is finished the instant its work is done, by the town itself;
  * - `hazard-day-end` (W2b base debt): at each midnight, settle the building fire hazard of the day
  *   that ended (`settleBuildingHazardWindow`), with draws that depend only on the town seed, the
- *   building and the day;
- * - `mastery-month-end` (W2b base debt): at each thirty-day month start, settle every committed
- *   mastery reading (`handleSettleMasteryMonth`);
- * - `patent-expiry`: at each midnight, move every patent that expired in the day that ended to the
- *   public domain and take down every franchise sign whose agreement ended (the two licences that
- *   lapse by time).
+ *   building and the day.
  *
  * Boundaries are processed in time order and every boundary's facts are applied before the next
  * boundary is computed, so one long advance and any partition of it into segments commit the same
@@ -60,10 +55,7 @@ const enabled = (manifest: OpenSocietyManifest) => {
   const w2b = manifest.townDefinition?.w2b;
   return {
     hazard: w2b?.hazard !== undefined,
-    mastery: false,
     bundles: w2b?.commerce?.bundles !== undefined,
-    patents: false,
-    franchise: false,
   };
 };
 
@@ -293,10 +285,7 @@ export function advanceBlockIICadences(input: {
     definition === undefined ||
     !(
       on.hazard ||
-      on.mastery ||
       on.bundles ||
-      on.patents ||
-      on.franchise ||
       constructionSites(input.state.world).length > 0 ||
       readStandingCrops(input.state.world) !== undefined ||
       readOutworkByAgent(input.state.world) !== undefined

@@ -1,6 +1,5 @@
 /**
- * W3 block Ⅱ's world-event family: composite artifacts, patents, formats, permits, construction,
- * land grants and property (RFC W3 §4 D9–D10).
+ * W3 block Ⅱ's world-event family: permits, construction, land grants and property (RFC W3 §4 D9–D10).
  *
  * Every fact here was decided by a block Ⅱ handler before it was committed; the applier only binds
  * the committed values to the optional `w3Property` slice, moves the balanced transactions and the
@@ -148,8 +147,6 @@ export function applyW3PropertyEvent(
   const type = event.type as string;
   const payload = event.payload as unknown;
   switch (type) {
-    case 'PatentRoyaltyPaid':
-      return projection;
     // --- permits and construction ----------------------------------------------------------------
     case 'DevelopmentPermitApplied':
     case 'DevelopmentPermitDecided': {

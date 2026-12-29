@@ -66,7 +66,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'cases.file',
-    "Take an agreement or obligation you are party to before a judge (the arbitrator the agreement named, else the town's judge), or a wrong someone did you outside any agreement (against + cite: a patent of yours they used, damage done) before the town's judge. Your claim is your own words; the case links the record.",
+    "Take an agreement or obligation you are party to before a judge (the arbitrator the agreement named, else the town's judge), or a wrong someone did you outside any agreement (against + cite: damage done) before the town's judge. Your claim is your own words; the case links the record.",
     true,
     {
       ref: ref('The agreement or obligation (A12 or A12.2)'),
@@ -75,8 +75,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
         type: 'array',
         maxItems: 20,
         items: { type: 'string' },
-        description:
-          'A wrong: the right and the committed facts it rests on, e.g. "patent:P1" and the production run ids',
+        description: 'A wrong: the committed facts it rests on',
       },
       claim: text('What happened and what you ask for', 2000),
     },

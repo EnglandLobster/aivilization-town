@@ -75,12 +75,11 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     key: 'craft',
-    plain: '手艺研发：工艺试做与产品定义、专利、知识传授、品质揭示',
+    plain: '手艺研发：工艺试做与产品定义、知识传授、品质揭示',
     members: [
       'research.*',
       'invention.*',
       'composite.*',
-      'patent.*',
       'knowledge.*',
       'attributes.*',
       'industry.*',

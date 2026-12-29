@@ -378,6 +378,12 @@ function originalFragmentText(
   return undefined;
 }
 
+/** The record and the words it quotes, each kept: a note or an order's terms do not say who did what. */
+function withOriginal(summary: string, original: string): string {
+  if (original.includes(summary)) return original;
+  return summary.includes(original.trim()) ? summary : `${summary}（原文：${original}）`;
+}
+
 /** Display label for exact E/J dereference, keeping legacy recall's `at` wording when known. */
 function originalFragmentAtLabel(
   memory: WorkingMemory,
@@ -966,7 +972,10 @@ export function createResidentMemorySession(input: {
         nature: candidate.nature,
         summary: candidate.summary,
         text:
-          candidate.intention?.text ?? (detail.access === 'full' ? detail.text : candidate.summary),
+          candidate.intention?.text ??
+          (detail.access === 'full'
+            ? withOriginal(candidate.summary, detail.text)
+            : candidate.summary),
         ...(candidate.intention === undefined
           ? {}
           : { horizon: candidate.intention.horizon, status: candidate.intention.status }),

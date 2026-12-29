@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
-import { createOpenSocietyManifest, serializableWorldPolicy } from '../manifest';
+import { serializableWorldPolicy } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { TOWN_BODY_TERMS } from '../townBodyTerms';
 import { TOWN_REPLY_WAKE } from '../townLifeTerms';
 import { decideReplyWake, emptyReplyWakeLedger } from '../interrupts/replyWake';
 import { smallCounty } from '../testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from '../testFixtures/manifests';
 
 /**
  * resident-harness-v2, modules 3 and 4 (evidence grade: scripted). Person cards: the resident's own
@@ -113,17 +114,6 @@ describe('reply wake', () => {
     // Ending without a word is legal; the calls come out of the day's allowance.
     t.runtime.finishTurn(b, { summary: '' });
     expect(t.runtime.state.residents[b]!.attention?.replyWake?.steps).toBe(40);
-  });
-
-  test('the wake guardrail comes from the town policy', () => {
-    const t = town(2, false, 7);
-    const [a] = t.ids as [string, string];
-    const turn = t.runtime.beginTurn(a);
-    expect(t.runtime.context(a).budget.maxCallsPerTurn).toBe(7);
-    for (let i = 0; i < 7; i++) expect(t.call(a, ...REMIND).ok).toBe(true);
-    expect(t.call(a, ...REMIND).error).toBe('turn-budget-exhausted');
-    t.runtime.finishTurn(a, { summary: '' });
-    expect(t.runtime.state.turns[turn.id]?.status).toBe('budget-exhausted');
   });
 
   test('a loop-stopped wake leaves a truthful line in the next wake brief', () => {

@@ -11,9 +11,10 @@ import {
 } from '@aivilization/content/countyTown2024G2';
 import { secondsOnFoot, utilityNetworkLedgerOf } from '@aivilization/world';
 import { forEachCommittedRecord } from './journal';
-import { createTownManifest, townLifeFeatures } from './runProfile';
+import { townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
+import { createTownManifest } from './testFixtures/manifests';
 
 const DAY_MS = 86_400_000;
 const roots: string[] = [];

@@ -8,9 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { largePaymentThreshold } from './highRiskAction';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];

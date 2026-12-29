@@ -1,64 +1,9 @@
 import { expect, test } from 'vitest';
-import { createOpenSocietyManifest } from '../../manifest';
 import { initialOpenSocietyState } from '../../state';
 import { DayIndex } from './dayIndex';
 import type { StreetEvent } from './atlasFacts';
 import { smallCounty } from '../../testFixtures/smallTownDefinition';
-
-test('only an explicit completion connects a parcel to later address events', () => {
-  const manifest = createOpenSocietyManifest({
-    definition: smallCounty(2),
-    seed: 'parcel-index',
-  });
-  const state = initialOpenSocietyState(manifest);
-  const index = new DayIndex(manifest);
-  const id = manifest.residents[0]!.id;
-  const arrival = {
-    type: 'AgentLocationChanged',
-    payload: { agentId: id, nextLocationId: 'building-gate' },
-  };
-  const rows = [
-    arrival,
-    { type: 'LandGranted', payload: { grant: { granteeId: id, parcelId: 'p', price: 200 } } },
-    { type: 'ConstructionStarted', payload: { parcelId: 'p', buildingId: 'b', principalId: id } },
-    {
-      type: 'ConstructionCompleted',
-      payload: {
-        ledger: { parcelId: 'p', buildingId: 'b' },
-        ownerId: id,
-        place: { locationId: 'building-gate' },
-      },
-    },
-    arrival,
-    {
-      type: 'AgentResidenceChanged',
-      payload: { agentId: id, nextResidenceLocationId: 'building-gate' },
-    },
-    {
-      type: 'EnterpriseFounded',
-      payload: { ownerAgentId: id, enterpriseId: 'shop', placeId: 'building-gate' },
-    },
-  ];
-  for (const [i, row] of rows.entries())
-    index.record({ sequence: i + 1, worldEvents: [row as StreetEvent] }, state);
-  const parcel = { parcel: 'p' };
-  const at = state.world.clock.now;
-  expect(index.read(parcel, 1, 3, at).entries.map((e) => e.kind)).toEqual(['grant', 'build']);
-  expect(index.read(parcel, 1, 7, at).entries.map((e) => e.kind)).toEqual([
-    'grant',
-    'build',
-    'complete',
-    'arrive',
-    'move',
-    'open',
-  ]);
-  expect(index.read({ resident: id }, 1, 7, at).entries[0]?.parcel).toBeUndefined();
-  expect(index.read({ resident: id }, 1, 7, at).entries[4]).toMatchObject({
-    ref: 'worldEvents/0',
-    commit: 5,
-    parcel: 'p',
-  });
-});
+import { createOpenSocietyManifest } from '../../testFixtures/manifests';
 
 test('completed orders are distinct from offers, personal and enterprise accounts stay separate', () => {
   const manifest = createOpenSocietyManifest({

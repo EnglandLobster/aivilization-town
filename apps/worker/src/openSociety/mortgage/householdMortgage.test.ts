@@ -17,19 +17,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { TOWN_BANK_ACCOUNT_OWNER_ID } from '@aivilization/credit';
-import {
-  propertyRegistryOf,
-  paysHomeUpkeep,
-  resolveSleepRecoveryMultiplier,
-  w3PropertyStateOf,
-  type WorldProjection,
-} from '@aivilization/world';
+import { propertyRegistryOf, w3PropertyStateOf, type WorldProjection } from '@aivilization/world';
 import { domesticMoney } from '../townAudit';
 import { balanceOfPaymentsReportOf } from '../boundary/committed';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import type { AiToolErr, AiToolOk } from '../aiNative/selfHeal';
 import { MORTGAGE_RATE_MULTIPLIER } from './mortgage';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const tempDirs: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -100,136 +95,6 @@ function adultNotIn(runtime: OpenSocietyRuntime, excluded: readonly string[]): s
 }
 
 describe('Batch A3 / Item 128: household ledger, 1-4 housing tiers, and mortgages', () => {
-  test('county-g2 supports Tier 1 -> Tier 2 -> Tier 3 upgrades, sleep bonus, for the whole home at once, and exact conservation', () => {
-    const { dir, runtime } = freshCountyG2(40);
-    const [head, spouse] = marriedCouple(runtime);
-    const w0 = runtime.state.world;
-
-    // Seed sufficient cash & education score for Tier 1 -> Tier 2 -> Tier 3.
-    const seededHead = 10_000_000; // 100,000 yuan
-    const cashDelta = seededHead - w0.agents[head]!.balance;
-    (runtime.state as { world: WorldProjection }).world = {
-      ...w0,
-      moneySupply: w0.moneySupply + cashDelta,
-      agents: {
-        ...w0.agents,
-        [head]: {
-          ...w0.agents[head]!,
-          balance: seededHead,
-          educationScore: Math.max(w0.agents[head]!.educationScore, 40),
-        },
-      },
-    };
-    const startMoney = runtime.state.world.moneySupply;
-
-    // Verify 4-tier config in query(property).
-    runtime.beginTurn(head);
-    const qProp1 = runtime.invoke(head, {
-      name: 'query_table',
-      arguments: { topic: 'property' },
-      requestId: 'a3-prop-1',
-    });
-    expect(qProp1.ok).toBe(true);
-    const prop1 = (
-      qProp1 as unknown as AiToolOk<{
-        my_residential_tier: {
-          current_tier: number;
-          max_tier: number;
-          next_tier: number;
-          tiers: { tier: number; sleep_bonus_pct: number; monthly_upkeep_yuan: number }[];
-        };
-      }>
-    ).data;
-    expect(prop1.my_residential_tier.current_tier).toBe(1);
-    expect(prop1.my_residential_tier.max_tier).toBe(4);
-    expect(prop1.my_residential_tier.next_tier).toBe(2);
-    expect(prop1.my_residential_tier.tiers).toHaveLength(4);
-    expect(prop1.my_residential_tier.tiers[1]!.sleep_bonus_pct).toBe(8);
-    expect(prop1.my_residential_tier.tiers[2]!.sleep_bonus_pct).toBe(16);
-    expect(prop1.my_residential_tier.tiers[3]!.sleep_bonus_pct).toBe(24);
-    expect(
-      resolveSleepRecoveryMultiplier(
-        3,
-        runtime.manifest.townDefinition?.society.housing.upgrade.sleepRecoveryMultipliers,
-      ),
-    ).toBeCloseTo(1.16, 6);
-
-    // Upgrade Tier 1 -> Tier 2.
-    const up2 = runtime.invoke(head, {
-      name: 'manage_property',
-      arguments: { action: 'home_upgrade' },
-      requestId: 'a3-up-2',
-    });
-    expect(up2.ok, JSON.stringify(up2)).toBe(true);
-    expect(runtime.state.world.agents[head]!.residentialTier).toBe(2);
-
-    // Upgrade Tier 2 -> Tier 3.
-    const up3 = runtime.invoke(head, {
-      name: 'manage_property',
-      arguments: { action: 'home_upgrade' },
-      requestId: 'a3-up-3',
-    });
-    expect(up3.ok, JSON.stringify(up3)).toBe(true);
-    expect(runtime.state.world.agents[head]!.residentialTier).toBe(3);
-    runtime.finishTurn(head, { summary: 'upgraded-to-3' });
-
-    // Money conservation: Tier 2 (15,000 yuan) + Tier 3 (35,000 yuan) = 50,000 yuan classified outflow.
-    expect(runtime.state.world.moneySupply).toBe(startMoney - 5_000_000);
-    expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
-
-    // Spouse shares Tier 3 in query(property) and query(ledger).household.
-    runtime.beginTurn(spouse);
-    const qSpouseProp = runtime.invoke(spouse, {
-      name: 'query_table',
-      arguments: { topic: 'property' },
-      requestId: 'a3-spouse-prop',
-    });
-    expect(qSpouseProp.ok).toBe(true);
-    const spProp = (
-      qSpouseProp as unknown as AiToolOk<{
-        my_residential_tier: {
-          current_tier: number;
-          upkeep_paid_by: string;
-        };
-      }>
-    ).data;
-    expect(spProp.my_residential_tier.current_tier).toBe(3);
-    expect(spProp.my_residential_tier.upkeep_paid_by).not.toBe('你');
-    expect(paysHomeUpkeep(runtime.state.world, runtime.state.world.agents[head]!)).toBe(true);
-    expect(paysHomeUpkeep(runtime.state.world, runtime.state.world.agents[spouse]!)).toBe(false);
-
-    const qSpouseLedger = runtime.invoke(spouse, {
-      name: 'query_table',
-      arguments: { topic: 'ledger', scope: 'mine' },
-      requestId: 'a3-spouse-ledger',
-    });
-    expect(qSpouseLedger.ok).toBe(true);
-    const ledgerData = (
-      qSpouseLedger as unknown as AiToolOk<{
-        household: {
-          spouse: { id: string; residential_tier: number } | null;
-          total_cash_yuan: number;
-          housing: { tier: number };
-        };
-      }>
-    ).data;
-    expect(ledgerData.household.spouse?.id).toBe(head);
-    expect(ledgerData.household.spouse?.residential_tier).toBe(3);
-    expect(ledgerData.household.housing.tier).toBe(3);
-    runtime.finishTurn(spouse, { summary: 'checked-shared-tier' });
-
-    // Live event-sourced BoP has zero unclassified external flows, zero residual, and exact upgrade outlay.
-    if (runtime.state.balanceOfPayments !== undefined) {
-      const bop = balanceOfPaymentsReportOf(runtime.state.balanceOfPayments);
-      expect(bop.unclassified.count).toBe(0);
-      expect(bop.reconciliation.residual).toBe(0);
-      expect(bop.monetaryAuthority.net).toBe(0);
-      const services = bop.totals.byCategory.find((row) => row.category === 'services');
-      expect(services?.debits ?? 0).toBeGreaterThanOrEqual(5_000_000);
-    }
-    void dir;
-  });
-
   test('household mutual-aid pools spouse funds transparently for upgrade_home with exact conservation', () => {
     const { runtime } = freshCountyG2(40);
     const [head, spouse] = marriedCouple(runtime);

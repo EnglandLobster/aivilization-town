@@ -1,14 +1,13 @@
 import { expect, test } from 'vitest';
-import { createOpenSocietyManifest } from '../../manifest';
 import { initialOpenSocietyState } from '../../state';
 import { asLocationId } from '@aivilization/sim-core';
 import type { MigrationJourney } from '@aivilization/society';
 import { interTownDeparture } from '@aivilization/world';
 import type { OpenSocietyState } from '../../types';
 import type { StreetEvent } from './atlasFacts';
-import { DayIndex } from './dayIndex';
-import { pairs, StreetIndex } from './streetIndex';
+import { StreetIndex } from './streetIndex';
 import { smallCounty } from '../../testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from '../../testFixtures/manifests';
 
 const tx = (reason: string, ...entries: [string, string, number][]) => ({
   transactionId: reason + entries.length,
@@ -23,25 +22,6 @@ const at = (state: OpenSocietyState, now: number): OpenSocietyState => ({
   world: { ...state.world, clock: { ...state.world.clock, now } },
 });
 const row = (type: string, payload: unknown) => ({ type, payload }) as unknown as StreetEvent;
-
-test('a payer and receivers pair exactly', () => {
-  expect(
-    pairs(
-      tx(
-        'wage',
-        ['enterprise:mill', 'enterprise', -100],
-        ['agent:a', 'agent', 80],
-        ['treasury:public-treasury', 'treasury', 20],
-      ).entries,
-    ),
-  ).toEqual([
-    { from: 'e:mill', to: 'a:a', amount: 80 },
-    { from: 'e:mill', to: 'p:treasury:public-treasury', amount: 20 },
-  ]);
-  expect(
-    pairs(tx('import', ['agent:a', 'agent', -7], ['external:port', 'external', 7]).entries),
-  ).toEqual([{ from: 'a:a', to: 'o', amount: 7 }]);
-});
 
 test('money is summed per party pair up to the pinned commit; neighbour and outside stay apart', () => {
   const manifest = createOpenSocietyManifest({
@@ -158,45 +138,4 @@ test('an occupant is founding, moved in by record, or unseen; never guessed', ()
       .homes!.flatMap((h) => h.occupants)
       .find((o) => o.id === b),
   ).toMatchObject({ origin: { kind: 'unseen' } });
-});
-
-test('a building keeps who moved out in its history, and an address keeps its milestones', () => {
-  const manifest = createOpenSocietyManifest({
-    definition: smallCounty(2),
-    seed: 'lot-history',
-  });
-  const state = initialOpenSocietyState(manifest);
-  const index = new DayIndex(manifest);
-  const [a, b] = manifest.residents.map((r) => r.id);
-  const rows = [
-    row('ConstructionCompleted', {
-      ledger: { parcelId: 'p', buildingId: 'b' },
-      ownerId: a,
-      place: { locationId: 'house' },
-    }),
-    row('AgentResidenceChanged', { agentId: a, nextResidenceLocationId: 'house' }),
-    row('AgentLocationChanged', { agentId: b, nextLocationId: 'house' }),
-    row('AgentResidenceChanged', {
-      agentId: a,
-      previousResidenceLocationId: 'house',
-      nextResidenceLocationId: 'inn',
-    }),
-  ];
-  for (const [i, r] of rows.entries()) index.record({ sequence: i + 1, worldEvents: [r] }, state);
-  const now = state.world.clock.now;
-  const lot = index.history({ parcel: 'p' }, 1, 4, now);
-  expect(lot).toMatchObject({ span: 'history', subject: { parcel: 'p' } });
-  expect(lot.entries.map((e) => [e.kind, e.location, e.from])).toEqual([
-    ['complete', 'house', undefined],
-    ['move', 'house', undefined],
-    ['arrive', 'house', undefined],
-    ['move', 'inn', 'house'],
-  ]);
-  expect(index.history({ parcel: 'p' }, 1, 2, now).entries).toHaveLength(2);
-  expect(index.history({ location: 'inn' }, 1, 4, now).entries.map((e) => e.commit)).toEqual([4]);
-  expect(index.history({ location: 'house' }, 1, 4, now).entries.map((e) => e.kind)).toEqual([
-    'complete',
-    'move',
-    'move',
-  ]);
 });

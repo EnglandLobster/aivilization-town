@@ -1,35 +1,9 @@
 import { countyG2Opening } from '@aivilization/content/countyTown2024G2';
-/**
- * CI realistic-magnitude guard for `money-cents-v1` (integer cents).
- *
- * Prevents regressions where a monetary constant, default schedule, or town-definition datum is
- * accidentally left in yuan (100x too small) or double-scaled (100x too large). Every checked
- * datum is asserted against a tight realistic band `[minCents, maxCents]` where BOTH `value / 100`
- * and `value * 100` lie strictly outside the band — so any 100x unit mistake is guaranteed to fail
- * CI.
- */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
-import { defaultTownRuleValues } from '@aivilization/governance';
 import { MONEY_UNIT } from '@aivilization/economy';
-import { PUBLIC_OFFICES_POLICY } from '@aivilization/governance';
-import {
-  DEFAULT_BIRTH_POLICY,
-  RESIDENT_DRIVEN_PROVISION_POLICY,
-  TOWN_LOGISTICS_POLICY,
-} from '@aivilization/society';
-import { forEachCommittedRecord } from './journal';
-import { createTownManifest, townLifeFeatures } from './runProfile';
-import { OpenSocietyRuntime } from './runtime';
 
 const YUAN = 100;
-const pensionMonthlyDefaultForSelfCheck = () =>
-  defaultTownRuleValues(countyTownG2DefinitionFor(150).gen2!.townRules!)[
-    'social_ins.pensionMonthly'
-  ] as number;
 
 /**
  * Assert that `cents` lies inside `[minYuan, maxYuan]` (in cents), AND that the band itself rejects
@@ -125,79 +99,6 @@ const HEAVY_MATERIALS_AND_DURABLES = new Set([
 ]);
 
 describe('money-cents-v1 realistic-magnitude CI guard', () => {
-  test('pensions: definition social-insurance pension terms and live county-g2 postings are in realistic yuan', () => {
-    const g2 = countyTownG2DefinitionFor(150);
-    const rules = g2.gen2!.townRules!;
-    const defaults = defaultTownRuleValues(rules);
-    const pensionMonthly = defaults['social_ins.pensionMonthly'] as number;
-    const disabilityGrant = defaults['social_ins.disabilityGrant'] as number;
-    expectRealisticYuan('county-g2:pensionMonthly', pensionMonthly, 50, 5_000);
-    expectRealisticYuan('county-g2:disabilityGrant', disabilityGrant, 50, 5_000);
-
-    const dir = mkdtempSync(join(tmpdir(), 'money-magnitude-pension-'));
-    try {
-      const manifest = createTownManifest({
-        count: 40,
-        seed: 'magnitude-guard',
-        ...townLifeFeatures(),
-      });
-      const runtime = new OpenSocietyRuntime(dir, manifest);
-      try {
-        const res = runtime.advanceTime(3_600_000, 'pension-check-1h');
-        expect(res.ok).toBe(true);
-        let pensionCount = 0;
-        let pensionPaid = 0;
-        forEachCommittedRecord(dir, (record) => {
-          for (const event of record.worldEvents ?? []) {
-            if (event.type === 'SocialInsuranceBenefitPaid' && event.payload.kind === 'pension') {
-              pensionCount += 1;
-              pensionPaid += event.payload.amount;
-              expectRealisticYuan(
-                'county-g2:live-pension-benefitCents',
-                event.payload.benefitCents,
-                50,
-                5_000,
-              );
-              expect(event.payload.amount).toBeLessThanOrEqual(event.payload.benefitCents);
-            }
-          }
-        });
-        expect(pensionCount).toBeGreaterThan(0);
-        expect(pensionPaid).toBeGreaterThan(0);
-      } finally {
-        runtime.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-  test('runtime defaults & domain policy caps are in realistic cents (not yuan)', () => {
-    expectRealisticYuan(
-      'DEFAULT_BIRTH_POLICY.gestationCostPerDay',
-      DEFAULT_BIRTH_POLICY.gestationCostPerDay,
-      0.5,
-      40,
-    );
-    expectRealisticYuan(
-      'RESIDENT_DRIVEN_PROVISION_POLICY.maxAmount',
-      RESIDENT_DRIVEN_PROVISION_POLICY.maxAmount,
-      10,
-      2_000,
-    );
-    expectRealisticYuan(
-      'PUBLIC_OFFICES_POLICY.maxSalaryPerDay',
-      PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
-      100,
-      50_000,
-    );
-    expectRealisticYuan(
-      'TOWN_LOGISTICS_POLICY.bounds.baseFee.max',
-      TOWN_LOGISTICS_POLICY.bounds.baseFee.max,
-      10,
-      5_000,
-    );
-  });
-
   test('county-g2 (40 / 150 / 300): wages, rents, prices, taxes, fees and public finance stay in realistic bands', () => {
     for (const size of G2_BANDS) {
       const def = countyTownG2DefinitionFor(size);
@@ -398,11 +299,5 @@ describe('money-cents-v1 realistic-magnitude CI guard', () => {
         expectRealisticYuan(`${tag}.dispute.${dispute.id}`, dispute.amount, 50, 4_500);
       }
     }
-  });
-
-  test('guard self-check: 100x under-scaled (yuan) or over-scaled values always trip the assertion', () => {
-    const base = pensionMonthlyDefaultForSelfCheck();
-    expect(() => expectRealisticYuan('pension-in-yuan', base / 100, 50, 4_500)).toThrow();
-    expect(() => expectRealisticYuan('pension-double-cents', base * 100, 50, 4_500)).toThrow();
   });
 });

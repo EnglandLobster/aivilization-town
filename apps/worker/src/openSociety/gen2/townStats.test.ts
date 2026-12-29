@@ -5,11 +5,12 @@ import { describe, expect, test } from 'vitest';
 
 import { auditTown } from '../townAudit';
 import { createTownObserver } from '../observation/live';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { householdResolver } from './petitions';
 import { townNumbers } from './townNumbers';
 import { countWorkingAgeEmployment, TOWN_STATS_PERIOD_DAYS } from './townStats';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

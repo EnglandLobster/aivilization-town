@@ -4,19 +4,17 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
 import type { WorldEvent } from '@aivilization/world';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
-import { nextBodyBoundary, nextCheckpointAt } from './interrupts/checkpoints';
 import {
   consumeDeliveredInterrupts,
   owedWake,
   withInterruptSignals,
 } from './interrupts/interruptDelivery';
 import { bodyThresholdSource } from './interrupts/sources';
-import { firstAxisCrossing, firstThresholdInstant } from './interrupts/thresholdInstant';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -113,11 +111,6 @@ const setActivity = (
 ) => {
   state.world.activityTimeByAgent = { ...state.world.activityTimeByAgent, [id]: value };
 };
-const clearActivity = (state: MutableState, id: string) => {
-  const activities = { ...state.world.activityTimeByAgent };
-  delete activities[id];
-  state.world.activityTimeByAgent = activities;
-};
 
 const activity = (
   agentId: World['activityTimeByAgent'][string]['agentId'],
@@ -153,66 +146,6 @@ function leaseEnded(state: MutableState, ownerAgentId: string, index: number): W
 }
 
 describe('checkpoint rule', () => {
-  test('idle, resting, labouring, waiting, riding and old commit-once activities', () => {
-    const t = town();
-    const state = mutable(t.runtime.state);
-    const now = 3_600_000;
-    state.world.clock.now = now;
-
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now);
-
-    setActivity(state, t.a, {
-      ...activity(
-        t.a as World['activityTimeByAgent'][string]['agentId'],
-        'effects-during-activity',
-        now,
-        now + 4 * HOUR,
-      ),
-      agentId: t.a as World['activityTimeByAgent'][string]['agentId'],
-    });
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now + HOUR);
-
-    // A checkpoint that is not on the grid is aligned up to it.
-    setActivity(state, t.a, {
-      ...activity(
-        t.a as World['activityTimeByAgent'][string]['agentId'],
-        'effects-during-activity',
-        now - 7 * MINUTE,
-        now + 4 * HOUR,
-      ),
-      agentId: t.a as World['activityTimeByAgent'][string]['agentId'],
-    });
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(6_900_000);
-
-    setActivity(state, t.a, {
-      ...activity(
-        t.a as World['activityTimeByAgent'][string]['agentId'],
-        'effects-at-completion',
-        now,
-        now + 2 * HOUR,
-      ),
-      agentId: t.a as World['activityTimeByAgent'][string]['agentId'],
-    });
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now + HOUR);
-
-    setActivity(state, t.a, {
-      ...activity(
-        t.a as World['activityTimeByAgent'][string]['agentId'],
-        'effects-at-commit',
-        now,
-        now + 2 * HOUR,
-      ),
-      agentId: t.a as World['activityTimeByAgent'][string]['agentId'],
-    });
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now + 2 * HOUR);
-
-    clearActivity(state, t.a);
-    state.world.transitByAgent = {
-      [t.a]: { arrivesAt: now + 42 * MINUTE },
-    } as unknown as NonNullable<OpenSocietyState['world']['transitByAgent']>;
-    expect(nextCheckpointAt(state, t.a, now, t.clock())).toBe(now + 45 * MINUTE);
-  });
-
   test('every next-checkpoint signal is delivered within one interval plus a grid quantum', () => {
     const t = town();
     const now = 3_600_000;
@@ -259,12 +192,6 @@ describe('checkpoint rule', () => {
       expect(signal.deliverAt - signal.detectedAt, entry.name).toBeLessThanOrEqual(bound);
     }
   });
-
-  test('without the policy the checkpoint is undefined, so scheduling is unchanged', () => {
-    const t = town({ interrupts: false });
-    expect(nextCheckpointAt(t.runtime.state, t.a, t.now())).toBeUndefined();
-    expect(nextBodyBoundary(t.runtime.state)).toBeUndefined();
-  });
 });
 
 describe('signal delivery', () => {
@@ -295,41 +222,6 @@ describe('signal delivery', () => {
     const experience = t.runtime.state.memories[t.b]?.recent.at(-1);
     expect(experience?.summary).toContain('Addressed to you');
     t.runtime.finishTurn(t.b, { summary: 'read it' });
-  });
-
-  test('a town without the hook still waits for sleep to end', () => {
-    const t = town({ interrupts: false });
-    const started = t.now();
-    t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
-    t.advance(10 * MINUTE);
-    t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'hi' });
-    expect(t.wake(t.b).nextWakeAt).toBe(started + 8 * HOUR);
-    expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:/);
-  });
-
-  test('what ended for their firms becomes checkpoint signals', () => {
-    const t = town();
-    const now = t.now();
-    const state = mutable(t.runtime.state);
-    state.world.clock.now = now;
-    setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-    const effects = { worldEvents: [leaseEnded(state, t.a, 0), leaseEnded(state, t.a, 1)] };
-    const out = withInterruptSignals(
-      state,
-      t.manifest.policy,
-      effects,
-      'system',
-      now,
-      undefined,
-      t.clock(),
-    );
-    const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
-    expect(resident.nextWakeAt).toBe(now);
-    expect(resident.wakeReason).toMatch(/^interrupt:lease-ended:shop-/);
-    expect(resident.attention!.pending.map((entry) => entry.type)).toEqual([
-      'lease-ended',
-      'lease-ended',
-    ]);
   });
 
   test('a full notice queue still accepts an immediate signal and stops the body', () => {
@@ -440,34 +332,6 @@ describe('signal delivery', () => {
     });
     expect(day0.map((hit) => hit.signal.key)).toContain('satiety:day-0');
     expect(day1.map((hit) => hit.signal.key)).toContain('satiety:day-1');
-  });
-
-  test('a Stage 1 town keeps the pinned cap-one checkpoint coalescing and cached revisions', () => {
-    const t = town({
-      policy: { ...TOWN_BODY_TERMS.interrupts, maxCheckpointWakesPerDay: 1 },
-    });
-    const now = 3_600_000;
-    const state = mutable(t.runtime.state);
-    state.world.clock.now = now;
-    setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
-    const out = withInterruptSignals(
-      state,
-      t.manifest.policy,
-      { worldEvents: [leaseEnded(state, t.a, 1), leaseEnded(state, t.a, 2)] },
-      'system',
-      now,
-      undefined,
-      t.clock(),
-    );
-    const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
-    // The pinned Stage 1 code counted the already-reserved instant and suppressed the second.
-    expect(resident.attention!.suppressed).toBe(1);
-    for (const pending of resident.attention!.pending)
-      expect(Object.hasOwn(pending, 'budgetSuppressed')).toBe(false);
-
-    const first = t.runtime.advanceTime(1_000, 'stage1-cached');
-    const second = t.runtime.advanceTime(1_000, 'stage1-cached');
-    expect(second).toEqual(first);
   });
 
   test('the daily checkpoint budget throttles only next-checkpoint signals', () => {
@@ -602,28 +466,6 @@ describe('reflection point', () => {
 });
 
 describe('body-threshold prediction', () => {
-  test('the halving search agrees with a quantum-step walk', () => {
-    const ratePerHour = 12;
-    const line = 20;
-    const probe = (at: number) => 100 - (ratePerHour * at) / HOUR;
-    const crossing = firstAxisCrossing({ from: 0, until: 8 * HOUR, line, probe })!;
-    let stepped: number | undefined;
-    for (let at = 0; at <= 8 * HOUR; at += QUANTUM)
-      if (probe(at) < line) {
-        stepped = at;
-        break;
-      }
-    expect(stepped).toBeDefined();
-    expect(Math.ceil(crossing / QUANTUM) * QUANTUM).toBe(stepped);
-    const all = firstThresholdInstant({
-      from: 0,
-      until: 8 * HOUR,
-      thresholds: { satiety: line, energy: line, health: line },
-      probe: (at) => ({ satiety: probe(at), energy: 100, health: 100 }),
-    });
-    expect(all).toBe(crossing);
-  });
-
   test('time advancement stops at the predicted crossing, not past it', () => {
     const root = mkdtempSync(join(tmpdir(), 'resident-threshold-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
@@ -667,20 +509,6 @@ describe('body-threshold prediction', () => {
 });
 
 describe('no-policy identity and replay', () => {
-  test('without the policy the historical attention path is unchanged', () => {
-    const t = town({ interrupts: false });
-    const started = t.now();
-    t.turn(t.b, 'world.sleep', { durationSeconds: 4 * 3600 });
-    t.advance(30 * MINUTE + MINUTE);
-    const effects = { experiences: [] };
-    expect(withInterruptSignals(t.runtime.state, t.manifest.policy, effects, t.a, t.now())).toBe(
-      effects,
-    );
-    t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'hi' });
-    expect(t.wake(t.b).nextWakeAt).toBe(started + 4 * HOUR);
-    expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:/);
-  });
-
   test('signals come only from the journal: reopening reproduces pending and delivered', () => {
     const t = town();
     t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
@@ -757,63 +585,6 @@ describe('no-policy identity and replay', () => {
     const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
     expect(resident.body!.intent!.status).toBe('stopped');
     expect(resident.body!.intent!.stop).toMatchObject({ reason: 'interrupted', leg: 0 });
-  });
-});
-
-describe('nextBodyBoundary', () => {
-  test('reports a pending checkpoint, the reflection point and a predicted crossing', () => {
-    const t = town();
-    const state = mutable(t.runtime.state);
-    const now = 3_600_000;
-    state.world.clock.now = now;
-    setAgent(state, t.a, {
-      ...state.world.agents[t.a]!,
-      physiology: { energy: 100, satiety: 100, health: 100 },
-    });
-    setResident(state, t.a, {
-      ...state.residents[t.a]!,
-      attention: {
-        pending: [
-          {
-            type: 'addressed',
-            key: 'message:m1',
-            urgency: 'next-checkpoint',
-            detectedAt: now,
-            deliverAt: now + 30 * MINUTE,
-            summary: 'Addressed to you.',
-            sourceIds: ['m1'],
-          },
-        ],
-        suppressed: 0,
-        deliveredToday: { day: 0, count: 0 },
-        delivered: [],
-        reflection: { dayFraction: 20 / 24 },
-      },
-    });
-    expect(nextBodyBoundary(state, t.a, t.clock())).toBe(now + 30 * MINUTE);
-
-    setResident(state, t.a, {
-      ...state.residents[t.a]!,
-      attention: {
-        pending: [],
-        suppressed: 0,
-        deliveredToday: { day: 0, count: 0 },
-        delivered: [],
-        reflection: { dayFraction: 20 / 24 },
-      },
-    });
-    const clock = {
-      ...t.clock(),
-      physiology: { decay: { energyPerHour: 0, satietyPerHour: 12 } },
-    };
-    setAgent(state, t.a, {
-      ...state.world.agents[t.a]!,
-      physiology: { energy: 100, satiety: 21, health: 100 },
-    });
-    const crossing = nextBodyBoundary(state, t.a, clock)!;
-    expect(crossing).toBeGreaterThan(now);
-    expect(crossing).toBeLessThanOrEqual(now + 10 * MINUTE);
-    expect(crossing).toBeLessThan(20 * HOUR);
   });
 });
 

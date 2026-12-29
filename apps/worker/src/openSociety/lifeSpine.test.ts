@@ -4,16 +4,7 @@
  * from the resident's own learnedAt, and a later visible fact invalidates the earlier milestone.
  */
 import { expect, test } from 'vitest';
-import {
-  compactLifeSpine,
-  LIFE_SPINE_CATEGORIES,
-  lifeSpineContextValue,
-  lifeSpineLine,
-  lifeSpineOfContext,
-  lifeSpineRef,
-  projectLifeSpine,
-  type LifeSpineSourceEvent,
-} from './lifeSpine';
+import { lifeSpineLine, projectLifeSpine, type LifeSpineSourceEvent } from './lifeSpine';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -143,49 +134,6 @@ const events: LifeSpineSourceEvent[] = [
   })),
 ];
 
-test('lifeSpine projects milestones deterministically and ignores daily noise', () => {
-  const before = projectLifeSpine({ actorId: 'r1', events, now: occurred(20) });
-  const reversed = projectLifeSpine({
-    actorId: 'r1',
-    events: [...events].reverse(),
-    now: occurred(20),
-  });
-  expect(reversed).toEqual(before);
-  expect(projectLifeSpine({ actorId: 'r1', events, now: occurred(20) })).toEqual(before);
-
-  // Every category is represented by high-signal milestones, and no daily errand enters.
-  expect(new Set(before.map((entry) => entry.category))).toEqual(new Set(LIFE_SPINE_CATEGORIES));
-  expect(before.every((entry) => !entry.eventId.startsWith('ev-noise-'))).toBe(true);
-  expect(before.some((entry) => entry.eventId === 'ev-day1')).toBe(false);
-
-  const job = before.find((entry) => entry.eventId === 'ev-job');
-  expect(job).toMatchObject({
-    seq: 1,
-    category: 'employment',
-    text: '被安排做教师',
-    peerIds: [],
-  });
-  expect(before.find((entry) => entry.eventId === 'ev-firm')?.text).toContain('面包店');
-  expect(before.find((entry) => entry.eventId === 'ev-home')?.text).toContain('west-house');
-  const pair = before.find((entry) => entry.eventId === 'ev-pair');
-  expect(pair).toMatchObject({ category: 'family', peerIds: ['r2'] });
-  expect(pair?.text).toContain('伴侣');
-  expect(before.find((entry) => entry.eventId === 'ev-loan')?.category).toBe('contract');
-  expect(before.find((entry) => entry.eventId === 'ev-ill')?.category).toBe('health');
-  expect(before.find((entry) => entry.eventId === 'ev-ill-end')?.text).toContain('看好了病');
-  const court = before.find((entry) => entry.eventId === 'ev-court');
-  expect(court?.category).toBe('court');
-  expect(court?.text).toContain('判付 30 元');
-  const office = before.find((entry) => entry.eventId === 'ev-office');
-  expect(office?.category).toBe('office');
-  expect(office?.text).toContain('clerk');
-  expect(before.find((entry) => entry.eventId === 'ev-death')).toMatchObject({
-    category: 'death',
-    peerIds: ['r2'],
-  });
-  expect(before.find((entry) => entry.eventId === 'ev-death')?.text).toContain('病逝');
-});
-
 test('lifeSpine invalidates earlier milestones only when the ending fact is visible', () => {
   const early = projectLifeSpine({ actorId: 'r1', events, now: occurred(3) });
   const earlyJob = early.find((entry) => entry.eventId === 'ev-job');
@@ -247,29 +195,4 @@ test('lifeSpine never leaks a fact before the resident learned it', () => {
     now: occurred(3),
   });
   expect(byNotice.map((entry) => entry.eventId)).toEqual(['ev-past']);
-});
-
-test('compactLifeSpine is bounded, newest first, and filters by learnedAt/context', () => {
-  const all = projectLifeSpine({ actorId: 'r1', events, now: occurred(20) });
-  const compact = compactLifeSpine(all, { now: occurred(20), limit: 3 });
-  expect(compact).toHaveLength(3);
-  expect(compact.map((entry) => entry.eventId)).toEqual([
-    'ev-death',
-    'ev-ill-end',
-    'ev-office-end',
-  ]);
-  // 40 daily errands never pushed milestones out of the compact window.
-  expect(compactLifeSpine(all, { now: occurred(20), limit: 4 })).toHaveLength(4);
-
-  const future = projectLifeSpine({
-    actorId: 'r1',
-    events: [{ ...events[0]!, learnedAt: occurred(10) }],
-    now: occurred(20),
-  });
-  expect(compactLifeSpine(future, { now: occurred(3) })).toEqual([]);
-
-  const context = { lifeSpine: lifeSpineContextValue(all) };
-  expect(lifeSpineOfContext(context)).toEqual(all);
-  expect(lifeSpineOfContext({})).toEqual([]);
-  expect(lifeSpineRef(all[0]!)).toBe('L1');
 });

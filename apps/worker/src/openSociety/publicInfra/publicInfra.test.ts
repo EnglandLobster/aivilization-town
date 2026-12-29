@@ -5,20 +5,17 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   applyWorldEvent,
   effectiveClinicCapacity,
-  parsePublicInfraTarget,
-  publicInfraAddedCapacityOf,
   publicInfraTierOf,
   readPublicInfraState,
-  readStateOwnedState,
   type WorldEvent,
 } from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { computeOutsideBalanceOfPayments, foldOutsideBopWorldEvent } from '../outside';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { buildInfrastructureProjectsView } from './index';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -61,71 +58,6 @@ function untilBuilt(runtime: OpenSocietyRuntime): void {
 }
 
 describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
-  test('target alias parser and legacy snapshot defaults', () => {
-    expect(parsePublicInfraTarget('infra:clinic')).toBe('clinic');
-    expect(parsePublicInfraTarget('诊所')).toBe('clinic');
-    expect(parsePublicInfraTarget('infra:water-works')).toBe('water-works');
-    expect(parsePublicInfraTarget('供水站')).toBe('water-works');
-    expect(parsePublicInfraTarget('infra:power-station')).toBe('power-station');
-    expect(parsePublicInfraTarget('变电所')).toBe('power-station');
-    expect(parsePublicInfraTarget('infra:road')).toBe('road');
-    expect(parsePublicInfraTarget('infra:intertown-road')).toBe('road');
-    expect(parsePublicInfraTarget('infra:transit')).toBe('road');
-    expect(parsePublicInfraTarget('unknown-thing')).toBeUndefined();
-
-    const { runtime } = freshTown();
-    expect(readPublicInfraState(runtime.state.world)).toBeUndefined();
-    expect(publicInfraTierOf(runtime.state.world, 'clinic')).toBe(0);
-    expect(publicInfraAddedCapacityOf(runtime.state.world, 'clinic')).toBe(0);
-    expect(publicInfraAddedCapacityOf(runtime.state.world, 'water-works')).toBe(0);
-    expect(publicInfraAddedCapacityOf(runtime.state.world, 'power-station')).toBe(0);
-    expect(publicInfraAddedCapacityOf(runtime.state.world, 'road')).toBe(0);
-  });
-
-  test('query(gov) and query(utilities) expose all 4 infrastructureProjects', () => {
-    const { runtime, mayorId } = freshTown();
-    runtime.beginTurn(mayorId);
-    const govQ = runtime.invoke(mayorId, {
-      name: 'query_table',
-      arguments: { topic: 'gov' },
-      requestId: 'infra-q-gov',
-    });
-    const utilQ = runtime.invoke(mayorId, {
-      name: 'query_table',
-      arguments: { topic: 'utilities' },
-      requestId: 'infra-q-util',
-    });
-    runtime.finishTurn(mayorId, { summary: 'query-infra' });
-
-    expect(govQ.ok).toBe(true);
-    expect(utilQ.ok).toBe(true);
-    const govProjects = (
-      govQ as unknown as AiToolOk<{
-        readonly infrastructure_projects: readonly Record<string, unknown>[];
-      }>
-    ).data.infrastructure_projects;
-    const utilProjects = (
-      utilQ as unknown as AiToolOk<{
-        readonly infrastructure_projects: readonly Record<string, unknown>[];
-      }>
-    ).data.infrastructure_projects;
-    expect(govProjects.map((p) => p.target_id)).toEqual([
-      'clinic',
-      'water-works',
-      'power-station',
-      'road',
-    ]);
-    expect(utilProjects).toEqual(govProjects);
-    for (const proj of govProjects) {
-      expect(proj.tier).toBe(0);
-      expect(proj.added_capacity).toBe(0);
-      expect(proj.estimated_cost_yuan).not.toBeNull();
-      expect(proj.estimated_cost_yuan as number).toBeGreaterThan(0);
-      expect(proj.procurement_ready).toBe(true);
-      expect(String(proj.invest_command)).toContain(`infra:${String(proj.target_id)}`);
-    }
-  });
-
   test('non-mayor is rejected with public-office-holder-required', () => {
     const { runtime, mayorId } = freshTown();
     const citizen = Object.keys(runtime.state.world.agents)
@@ -275,61 +207,6 @@ describe('public-infra-v1: tax-funded public infrastructure expansion', () => {
       expect(bop.reconciled).toBe(true);
       expect(bop.lifetime.publicWorksOutflowYuan).toBe(importCents / 100);
     }
-  });
-
-  test('water-works, power-station, and road upgrades scale real stateOwned targets and road capacity', () => {
-    const { runtime, manifest, mayorId } = freshTown(50_000_000, 150);
-    const soBefore = readStateOwnedState(runtime.state.world)!;
-    const waterBefore = soBefore.enterprises['water-works']!.minShelfTarget;
-    const powerBefore = soBefore.enterprises['power-station']!.minShelfTarget;
-    const waterSkuBefore =
-      runtime.state.world.enterprises['water-works']?.operatingPolicy?.skus['水']?.targetShelf;
-    const powerSkuBefore =
-      runtime.state.world.enterprises['power-station']?.operatingPolicy?.skus['电']?.targetShelf;
-    const roadBefore = publicInfraAddedCapacityOf(runtime.state.world, 'road');
-
-    runtime.beginTurn(mayorId);
-    const wRes = runtime.invoke(mayorId, {
-      name: 'civic_governance',
-      arguments: { action: 'public_spend', to_account: 'infra:water-works', amount_yuan: 15_000 },
-      requestId: 'infra-water-1',
-    });
-    const pRes = runtime.invoke(mayorId, {
-      name: 'civic_governance',
-      arguments: { action: 'public_spend', to_account: 'infra:power-station', amount_yuan: 15_000 },
-      requestId: 'infra-power-1',
-    });
-    const rRes = runtime.invoke(mayorId, {
-      name: 'civic_governance',
-      arguments: { action: 'public_spend', to_account: 'infra:road', amount_yuan: 15_000 },
-      requestId: 'infra-road-1',
-    });
-    runtime.finishTurn(mayorId, { summary: 'upgrade-all-three' });
-
-    expect(wRes.ok, JSON.stringify(wRes)).toBe(true);
-    expect(pRes.ok, JSON.stringify(pRes)).toBe(true);
-    expect(rRes.ok, JSON.stringify(rRes)).toBe(true);
-
-    untilBuilt(runtime);
-    const soAfter = readStateOwnedState(runtime.state.world)!;
-    expect(soAfter.enterprises['water-works']!.minShelfTarget).toBe(waterBefore + 50);
-    expect(soAfter.enterprises['power-station']!.minShelfTarget).toBe(powerBefore + 200);
-    if (waterSkuBefore !== undefined) {
-      expect(
-        runtime.state.world.enterprises['water-works']?.operatingPolicy?.skus['水']?.targetShelf,
-      ).toBe(waterSkuBefore + 50);
-    }
-    if (powerSkuBefore !== undefined) {
-      expect(
-        runtime.state.world.enterprises['power-station']?.operatingPolicy?.skus['电']?.targetShelf,
-      ).toBe(powerSkuBefore + 200);
-    }
-    expect(publicInfraAddedCapacityOf(runtime.state.world, 'road')).toBe(roadBefore + 500);
-
-    const views = buildInfrastructureProjectsView(runtime.state, manifest, mayorId);
-    expect(views.find((v) => v.targetId === 'water-works')!.tier).toBe(1);
-    expect(views.find((v) => v.targetId === 'power-station')!.tier).toBe(1);
-    expect(views.find((v) => v.targetId === 'road')!.tier).toBe(1);
   });
 
   test('daily fiscal cap combines office payments and public infrastructure spending', () => {

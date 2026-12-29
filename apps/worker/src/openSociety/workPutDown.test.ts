@@ -20,8 +20,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { openWorldPolicies } from './manifest';
-import { createTownManifest, townLifeFeatures } from './runProfile';
+import { townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { createTownManifest } from './testFixtures/manifests';
 
 const manifest = createTownManifest({
   count: 40,

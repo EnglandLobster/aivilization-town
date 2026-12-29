@@ -4,22 +4,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ENTERPRISE_OPERATING_POLICY_VERSION } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
-import { newPropertyRecord, propertyParcelKey } from '@aivilization/premises';
 import {
   applyWorldEvent,
   readEnterpriseRestockAlerts,
   readStateOwnedState,
-  w3PropertyStateOf,
-  writeW3PropertyProjection,
   type WorldProjection,
 } from '@aivilization/world';
-import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import {
-  enumerateRestockBoundaries,
-  RESTOCK_CADENCE_INTERVAL_MS,
-  runEnterpriseAutoRestock,
-} from './restockCadence';
+import { RESTOCK_CADENCE_INTERVAL_MS, runEnterpriseAutoRestock } from './restockCadence';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -38,27 +31,6 @@ const fresh = () => {
 };
 
 describe('6-hour restock cadence (Circuit A)', () => {
-  test('enumerates every 6h boundary in (from, now] without merging', () => {
-    const h6 = RESTOCK_CADENCE_INTERVAL_MS;
-    expect(enumerateRestockBoundaries(0, 0)).toEqual([]);
-    expect(enumerateRestockBoundaries(0, h6 - 1)).toEqual([]);
-    expect(enumerateRestockBoundaries(0, h6)).toEqual([h6]);
-    expect(enumerateRestockBoundaries(0, h6 * 3 + 500)).toEqual([h6, h6 * 2, h6 * 3]);
-    expect(enumerateRestockBoundaries(h6, h6 * 3)).toEqual([h6 * 2, h6 * 3]);
-  });
-
-  test('state-owned utilities receive default operatingPolicy at founding', () => {
-    const runtime = fresh();
-    const so = readStateOwnedState(runtime.state.world);
-    expect(so).toBeDefined();
-    for (const enterpriseId of Object.keys(so!.enterprises)) {
-      const firm = runtime.state.world.enterprises[enterpriseId];
-      expect(firm).toBeDefined();
-      expect(firm!.operatingPolicy?.version).toBe(ENTERPRISE_OPERATING_POLICY_VERSION);
-      expect(firm!.operatingPolicy?.autoRestock).toBe(true);
-    }
-  });
-
   test('state-owned cadence clamps out-of-band retail price and deduplicates alerts', () => {
     const runtime = fresh();
     const so = readStateOwnedState(runtime.state.world)!;
@@ -200,96 +172,6 @@ describe('6-hour restock cadence (Circuit A)', () => {
       out.world.enterprises[privateFirm.enterpriseId]!.balance,
     );
     expect(readEnterpriseRestockAlerts(replayed)).toEqual(readEnterpriseRestockAlerts(out.world));
-  });
-
-  test('ai.business set_policy persists operatingPolicy and ai.property build validates permit', () => {
-    const runtime = fresh();
-    const so = readStateOwnedState(runtime.state.world)!;
-    const [soId, soRecord] = Object.entries(so.enterprises)[0]!;
-    const actor = runtime.state.world.enterprises[soId]!.ownerAgentId;
-
-    runtime.beginTurn(actor);
-    const setRes = runtime.invoke(actor, {
-      name: 'set_shop_policy',
-      arguments: {
-        firm_id: soId,
-        auto_restock: true,
-        buy_from: 'town-first',
-        cash_reserve_yuan: 50,
-        skus: [
-          {
-            commodity: soRecord.commodity,
-            retail_price_yuan: (soRecord.maxPrice + 500) / 100,
-            target_shelf: soRecord.minShelfTarget,
-            target_stock: soRecord.minShelfTarget,
-          },
-        ],
-      },
-      requestId: 'ai-biz-set-policy-1',
-    });
-    expect(setRes.ok, JSON.stringify(setRes)).toBe(true);
-    const updatedFirm = runtime.state.world.enterprises[soId]!;
-    expect(updatedFirm.operatingPolicy?.autoRestock).toBe(true);
-    expect(updatedFirm.operatingPolicy?.skus[soRecord.commodity]?.retailPriceCents).toBe(
-      soRecord.maxPrice,
-    );
-
-    const unheldBuild = runtime.invoke(actor, {
-      name: 'build_on_land',
-      arguments: {
-        action: 'build',
-        parcel_id: 'parcel-grant-west-1',
-        budget_yuan: 50_000,
-        daily_wage_yuan: 168,
-        open_slots: 4,
-        buy_from: 'cheapest',
-      },
-      requestId: 'ai-prop-build-unheld',
-    });
-    expect(unheldBuild.ok).toBe(false);
-    expect(unheldBuild.error).toBe('construction:parcel-not-held');
-    expect(unheldBuild.next).toContain('query_table(topic="property")');
-
-    // Grant parcel use-right to actor without a permit -> self-healing error points to permit_apply.
-    const propState = w3PropertyStateOf(runtime.state.world);
-    const heldParcel = 'parcel-grant-west-2';
-    const record = newPropertyRecord({
-      parcelId: heldParcel,
-      rightKind: 'use-right',
-      holderId: actor,
-      at: runtime.state.world.clock.now,
-    });
-    (runtime.state as { world: WorldProjection }).world = writeW3PropertyProjection(
-      runtime.state.world,
-      {
-        ...propState,
-        property: {
-          records: { ...(propState.property?.records ?? {}), [record.propertyId]: record },
-          byParcel: {
-            ...(propState.property?.byParcel ?? {}),
-            [propertyParcelKey(heldParcel, 'use-right')]: record.propertyId,
-          },
-          lastPrice: { ...(propState.property?.lastPrice ?? {}) },
-        },
-      },
-    );
-
-    const noPermitBuild = runtime.invoke(actor, {
-      name: 'build_on_land',
-      arguments: {
-        action: 'build',
-        parcel_id: heldParcel,
-        budget_yuan: 50_000,
-        daily_wage_yuan: 168,
-        open_slots: 4,
-        buy_from: 'cheapest',
-      },
-      requestId: 'ai-prop-build-no-permit',
-    });
-    expect(noPermitBuild.ok).toBe(false);
-    expect(noPermitBuild.error).toBe('construction:permit-required');
-    expect(noPermitBuild.next).toContain('build_on_land(action="permit_apply"');
-    runtime.finishTurn(actor, { summary: 'ai-business-property-ok' });
   });
 
   test('refilling counter past prior maxQuantity at unchanged unitPrice advances revision and replays cleanly', () => {

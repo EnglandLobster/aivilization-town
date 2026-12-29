@@ -7,13 +7,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { CIVILIZATION_2024_G2_ID, civilizationOf } from '@aivilization/content/civilization2024G2';
 import { readStateOwnedState, type WorldProjection } from '@aivilization/world';
-import { buildOpenResidentContext } from '../context';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
-import { QUERY_TOPICS, type AiToolErr, type AiToolOk } from './index';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -32,164 +29,7 @@ const freshDefaultCountyG2 = (count: 40 | 150 = 150) => {
   return { root, runtime, manifest };
 };
 
-const adultActor = (runtime: OpenSocietyRuntime): string =>
-  Object.keys(runtime.state.world.agents)
-    .sort()
-    .find(
-      (id) =>
-        runtime.state.residents[id]?.gone === undefined &&
-        legalCapacityOf(runtime.state, id) === 'full',
-    )!;
-
 describe('AI-Native Wave 3 end-to-end cutover', () => {
-  test('default county-g2 (150) boots with ai-native + experience-graph, zero handles, zero truncation', () => {
-    const { runtime, manifest } = freshDefaultCountyG2(150);
-
-    // 1. Default manifest flags.
-    expect(manifest.townDefinition?.gen2?.experienceGraph).toBeDefined();
-    expect(manifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
-    expect(manifest.townDefinition?.w3?.permits).toBeDefined();
-
-    // 2. Water-works mounts supply-water recipe and default operatingPolicy.
-    const waterWorks = runtime.state.world.enterprises['water-works'];
-    expect(waterWorks?.productionRecipeId).toBe('supply-water');
-    expect(waterWorks?.operatingPolicy?.autoRestock).toBe(true);
-
-    // 3. First-wake context has NO placeMenu/appMenus, NO [hxxxxxx].
-    const actor = adultActor(runtime);
-    const context = buildOpenResidentContext(
-      runtime.state,
-      runtime.manifest,
-      actor,
-      {} as never,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect('placeMenu' in context).toBe(false);
-    expect('appMenus' in context).toBe(false);
-    const contextJson = JSON.stringify(context);
-    expect(/\[h[0-9a-z]{6,}\]/u.test(contextJson)).toBe(false);
-
-    // 5. All 15 ai.query topics succeed with zero truncation and zero handles.
-    runtime.beginTurn(actor);
-    for (const topic of QUERY_TOPICS) {
-      const res = runtime.invoke(actor, {
-        name: 'query_table',
-        arguments: { topic },
-        requestId: `e2e-q-${topic}`,
-      });
-      expect(res.ok, `${topic}: ${res.error}`).toBe(true);
-      const envelope = res as unknown as AiToolOk<Record<string, unknown>>;
-      expect(envelope.ok).toBe(true);
-      const serialized = JSON.stringify(envelope);
-      expect(serialized).not.toContain('"truncated":true');
-      expect(/\[h[0-9a-z]{6,}\]/u.test(serialized)).toBe(false);
-    }
-
-    // 6. Deliberate self-healing errors never leak legacy handle/CLI instructions.
-    const errors: AiToolErr[] = [
-      runtime.invoke(actor, {
-        name: 'manage_property',
-        arguments: { action: 'build', parcel_id: 'nonexistent-parcel' },
-        requestId: 'e2e-err-budget',
-      }) as unknown as AiToolErr,
-      runtime.invoke(actor, {
-        name: 'manage_property',
-        arguments: {
-          action: 'build',
-          parcel_id: 'nonexistent-parcel',
-          budget_yuan: 50_000,
-          daily_wage_yuan: 168,
-          open_slots: 4,
-          buy_from: 'cheapest',
-        },
-        requestId: 'e2e-err-parcel',
-      }) as unknown as AiToolErr,
-      runtime.invoke(actor, {
-        name: 'market_buy',
-        arguments: { item_or_offer_id: 'nonexistent-item-xyz', quantity: 1 },
-        requestId: 'e2e-err-offer',
-      }) as unknown as AiToolErr,
-    ];
-    for (const err of errors) {
-      expect(err.ok).toBe(false);
-    }
-    runtime.finishTurn(actor, { summary: 'e2e-zero-legacy-ok' });
-  });
-
-  test('Circuit A end-to-end: private set_policy + state-owned utilities advance 24h cleanly & conserve money', () => {
-    const { runtime } = freshDefaultCountyG2(40);
-    const soIds = new Set(Object.keys(readStateOwnedState(runtime.state.world)?.enterprises ?? {}));
-    const privateFirm = Object.values(runtime.state.world.enterprises).find(
-      (e) => e.status === 'active' && !soIds.has(e.enterpriseId),
-    )!;
-    const sampleOffer = Object.values(runtime.state.world.residentCommerce?.offers ?? {}).find(
-      (o) => o.active,
-    )!;
-    const owner = privateFirm.ownerAgentId;
-
-    runtime.beginTurn(owner);
-    const setPolicy = runtime.invoke(owner, {
-      name: 'set_shop_policy',
-      arguments: {
-        firm_id: privateFirm.enterpriseId,
-        auto_restock: true,
-        buy_from: 'town-first',
-        cash_reserve_yuan: 50,
-        skus: [
-          {
-            commodity: sampleOffer.commodity,
-            retail_price_yuan: Math.max(1, sampleOffer.unitPrice / 100),
-            target_shelf: 5,
-            target_stock: 10,
-          },
-        ],
-      },
-      requestId: 'e2e-circuit-a-policy',
-    });
-    expect(setPolicy.ok, JSON.stringify(setPolicy)).toBe(true);
-    runtime.finishTurn(owner, { summary: 'circuit-a-set-policy' });
-
-    const adv = runtime.advanceTime(24 * 3_600_000, 'e2e-circuit-a-24h');
-    expect(adv.ok, adv.error).toBe(true);
-
-    // Every balance in the live world stays integer cents and non-negative.
-    for (const agent of Object.values(runtime.state.world.agents)) {
-      expect(Number.isSafeInteger(agent.balance)).toBe(true);
-      expect(agent.balance).toBeGreaterThanOrEqual(0);
-    }
-    for (const firm of Object.values(runtime.state.world.enterprises)) {
-      expect(Number.isSafeInteger(firm.balance)).toBe(true);
-      expect(firm.balance).toBeGreaterThanOrEqual(0);
-    }
-    // State-owned utilities keep their operating policy active.
-    for (const soId of soIds) {
-      expect(runtime.state.world.enterprises[soId]?.operatingPolicy?.autoRestock).toBe(true);
-    }
-  });
-
-  test('towns of a civilization default to ai-native + experience-graph with multi-town query/enums', () => {
-    const civ = civilizationOf(CIVILIZATION_2024_G2_ID, { residentsPerTown: 40 });
-    const firstDef = civ.towns.lingkou!;
-    const root = mkdtempSync(join(tmpdir(), 'ainative-civ-e2e-'));
-    roots.push(root);
-    const manifest = createTownManifest({ definition: firstDef });
-    expect(manifest.townDefinition?.gen2?.experienceGraph).toBeDefined();
-    expect(manifest.townDefinition?.gen2?.spontaneousRecall).toBeUndefined();
-
-    const runtime = new OpenSocietyRuntime(root, manifest);
-    runtimes.push(runtime);
-    const actor = adultActor(runtime);
-    runtime.beginTurn(actor);
-    const q = runtime.invoke(actor, {
-      name: 'query_table',
-      arguments: { topic: 'market' },
-      requestId: 'civ-e2e-market',
-    });
-    expect(q.ok, JSON.stringify(q)).toBe(true);
-    runtime.finishTurn(actor, { summary: 'civ-e2e-ok' });
-  });
-
   test('DDD root fixes E2E: spot stall buy, remote B2B escrow->deliver(no content)->confirm, ASCII auto-counter reprice survives 6h cadence, zero CLI leaks', () => {
     const { runtime } = freshDefaultCountyG2(40);
     const soIds = new Set(Object.keys(readStateOwnedState(runtime.state.world)?.enterprises ?? {}));

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { freeTreasuryCents, superiorAdvanceOf, type WorldProjection } from '@aivilization/world';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { publicPurse } from './publicPurse';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const HOUR_MS = 3_600_000;
 let dir: string;
@@ -70,6 +71,6 @@ test('the level above lends an empty treasury what must be paid every day, and h
   expect(JSON.stringify(table)).toContain('还欠上级');
 
   // The grants go on coming, and the debt is paid out of them.
-  until(24 * 6);
+  for (let day = 0; day < 6 && superiorAdvanceOf(world()).owedCents >= lent; day += 1) until(24);
   expect(superiorAdvanceOf(world()).owedCents).toBeLessThan(lent);
 }, 60_000);

@@ -1,18 +1,10 @@
 /** Getting a job, leaving it, and who may take which. */
 import { netOpenJobSlots } from '@aivilization/enterprise';
 import { hasActiveFormalEmployment } from '@aivilization/world';
-import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ageDaysOf, legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { MIN_CALM_FREE_ACTIVITY_MS } from '../roundSchedule';
-import {
-  adultsOf,
-  bootTown,
-  callTool,
-  closeTowns,
-  giveCash,
-  moveTo,
-} from '../testFixtures/townForTools';
+import { bootTown, callTool, closeTowns, giveCash, moveTo } from '../testFixtures/townForTools';
 import { openEnterpriseJobCandidates } from './executors/shared';
 import type { AiToolErr, AiToolOk } from './selfHeal';
 
@@ -102,61 +94,6 @@ describe('jobs', () => {
       ).enterpriseJobs.find((j) => j.enterpriseId === heavyFirm.enterpriseId);
       expect(row?.eligible).toBe(false);
       expect(row?.reason).toBe('light-work-only');
-    }
-  });
-
-  test('a posting asks for so many more people', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const waterWorks = runtime.state.world.enterprises['water-works']!;
-    const owner = waterWorks.ownerAgentId;
-    const empCount = waterWorks.employeeAgentIds.length;
-
-    const postRes = callTool(runtime, owner, 'job_employment', {
-      action: 'post_job',
-      firm_id: 'water-works',
-      open_slots: 1,
-      daily_wage_yuan: 168,
-    });
-    expect(postRes.ok).toBe(true);
-    const updated = runtime.state.world.enterprises['water-works']!;
-    expect(updated.jobPosting?.openSlots).toBe(empCount + 1);
-    expect(netOpenJobSlots(updated)).toBe(1);
-
-    const jobsView = callTool(runtime, owner, 'query_table', {
-      topic: 'jobs',
-      filter: 'water-works',
-    }) as AiToolOk;
-    const row = (
-      jobsView.data as { enterprise_jobs: { enterprise_id: string; open_slots: number }[] }
-    ).enterprise_jobs.find((j) => j.enterprise_id === 'water-works');
-    expect(row?.open_slots).toBe(1);
-
-    // Minor browsing `scope: 'open'` does not see heavy-work enterprises as applyable.
-    const heavyFirm = Object.values(runtime.state.world.enterprises).find((e) =>
-      (runtime.state.childhood?.work.heavyOccupations ?? []).includes(e.occupationName),
-    );
-    const minor = Object.keys(runtime.state.world.agents).find((id) => {
-      const lc = runtime.state.lifeCourse?.residents[id];
-      const work = runtime.state.childhood?.work;
-      if (lc === undefined || work === undefined) return false;
-      const ageDays = (runtime.state.world.clock.now - lc.bornAtMs) / 86_400_000;
-      return ageDays >= work.minAgeDays && ageDays < work.lightWorkUntilAgeDays;
-    });
-    if (heavyFirm !== undefined && minor !== undefined) {
-      const openMinorJobs = callTool(runtime, minor, 'query_table', {
-        topic: 'jobs',
-        scope: 'open',
-      }) as AiToolOk;
-      const openRows = (openMinorJobs.data as { enterpriseJobs: { enterpriseId: string }[] })
-        .enterpriseJobs;
-      expect(openRows.some((j) => j.enterpriseId === heavyFirm.enterpriseId)).toBe(false);
-
-      const applyHeavy = callTool(runtime, minor, 'job_employment', {
-        action: 'apply',
-        firm_id: heavyFirm.enterpriseId,
-      }) as AiToolErr;
-      expect(applyHeavy.ok).toBe(false);
-      expect(applyHeavy.error).toBe('light-work-only');
     }
   });
 

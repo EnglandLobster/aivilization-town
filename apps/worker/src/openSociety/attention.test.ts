@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { RESIDENT_MESSAGE_PACING_POLICY } from '@aivilization/agent-runtime';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 const clean: (() => void)[] = [];
 afterEach(() => {

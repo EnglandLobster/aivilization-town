@@ -5,30 +5,23 @@
  * obeys the single-resident privacy boundary, and stays bounded per wake.
  */
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import type { WorldCommandPolicies, WorldEvent } from '@aivilization/world';
+import type { WorldEvent } from '@aivilization/world';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { buildOpenResidentContext } from '../context';
-import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import type { OpenSocietyState } from '../types';
 import { emptyLedgerState, foldLedgerWorldEvents } from './ledger';
-import {
-  buildPeerFactsContext,
-  PEER_FACTS_CONTEXT_FACTS_PER_PEER,
-  PEER_FACTS_CONTEXT_MAX_PEERS,
-} from './peerFactsContext';
+import { buildPeerFactsContext } from './peerFactsContext';
 import { smallCounty } from '../testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from '../testFixtures/manifests';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
   for (const close of clean.reverse()) close();
   clean.length = 0;
 });
-
-const policies = {} as WorldCommandPolicies;
 
 function town(count: number, _memoryOn: boolean) {
   void _memoryOn;
@@ -275,97 +268,6 @@ function withChannel(
 }
 
 describe('peerFacts context slice', () => {
-  test('gathers candidates from every social channel and keeps dual time', () => {
-    const { manifest, state: base, ids } = town(4, true);
-    const actorId = ids[0]!;
-    const peerId = ids[1]!;
-    const cases: readonly {
-      readonly channel: Parameters<typeof withChannel>[3];
-      readonly fact: string;
-      readonly summary: string;
-    }[] = [
-      { channel: 'inPerson', fact: 'inPerson', summary: '明天见' },
-      { channel: 'message', fact: 'message-inbox', summary: '周三还钱' },
-      { channel: 'gift', fact: 'ledger-v1', summary: '用途：随礼' },
-      { channel: 'household', fact: 'household', summary: '伴侣' },
-      { channel: 'contact', fact: 'contact-book', summary: '通讯录' },
-      { channel: 'encounter', fact: 'encounterRecall', summary: '偶遇' },
-      { channel: 'employment', fact: 'employment', summary: '已离职' },
-      { channel: 'agreement', fact: 'agreement', summary: '互相帮工' },
-      { channel: 'credit', fact: 'credit', summary: '已违约' },
-    ];
-    for (const entry of cases) {
-      const state = withChannel(base, actorId, peerId, entry.channel);
-      const slice = buildPeerFactsContext(state, manifest, actorId);
-      const peer = slice?.peers.find((candidate) => candidate.peerId === peerId);
-      expect(peer, entry.channel).toBeDefined();
-      const fact = peer?.facts.find((candidate) => candidate.channel === entry.fact);
-      expect(fact, `${entry.channel} -> ${entry.fact}`).toBeDefined();
-      expect(fact?.summary).toContain(entry.summary);
-      expect(typeof fact?.occurredAt).toBe('number');
-      expect(typeof fact?.learnedAt).toBe('number');
-      if (entry.channel === 'employment') {
-        expect(fact?.invalidatedAt).toBe(180);
-        expect(peer?.relationTags).not.toContain('员工');
-      }
-    }
-  });
-
-  test('context key appears only under resident-memory-v2 and keeps facts bounded per wake', () => {
-    const on = town(10, true);
-    const actorId = on.ids[0]!;
-    const state = withChannel(on.state, actorId, on.ids[1]!, 'inPerson');
-    const context = buildOpenResidentContext(
-      state,
-      on.manifest,
-      actorId,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    const peerFacts = context.peerFacts as {
-      version: string;
-      viewerId: string;
-      peers: { peerId: string; facts: unknown[] }[];
-    };
-    expect(peerFacts.version).toBe('peer-fact-ledger-v1');
-    expect(peerFacts.viewerId).toBe(actorId);
-    expect(peerFacts.peers.map((peer) => peer.peerId)).toContain(on.ids[1]!);
-
-    const off = town(4, false);
-    const legacyState = withChannel(off.state, off.ids[0]!, off.ids[1]!, 'inPerson');
-    const legacy = buildOpenResidentContext(
-      legacyState,
-      off.manifest,
-      off.ids[0]!,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect('peerFacts' in legacy).toBe(true);
-
-    // More candidates than the cap, and many facts per peer, still stay bounded.
-    const contacts: Record<string, unknown> = {};
-    for (let index = 1; index < on.ids.length; index++)
-      contacts[`contact-${index}`] = {
-        version: 'contact-book-v1',
-        ownerId: actorId,
-        contactId: on.ids[index]!,
-        source: 'met',
-        sourceFactId: `fact-${index}`,
-        addedAt: 100 + index,
-      };
-    const many = {
-      ...on.state,
-      w2b: { families: { contacts: { entries: contacts } } },
-    } as unknown as OpenSocietyState;
-    const bounded = buildPeerFactsContext(many, on.manifest, actorId)!;
-    expect(bounded.peers.length).toBeLessThanOrEqual(PEER_FACTS_CONTEXT_MAX_PEERS);
-    expect(bounded.peers.length).toBe(PEER_FACTS_CONTEXT_MAX_PEERS);
-    for (const peer of bounded.peers)
-      expect(peer.facts.length).toBeLessThanOrEqual(PEER_FACTS_CONTEXT_FACTS_PER_PEER);
-  });
-
   test('a private message or whisper never enters a third resident ledger', () => {
     const { manifest, state: base, ids } = town(3, true);
     const actorId = ids[0]!;

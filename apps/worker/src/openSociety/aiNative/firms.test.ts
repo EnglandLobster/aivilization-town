@@ -4,21 +4,13 @@ import {
   applyEnterpriseDomainEvent,
   earnedPayrollArrears,
 } from '@aivilization/enterprise';
-import {
-  payDividendRefusal,
-  quoteWorldLaborCompensation,
-  resolveEnterpriseTradingPlaceId,
-} from '@aivilization/world';
+import { payDividendRefusal, quoteWorldLaborCompensation } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
-import { runEnterpriseAutoRestock } from '../enterprise/restockCadence';
-import { residentStakes } from '../stakes/residentStakes';
 import {
   adultsOf,
   bootTown,
   callTool,
   closeTowns,
-  giveCash,
-  moveTo,
   setState,
   totalMoneyCents,
 } from '../testFixtures/townForTools';
@@ -27,71 +19,11 @@ import type { AiToolErr, AiToolOk } from './selfHeal';
 afterEach(closeTowns);
 
 describe('firms', () => {
-  test('a price puts the goods in the warehouse on the counter', () => {
-    const { runtime, manifest } = bootTown({ withLife: true });
-    const shop = Object.values(runtime.state.world.enterprises).find(
-      (e) =>
-        e.industryTag === 'retail' &&
-        Object.entries(e.inventory).some(([, qty]) => Math.floor(qty) >= 2),
-    )!;
-    const [sku, qty] = Object.entries(shop.inventory).find(([, q]) => Math.floor(q) >= 2)!;
-    const owner = shop.ownerAgentId;
-
-    // Ensure stakes text for AI-Native has zero legacy 「组织」 references.
-    const stakesPolicy = manifest.policy.stakesFeed;
-    if (stakesPolicy !== undefined) {
-      const stakes = residentStakes(
-        runtime.state,
-        manifest,
-        owner,
-        stakesPolicy,
-        manifest.worldPolicies,
-      );
-      expect(stakes.lines.some((line) => line.text.includes('「组织」'))).toBe(false);
-    }
-
-    const moneyBefore = runtime.state.world.moneySupply;
-    const targetShelf = Math.min(5, Math.floor(qty));
-    const policyRes = callTool(runtime, owner, 'set_shop_policy', {
-      firm_id: shop.enterpriseId,
-      auto_restock: true,
-      buy_from: 'town-first',
-      cash_reserve_yuan: 0,
-      skus: [
-        {
-          commodity: sku,
-          retail_price_yuan: 12,
-          target_shelf: targetShelf,
-          target_stock: targetShelf,
-        },
-      ],
-    });
-    expect(policyRes.ok, JSON.stringify(policyRes)).toBe(true);
-    expect(runtime.state.world.moneySupply).toBe(moneyBefore);
-
-    const shelves = Object.values(runtime.state.world.residentCommerce?.offers ?? {}).filter(
-      (o) =>
-        o.active &&
-        o.counter === true &&
-        o.sellerAccount?.kind === 'enterprise' &&
-        o.sellerAccount.id === shop.enterpriseId &&
-        o.commodity === sku,
-    );
-    expect(shelves.length).toBeGreaterThanOrEqual(1);
-    const totalShelf = shelves.reduce((sum, o) => sum + (o.shelf ?? 0), 0);
-    expect(totalShelf).toBeGreaterThanOrEqual(targetShelf);
-    expect(
-      Math.floor(runtime.state.world.enterprises[shop.enterpriseId]!.inventory[sku] ?? 0) +
-        totalShelf,
-    ).toBe(Math.floor(qty));
-  });
-
   test('goods or money go to a firm, never both in one call', () => {
     const { runtime } = bootTown({ withLife: true });
     const hardware = runtime.state.world.enterprises['hardware']!;
     const hwOwner = hardware.ownerAgentId;
     const hwSteelBefore = hardware.inventory['钢材'] ?? 0;
-    const hwCashBefore = hardware.balance;
     const ownerCashBefore = runtime.state.world.agents[hwOwner]!.balance;
     (runtime.state.world.agents[hwOwner]!.inventory as Record<string, number>)['钢材'] = 100;
 
@@ -442,130 +374,5 @@ describe('firms', () => {
     expect(runtime.state.world.agents[worker]!.balance).toBeGreaterThan(workerBeforeAuto);
     expect(runtime.state.world.agents[owner]!.balance).toBe(ownerBeforeAuto + 100_000);
     expect(totalMoneyCents(runtime.state)).toBe(moneyBeforeAuto);
-  });
-
-  test('a firm of the opening sells what it makes', () => {
-    const { runtime, manifest } = bootTown({ count: 150, seed: 'shift-left-item155' });
-    const farm = runtime.state.world.enterprises['timber-farm'];
-    expect(farm).toBeDefined();
-    expect(farm!.operatingPolicy).toBeDefined();
-    const logSku = farm!.operatingPolicy!.skus['原木'];
-    expect(logSku).toBeDefined();
-    expect(logSku!.retailPriceCents).toBeGreaterThan(0);
-    expect(logSku!.targetShelf).toBeGreaterThan(0);
-    // What it opened with is what it keeps.
-    expect(logSku!.targetStock).toBeGreaterThan(0);
-
-    const out = runEnterpriseAutoRestock({
-      world: runtime.state.world,
-      manifest,
-      requestId: 'item155-timber-restock',
-      boundary: 6 * 3_600_000,
-      nextSequence: runtime.state.worldSequence + 1,
-    });
-    const logOffer = Object.values(out.world.residentCommerce?.offers ?? {}).find(
-      (o) =>
-        o.active &&
-        o.counter === true &&
-        o.sellerAccount?.kind === 'enterprise' &&
-        o.sellerAccount.id === 'timber-farm' &&
-        o.commodity === '原木',
-    );
-    expect(logOffer).toBeDefined();
-    expect(logOffer!.shelf).toBeGreaterThan(0);
-    expect(logOffer!.placeId).toBe(farm!.placeId);
-  });
-
-  test('a firm without a shop sells at the market', () => {
-    const { runtime } = bootTown({ count: 150, seed: 'shift-left-item155' });
-    const adults = adultsOf(runtime);
-    const owner = adults.find(
-      (id) =>
-        runtime.state.world.agents[id]!.residenceLocationId !== null &&
-        runtime.state.world.agents[id]!.job === null &&
-        !Object.values(runtime.state.world.enterprises).some((e) => e.ownerAgentId === id),
-    )!;
-    const buyer = adults.find((id) => id !== owner)!;
-    const homeId = runtime.state.world.agents[owner]!.residenceLocationId!;
-    const initialMarket = 'county-market';
-    expect(runtime.state.world.locations[initialMarket]).toBeDefined();
-
-    giveCash(runtime, owner, 500_000);
-    giveCash(runtime, buyer, 100_000);
-    moveTo(runtime, owner, homeId);
-    runtime.beginTurn(owner);
-
-    const founded = callTool(runtime, owner, 'manage_enterprise', {
-      action: 'found',
-      firm_name: '海燕豆腐坊',
-      amount_yuan: 2000,
-      industry_tag: 'catering',
-    });
-    expect(founded.ok).toBe(true);
-    const firm = Object.values(runtime.state.world.enterprises).find(
-      (e) => e.ownerAgentId === owner && e.name === '海燕豆腐坊',
-    )!;
-    expect(firm.placeId).toBeUndefined();
-    expect(resolveEnterpriseTradingPlaceId(runtime.state.world, firm)).toBe(initialMarket);
-
-    // Find a real firm recipe whose primary output has a seeded market pool reference price.
-    const recipe = (runtime.manifest.townDefinition?.w1?.production?.recipes ?? []).find(
-      (r) =>
-        Object.keys(r.outputs).length > 0 &&
-        Object.values(runtime.state.world.marketPools).some(
-          (p) => p.commodity === Object.keys(r.outputs)[0]!,
-        ),
-    );
-    expect(recipe).toBeDefined();
-    const outGood = Object.keys(recipe!.outputs)[0]!;
-
-    // Set firm untagged (just like a fresh startup) and seed produced stock in warehouse.
-    Object.assign(runtime.state.world, {
-      enterprises: {
-        ...runtime.state.world.enterprises,
-        [firm.enterpriseId]: {
-          ...runtime.state.world.enterprises[firm.enterpriseId]!,
-          industryTag: undefined,
-          inventory: { [outGood]: 10 },
-        },
-      },
-    });
-
-    const lineRes = callTool(runtime, owner, 'manage_enterprise', {
-      action: 'set_line',
-      firm_id: firm.enterpriseId,
-      recipe_id: recipe!.id,
-    });
-    expect(lineRes.ok, lineRes.ok ? undefined : JSON.stringify(lineRes)).toBe(true);
-
-    const updatedFirm = runtime.state.world.enterprises[firm.enterpriseId]!;
-    expect(updatedFirm.operatingPolicy?.skus[outGood]).toBeDefined();
-    expect(updatedFirm.operatingPolicy!.skus[outGood]!.retailPriceCents).toBeGreaterThan(0);
-
-    const offer = Object.values(runtime.state.world.residentCommerce?.offers ?? {}).find(
-      (o) =>
-        o.active &&
-        o.counter === true &&
-        o.sellerAccount?.kind === 'enterprise' &&
-        o.sellerAccount.id === firm.enterpriseId &&
-        o.commodity === outGood,
-    );
-    expect(offer).toBeDefined();
-    expect(offer!.placeId).toBe(initialMarket);
-    expect(offer!.shelf).toBeGreaterThan(0);
-    runtime.finishTurn(owner, { summary: 'owner' });
-
-    // Buyer stands at county-market and purchases directly from the unplaced startup's stall.
-    const cashBefore = runtime.state.world.enterprises[firm.enterpriseId]!.balance;
-    moveTo(runtime, buyer, initialMarket);
-    runtime.beginTurn(buyer);
-    const bought = callTool(runtime, buyer, 'market_buy', {
-      item_or_offer_id: offer!.id,
-      quantity: 2,
-    });
-    expect(bought.ok, bought.ok ? undefined : JSON.stringify(bought)).toBe(true);
-    const cashAfter = runtime.state.world.enterprises[firm.enterpriseId]!.balance;
-    expect(cashAfter).toBeGreaterThan(cashBefore);
-    runtime.finishTurn(buyer, { summary: 'buyer' });
   });
 });

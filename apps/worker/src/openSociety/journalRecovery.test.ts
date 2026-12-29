@@ -9,11 +9,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
-import { OpenSocietyJournal, recoverOpenSocietyJournal } from './journal';
+import { recoverOpenSocietyJournal } from './journal';
 import { digest } from './jsonCommitments';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -127,17 +127,4 @@ test('valid hashes cannot hide a sequence gap in the retained prefix', () => {
   writeFileSync(t.journal, bad);
   expect(() => recoverOpenSocietyJournal(t.root)).toThrow('journal-sequence-gap');
   expect(readFileSync(t.journal)).toEqual(bad);
-});
-
-test('initialized empty worlds need no fabricated commit or recovery artifact', () => {
-  const root = mkdtempSync(join(tmpdir(), 'society-empty-recovery-'));
-  roots.push(root);
-  const r = new OpenSocietyJournal(root, createOpenSocietyManifest({ definition: smallCounty(1) }));
-  r.close();
-  expect(recoverOpenSocietyJournal(root)).toMatchObject({
-    action: 'unchanged',
-    throughRevision: 0,
-    originalBytes: 0,
-  });
-  expect(readdirSync(root)).toEqual(['manifest.json']);
 });

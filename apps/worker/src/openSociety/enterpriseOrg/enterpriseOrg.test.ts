@@ -15,10 +15,11 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { type AiToolErr, type AiToolOk } from '../aiNative';
 import { settlePieceworkBonusesForEvents } from './cadence';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];

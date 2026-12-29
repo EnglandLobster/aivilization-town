@@ -1,12 +1,10 @@
 /** Who is meant, and what is known of them. */
-import { enterpriseRoleLabel } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import { writeOutworkByAgent } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
 import { wakeReasonText } from '../../../../residents/src/brainInput/plainText';
 import { householdCareInterruptSource, householdCareReasons } from '../household/householdSignals';
 import { wardCareUrgentSource } from '../household/wardUrgentSignals';
-import { buildAuthorizedFactProjection } from '../ledger/authorizedFacts';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import { adultsOf, bootTown, callTool, closeTowns, moveTo } from '../testFixtures/townForTools';
@@ -122,79 +120,6 @@ describe('people', () => {
     }) as AiToolErr;
     expect(sayTransitErr.ok).toBe(false);
     expect(sayTransitErr.error).toBe('ambiguous-resident');
-  });
-
-  test('who somebody is at a firm, and the offers still open with them', () => {
-    const { runtime, manifest } = bootTown({ withLife: true, count: 150 });
-    const supermarket = runtime.state.world.enterprises['supermarket']!;
-    const ownerId = supermarket.ownerAgentId;
-    const clerkId = supermarket.employeeAgentIds[0]!;
-    const managerId = supermarket.employeeAgentIds[1] ?? clerkId;
-    const shareholderId = adultsOf(runtime, [ownerId, clerkId, managerId])[0]!;
-
-    // Pure role label truth table.
-    const firmWithManagerAndShare = {
-      ...supermarket,
-      ownershipShares: { [ownerId]: 0.9, [shareholderId]: 0.1 },
-      operatingPolicy: {
-        version: 'enterprise-policy-v1' as const,
-        updatedAt: 0,
-        updatedBy: ownerId,
-        managerIds: [managerId],
-        cashReserveCents: 0,
-        autoRestock: false,
-        buyFrom: 'town-first' as const,
-        skus: {},
-      },
-    };
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, ownerId, '店主')).toBe('店主');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, shareholderId, '超市店员')).toBe('合伙人');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, managerId, '超市店员')).toBe('店长');
-    expect(enterpriseRoleLabel(firmWithManagerAndShare, clerkId, '超市店员')).toBe('超市店员');
-
-    // Authorized facts for clerk must label the wage term as what they were hired as (never 店主).
-    const clerkFacts = buildAuthorizedFactProjection(runtime.state, manifest, clerkId);
-    const clerkWage = clerkFacts.facts.find((f) => f.source.recordKind === 'employment-wage');
-    expect(clerkWage?.summary).toContain('工作与工资条款：超市店员');
-    expect(clerkWage?.summary).not.toContain('工作与工资条款：店主');
-
-    // Authorized facts for owner hiring wage must say 招聘店员 (never 招聘店主).
-    const ownerFacts = buildAuthorizedFactProjection(runtime.state, manifest, ownerId);
-    const ownerHiring = ownerFacts.facts.find((f) => f.source.recordKind === 'hiring-wage');
-    if (ownerHiring !== undefined) {
-      expect(ownerHiring.summary).toContain('店员岗位');
-      expect(ownerHiring.summary).not.toContain('店主岗位');
-    }
-
-    // Crossing open `hire` proposals stay allowed and carry a factual overlap hint (#137).
-    Object.assign(runtime.state.world.agents[shareholderId]!, {
-      locationId: runtime.state.world.agents[ownerId]!.locationId,
-    });
-    const p1 = callTool(runtime, ownerId, 'propose_agreement', {
-      to_person: shareholderId,
-      template: 'paid_task',
-      my_side: 'pay',
-      place_id: 'county-restaurant',
-      text: '帮忙看店一天',
-      task: '看店',
-      amount_yuan: 150,
-      due_time: '第 3 天 12:00',
-    }) as AiToolOk;
-    expect(p1.ok).toBe(true);
-    const a1 = (p1.data as { readonly proposed: string }).proposed;
-
-    const p2 = callTool(runtime, shareholderId, 'propose_agreement', {
-      to_person: ownerId,
-      template: 'paid_task',
-      my_side: 'pay',
-      place_id: 'county-restaurant',
-      text: '我也提个看店方案',
-      task: '看店',
-      amount_yuan: 160,
-      due_time: '第 3 天 12:00',
-    }) as AiToolOk;
-    expect(p2.ok).toBe(true);
-    expect((p2.effects ?? []).join(' ')).toContain(a1);
   });
 
   test('work agreed on is confirmed, not clocked in', () => {

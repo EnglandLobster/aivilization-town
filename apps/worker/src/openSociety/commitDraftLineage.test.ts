@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { snapshotJson } from './journalStorage';
 import { OpenSocietyRuntime } from './runtime';
-import { createTownManifest, townLifeFeatures } from './runProfile';
+import { townLifeFeatures } from './runProfile';
 import { planResidentRound, postRoundAdvanceMs } from './roundSchedule';
 import {
   applyOpenSocietyCommit,
@@ -13,6 +13,7 @@ import {
   initialOpenSocietyState,
 } from './state';
 import type { OpenSocietyCommit, OpenSocietyEffects, OpenSocietyState } from './types';
+import { createTownManifest } from './testFixtures/manifests';
 
 /**
  * Differential proof for the commit-scoped draft and the replay lineage (RFC W2a D15(f)).
@@ -29,12 +30,14 @@ import type { OpenSocietyCommit, OpenSocietyEffects, OpenSocietyState } from './
  *   own (its own draft), then the delivery metadata.
  */
 const clean: (() => void)[] = [];
-afterEach(() => {
+afterAll(() => {
   for (const f of clean.reverse()) f();
   clean.length = 0;
 });
 
-function scriptedTown() {
+let scripted: ReturnType<typeof scriptTown> | undefined;
+const scriptedTown = () => (scripted ??= scriptTown());
+function scriptTown() {
   const root = mkdtempSync(join(tmpdir(), 'commit-draft-lineage-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const manifest = createTownManifest({

@@ -1,7 +1,6 @@
 import { writeCivPresence } from '@aivilization/world';
 import { ObservationHistory } from './history';
 import { observationAtlas } from './document';
-import { createOpenSocietyManifest } from '../../manifest';
 import {
   appendFileSync,
   renameSync,
@@ -16,6 +15,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { countyMembers, createCountyReader } from './county';
 import { smallCounty } from '../../testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from '../../testFixtures/manifests';
 
 const trip = {
   actorId: 'lk:1',

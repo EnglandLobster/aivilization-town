@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { OpenSocietyRuntime } from './runtime';
-import { createTownManifest } from './runProfile';
 import { digest } from './journal';
 import { snapshotJson } from './journalStorage';
+import { createTownManifest } from './testFixtures/manifests';
 
 const clean: (() => void)[] = [];
 afterEach(() => {

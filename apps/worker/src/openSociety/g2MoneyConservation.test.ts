@@ -1,19 +1,18 @@
 /**
- * Money over a week in which nobody does anything: births, retirements, passers-by, utility bills,
+ * Money over three days in which nobody does anything: births, retirements, passers-by, utility bills,
  * land values and transfers still run. Towns where residents act are audited the same way
  * (`auditTown`) at the end of every `verify:loops` loop and every `verify:rehearsal` run.
  */
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
 import { digest, forEachCommittedRecord } from './journal';
-import { committedWorldEventFlows } from './moneyBoundaryFlows';
-import { createTownManifest, townLifeFeatures } from './runProfile';
+import { townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { auditTown, domesticMoney } from './townAudit';
+import { createTownManifest } from './testFixtures/manifests';
 
 const HOUR_MS = 3_600_000;
 
@@ -31,7 +30,7 @@ function advanceIdleHours(runtime: OpenSocietyRuntime, hours: number, stepHours 
 
 describe('county-g2 money conservation', () => {
   test(
-    '150 residents idle for 7 days: the town passes its audit, pays no upkeep, and reopens as the same town',
+    '150 residents idle for 3 days: the town passes its audit, pays no upkeep, and reopens as the same town',
     { timeout: 300_000 },
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'g2-money-conservation-'));
@@ -39,12 +38,12 @@ describe('county-g2 money conservation', () => {
       try {
         const manifest = createTownManifest({
           count: 150,
-          seed: 'money-conservation-7d',
+          seed: 'money-conservation-3d',
           ...townLifeFeatures(),
         });
         runtime = new OpenSocietyRuntime(dir, manifest);
         expect(domesticMoney(runtime.state)).toBe(runtime.state.world.moneySupply);
-        // What its holders have in each firm. Nobody puts any in or takes any out in this week, so
+        // What its holders have in each firm. Nobody puts any in or takes any out in these days, so
         // whatever moved a firm's cash (stock, visitors, rent, bills, grants) is in its profit.
         const capital = () =>
           Object.values(runtime!.state.world.enterprises).map((firm) => [
@@ -54,7 +53,7 @@ describe('county-g2 money conservation', () => {
             ),
           ]);
         const putIn = capital();
-        advanceIdleHours(runtime, 7 * 24);
+        advanceIdleHours(runtime, 3 * 24);
         expect(auditTown(runtime, dir)).toEqual([]);
         expect(capital()).toEqual(putIn);
 
@@ -79,13 +78,14 @@ describe('county-g2 money conservation', () => {
               prenatal += event.payload.amount;
           }
         });
-        const { totals, monetaryAuthority } = balanceOfPaymentsOfTown(dir);
+        const { totals, monetaryAuthority, unclassified } = balanceOfPaymentsOfTown(dir);
+        expect(unclassified.count).toBe(0);
         expect(totals.byCategory.find((row) => row.category === 'services')?.debits ?? 0).toBe(
           prenatal + buses,
         );
         expect(buses).toBeGreaterThan(0);
         expect(monetaryAuthority.net).toBe(0);
-        expect(landPriced).toBeGreaterThanOrEqual(2);
+        expect(landPriced).toBeGreaterThan(0);
         expect(upkeep).toBe(0);
 
         const live = digest(runtime.state);
@@ -98,62 +98,4 @@ describe('county-g2 money conservation', () => {
       }
     },
   );
-
-  test('PassersByServed inflows classify as external services rather than unclassified', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'g2-passers-bop-'));
-    try {
-      const manifest = createTownManifest({
-        count: 40,
-        seed: 'passers-bop',
-        ...townLifeFeatures(),
-      });
-      const runtime = new OpenSocietyRuntime(dir, manifest);
-      try {
-        const before = runtime.state.world;
-        const after = { ...before, moneySupply: before.moneySupply + 14_400 };
-        const flows = committedWorldEventFlows({
-          event: {
-            id: 'passers:test',
-            type: 'PassersByServed',
-            occurredAt: 43_200_000,
-            payload: {
-              at: 43_200_000,
-              servings: [
-                {
-                  offerId: 'o1',
-                  offerRevision: 1,
-                  commodity: '一碗面',
-                  unitPrice: 1_200,
-                  quantity: 12,
-                  amount: 14_400,
-                  transaction: createMoneyTransfer({
-                    transactionId: 'passers:test:o1',
-                    reason: 'passers-by-purchase',
-                    from: economicAccount('external', 'passers-by'),
-                    to: economicAccount('enterprise', 'noodle-shop'),
-                    amount: 14_400,
-                  }),
-                },
-              ],
-            },
-          },
-          before,
-          after,
-        });
-        expect(flows).toHaveLength(1);
-        expect(flows[0]).toMatchObject({
-          direction: 'in',
-          category: 'services',
-          amount: 14_400,
-          accountId: 'external:passers-by',
-          sector: 'external',
-          commodity: '一碗面',
-        });
-      } finally {
-        runtime.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });

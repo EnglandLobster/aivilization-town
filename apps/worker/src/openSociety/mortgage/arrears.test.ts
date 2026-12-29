@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { mortgagedTitleOf, propertyRegistryOf, type WorldProjection } from '@aivilization/world';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const HOUR_MS = 3_600_000;
 let dir: string;
@@ -57,7 +58,11 @@ test('a loan the instalments pay off frees the house', () => {
   change({ bank: { ...bank, loans: { [loan.loanId]: { ...loan, principal: 100, termDays: 1 } } } });
   // An advance stops where something happens on the way.
   const until = world().clock.now + 48 * HOUR_MS;
-  for (let step = 0; world().clock.now < until; step += 1)
+  for (
+    let step = 0;
+    world().clock.now < until && world().bank!.loans[loan.loanId]!.status !== 'repaid';
+    step += 1
+  )
     expect(runtime.advanceTime(HOUR_MS, `step-${step}`)).toMatchObject({ ok: true });
   expect(world().bank!.loans[loan.loanId]!.status).toBe('repaid');
   expect(propertyRegistryOf(world()).records[house.propertyId]!.liens).toEqual([]);

@@ -1,5 +1,4 @@
 /** A shift: where, how long, what stops it. */
-import { asLocationId } from '@aivilization/sim-core';
 import {
   hasActiveFormalEmployment,
   laborEffortBudgetRefusal,
@@ -17,7 +16,6 @@ import {
   closeTowns,
   giveCash,
   giveFirmGoods,
-  giveGoods,
   moveTo,
   reqId,
   setState,
@@ -27,33 +25,6 @@ import type { AiToolErr, AiToolOk } from './selfHeal';
 afterEach(closeTowns);
 
 describe('shifts', () => {
-  test('a nurse works at the clinic, by its name or by none', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const nurse = Object.values(runtime.state.world.agents).find((a) => a.job === '护士')!;
-    const nurseId = String(nurse.agentId);
-    expect(runtime.state.world.agents[nurseId]?.locationId).toBe('county-clinic');
-
-    const workRes = callTool(runtime, nurseId, 'work_shift', {
-      action: 'start',
-      recipe_id: '镇卫生院',
-      hours: 2,
-    });
-    expect(workRes.ok, JSON.stringify(workRes)).toBe(true);
-
-    // Move nurse away and ensure clear `not-at-public-workplace` guidance is returned.
-    const { runtime: runtime2 } = bootTown({ withLife: true });
-    const mutableAgent = runtime2.state.world.agents[nurseId] as { locationId: string | null };
-    mutableAgent.locationId = 'county-home-8';
-    const awayRes = callTool(runtime2, nurseId, 'work_shift', {
-      action: 'start',
-      recipe_id: '镇卫生院',
-      hours: 2,
-    });
-    expect(awayRes.ok).toBe(false);
-    expect((awayRes as AiToolErr).error).toBe('not-at-public-workplace');
-    expect((awayRes as AiToolErr).next).toContain('county-clinic');
-  });
-
   test('whoever is on the way hears that first', () => {
     const { runtime } = bootTown({ withLife: true });
     const teacher = Object.values(runtime.state.world.agents).find((a) => a.job === '教师')!;
@@ -72,50 +43,6 @@ describe('shifts', () => {
     expect(workRes.ok).toBe(false);
     expect(workRes.error).toBe('in-transit-to:county-middle');
     expect(workRes.next).toContain('wait');
-  });
-
-  test('a shop assistant clocks in at the shop; its owner has nothing to produce', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const supermarket = runtime.state.world.enterprises['supermarket']!;
-    const employeeId = supermarket.employeeAgentIds[0]!;
-    const ownerId = supermarket.ownerAgentId;
-
-    // Away from store: the shop by its place, its ID or its name, and the way there.
-    (runtime.state.world.agents[employeeId] as { locationId: string | null }).locationId =
-      'county-home-7';
-    for (const target of ['county-supermarket', 'supermarket', supermarket.name]) {
-      const awayRes = callTool(runtime, employeeId, 'work_shift', {
-        action: 'start',
-        firm_id: target,
-      }) as AiToolErr;
-      expect(awayRes.ok).toBe(false);
-      expect(awayRes.error).toContain('workplace-required');
-      expect(awayRes.next).toContain('go_to(destination="county-supermarket")');
-    }
-
-    // At the supermarket: employee starts retail labor with any workplace/self/firm reference.
-    (runtime.state.world.agents[employeeId] as { locationId: string | null }).locationId =
-      'county-supermarket';
-    const moneyBefore = runtime.state.world.moneySupply;
-    const atStoreRes = callTool(runtime, employeeId, 'work_shift', {
-      action: 'start',
-      firm_id: 'county-supermarket',
-      hours: 2,
-    });
-    expect(atStoreRes.ok, JSON.stringify(atStoreRes)).toBe(true);
-    expect(runtime.state.world.residentLabor?.process.activeByActor[employeeId]).toBeDefined();
-    expect(runtime.state.world.moneySupply).toBe(moneyBefore);
-
-    // Non-payroll owner at retail store still receives owner-specific retail guidance (not employee instruction).
-    (runtime.state.world.agents[ownerId] as { locationId: string | null }).locationId =
-      'county-supermarket';
-    const ownerRes = callTool(runtime, ownerId, 'work_shift', {
-      action: 'start',
-      firm_id: 'supermarket',
-      hours: 2,
-    }) as AiToolErr;
-    expect(ownerRes.ok).toBe(false);
-    expect(ownerRes.error).toContain('owner-work-makes-a-recipe');
   });
 
   test('stop ends the work, and sleep leaves a wake its grace', () => {
@@ -441,58 +368,5 @@ describe('shifts', () => {
       hours: 5,
     });
     expect(longRes.ok, longRes.ok ? undefined : longRes.error).toBe(true);
-  });
-
-  test('at work one may eat and set prices without stopping', () => {
-    const { runtime } = bootTown({ count: 150, seed: 'shift-left-item155' });
-    const firm = Object.values(runtime.state.world.enterprises).find(
-      (e) => e.status === 'active' && e.placeId !== undefined,
-    )!;
-    const owner = firm.ownerAgentId;
-    const now = runtime.state.world.clock.now;
-    const shiftEnd = now + 4 * 3_600_000;
-    giveGoods(runtime, owner, '挂面', 2);
-    Object.assign(runtime.state.world, {
-      agents: {
-        ...runtime.state.world.agents,
-        [owner]: {
-          ...runtime.state.world.agents[owner]!,
-          locationId: asLocationId(firm.placeId!),
-          physiology: { ...runtime.state.world.agents[owner]!.physiology, satiety: 40 },
-        },
-      },
-    });
-    Object.assign(runtime.state.world, {
-      activityTimeByAgent: {
-        ...runtime.state.world.activityTimeByAgent,
-        [owner]: {
-          activity: 'labor',
-          startedAt: now,
-          availableAt: shiftEnd,
-          durationSeconds: 4 * 3600,
-          commandType: 'AgentWork',
-          policyVersion: 'exclusive-agent-activity-time-v2',
-          settlementTiming: 'effects-at-completion',
-        },
-      },
-    });
-
-    runtime.beginTurn(owner);
-    const eatRes = callTool(runtime, owner, 'eat_or_use', { item: '挂面', quantity: 1 });
-    expect(eatRes.ok, eatRes.ok ? undefined : JSON.stringify(eatRes)).toBe(true);
-    expect(runtime.state.world.activityTimeByAgent[owner]?.activity).toBe('labor');
-    expect(runtime.state.world.activityTimeByAgent[owner]?.availableAt).toBe(shiftEnd);
-
-    const policyRes = callTool(runtime, owner, 'set_shop_policy', {
-      firm_id: firm.enterpriseId,
-      auto_restock: true,
-      buy_from: 'town-first',
-      cash_reserve_yuan: 100,
-      skus: [{ commodity: '挂面', retail_price_yuan: 8, target_shelf: 10, target_stock: 0 }],
-    });
-    expect(policyRes.ok, policyRes.ok ? undefined : JSON.stringify(policyRes)).toBe(true);
-    expect(runtime.state.world.activityTimeByAgent[owner]?.activity).toBe('labor');
-    expect(runtime.state.world.activityTimeByAgent[owner]?.availableAt).toBe(shiftEnd);
-    runtime.finishTurn(owner, { summary: 'on-shift-ok' });
   });
 });

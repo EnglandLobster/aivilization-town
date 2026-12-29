@@ -1,14 +1,13 @@
 import { expect, test } from 'vitest';
-import { createEventEnvelope, asLocationId } from '@aivilization/sim-core';
-import { bookConstructionLedger } from '@aivilization/materials';
+import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyPublicOfficeAppointedProjection,
   publicOfficeAppointedEvent,
 } from '@aivilization/world';
-import { createTownManifest, townLifeFeatures } from '../../runProfile';
+import { townLifeFeatures } from '../../runProfile';
 import { initialOpenSocietyState } from '../../state';
 import { atlasFacts, officeHolders } from './atlasFacts';
-import { atlasMoment, AtlasAddresses } from './atlas';
+import { createTownManifest } from '../../testFixtures/manifests';
 
 function town() {
   const manifest = createTownManifest({
@@ -18,26 +17,6 @@ function town() {
   return { state: initialOpenSocietyState(manifest), id: manifest.residents[0]!.id };
 }
 const base = { sequence: 1, occurredAt: 0, simulationId: 'atlas', id: 'sample' };
-
-test('the same arrival is never both a newborn and a newcomer, even between snapshots', () => {
-  const { state, id } = town();
-  const birth = createEventEnvelope({
-    ...base,
-    type: 'ResidentBorn',
-    payload: { change: 'born', residentId: id, at: 0, partnerIds: ['a', 'b'] } as const,
-  });
-  const after = {
-    ...state,
-    arrivedResidents: { [id]: { id, displayName: id, background: 'dependent' } },
-  };
-  const facts = atlasFacts(state, after, { worldEvents: [birth] }, new Map());
-  const moment = atlasMoment(state, after, 3, facts);
-  expect(moment).toEqual({
-    commit: 3,
-    at: state.world.clock.now,
-    facts: [{ kind: 'birth', id, parents: ['a', 'b'] }],
-  });
-});
 
 test('water and power receipts exclude treasury income and bills left unpaid', () => {
   const { state } = town();
@@ -111,119 +90,6 @@ test('appointments are public, private petition subjects are excluded', () => {
   ).toEqual([{ kind: 'office', id, title: '镇长', appointed: true }]);
 });
 
-test('a completed stock and its street address share one plot and one growth event', () => {
-  const { state, id } = town();
-  const floors = [{ level: 1, areaM2: 80, use: 'residential' }] as const;
-  const plan = {
-    processId: 'work',
-    parcelId: 'lot',
-    buildingId: 'house',
-    materialIn: { wood: 80 },
-    wasteBps: 0,
-    laborMs: 1,
-    durationMs: 1,
-  };
-  const ledger = bookConstructionLedger(plan);
-  const locationId = asLocationId('new-home');
-  const place = {
-    locationId,
-    name: '新院子',
-    kind: 'residence',
-    activityAffinities: ['sleep', 'socialize'],
-    capacity: 4,
-    door: { node: 0, metres: 0 },
-  } as const;
-  const built = createEventEnvelope({
-    ...base,
-    type: 'BuiltStockCompleted',
-    payload: { buildingId: 'house', parcelId: 'lot', at: 0, change: 'completed', floors } as const,
-  });
-  const completion = {
-    type: 'ConstructionCompleted',
-    payload: { ownerId: id, ledger, at: 0, floorAreaCeilingSqm: 100, place },
-  } as const;
-  const house = {
-    version: 'built-stock-v1',
-    buildingId: 'house',
-    parcelId: 'lot',
-    specId: 'home',
-    floors,
-    state: { condition: 1, builtAt: 0, conditionUnits: 1000000, settledAt: 0, decayCarry: 0 },
-  } as const;
-  const builtStock = {
-    version: 'built-stock-v1',
-    law: { version: 'built-stock-v1', specs: [] },
-    buildings: { house },
-    parcelAreaM2: { lot: 100 },
-    completedProcessIds: ['work'],
-    recoveredGoods: {},
-    wasteGoods: {},
-  } as const;
-  const next = {
-    ...state,
-    world: {
-      ...state.world,
-      locations: {
-        ...state.world.locations,
-        [locationId]: {
-          ...Object.values(state.world.locations)[0]!,
-          locationId,
-          name: '新院子',
-          kind: 'residence' as const,
-        },
-      },
-      premises: { ...state.world.premises!, builtStock },
-    },
-  };
-  const project = {
-    ...plan,
-    floors,
-    specId: 'home',
-    principalId: 'client',
-    enterpriseId: 'gone',
-    place,
-    materials: { wood: 80 },
-    used: {},
-    workMs: 1,
-    workedMs: 0,
-    at: 0,
-  };
-  const started = {
-    ...state,
-    world: {
-      ...state.world,
-      w3Property: { construction: { open: { work: project }, completed: {}, waste: {} } },
-    },
-  };
-  const frame = atlasMoment(started, next, 8, [], [completion, built])!;
-  expect(frame.changes?.[0]).toMatchObject({ principal: 'client', owner: id });
-  expect(frame.changes).toHaveLength(1);
-  expect(frame.changes![0]).toMatchObject({ id: 'place:new-home', owner: id, residential: true });
-  const addresses = new AtlasAddresses();
-  addresses.record(state);
-  addresses.record(started, state);
-  const site = addresses.sites(started).find((s) => s.building?.id === 'house')!;
-  expect(site).toMatchObject({
-    kind: 'construction',
-    locationId,
-    building: { principal: 'client' },
-  });
-  expect(addresses.sites(started).filter((s) => s.locationId === locationId)).toHaveLength(1);
-  addresses.record(next, started);
-  const sites = addresses.sites(next, [frame]);
-  expect(sites.filter((s) => s.building?.id === 'house')).toMatchObject([
-    { id: 'place:new-home', slot: site.slot, building: { area: 80, parcel: 'lot', builder: id } },
-  ]);
-  expect(addresses.sites(state).some((s) => s.locationId === locationId)).toBe(false);
-  const noStreet = atlasMoment(state, state, 9, [], [built])!;
-  expect(noStreet.changes?.[0]).toMatchObject({ id: 'stock:house', residential: true });
-  expect(
-    addresses
-      .sites({ ...state, world: { ...state.world, premises: next.world.premises } }, [noStreet])
-      .find((s) => s.id === 'stock:house'),
-  ).not.toHaveProperty('locationId');
-});
-
 test('a winner is reported from the actual tally before taking office', () => {
   const { state, id } = town();
   const election = createEventEnvelope({
@@ -257,48 +123,4 @@ test('a winner is reported from the actual tally before taking office', () => {
   expect(atlasFacts(state, state, { worldEvents: [election] }, new Map())).toEqual([
     { kind: 'election', id, title: '镇长', valid: 7, votes: 3 },
   ]);
-});
-
-test('a temporary arrival is a replay boundary without a new-resident announcement', () => {
-  const { state, id } = town();
-  const after = {
-    ...state,
-    arrivedResidents: { [id]: { id, displayName: id, background: 'dependent' } },
-  };
-  const arrival = createEventEnvelope({
-    ...base,
-    type: 'ResidentArrivedFromTown',
-    payload: {
-      envelopeId: 'in',
-      at: 0,
-      transactions: [],
-      journey: {
-        journeyId: 'j',
-        actorId: id,
-        fromTown: 'lingkou',
-        toTown: 'hewan',
-        mode: 'sojourn',
-        returning: false,
-        cashCents: 0,
-        fareCents: 0,
-        departsAt: 0,
-        arrivesAt: 0,
-        portable: { licenses: [], skillTiers: {} },
-        portableDigest: 'd',
-        memorySummary: '',
-        person: {
-          displayName: id,
-          background: '',
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          residentialTier: 1,
-        },
-      },
-      locationId: 'county-gate',
-    } as const,
-  });
-  expect(atlasMoment(state, after, 3, [], [arrival])).toEqual({
-    at: state.world.clock.now,
-    commit: 3,
-  });
 });

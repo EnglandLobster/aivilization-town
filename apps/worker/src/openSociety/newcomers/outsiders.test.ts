@@ -1,8 +1,9 @@
 import { outsideCandidate } from '@aivilization/society';
 import { expect, test } from 'vitest';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { initialOpenSocietyState } from '../state';
 import { outsiderBrief } from './outsiders';
+import { createTownManifest } from '../testFixtures/manifests';
 
 test('a town with no work and no room says so', () => {
   const manifest = createTownManifest({

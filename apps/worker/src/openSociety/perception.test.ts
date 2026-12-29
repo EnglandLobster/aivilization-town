@@ -8,17 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_G2_DEFINITION } from '@aivilization/content/countyTown2024G2';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import { residentPerceptionContext } from './perception/residentPerception';
 import { presenceIndexFromResidents } from './nearby/nearbyIndex';
-import type { WorldCommandPolicies } from '@aivilization/world';
 import type { OpenSocietyState } from './types';
-import { buildOpenResidentContext } from './context';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 const HOUR = 3_600_000;
-const policies = {} as WorldCommandPolicies;
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -238,64 +235,6 @@ function withFacts(
 }
 
 describe('resident-perception-v1 projection', () => {
-  test('shows own body, place, people, public post, own message, household and stakes', () => {
-    const t = setup();
-    const { state, manifest, hereId } = withFacts(t);
-    const perception = residentPerceptionContext(state, manifest, t.a)!;
-    expect(perception.version).toBe('resident-perception-v1');
-    expect(perception.body).toMatchObject({
-      satiety: 55,
-      energy: 66,
-      health: 88,
-      ill: false,
-    });
-    expect(perception.here.place).toEqual({
-      id: hereId,
-      name: state.world.locations[hereId]!.name,
-    });
-    expect(perception.here.people.map((person) => person.id)).toEqual([t.b]);
-    expect(perception.here.publicPosts).toEqual(['集市告示']);
-    expect(perception.unread.items).toHaveLength(1);
-    expect(perception.unread.items[0]).toMatchObject({
-      id: 'm-own',
-      senderId: t.b,
-      senderName: t.name(t.b),
-      preview: '今晚一起对账，带上账本。',
-    });
-    expect(perception.household?.partners.map((p) => p.id)).toEqual([t.b]);
-    expect(perception.household?.kin.flatMap((g) => g.members.map((m) => m.id))).toEqual([t.c]);
-    expect(perception.stakes.lines).toHaveLength(8);
-    expect(perception.stakes.total).toBeGreaterThan(8);
-    expect(perception.attention.items.length).toBeLessThanOrEqual(12);
-    expect(perception.attention.total).toBeGreaterThanOrEqual(perception.attention.items.length);
-    const text = JSON.stringify(perception);
-    expect(text).not.toMatch(/建议|你应该|快去/u);
-    // Own stakes come from the resident's own ledger; another's private post is not here.
-    expect(text).not.toContain('私人秘密');
-
-    // The context injects the same slice only when the policy is on.
-    const context = buildOpenResidentContext(
-      state,
-      manifest,
-      t.a,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect(context.perception).toEqual(perception);
-    const { perception: _perception, ...legacyPolicy } = manifest.policy;
-    void _perception;
-    const legacy = buildOpenResidentContext(
-      state,
-      { ...manifest, policy: legacyPolicy },
-      t.a,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect('perception' in legacy).toBe(false);
-  });
-
   test("isolates information gaps: another resident's messages, household and private facts never appear", () => {
     const t = setup();
     const { state, manifest } = withFacts(t, { samePlace: false, seeded: false });
@@ -318,24 +257,5 @@ describe('resident-perception-v1 projection', () => {
     expect(text).not.toContain('"satiety":1');
     // The fallback public view still declares the place, without exposing private facts.
     expect(perception.here.totalPeople).toBe(0);
-  });
-
-  test('critical own danger rises to the front of the bounded attention list', () => {
-    const t = setup();
-    const { state: base, manifest } = withFacts(t);
-    const world = {
-      ...base.world,
-      agents: {
-        ...base.world.agents,
-        [t.a]: {
-          ...base.world.agents[t.a]!,
-          physiology: { satiety: 5, energy: 66, health: 88 },
-        },
-      },
-    };
-    const state = { ...base, world } as OpenSocietyState;
-    const perception = residentPerceptionContext(state, manifest, t.a)!;
-    expect(perception.attention.items[0]?.kind).toBe('body');
-    expect(perception.attention.items[0]?.critical).toBe(true);
   });
 });

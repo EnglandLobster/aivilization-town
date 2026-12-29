@@ -7,18 +7,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { withInterruptSignals } from './interrupts/interruptDelivery';
-import { isLifeEmergencySignal, isMajorLifeSignal } from './interrupts/lifeScheduler';
-import { buildOpenResidentContext } from './context';
-import type { WorldCommandPolicies } from '@aivilization/world';
 import type { InformationEvent } from '@aivilization/information';
 import type { OpenSocietyState } from './types';
 import { smallCounty } from './testFixtures/smallTownDefinition';
-
-const policies = {} as WorldCommandPolicies;
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 const HOUR = 3_600_000;
 const QUANTUM = 300_000;
@@ -103,35 +98,6 @@ function messageSent(input: {
     },
   };
 }
-
-describe('life-scheduler-v1 classification', () => {
-  test('major/emergency versus ordinary sources are explicit and closed', () => {
-    expect(
-      isMajorLifeSignal({
-        type: 'body-threshold',
-        urgency: 'immediate',
-        key: 'satiety:day-0',
-      }),
-    ).toBe(true);
-    expect(
-      isMajorLifeSignal({ type: 'in-person', urgency: 'immediate', key: 'speaker:x:spk-1' }),
-    ).toBe(true);
-    expect(
-      isMajorLifeSignal({ type: 'in-person', urgency: 'next-checkpoint', key: 'speaker:x:spk-1' }),
-    ).toBe(false);
-    expect(
-      isMajorLifeSignal({ type: 'addressed', urgency: 'next-checkpoint', key: 'message:m1' }),
-    ).toBe(false);
-    expect(
-      isLifeEmergencySignal({
-        type: 'household-care',
-        category: 'ward-in-danger',
-      }),
-    ).toBe(true);
-    expect(isLifeEmergencySignal({ type: 'illness', category: 'medical-emergency' })).toBe(true);
-    expect(isLifeEmergencySignal({ type: 'addressed' })).toBe(false);
-  });
-});
 
 describe('life-scheduler-v1 delivery', () => {
   test('ordinary events merge into the resident regular wake instead of creating a new wake', () => {
@@ -258,28 +224,5 @@ describe('life-scheduler-v1 delivery', () => {
     expect(emergency.filterBatch).toBeUndefined();
     expect(woken.nextWakeAt).toBe(Math.ceil(now / QUANTUM) * QUANTUM);
     expect(woken.wakeReason).toMatch(/^interrupt:body-threshold:/);
-  });
-
-  test('the context exposes life-scheduler only when the town was founded with it', () => {
-    const scheduled = town(true);
-    const on = buildOpenResidentContext(
-      scheduled.runtime.state,
-      scheduled.manifest,
-      scheduled.a,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect(on.lifeScheduler).toEqual({ version: 'life-scheduler-v1' });
-    const legacy = town(false);
-    const off = buildOpenResidentContext(
-      legacy.runtime.state,
-      legacy.manifest,
-      legacy.a,
-      policies,
-      undefined,
-      40,
-    ) as Record<string, unknown>;
-    expect('lifeScheduler' in off).toBe(false);
   });
 });

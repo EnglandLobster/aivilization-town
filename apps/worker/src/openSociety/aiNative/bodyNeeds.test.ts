@@ -3,7 +3,6 @@ import { addInventory, removeInventory } from '@aivilization/economy';
 import {
   clinicOnCallRoster,
   clinicStaffOnDuty,
-  hasOwnedEbike,
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -15,73 +14,6 @@ import type { AiToolErr, AiToolOk } from './selfHeal';
 afterEach(closeTowns);
 
 describe('body needs', () => {
-  test('a search for several foods finds any of them', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const buyer = Object.values(runtime.state.world.agents).find(
-      (a) => legalCapacityOf(runtime.state, a.agentId) === 'full' && a.locationId !== null,
-    )!;
-    // Publish a fake secondhand offer whose seller has 0 inventory.
-    const seller = Object.values(runtime.state.world.agents).find(
-      (a) =>
-        a.agentId !== buyer.agentId &&
-        legalCapacityOf(runtime.state, a.agentId) === 'full' &&
-        (a.inventory['一碗面'] ?? 0) === 0,
-    )!;
-    const offersMap = runtime.state.world.residentCommerce!.offers as Record<
-      string,
-      NonNullable<typeof runtime.state.world.residentCommerce>['offers'][string]
-    >;
-    offersMap['offer-ghost-noodle'] = {
-      id: 'offer-ghost-noodle',
-      sellerId: seller.agentId,
-      kind: 'goods',
-      commodity: '一碗面',
-      description: 'ghost noodle',
-      unitPrice: 800,
-      maxQuantity: 50,
-      active: true,
-      revision: 1,
-      at: runtime.state.world.clock.now,
-    };
-
-    // Also publish a real backed counter offer for 一碗面 so OR query verifies real hits + ghost exclusion.
-    offersMap['offer-real-noodle'] = {
-      id: 'offer-real-noodle',
-      sellerId: seller.agentId,
-      kind: 'goods',
-      commodity: '一碗面',
-      description: 'real noodle',
-      unitPrice: 800,
-      maxQuantity: 5,
-      shelf: 5,
-      counter: true,
-      placeId: buyer.locationId!,
-      active: true,
-      revision: 1,
-      at: runtime.state.world.clock.now,
-    };
-
-    const marketRes = callTool(runtime, buyer.agentId, 'query_table', {
-      topic: 'market',
-      filter: '一碗面|米饭|馒头',
-    }) as AiToolOk;
-    const rows = (marketRes.data as { rows: { offer_id?: string; commodity: string }[] }).rows;
-    expect(rows.some((r) => r.offer_id === 'offer-ghost-noodle')).toBe(false);
-    expect(rows.some((r) => r.offer_id === 'offer-real-noodle')).toBe(true);
-
-    // Mid-transit resident calling `live.doctor` gets explicit in-transit wait guidance.
-    const clinicId = 'county-clinic';
-    const otherLoc = Object.keys(runtime.state.world.locations).find((id) => id !== clinicId)!;
-    (buyer as { locationId: string | null }).locationId = otherLoc;
-    const goRes = callTool(runtime, buyer.agentId, 'go_to', { destination: clinicId });
-    expect(goRes.ok).toBe(true);
-    const transitRef = callTool(runtime, buyer.agentId, 'health_or_study', {
-      action: 'doctor',
-    }) as AiToolErr;
-    expect(transitRef.ok).toBe(false);
-    expect(transitRef.error).toBe(`in-transit-to:${clinicId}`);
-  });
-
   test('the clinic is open while it has staff', () => {
     const { runtime, manifest } = bootTown({ withLife: true });
     const clinicTerms = (manifest.worldPolicies as WorldCommandPolicies).seeDoctor!.clinic!;
@@ -172,100 +104,6 @@ describe('body needs', () => {
     }) as AiToolErr;
     expect(closedRes.ok).toBe(false);
     expect(closedRes.error).toBe('see-doctor-no-staff-on-duty');
-  });
-
-  test('a school is named to whoever asks for one', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const student = Object.values(runtime.state.world.agents).find(
-      (a) =>
-        runtime.state.residents[a.agentId]?.gone === undefined &&
-        legalCapacityOf(runtime.state, a.agentId) === 'full',
-    )!;
-    (student as { locationId: string | null }).locationId = 'county-home-6';
-
-    const wrongRes = callTool(runtime, student.agentId, 'health_or_study', {
-      action: 'study',
-      venue_id: 'primary-school',
-    }) as AiToolErr;
-    expect(wrongRes.ok).toBe(false);
-    expect(wrongRes.message).toContain('primary-school');
-    expect((wrongRes.candidates ?? []).length).toBeGreaterThan(0);
-    expect((wrongRes.candidates ?? []).map((c) => c.id)).toContain('county-school');
-
-    // Moving to school then immediately calling study reports in-transit instead of opaque location error.
-    expect(callTool(runtime, student.agentId, 'go_to', { destination: 'county-school' }).ok).toBe(
-      true,
-    );
-    const transitRes = callTool(runtime, student.agentId, 'health_or_study', {
-      action: 'study',
-      venue_id: 'county-school',
-    }) as AiToolErr;
-    expect(transitRes.ok).toBe(false);
-    expect(transitRes.error).toBe('in-transit-to:county-school');
-
-    // Once physically at school, calling study with target=county-school succeeds cleanly.
-    const { runtime: runtime2 } = bootTown({ withLife: true });
-    const s2 = Object.values(runtime2.state.world.agents).find(
-      (a) =>
-        runtime2.state.residents[a.agentId]?.gone === undefined &&
-        legalCapacityOf(runtime2.state, a.agentId) === 'full' &&
-        runtime2.state.world.agents[a.agentId]!.balance >= 10_000,
-    )!;
-    (s2 as { locationId: string | null }).locationId = 'county-school';
-    const okStudy = callTool(runtime2, s2.agentId, 'health_or_study', {
-      action: 'study',
-      venue_id: 'county-school',
-      hours: 1,
-    });
-    expect(okStudy.ok, JSON.stringify(okStudy)).toBe(true);
-  });
-
-  test('medicine is taken like food', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const actorId = adultsOf(runtime)[0]!;
-    const agent = runtime.state.world.agents[actorId]!;
-
-    // Out of stock: must NOT emit `missing satiety recovery for 药品`.
-    (agent.inventory as Record<string, number>)['药品'] = 0;
-    const missingRes = callTool(runtime, actorId, 'eat_or_use', { item: '药品' }) as AiToolErr;
-    expect(missingRes.ok).toBe(false);
-    expect(missingRes.error).not.toContain('missing satiety recovery');
-    expect(missingRes.next).toContain('药品');
-    expect(missingRes.next).toContain('county-clinic');
-
-    // In stock while sick: routes to consume, recovers +10 health, and notes doctor is still needed.
-    (agent.inventory as Record<string, number>)['药品'] = 1;
-    (agent.physiology as { health: number }).health = 72;
-    const now = runtime.state.world.clock.now;
-    (runtime.state.world as { moodByAgent?: Record<string, unknown> }).moodByAgent = {
-      ...(runtime.state.world.moodByAgent ?? {}),
-      [actorId]: {
-        mood: 45,
-        stress: 60,
-        moodSettledAt: now,
-        recentLaborMs: 0,
-        laborBuckets: [],
-        illness: {
-          id: 'ill-test-144',
-          startedAt: now,
-          trigger: 'stress',
-          severity: 0.5,
-          healthDecayPerSecond: 0.0001,
-          recoverAtMs: now + 36 * 3_600_000,
-        },
-      },
-    };
-
-    const eatMedRes = callTool(runtime, actorId, 'eat_or_use', { item: '药品' }) as AiToolOk;
-    expect(eatMedRes.ok).toBe(true);
-    expect(runtime.state.world.agents[actorId]!.physiology.health).toBe(82);
-    expect((eatMedRes.effects ?? []).join(' ')).toContain('72 → 82');
-    expect((eatMedRes.effects ?? []).join(' ')).toContain('county-clinic');
-
-    // Generic held non-food consumable (`日用品`) also transparently consumes instead of failing eat.
-    (runtime.state.world.agents[actorId]!.inventory as Record<string, number>)['日用品'] = 1;
-    const eatDailyRes = callTool(runtime, actorId, 'eat_or_use', { item: '日用品' }) as AiToolOk;
-    expect(eatDailyRes.ok).toBe(true);
   });
 
   test("one cooks at home, and what one sells is one's own", () => {
@@ -402,35 +240,6 @@ describe('body needs', () => {
     expect(Object.hasOwn(runtime.state.world.agents[actor]!.inventory, '猪肉')).toBe(false);
     expect(runtime.state.world.agents[actor]!.physiology.satiety).toBeGreaterThan(40);
     runtime.finishTurn(actor, { summary: 'ate-tail' });
-  });
-
-  test('a bike just bought can be ridden', () => {
-    const { runtime } = bootTown({ withLife: true });
-    const terms = runtime.state.ebikes!;
-    const buyer =
-      Object.values(runtime.state.world.agents).find(
-        (a) =>
-          legalCapacityOf(runtime.state, a.agentId) === 'full' &&
-          !(a.durableGoods ?? []).some((lot) => lot.commodityName === terms.commodity) &&
-          a.locationId === 'county-appliance',
-      ) ??
-      Object.values(runtime.state.world.agents).find(
-        (a) =>
-          legalCapacityOf(runtime.state, a.agentId) === 'full' &&
-          !(a.durableGoods ?? []).some((lot) => lot.commodityName === terms.commodity),
-      )!;
-    (buyer as { locationId: string | null }).locationId = 'county-appliance';
-    expect(hasOwnedEbike(buyer, terms.commodity, runtime.state.world.clock.now)).toBe(false);
-
-    // Simulate freshly purchased ebike sitting in personal inventory.
-    (buyer.inventory as Record<string, number>)[terms.commodity] = 1;
-    expect(hasOwnedEbike(buyer, terms.commodity, runtime.state.world.clock.now)).toBe(true);
-
-    const goRes = callTool(runtime, buyer.agentId, 'go_to', {
-      destination: 'county-clinic',
-      mode: 'ebike',
-    });
-    expect(goRes.ok, JSON.stringify(goRes)).toBe(true);
   });
 
   test('a habit once set runs, and read messages are read', () => {

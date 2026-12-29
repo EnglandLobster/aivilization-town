@@ -11,8 +11,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { AgreementsState, Obligation } from '@aivilization/agreements';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { settledMoneyLines } from './gen2/stakes';
-import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { createTownManifest } from './testFixtures/manifests';
 
 const DAY_MS = 86_400_000;
 const roots: string[] = [];

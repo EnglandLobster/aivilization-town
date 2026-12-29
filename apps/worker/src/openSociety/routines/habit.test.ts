@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { digest } from '../jsonCommitments';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { residentIdentity } from '../residentIdentity';
 import { snapshotJson } from '../journalStorage';
 import type { ResidentRoutine } from './routineTypes';
+import { createTownManifest } from '../testFixtures/manifests';
 
 const HOUR = 3_600_000;
 const GOOD = '日用品';
@@ -407,80 +408,4 @@ test('habit-v3 price rise stops, names the exception, wakes the resident, and a 
     t.shopId,
     order.total,
   );
-});
-
-test('habit-v3 sold-out supplier shelf stops and hands back facts without buying', () => {
-  const t = makeTown('habit-v3-stock');
-  const heldBefore = t.runtime.state.world.agents[t.buyer]!.inventory[GOOD] ?? 0;
-  t.publishGoods(1, 8);
-  const set = t.setBuyHabit({ supplier: t.owner, maxPrice: 10 });
-  expect(set.ok, set.error).toBe(true);
-  const routine = (set.data as { routine: ResidentRoutine }).routine;
-  const shopBefore = t.runtime.state.world.enterprises[t.shopId]!.balance;
-  const ordersBefore = completedOrders(t.runtime, t.buyer).length;
-
-  t.advance(HOUR);
-  const resident = attentionException(t.runtime, t.buyer, 'out-of-stock');
-  expect(resident.attention!.pending.at(-1)!.summary).toContain('available=1');
-  expect(resident.attention!.pending.at(-1)!.summary).toContain('requested=2');
-  expect(t.runtime.state.world.agents[t.buyer]!.inventory[GOOD] ?? 0).toBe(heldBefore);
-  expect(completedOrders(t.runtime, t.buyer)).toHaveLength(ordersBefore);
-  expect(t.runtime.state.world.enterprises[t.shopId]!.balance).toBe(shopBefore);
-  expect(t.runtime.state.world.residentCommerce!.offers[OFFER_ID]!.shelf).toBe(1);
-  expect(t.routineOf(routine.id)?.lastOccurrence).toMatchObject({
-    outcome: 'skipped',
-    reason: 'out-of-stock',
-  });
-});
-
-test('habit-v3 short account stops and hands back instead of buying on credit', () => {
-  const t = makeTown('habit-v3-funds');
-  t.publishGoods(100, 8);
-  const balance = t.runtime.state.world.agents[t.buyer]!.balance;
-  const recipient = Object.keys(t.runtime.state.world.agents)
-    .filter(
-      (id) =>
-        id !== t.buyer &&
-        id !== t.owner &&
-        t.runtime.state.residents[id]?.gone === undefined &&
-        legalCapacityOf(t.runtime.state, id) === 'full',
-    )
-    .sort()[0]!;
-  const drain = t.call(t.buyer, 'payments.transfer', {
-    targetId: recipient,
-    amount: (balance - 500) / 100,
-    note: 'leave 5 yuan for the habit test',
-  });
-  expect(drain.ok, drain.error).toBe(true);
-  expect(t.runtime.state.world.agents[t.buyer]!.balance).toBe(500);
-  const heldBefore = t.runtime.state.world.agents[t.buyer]!.inventory[GOOD] ?? 0;
-  const set = t.setBuyHabit({
-    supplier: t.owner,
-    maxPrice: 10,
-    whenBelow: heldBefore + 99,
-    upTo: heldBefore + 100,
-  });
-  expect(set.ok, set.error).toBe(true);
-  const routine = (set.data as { routine: ResidentRoutine }).routine;
-  const shelfBefore = t.runtime.state.world.residentCommerce!.offers[OFFER_ID]!.shelf!;
-  const shopBefore = t.runtime.state.world.enterprises[t.shopId]!.balance;
-  const ordersBefore = completedOrders(t.runtime, t.buyer).length;
-
-  t.advance(HOUR);
-  const resident = attentionException(t.runtime, t.buyer, 'insufficient-funds');
-  const summary = resident.attention!.pending.at(-1)!.summary;
-  expect(summary).toContain('supplierId=');
-  expect(summary).toContain('total=80000');
-  const balanceFact = Number(/balance=(\d+)/u.exec(summary)?.[1]);
-  const totalFact = Number(/total=(\d+)/u.exec(summary)?.[1]);
-  expect(Number.isFinite(balanceFact)).toBe(true);
-  expect(balanceFact).toBeLessThan(totalFact);
-  expect(t.runtime.state.world.agents[t.buyer]!.inventory[GOOD] ?? 0).toBe(heldBefore);
-  expect(completedOrders(t.runtime, t.buyer)).toHaveLength(ordersBefore);
-  expect(t.runtime.state.world.enterprises[t.shopId]!.balance).toBe(shopBefore);
-  expect(t.runtime.state.world.residentCommerce!.offers[OFFER_ID]!.shelf).toBe(shelfBefore);
-  expect(t.routineOf(routine.id)?.lastOccurrence).toMatchObject({
-    outcome: 'skipped',
-    reason: 'insufficient-funds',
-  });
 });

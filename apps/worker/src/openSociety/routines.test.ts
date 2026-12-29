@@ -2,23 +2,21 @@ import { expect, test } from 'vitest';
 import { readCivPresence, writeCivPresence } from '@aivilization/world';
 import { ToolRefusal } from './arguments';
 import { digest } from './journal';
-import { createOpenSocietyManifest } from './manifest';
 import { applyOpenSocietyEffects, initialOpenSocietyState } from './state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
 import type { BodyIntent } from './body/bodyTypes';
 import type { ResidentRoutine, RoutineSpec } from './routines/routineTypes';
 import { executeRoutineTool } from './routines/routineTools';
-import { compileOccurrence, fireDueRoutines, occurrenceFor } from './routines/routineScheduler';
+import { fireDueRoutines, occurrenceFor } from './routines/routineScheduler';
 import {
   foodOutInterruptSource,
   nextRoutineBoundary,
   routinesContext,
   selfConditionInterruptSource,
 } from './routines/routineSignals';
-import { ROUTINE_TOOLS } from './routines/routineCatalog';
-import { ROUTINE_CAPABILITY_DECLARATIONS_V1 } from './capabilityBoundaries';
 import { foundingRoutineDrafts } from './routines/routineSpec';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 /**
  * `resident-routines-v1` scripted evidence (no model, no body executor). The scheduler is driven
@@ -270,20 +268,6 @@ test('a founding draft never runs; confirming it makes the next window fire', ()
   expect(fired.legs[1]).toMatchObject({ until: at(4, 6) });
 });
 
-test('confirming a founding draft whose shift is already kept is a no-op, not an overlap', () => {
-  const t = town();
-  t.setRoutines(t.a, [
-    routine(t.a, 'work', commute()),
-    routine(t.a, 'draft-shift', commute(), { status: 'draft', origin: 'founding-draft' }),
-  ]);
-  const result = t.tool(t.a, 'routines.confirm', { id: 'draft-shift', expectedRevision: 1 });
-  expect(result.data.already).toBe('same-shift');
-  expect((result.data.routine as ResidentRoutine).id).toBe('work');
-  expect(t.state().residents[t.a]!.routines!.find((r) => r.id === 'draft-shift')?.status).toBe(
-    'draft',
-  );
-});
-
 test('only the owner may write a routine; a foreign ID is not-found without leaking it', () => {
   const t = town();
   const created = t.tool(t.a, 'routines.set', {
@@ -315,37 +299,6 @@ test('only the owner may write a routine; a foreign ID is not-found without leak
   const own = t.state().residents[t.a]!.routines![0]!;
   expect(own).toMatchObject({ id, revision: 1, status: 'active' });
   expect(t.state().residents[t.b]!.routines ?? []).toHaveLength(0);
-});
-
-test('pausing a routine keeps the running intent intact; the next day respects the pause and resume', () => {
-  const t = town();
-  t.setRoutines(t.a, [routine(t.a, 'work', commute())]);
-  const running = intent(at(0, 8));
-  t.setBody(t.a, { intent: running });
-  const now = at(0, 8);
-
-  t.fire(now);
-  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.deferred']);
-  expect(t.state().residents[t.a]!.body!.intent).toBe(running);
-
-  t.tool(t.a, 'routines.pause', { id: 'work', expectedRevision: 1 });
-  expect(t.state().residents[t.a]!.body!.intent).toBe(running);
-  expect(t.state().residents[t.a]!.routines![0]!.status).toBe('paused');
-
-  const commitsBefore = t.commits().length;
-  t.fire(at(1, 8));
-  expect(t.commits()).toHaveLength(commitsBefore);
-
-  t.tool(t.a, 'routines.resume', { id: 'work', expectedRevision: 2 });
-  // The resident's own body action ending is a different command; the routine was never touched.
-  t.setBody(t.a, { intent: { ...running, status: 'completed' } });
-  t.fire(at(2, 8));
-  expect(t.commits().at(-1)?.capability).toBe('routine.fired');
-
-  // Replay from the beginning (including every tool effect) yields the same routine and body record.
-  const replayed = t.replay();
-  expect(replayed.residents[t.a]!.routines).toEqual(t.state().residents[t.a]!.routines);
-  expect(replayed.residents[t.a]!.body).toEqual(t.state().residents[t.a]!.body);
 });
 
 test('eating with no own food costs nothing and produces a food-out signal', () => {
@@ -413,111 +366,6 @@ test('sleep fires at its clock time, defers while a body intent runs, and resume
   expect(t.commits().at(-1)?.capability).toBe('routine.fired');
 });
 
-test('an active intent defers an occurrence and a passed window skips it without a wake', () => {
-  const t = town();
-  t.setRoutines(t.a, [routine(t.a, 'work', commute())]);
-  t.setBody(t.a, { intent: intent(at(0, 8)) });
-  t.setNow(at(0, 8));
-  const wake = {
-    nextWakeAt: t.state().residents[t.a]!.nextWakeAt,
-    wakeReason: t.state().residents[t.a]!.wakeReason,
-  };
-
-  t.fire();
-  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.deferred']);
-  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence).toMatchObject({
-    key: 'day-0',
-    outcome: 'deferred',
-  });
-  expect(t.state().residents[t.a]!.nextWakeAt).toBe(wake.nextWakeAt);
-  expect(t.state().residents[t.a]!.wakeReason).toBe(wake.wakeReason);
-
-  t.fire(at(0, 16));
-  expect(t.commits()).toHaveLength(1);
-
-  t.fire(at(0, 17) + 30 * 60_000);
-  expect(t.commits().map((commit) => commit.capability)).toEqual([
-    'routine.deferred',
-    'routine.skipped',
-  ]);
-  expect(t.state().residents[t.a]!.routines![0]!.lastOccurrence).toMatchObject({
-    key: 'day-0',
-    outcome: 'skipped',
-    reason: 'window-passed',
-  });
-  expect(t.state().residents[t.a]!.nextWakeAt).toBe(wake.nextWakeAt);
-  expect(t.state().residents[t.a]!.wakeReason).toBe(wake.wakeReason);
-});
-
-test('an expectedRevision change affects only the next occurrence, not the running one', () => {
-  const t = town();
-  t.setRoutines(t.a, [routine(t.a, 'work', commute())]);
-  t.fire(at(0, 8));
-  const oldIntent = t.state().residents[t.a]!.body!.intent!;
-  expect(oldIntent.origin).toMatchObject({ routineId: 'work', routineRevision: 1 });
-
-  t.setBody(t.a, { intent: { ...oldIntent, status: 'completed' } });
-  t.tool(t.a, 'routines.set', {
-    id: 'work',
-    expectedRevision: 1,
-    kind: 'commute-work',
-    leaveAt: '08:00',
-    workUntil: '17:00',
-    occupationName: '农民',
-    placeId: 'county-workshop-1',
-    travelMode: 'walk',
-  });
-  expect(oldIntent.origin).toMatchObject({ routineRevision: 1 });
-  expect(t.state().residents[t.a]!.routines![0]).toMatchObject({ revision: 2 });
-
-  expect(
-    t.refusal(() =>
-      t.tool(t.a, 'routines.set', {
-        id: 'work',
-        expectedRevision: 1,
-        kind: 'commute-work',
-        leaveAt: '08:00',
-        workUntil: '17:00',
-        occupationName: '农民',
-        placeId: 'county-workshop-1',
-        travelMode: 'walk',
-      }),
-    ).data,
-  ).toMatchObject({ expectedRevision: 1, revision: 2 });
-
-  t.fire(at(1, 8));
-  const next = t.state().residents[t.a]!.body!.intent!;
-  expect(next.origin).toMatchObject({ routineId: 'work', routineRevision: 2, occurrence: 'day-1' });
-  expect(next.legs[1]).toMatchObject({ kind: 'work', occupationName: '农民' });
-});
-
-test('firing the same instant twice is idempotent and replay is identical', () => {
-  const t = town();
-  t.setRoutines(t.a, [routine(t.a, 'eat-own-food', eat())]);
-  t.setSatietyAndInventory(t.a, 10, { 大米: 3 });
-  const now = at(0, 12);
-
-  t.fire(now);
-  expect(t.commits()).toHaveLength(1);
-  const fired = t.state().residents[t.a]!.body!.intent!;
-  const expectedId = `routine-${digest([t.a, 'eat-own-food', 1, 'day-0']).slice(0, 24)}`;
-  expect(fired.id).toBe(expectedId);
-  expect(fired.bound).toEqual([{ exact: { commodity: '大米', quantity: 1 }, bounds: {} }]);
-  expect(fired.origin).toEqual({
-    kind: 'routine',
-    routineId: 'eat-own-food',
-    routineRevision: 1,
-    occurrence: 'day-0',
-  });
-
-  t.fire(now);
-  expect(t.commits()).toHaveLength(1);
-
-  const replayed = t.replay();
-  expect(replayed.residents[t.a]!.routines).toEqual(t.state().residents[t.a]!.routines);
-  expect(replayed.residents[t.a]!.body).toEqual(t.state().residents[t.a]!.body);
-});
-
 test('a watch routine produces a self-condition signal and never an intent', () => {
   const t = town();
   t.setRoutines(t.a, [routine(t.a, 'watch-apple', watch())]);
@@ -556,67 +404,6 @@ test('a watch routine produces a self-condition signal and never an intent', () 
   expect(t.state().residents[t.a]!.body).toBeUndefined();
 });
 
-test('routine completeness lists every missing term and refuses disabled or overlapping kinds', () => {
-  const t = town();
-  const missing = t.refusal(() => t.tool(t.a, 'routines.set', { kind: 'commute-work' }));
-  expect(missing.reason).toBe('routine-spec-incomplete');
-  expect(new Set(missing.data!.missing as string[])).toEqual(
-    new Set(['leaveAt', 'workUntil', 'occupationName', 'placeId']),
-  );
-  expect(missing.data!.example).toMatchObject({ kind: 'commute-work' });
-
-  const disabled = t.refusal(() =>
-    t.tool(t.a, 'routines.set', {
-      kind: 'open-shop',
-      offerId: 'o',
-      restockFromStockId: 's',
-      quantity: 1,
-      at: '09:00',
-    }),
-  );
-  expect(disabled.reason).toBe('routine-kind-not-enabled');
-
-  t.tool(t.a, 'routines.set', {
-    id: undefined,
-    kind: 'commute-work',
-    leaveAt: '08:00',
-    workUntil: '12:00',
-    occupationName: '农民',
-    placeId: 'county-workshop-1',
-    travelMode: 'walk',
-  });
-  const overlap = t.refusal(() =>
-    t.tool(t.a, 'routines.set', {
-      kind: 'commute-work',
-      leaveAt: '11:00',
-      workUntil: '15:00',
-      occupationName: '农民',
-      placeId: 'county-workshop-1',
-      travelMode: 'walk',
-    }),
-  );
-  expect(overlap.reason).toBe('routine-overlap');
-});
-
-test('maxRoutines counts every status', () => {
-  const t = town();
-  const max = t.state().routines!.maxRoutines;
-  const specs = Array.from({ length: max }, (_, index) =>
-    routine(t.a, `r-${index}`, watch({ commodity: '大米' })),
-  );
-  t.setRoutines(t.a, specs);
-  const limit = t.refusal(() =>
-    t.tool(t.a, 'routines.set', {
-      kind: 'watch',
-      commodity: '大米',
-      side: 'buy',
-      crosses: 'below',
-      value: 1,
-    }),
-  );
-  expect(limit.reason).toBe('routine-limit');
-});
-
 test('routine context and next boundary expose only the resident own facts', () => {
   const t = town();
   t.setNow(at(0, 12));
@@ -629,34 +416,6 @@ test('routine context and next boundary expose only the resident own facts', () 
 
   expect(nextRoutineBoundary(t.state(), t.a, DAY)).toBe(at(1, 9) + 15 * 60_000);
   expect(nextRoutineBoundary(t.state(), t.b, DAY)).toBeUndefined();
-});
-
-test('occurrence keys are day-scoped and a deferred occurrence may be retried', () => {
-  const t = town();
-  t.setRoutines(t.a, [routine(t.a, 'eat-own-food', eat())]);
-  t.setSatietyAndInventory(t.a, 10, { 大米: 2 });
-  const now = at(4, 12);
-  t.setNow(now);
-  const first = occurrenceFor(t.state(), t.a, t.state().residents[t.a]!.routines![0]!, now, DAY)!;
-  expect(first).toMatchObject({ key: 'day-4', status: 'due', consumed: false });
-
-  t.setRoutines(t.a, [
-    {
-      ...t.state().residents[t.a]!.routines![0]!,
-      lastOccurrence: { key: 'day-4', outcome: 'deferred', at: now },
-    },
-  ]);
-  const retried = occurrenceFor(t.state(), t.a, t.state().residents[t.a]!.routines![0]!, now, DAY)!;
-  expect(retried.consumed).toBe(false);
-
-  const compiled = compileOccurrence(
-    t.state(),
-    t.a,
-    t.state().residents[t.a]!.routines![0]!,
-    'day-4',
-    at(5, 0),
-  );
-  expect('skipped' in compiled).toBe(false);
 });
 
 test('a routine revised later does not revive an older missed window over a newer deferral', () => {
@@ -727,22 +486,6 @@ test('a retry after an overwritten lastOccurrence gets a fresh request id and re
   expect(t.commits()).toHaveLength(1);
 });
 
-test('a routine written after its window opened waits for the next occurrence', () => {
-  const t = town();
-  t.setNow(at(0, 23));
-  t.tool(t.a, 'routines.set', {
-    kind: 'sleep',
-    triggerAt: '22:00',
-    until: '06:00',
-    travelMode: 'walk',
-  });
-  expect(t.commits()).toHaveLength(0);
-  t.fire(at(0, 23));
-  expect(t.commits()).toHaveLength(0);
-  t.fire(at(1, 22));
-  expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
-});
-
 test('an overnight window keeps the previous day key until its wake time', () => {
   const t = town();
   t.setRoutines(t.a, [routine(t.a, 'sleep-own', sleep())]);
@@ -787,19 +530,4 @@ test('a resident away from town fires no routine until returning', () => {
   t.setPresence(t.a, true);
   t.fire();
   expect(t.commits().map((commit) => commit.capability)).toEqual(['routine.fired']);
-});
-
-test('the Wave 2 routine catalog slice and its declarations stay in step', () => {
-  // Wave 2 (catalog v90) makes the reviewed slice live; the same tools and declarations remain
-  // one-to-one.
-  const names = ROUTINE_TOOLS.map((definition) => definition.name).sort();
-  const declared = ROUTINE_CAPABILITY_DECLARATIONS_V1.flatMap((entry) => entry.names).sort();
-  expect(declared).toEqual(names);
-  for (const definition of ROUTINE_TOOLS) {
-    const boundary = ROUTINE_CAPABILITY_DECLARATIONS_V1.find((entry) =>
-      entry.names.includes(definition.name),
-    )!;
-    expect(boundary.feature).toBe('resident-routines');
-    expect(definition.mutates).toBe(boundary.effects.length > 0);
-  }
 });

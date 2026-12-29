@@ -8,10 +8,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { createTownManifest, townLifeFeatures } from './runProfile';
+import { townLifeFeatures } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { digest } from './journal';
 import type { OpenSocietyState } from './types';
+import { createTownManifest } from './testFixtures/manifests';
 
 const roots: string[] = [];
 afterAll(() => {

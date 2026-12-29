@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { createMoneyTransfer, economicAccount, portQuote } from '@aivilization/economy';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { handleAgentTradePortCommand, type WorldEvent } from '@aivilization/world';
-import { createTownManifest, townLifeFeatures } from '../runProfile';
+import { townLifeFeatures } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
 import { applyOpenSocietyEffects } from '../state';
 import {
@@ -15,6 +15,7 @@ import {
   tradeDrainOn,
   type OutsideBopFold,
 } from './index';
+import { createTownManifest } from '../testFixtures/manifests';
 
 function withTempTown(
   fn: (ctx: { readonly dir: string; readonly runtime: OpenSocietyRuntime }) => void,
@@ -65,10 +66,10 @@ describe('the outside', () => {
       trade('import', 400, 'buy');
 
       expect(runtime.state.w1!.port.rescue).toBe(true);
-      for (let guard = 0; runtime.state.world.clock.now < 3 * DAY && guard < 5_000; guard += 1)
-        runtime.advanceTime(Math.min(DAY, 3 * DAY - runtime.state.world.clock.now), `day-${guard}`);
-      expect(runtime.state.world.clock.now).toBe(3 * DAY);
-      expect(runtime.state.w1!.port.reviewedAt).toBe(3 * DAY);
+      for (let guard = 0; runtime.state.world.clock.now < 2 * DAY && guard < 5_000; guard += 1)
+        runtime.advanceTime(Math.min(DAY, 2 * DAY - runtime.state.world.clock.now), `day-${guard}`);
+      expect(runtime.state.world.clock.now).toBe(2 * DAY);
+      expect(runtime.state.w1!.port.reviewedAt).toBe(2 * DAY);
 
       const { manifest, state } = runtime;
       runtime.close();

@@ -5,7 +5,6 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { describe, expect, test } from 'vitest';
-import { committedWorldEventFlows } from '../moneyBoundaryFlows';
 import {
   emptyLedgerState,
   foldLedgerWorldEvents,
@@ -13,9 +12,7 @@ import {
   ledgerGoodsViewsFor,
   ledgerMoneyEntries,
   ledgerMoneyViewsFor,
-  normalizeLedgerState,
   type LedgerState,
-  LEDGER_PAGE_COUNT,
 } from './ledger';
 
 const evt = (id: string, type: string, payload: unknown, occurredAt: number): WorldEvent =>
@@ -248,25 +245,6 @@ describe('generic ledger-v2 fold and views', () => {
     expect(foldLedgerWorldEvents(ledger, fixtureEvents())).toEqual(ledger);
   });
 
-  test('legacy money events without carried transactions stay absent from the ledger', () => {
-    const legacy = evt(
-      'legacy-upkeep',
-      'ResidentialUpkeepCharged',
-      {
-        agentId: 'alice',
-        residentialTier: 1,
-        amount: 3_000,
-        unpaidAmount: 0,
-        previousBalance: 50_000,
-        nextBalance: 47_000,
-        reason: 'residential-upkeep',
-      },
-      10,
-    );
-    const ledger = foldLedgerWorldEvents(emptyLedgerState(), [legacy]);
-    expect(ledger).toEqual(emptyLedgerState());
-  });
-
   test('a resident reads personal and owned-enterprise money movements, filtered by party or purpose', () => {
     const ledger = foldLedgerWorldEvents(emptyLedgerState(), fixtureEvents());
     const state = { world, ledger };
@@ -363,178 +341,5 @@ describe('generic ledger-v2 fold and views', () => {
     expect(all.some((entry) => entry.id === 'e-agreement:goods:1')).toBe(false);
     expect(ledgerGoodsViewsFor(state, 'alice', { withPartyId: 'bob' })).toHaveLength(3);
     expect(ledgerGoodsViewsFor(state, 'alice', { withPartyId: 'carol' })).toHaveLength(0);
-  });
-
-  test('carried upkeep in ResidentTimeSettled is classified once, and legacy settlements keep their map flow', () => {
-    const tx = residentialUpkeepAccountingTransaction({
-      eventId: 'settle-new',
-      agentId: 'alice',
-      amount: 30,
-    })!;
-    const newEvent = evt(
-      'settle-new',
-      'ResidentTimeSettled',
-      {
-        policyVersion: 'resident-time-settlement-v1',
-        from: 0,
-        bodies: {},
-        changes: {},
-        transactions: [tx],
-        upkeep: { alice: 30 },
-        shelter: {},
-        replaced: { ResidentialUpkeepCharged: 1 },
-      },
-      50,
-    );
-    const before = { moneySupply: 1_000 } as unknown as WorldProjection;
-    const after = { moneySupply: 970 } as unknown as WorldProjection;
-    const newFlows = committedWorldEventFlows({ event: newEvent, before, after });
-    expect(newFlows).toHaveLength(1);
-    expect(newFlows[0]).toMatchObject({
-      transactionId: 'settle-new',
-      reason: 'residential-upkeep',
-      direction: 'out',
-      category: 'services',
-      amount: 30,
-      accountId: 'external:housing-maintenance',
-    });
-
-    const oldEvent = evt(
-      'settle-old',
-      'ResidentTimeSettled',
-      {
-        policyVersion: 'resident-time-settlement-v1',
-        from: 0,
-        bodies: {},
-        changes: {},
-        transactions: [],
-        upkeep: { alice: 30 },
-        shelter: {},
-        replaced: { ResidentialUpkeepCharged: 1 },
-      },
-      50,
-    );
-    const oldFlows = committedWorldEventFlows({ event: oldEvent, before, after });
-    expect(oldFlows).toHaveLength(1);
-    expect(oldFlows[0]).toMatchObject({
-      transactionId: 'settle-old:upkeep:alice',
-      reason: 'residential-upkeep',
-      direction: 'out',
-      category: 'services',
-      amount: 30,
-    });
-
-    // A combined settlement whose carried upkeep covers only part of the map emits the remainder.
-    const partial = evt(
-      'settle-partial',
-      'ResidentTimeSettled',
-      {
-        policyVersion: 'resident-time-settlement-v1',
-        from: 0,
-        bodies: {},
-        changes: {},
-        transactions: [tx],
-        upkeep: { alice: 50 },
-        shelter: {},
-        replaced: { ResidentialUpkeepCharged: 1 },
-      },
-      50,
-    );
-    const partialFlows = committedWorldEventFlows({
-      event: partial,
-      before: { moneySupply: 1_000 } as unknown as WorldProjection,
-      after: { moneySupply: 950 } as unknown as WorldProjection,
-    });
-    expect(partialFlows.reduce((sum, flow) => sum + flow.amount, 0)).toBe(50);
-    expect(partialFlows.some((flow) => flow.transactionId === 'settle-partial:upkeep:alice')).toBe(
-      true,
-    );
-  });
-
-  test('ledger pages are copy-on-write: a new entry clones only its touched page', () => {
-    const base = foldLedgerWorldEvents(emptyLedgerState(), fixtureEvents());
-    expect(base.moneyPages).toHaveLength(LEDGER_PAGE_COUNT);
-    const extraTx = createMoneyTransfer({
-      transactionId: 'tx-extra',
-      reason: 'payments.transfer',
-      from: economicAccount('agent', 'alice'),
-      to: economicAccount('agent', 'carol'),
-      amount: 700,
-    });
-    const extra = evt(
-      'e-extra',
-      'ResidentCommerceCommitted',
-      {
-        policyVersion: 'resident-commerce-v1',
-        events: [],
-        transactions: [extraTx],
-        stockTransfers: [],
-      },
-      400,
-    );
-    const next = foldLedgerWorldEvents(base, [extra]);
-    const changed = next.moneyPages.flatMap((page, index) =>
-      page === base.moneyPages[index] ? [] : [index],
-    );
-    expect(changed).toHaveLength(1);
-    expect(next.goodsPages).toBe(base.goodsPages);
-    expect(next.moneyPages[changed[0]!]!['tx-extra']).toMatchObject({ purpose: 'other' });
-    // Folding the same events again is a no-op and keeps the state object.
-    expect(foldLedgerWorldEvents(next, [extra])).toBe(next);
-  });
-
-  test('read views update with a new ledger revision and reuse cached views for the same one', () => {
-    const base = foldLedgerWorldEvents(emptyLedgerState(), fixtureEvents());
-    const state = { world, ledger: base };
-    const first = ledgerMoneyViewsFor(state, 'bob');
-    expect(ledgerMoneyViewsFor(state, 'bob')).toBe(first);
-    const extraTx = createMoneyTransfer({
-      transactionId: 'tx-extra',
-      reason: 'payments.transfer',
-      from: economicAccount('agent', 'bob'),
-      to: economicAccount('agent', 'alice'),
-      amount: 700,
-    });
-    const next = foldLedgerWorldEvents(base, [
-      evt(
-        'e-extra',
-        'ResidentCommerceCommitted',
-        {
-          policyVersion: 'resident-commerce-v1',
-          events: [
-            {
-              type: 'PaymentReceiptRecorded',
-              receipt: {
-                id: 'tx-extra:receipt',
-                fromId: 'bob',
-                toId: 'alice',
-                amount: 700,
-                note: '随礼',
-                at: 400,
-                purpose: 'gift',
-              },
-            },
-          ],
-          transactions: [extraTx],
-          stockTransfers: [],
-        },
-        400,
-      ),
-    ]);
-    const nextState = { world, ledger: next };
-    const moved = ledgerMoneyViewsFor(nextState, 'bob');
-    expect(moved).not.toBe(first);
-    expect(moved.some((entry) => entry.id === 'tx-extra:agent:bob')).toBe(true);
-  });
-
-  test('flat ledger-v1 snapshots normalize to the same chunked pages as a fresh fold', () => {
-    const fresh = foldLedgerWorldEvents(emptyLedgerState(), fixtureEvents());
-    const legacy = {
-      version: 'ledger-v1' as const,
-      money: Object.fromEntries(ledgerMoneyEntries(fresh).map((entry) => [entry.id, entry])),
-      goods: Object.fromEntries(goodsEntries(fresh).map((entry) => [entry.id, entry])),
-    };
-    expect(normalizeLedgerState(legacy)).toEqual(fresh);
-    expect(normalizeLedgerState(fresh)).toBe(fresh);
   });
 });

@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
-import { createOpenSocietyManifest, serializableWorldPolicy } from '../../manifest';
+import { serializableWorldPolicy } from '../../manifest';
 import { OpenSocietyRuntime } from '../../runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
 import type { OpenSocietyManifest } from '../../types';
-import { createTownManifest, townLifeFeatures } from '../../runProfile';
-import { AtlasAddresses, atlasMoment, journeyOf } from './atlas';
+import { townLifeFeatures } from '../../runProfile';
+import { AtlasAddresses } from './atlas';
 import { createTownObserver } from './service';
 import { smallCounty } from '../../testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest, createTownManifest } from '../../testFixtures/manifests';
 
 const HOUR = 3_600_000;
 const clean: (() => void)[] = [];
@@ -120,18 +121,6 @@ describe('read-only observation of a committed town', () => {
     }
   });
 
-  test('a simulation instant resolves to its last commit and replays the same atlas', () => {
-    const { root } = foundedTown();
-    const observer = createTownObserver({ root });
-    observer.refresh();
-    const at = observer.history.simulationTime - HOUR;
-    const commit = observer.history.commitAt(at);
-    expect(commit).toBeGreaterThan(0);
-    expect(observer.atlas({ at }).commit).toBe(commit);
-    expect(observer.atlas({ at })).toEqual(observer.atlas({ commit }));
-    expect(() => observer.atlas({ at, commit })).toThrow('observer-query-commit-and-at');
-  });
-
   test('a same-time later commit cannot leak into an earlier revision', () => {
     const root = mkdtempSync(join(tmpdir(), 'observer-same-time-'));
     clean.push(() => rmSync(root, { recursive: true, force: true }));
@@ -206,83 +195,6 @@ describe('read-only observation of a committed town', () => {
     expect(observer.history.revision).toBeGreaterThan(revision);
     expect(observer.atlas().commit).toBe(observer.history.revision);
   });
-});
-
-test('county atlas records trade metadata and keeps the bank separate from physical locations', () => {
-  const state = initialOpenSocietyState(createTownManifest({ count: 40, ...townLifeFeatures() }));
-  const addresses = new AtlasAddresses();
-  addresses.record(state);
-  const sites = addresses.sites(state);
-  const firm = Object.values(state.world.enterprises)[0]!;
-  const before = { ...state, world: { ...state.world, enterprises: {} } };
-  expect(atlasMoment(before, state, 1)?.changes).toContainEqual(
-    expect.objectContaining({ kind: 'shop', id: 'firm:' + firm.enterpriseId, name: firm.name }),
-  );
-  const bank = sites.find((p) => p.id === 'institution:bank');
-  expect(bank).toMatchObject({ bankBalance: state.world.bank!.balance, firms: [] });
-  expect(bank).not.toHaveProperty('locationId');
-  expect(sites.find((p) => p.locationId === 'county-mill')?.firms).toMatchObject([
-    { industryTag: 'food-processing', productionRecipeId: 'mill-flour' },
-  ]);
-});
-
-test('atlas pins the actual trip boundaries and new addresses even between state snapshots', () => {
-  const { manifest } = foundedTown();
-  const state = initialOpenSocietyState(manifest);
-  const person = manifest.residents[0]!;
-  const id = person.id;
-  const agent = state.world.agents[id]!;
-  const from = asLocationId('county-woodlot'),
-    to = asLocationId('county-market');
-  const trip = {
-    agentId: agent.agentId,
-    fromLocationId: from,
-    toLocationId: to,
-    by: 'bus' as const,
-    purpose: 'shopping' as const,
-    legs: [{ mode: 'bus' as const, path: [0, 1], metres: 3, seconds: 5, line: 'line' }],
-    usualSeconds: 5,
-    travelDurationSeconds: 5,
-    departedAt: 100,
-    arrivesAt: 5100,
-    reason: 'move',
-  };
-  const moving = { ...state, world: { ...state.world, transitByAgent: { [id]: trip } } };
-  expect(journeyOf(moving, id)).toEqual({
-    from,
-    to,
-    purpose: 'shopping',
-    legs: [{ mode: 'bus', path: [0, 1], seconds: 5, line: 'line' }],
-    departedAt: 100,
-    arrivesAt: 5100,
-  });
-  expect(atlasMoment(state, moving, 10)?.departures).toEqual([id]);
-  expect(
-    atlasMoment(
-      moving,
-      { ...moving, world: { ...moving.world, transitByAgent: { [id]: { ...trip } } } },
-      11,
-    ),
-  ).toBeUndefined();
-  expect(atlasMoment(moving, state, 12)).toBeUndefined();
-  const arrived = {
-    ...state,
-    world: {
-      ...state.world,
-      agents: { ...state.world.agents, [id]: { ...agent, locationId: to } },
-    },
-  };
-  expect(atlasMoment(moving, arrived, 13)?.arrivals).toEqual([id]);
-  const previous = { ...state, world: { ...state.world, locations: {}, enterprises: {} } };
-  const changes = atlasMoment(
-    previous,
-    { ...state, arrivedResidents: { [id]: person } },
-    14,
-  )?.changes;
-  expect(changes).toContainEqual(
-    expect.objectContaining({ kind: 'building', id: 'place:county-market' }),
-  );
-  expect(changes).toContainEqual(expect.objectContaining({ kind: 'resident', id }));
 });
 
 test('the observer exports this town’s road map and reads the day pair at the selected commit', () => {

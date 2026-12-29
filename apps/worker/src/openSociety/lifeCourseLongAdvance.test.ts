@@ -15,12 +15,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { countyG2Opening, countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
-import { createOpenSocietyManifest } from './manifest';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { OpenSocietyRuntime } from './runtime';
 import { digest, forEachCommittedRecord } from './journal';
 import { residentIdentity } from './residentIdentity';
 import type { OpenSocietyState } from './types';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
 
 const DAY = 86_400_000;
 const MINUTE = 60_000;

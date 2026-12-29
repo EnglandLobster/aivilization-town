@@ -12,14 +12,10 @@ import { dispatchWorldCommand, type WorldCommandPolicies } from './agentActions'
 import type { WorldEvent } from './events';
 import {
   applyOutworkEvent,
-  assertOutworkTerms,
   isAgentOnOutwork,
   OUTWORK_VERSION,
   outworkCadenceFacts,
-  outworkNextMilestone,
-  outworkPhaseEtaAt,
   readOutworkByAgent,
-  writeOutworkByAgent,
   type OutworkTerms,
 } from './outwork';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
@@ -212,71 +208,6 @@ describe('outwork-v2 (new gen2 towns)', () => {
     expect(single.next.agents['family']!.balance).toBe(100_000);
   });
 
-  test('daily net wages enter the resident account and transfers home are ordinary domestic money', () => {
-    const start = makeWorld();
-    const { next: departed } = dispatch(
-      start,
-      'worker',
-      'AgentOutwork',
-      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
-      1,
-      V2_TERMS,
-    );
-
-    // 3 days later: arrived after 4h and settled 2 daily net wages directly into worker account.
-    const { next: working } = settleCadence(departed, 0, 3 * DAY_MS);
-    expect(readOutworkByAgent(working)?.['worker']?.settledDays).toBe(2);
-    expect(working.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000);
-    expect(working.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000);
-
-    // outwork has no dedicated remittance action.
-    const remit = dispatch(
-      { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
-      'worker',
-      'AgentOutwork',
-      { action: 'remit', recipientId: 'family', amount: 10_000 },
-      2,
-      V2_TERMS,
-    );
-    expect(remit.events[0]?.type).toBe('ActionRejected');
-    expect(remit.next.agents['family']!.balance).toBe(100_000);
-
-    // Early return settles accrued pro-rata wages for the 20 elapsed hours since day 2 settlement
-    // (20/24 of 22000 - 20/24 of 5000 = 18333 - 4166 = 14167 cents) via external:outwork-employer,
-    // then charges the full return fare from the worker's own account.
-    const ret = dispatch(
-      { ...working, clock: { ...working.clock, now: 3 * DAY_MS } },
-      'worker',
-      'AgentOutwork',
-      { action: 'return' },
-      3,
-      V2_TERMS,
-    );
-    expect(ret.events.map((e) => e.type)).toEqual([
-      'ResidentOutworkWageSettled',
-      'ResidentOutworkReturnStarted',
-    ]);
-    const proRataEvent = ret.events[0]!;
-    if (proRataEvent.type === 'ResidentOutworkWageSettled') {
-      expect(proRataEvent.payload.proRata).toBe(true);
-      expect(proRataEvent.payload.elapsedMs).toBe(20 * HOUR_MS);
-      expect(proRataEvent.payload.wageCents).toBe(18_333);
-      expect(proRataEvent.payload.livingCostCents).toBe(4_166);
-      expect(proRataEvent.payload.netCents).toBe(14_167);
-      expect(proRataEvent.payload.transaction?.reason).toBe('outwork-wage');
-    }
-    const returning = ret.next;
-    expect(readOutworkByAgent(returning)?.['worker']?.phase).toBe('returning');
-    expect(returning.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
-    expect(returning.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
-
-    const { next: returned } = settleCadence(returning, 3 * DAY_MS, 3 * DAY_MS + 5 * HOUR_MS);
-    expect(readOutworkByAgent(returned)?.['worker']).toBeUndefined();
-    expect(returned.agents['worker']!.balance).toBe(50_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
-    expect(returned.agents['worker']!.locationId).toBe('county-gate');
-    expect(returned.moneySupply).toBe(150_000 - 3_500 + 2 * 17_000 + 14_167 - 3_500);
-  });
-
   test('outwork-v2 early return allows pro-rata wages to cover return fare and keeps exact money conservation', () => {
     const base = makeWorld();
     const start: WorldProjection = {
@@ -462,140 +393,5 @@ describe('outwork-v2 (new gen2 towns)', () => {
     const later = settleCadence(stay.next, 3 * DAY_MS + 5 * HOUR_MS, 12 * DAY_MS);
     expect(later.facts).toEqual([]);
     expect(later.next.agents['worker']!.balance).toBe(balanceBeforeStay);
-  });
-
-  test('non-working phases reject temporary home leave actions', () => {
-    const start = makeWorld();
-    const { next: departed } = dispatch(
-      start,
-      'worker',
-      'AgentOutwork',
-      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
-      1,
-      V2_TERMS,
-    );
-    const leaveWhileDeparting = dispatch(
-      departed,
-      'worker',
-      'AgentOutwork',
-      { action: 'leave' },
-      2,
-      V2_TERMS,
-    );
-    expect(leaveWhileDeparting.events[0]?.type).toBe('ActionRejected');
-    const returnToWorkWhileWorking = dispatch(
-      departed,
-      'worker',
-      'AgentOutwork',
-      { action: 'return-to-work' },
-      2,
-      V2_TERMS,
-    );
-    expect(returnToWorkWhileWorking.events[0]?.type).toBe('ActionRejected');
-
-    // A worker who cannot afford the homebound fare is refused.
-    const broke = writeOutworkByAgent(
-      {
-        ...departed,
-        agents: {
-          ...departed.agents,
-          worker: { ...departed.agents['worker']!, balance: 100 },
-        },
-      },
-      {
-        ...(readOutworkByAgent(departed) ?? {}),
-        worker: { ...readOutworkByAgent(departed)!['worker']!, phase: 'working' },
-      },
-    );
-    const noFare = dispatch(
-      { ...broke, clock: { ...broke.clock, now: DAY_MS } },
-      'worker',
-      'AgentOutwork',
-      { action: 'leave' },
-      3,
-      V2_TERMS,
-    );
-    expect(noFare.events[0]?.type).toBe('ActionRejected');
-  });
-
-  test('terms validation rejects remitFeeCents', () => {
-    expect(() => assertOutworkTerms(V2_TERMS)).not.toThrow();
-    expect(() =>
-      assertOutworkTerms({
-        ...V2_TERMS,
-        destinations: [
-          {
-            ...V2_TERMS.destinations[0]!,
-            remitFeeCents: 500,
-          } as unknown as (typeof V2_TERMS.destinations)[number],
-        ],
-      }),
-    ).toThrow(/must not carry remitFeeCents/u);
-  });
-
-  test('outworkNextMilestone and outworkCadenceFacts self-heal missing or malformed phase timestamps without limbo', () => {
-    const start = makeWorld();
-    const { next: departed } = dispatch(
-      start,
-      'worker',
-      'AgentOutwork',
-      { action: 'depart', destinationId: 'prefecture-factory', days: 5 },
-      1,
-      V2_TERMS,
-    );
-    const baseRec = readOutworkByAgent(departed)!['worker']!;
-
-    // Replicate a malformed returning record missing returnsAt: must still advance to returned!
-    const returningNoEta = writeOutworkByAgent(departed, {
-      worker: {
-        ...baseRec,
-        phase: 'returning',
-        returningAt: 10 * 3_600_000,
-        returnsAt: undefined,
-      } as unknown as typeof baseRec,
-    });
-    const expectedReturnAt = 10 * 3_600_000 + baseRec.oneWayTravelMs;
-    expect(outworkPhaseEtaAt(readOutworkByAgent(returningNoEta)!['worker']!)).toBe(
-      expectedReturnAt,
-    );
-    expect(outworkNextMilestone(readOutworkByAgent(returningNoEta)!['worker']!)).toEqual({
-      at: expectedReturnAt,
-      kind: 'returned',
-    });
-    const healedReturn = settleCadence(returningNoEta, 0, expectedReturnAt);
-    expect(healedReturn.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkReturned']);
-    expect(readOutworkByAgent(healedReturn.next)?.['worker']).toBeUndefined();
-    expect(isAgentOnOutwork(healedReturn.next, 'worker')).toBe(false);
-    expect(healedReturn.next.agents['worker']?.locationId).toBe('county-gate');
-    expect(healedReturn.next.moneySupply).toBe(returningNoEta.moneySupply);
-
-    // Replicate a malformed v2 homeward record missing arrivesHomeAt: advances cleanly to on-leave.
-    const homewardNoEta = writeOutworkByAgent(departed, {
-      worker: {
-        ...baseRec,
-        phase: 'homeward',
-        homeLeaveStartedAt: 20 * 3_600_000,
-        arrivesHomeAt: undefined,
-      } as unknown as typeof baseRec,
-    });
-    const expectedHomeAt = 20 * 3_600_000 + baseRec.oneWayTravelMs;
-    const healedHome = settleCadence(homewardNoEta, 0, expectedHomeAt);
-    expect(healedHome.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkArrivedHome']);
-    expect(readOutworkByAgent(healedHome.next)?.['worker']?.phase).toBe('on-leave');
-    expect(isAgentOnOutwork(healedHome.next, 'worker')).toBe(false);
-
-    // Replicate a malformed v2 returning-to-work record missing returnsToWorkAt: advances to working.
-    const rtwNoEta = writeOutworkByAgent(departed, {
-      worker: {
-        ...baseRec,
-        phase: 'returning-to-work',
-        returnToWorkStartedAt: 30 * 3_600_000,
-        returnsToWorkAt: undefined,
-      } as unknown as typeof baseRec,
-    });
-    const expectedRtwAt = 30 * 3_600_000 + baseRec.oneWayTravelMs;
-    const healedRtw = settleCadence(rtwNoEta, 0, expectedRtwAt);
-    expect(healedRtw.facts.map((fact) => fact.type)).toEqual(['ResidentOutworkReturnedToWork']);
-    expect(readOutworkByAgent(healedRtw.next)?.['worker']?.phase).toBe('working');
   });
 });

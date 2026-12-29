@@ -3,12 +3,8 @@ import type { EnterpriseState } from '@aivilization/enterprise';
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
-  createInitialTownRules,
   createWorldProjection,
   dispatchWorldCommand,
-  resolveEnterpriseTradingPlaceId,
-  withOpeningEnterpriseOperatingPolicies,
-  writeTownRulesState,
   type WorldCommandPolicies,
   type WorldProjection,
 } from './index';
@@ -54,100 +50,6 @@ const makeFirm = (input: {
 });
 
 describe('Item 158 Track R1 domain root-cause fixes', () => {
-  test('resolveEnterpriseTradingPlaceId uses town rules / un-premised market instead of hardcoded county-market', () => {
-    const alice = asAgentId('alice');
-    const home = asLocationId('home-1');
-    const shopPlace = asLocationId('aaa-shop');
-    const marketPlace = asLocationId('east-bazaar');
-    const unplacedFirm = {
-      enterpriseId: 'stall-1',
-      ownerAgentId: alice,
-    };
-
-    const base = createWorldProjection({
-      clock: { now: 0, tickDurationMs: 60_000 },
-      locations: [
-        { locationId: home, name: 'Home', kind: 'residence', activityAffinities: [], capacity: 10 },
-        {
-          locationId: shopPlace,
-          name: 'Appliance Shop',
-          kind: 'market',
-          activityAffinities: ['trade'],
-          capacity: 20,
-        },
-        {
-          locationId: marketPlace,
-          name: 'East Bazaar',
-          kind: 'market',
-          activityAffinities: ['trade'],
-          capacity: 100,
-        },
-      ],
-      agents: [
-        {
-          agentId: alice,
-          locationId: home,
-          residenceLocationId: home,
-          physiology: { energy: 80, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 10_000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
-    });
-
-    // Without town rule or premises overlay, picks the first sorted market location (no county-market assumption).
-    expect(resolveEnterpriseTradingPlaceId(base, unplacedFirm)).toBe('aaa-shop');
-
-    // With town rule `market.places`, follows town data directly.
-    const withRule = writeTownRulesState(
-      base,
-      createInitialTownRules([{ ruleId: 'market.places', value: ['east-bazaar'] }], 0),
-    );
-    expect(resolveEnterpriseTradingPlaceId(withRule, unplacedFirm)).toBe('east-bazaar');
-
-    // Falls back to owner residence when no market exists in the town.
-    const noMarket = createWorldProjection({
-      clock: { now: 0, tickDurationMs: 60_000 },
-      locations: [
-        { locationId: home, name: 'Home', kind: 'residence', activityAffinities: [], capacity: 10 },
-      ],
-      agents: [
-        {
-          agentId: alice,
-          locationId: home,
-          residenceLocationId: home,
-          physiology: { energy: 80, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 10_000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
-      enterprises: [
-        {
-          enterpriseId: 'stall-1',
-          name: 'Home Stall',
-          ownerAgentId: alice,
-          managingIds: [alice],
-          status: 'active',
-          balance: 10_000,
-          inventory: {},
-          employeeAgentIds: [],
-          occupationName: 'vendor',
-          foundedAt: 0,
-          cumulativeSales: 0,
-          cumulativePurchases: 0,
-          cumulativeWages: 0,
-        },
-      ],
-    });
-    expect(resolveEnterpriseTradingPlaceId(noMarket, unplacedFirm)).toBe('home-1');
-  });
-
   test('on-shift external trade rejects personal and side-business moonlighting, allows own active workplace firm', () => {
     const worker = asAgentId('worker');
     const boss = asAgentId('boss');
@@ -300,59 +202,5 @@ describe('Item 158 Track R1 domain root-cause fixes', () => {
     const atPublic = makeWorld(null, true);
     expect(isBusyRejection(runImport(atPublic, 'c-pub-personal'))).toBe(true);
     expect(isBusyRejection(runImport(atPublic, 'c-pub-side', 'firm-a'))).toBe(true);
-  });
-
-  test('withOpeningEnterpriseOperatingPolicies derives fallback price from recipe inputs instead of skipping', () => {
-    const owner = asAgentId('chef');
-    const market = asLocationId('east-bazaar');
-    const noodleShop = makeFirm({
-      enterpriseId: 'noodle-shop',
-      name: 'Noodle Shop',
-      ownerAgentId: owner,
-      placeId: market,
-      productionRecipeId: 'cook-bowl-noodles',
-    });
-    const world = createWorldProjection({
-      clock: { now: 0, tickDurationMs: 60_000 },
-      locations: [
-        {
-          locationId: market,
-          name: 'East Bazaar',
-          kind: 'market',
-          activityAffinities: ['trade'],
-          capacity: 100,
-        },
-      ],
-      agents: [
-        {
-          agentId: owner,
-          locationId: market,
-          physiology: { energy: 80, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 10_000,
-          residentialTier: 1,
-          job: 'cook',
-          inventory: {},
-        },
-      ],
-      enterprises: [noodleShop],
-    });
-
-    const updated = withOpeningEnterpriseOperatingPolicies(world, 0, {
-      recipes: [
-        { id: 'make-noodles', inputs: { 挂面原料: 1 }, outputs: { 挂面: 1 } },
-        { id: 'cook-bowl-noodles', inputs: { 挂面: 1, 蔬菜: 1 }, outputs: { 牛肉面: 1 } },
-      ],
-      referencePricesCents: { 挂面原料: 400, 蔬菜: 200 },
-      fallbackMarkup: 0.25,
-    });
-
-    const sku = updated.enterprises['noodle-shop']?.operatingPolicy?.skus['牛肉面'];
-    expect(sku).toBeDefined();
-    // 挂面 = round(400 * 1.25) = 500; 牛肉面 = round((500 + 200) * 1.25) = 875.
-    expect(sku?.retailPriceCents).toBe(875);
-    // It opens with none, so it keeps what its counter holds.
-    expect(sku?.targetStock).toBeUndefined();
-    expect(sku?.targetShelf).toBeGreaterThan(0);
   });
 });

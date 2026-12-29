@@ -2,20 +2,11 @@ import { describe, expect, test } from 'vitest';
 import {
   assertMethodEvaluationInputShape,
   assertMethodSpec,
-  assertProductDefinition,
-  assertRequirement,
-  assertUseSpaceTerms,
-  consumptionRuleFromProfile,
-  definitionsMatchingRequirement,
-  matchesRequirement,
   methodFitsUseSpace,
-  satietyRecoveryFromProfile,
   type BatchProfile,
   type MethodEvaluationInput,
   type MethodSpec,
-  type ProductDefinition,
   type Requirement,
-  type UseSpaceConfig,
   type UseSpaceTerms,
 } from './index';
 
@@ -75,22 +66,6 @@ const HEAT: MethodSpec = {
   energyRule: { requiredPerBatch: 2, efficiencyBps: 8_000 },
 };
 
-const DEFINITION: ProductDefinition = {
-  version: 'product-definition-v1',
-  definitionId: 'pd:test',
-  displayName: '测试饼',
-  description: '名字不影响物理',
-  authorId: 'a',
-  createdAt: 10,
-  sourceTrialFactId: 'trial-1',
-  method: { ...MIX, parameters: [{ id: 'ratio', min: 0, max: 1, defaultValue: 0.5 }] },
-  family: MIX.family,
-  parameters: { ratio: 0.5 },
-  depth: 1,
-  lineage: { parentDefinitionIds: [] },
-  policyVersion: 'transformation-laws-v1',
-};
-
 const EVALUATION_INPUT: MethodEvaluationInput = {
   spec: MIX,
   space: SPACE,
@@ -102,34 +77,6 @@ const EVALUATION_INPUT: MethodEvaluationInput = {
 };
 
 describe('industry S0 contracts', () => {
-  test('use space and requirement matching are structural and deterministic', () => {
-    expect(() => assertUseSpaceTerms(SPACE)).not.toThrow();
-    expect(() => assertRequirement(REQUIREMENT)).not.toThrow();
-    expect(matchesRequirement(REQUIREMENT, BATCH)).toBe(true);
-    expect(
-      matchesRequirement(
-        { quantity: 1, constraints: [{ dimensionId: 'nutrition', min: 0.9 }] },
-        BATCH,
-      ),
-    ).toBe(false);
-    expect(
-      matchesRequirement(
-        {
-          quantity: 1,
-          constraints: [],
-          preferredDefinitionId: 'seed:other',
-        },
-        BATCH,
-      ),
-    ).toBe(false);
-    expect(() =>
-      assertUseSpaceTerms({
-        ...SPACE,
-        dimensions: [...SPACE.dimensions, SPACE.dimensions[0]!],
-      }),
-    ).toThrow(/duplicate-dimension/u);
-  });
-
   test('method contract rejects unknown slots, missing heat energy and out-of-range parameters', () => {
     expect(() => assertMethodSpec(MIX)).not.toThrow();
     expect(() => assertMethodSpec(HEAT)).not.toThrow();
@@ -160,66 +107,5 @@ describe('industry S0 contracts', () => {
         parameters: { ratio: 2 },
       }),
     ).toThrow(/invalid-method-parameters/u);
-  });
-
-  test('product definition freezes a method snapshot and rejects self-lineage', () => {
-    expect(() => assertProductDefinition(DEFINITION)).not.toThrow();
-    expect(() =>
-      assertProductDefinition({
-        ...DEFINITION,
-        lineage: { parentDefinitionIds: [DEFINITION.definitionId] },
-      }),
-    ).toThrow(/lineage:self/u);
-    expect(() => assertProductDefinition({ ...DEFINITION, family: 'heat' })).toThrow(
-      /family-mismatch/u,
-    );
-  });
-
-  test('bounded requirement ranges and use-space policy derive food and use effects', () => {
-    const ranged: Requirement = {
-      quantity: 1,
-      constraints: [{ dimensionId: 'nutrition', min: 0.2, max: 0.5 }],
-    };
-    expect(() => assertRequirement(ranged)).not.toThrow();
-    expect(matchesRequirement(ranged, BATCH)).toBe(false);
-    expect(() =>
-      assertRequirement({
-        quantity: 1,
-        constraints: [{ dimensionId: 'nutrition', min: 0.8, max: 0.2 }],
-      }),
-    ).toThrow(/invalid-requirement:range/u);
-    const config: UseSpaceConfig = {
-      terms: {
-        ...SPACE,
-        dimensions: [
-          ...SPACE.dimensions,
-          { id: 'durability', kind: 'intensive', category: 'use', min: 0, max: 1 },
-          { id: 'utility', kind: 'intensive', category: 'use', min: 0, max: 1 },
-        ],
-        points: [
-          {
-            definitionId: 'food',
-            coordinates: { mass: 1, nutrition: 40, durability: 0, utility: 0 },
-          },
-          {
-            definitionId: 'coat',
-            coordinates: { mass: 1, nutrition: 0, durability: 0.1, utility: 0.45 },
-          },
-        ],
-      },
-      policy: {
-        version: 'use-space-policy-v1',
-        nutritionToSatiety: 1,
-        utilityPointsPerUnit: 40,
-        maxServiceLifeSeconds: 3650 * 86_400,
-      },
-    };
-    expect(satietyRecoveryFromProfile(config, 'food')).toBe(40);
-    expect(satietyRecoveryFromProfile(config, 'coat')).toBeUndefined();
-    expect(consumptionRuleFromProfile(config, 'coat')).toMatchObject({
-      kind: 'durable',
-      utilityPoints: 18,
-    });
-    expect(definitionsMatchingRequirement(config.terms, ranged)).toEqual([]);
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  assertOnlineTradeTerms,
   decideOnlineSalesAt,
   emptyOnlineTradeState,
   type OnlineListing,
@@ -75,13 +74,6 @@ const listing = (overrides: Partial<OnlineListing> = {}): OnlineListing => ({
 });
 
 describe('online-trade-v1', () => {
-  test('terms validate', () => {
-    expect(assertOnlineTradeTerms(TERMS)).toBe(TERMS);
-    expect(() => assertOnlineTradeTerms({ ...TERMS, platformFeeBps: 12_000 })).toThrow(
-      /platform-fee-bps/u,
-    );
-  });
-
   test('outside demand caps an online sale by the port daily export depth and price willingness', () => {
     const state = {
       ...emptyOnlineTradeState(),

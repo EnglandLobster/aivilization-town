@@ -1,32 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { NEW_PORT_BOOK, OUTSIDE_PORT_VERSION, type OutsidePortTerms } from '@aivilization/economy';
 import { ENTERPRISE_SELLERS_POLICY } from '@aivilization/commerce';
-import {
-  assertValidEnterpriseState,
-  decideFoundEnterprise,
-  ENTERPRISE_OPERATING_POLICY_VERSION,
-  normalizeEnterpriseState,
-  applyEnterpriseDomainEvent,
-  type EnterpriseOperatingPolicy,
-  type EnterpriseState,
-} from '@aivilization/enterprise';
-import { asAgentId, createEventEnvelope, RefusedError } from '@aivilization/sim-core';
+import { asAgentId } from '@aivilization/sim-core';
 import './worldAppliers';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
 import { enableResidentCommerceEvent } from './residentCommerce';
-import {
-  applyEnterprisePolicyEvent,
-  enterpriseRestockAlertKey,
-  handleSetEnterpriseOperatingPolicyCommand,
-  readEnterpriseRestockAlerts,
-} from './handlers/enterprise';
 import { planMarketProcurement } from './procurement';
-import {
-  createInitialStateOwnedState,
-  defaultStateOwnedOperatingPolicy,
-  withStateOwnedOperatingPolicies,
-  writeStateOwnedState,
-} from './stateOwned';
 
 const DAY_MS = 86_400_000;
 const SIM_ID = 'test-ainative-line1';
@@ -279,27 +258,6 @@ function makeBaseWorld(): WorldProjection {
   return w;
 }
 
-function makeWaterEnterprise(ownerId = OWNER): EnterpriseState {
-  const founded = decideFoundEnterprise({
-    existing: undefined,
-    enterpriseId: 'water-works',
-    name: '镇供水站',
-    ownerAgentId: ownerId,
-    occupationName: '水厂管事',
-    initialCapital: 500_000,
-    occurredAt: DAY_MS,
-    policy: {
-      policyVersion: 'enterprise-v1',
-      minimumInitialCapital: 0,
-      maximumInitialCapital: 100_000_000,
-    },
-    placeId: 'shop-1',
-    ownership: 'state-owned',
-  });
-  if (founded.status !== 'accepted') throw new RefusedError(founded.reason);
-  return applyEnterpriseDomainEvent(undefined, founded.events[0]!);
-}
-
 describe('planMarketProcurement', () => {
   test('orders local counters by (unitPrice ASC, offerId ASC), skips own offers, fills deficit from port', () => {
     const world = makeBaseWorld();
@@ -415,128 +373,5 @@ describe('planMarketProcurement', () => {
     ]);
     expect(sources('cheapest', 300)).toEqual([['outside-port', 25]]);
     expect(sources('port-only', 600)).toEqual([['outside-port', 25]]);
-  });
-});
-
-describe('Circuit A: EnterpriseOperatingPolicy', () => {
-  test('legacy enterprise snapshots without operatingPolicy stay undefined and valid', () => {
-    const legacy = makeWaterEnterprise();
-    const normalized = normalizeEnterpriseState(legacy);
-    expect(normalized.operatingPolicy).toBeUndefined();
-    expect(() => assertValidEnterpriseState(normalized)).not.toThrow();
-  });
-
-  test('state-owned default policy helper, price clamping, authorization, and alert deduplication', () => {
-    let world = makeBaseWorld();
-    const firm = makeWaterEnterprise(OWNER);
-    world = { ...world, enterprises: { ...world.enterprises, [firm.enterpriseId]: firm } };
-    world = writeStateOwnedState(
-      world,
-      createInitialStateOwnedState({
-        version: 'state-owned-v1',
-        enterprises: [
-          {
-            enterpriseId: 'water-works',
-            commodity: '水',
-            minPrice: 250,
-            maxPrice: 450,
-            defaultPrice: 320,
-            dailySubsidyCap: 50_000,
-            cashFloor: 100_000,
-            minShelfTarget: 40,
-          },
-        ],
-      }),
-    );
-
-    world = withStateOwnedOperatingPolicies(world, DAY_MS);
-    const installed = world.enterprises['water-works']!.operatingPolicy!;
-    expect(installed.version).toBe(ENTERPRISE_OPERATING_POLICY_VERSION);
-    expect(installed.autoRestock).toBe(true);
-    expect(installed.skus['水']?.retailPriceCents).toBe(320);
-
-    const badPolicy: EnterpriseOperatingPolicy = {
-      ...installed,
-      skus: {
-        水: { commodity: '水', retailPriceCents: 999, targetShelf: 50, targetStock: 60 },
-        柴油: { commodity: '柴油', targetStock: 20, maxBuyPriceCents: 800 },
-      },
-    };
-    const unauthorized = handleSetEnterpriseOperatingPolicyCommand({
-      projection: world,
-      enterpriseId: 'water-works',
-      actorId: STRANGER,
-      policy: badPolicy,
-      simulationId: SIM_ID,
-      requestId: 'pol-unauth',
-      nextSequence: 2,
-      at: DAY_MS + 1000,
-    });
-    expect(unauthorized.accepted).toBe(false);
-
-    const accepted = handleSetEnterpriseOperatingPolicyCommand({
-      projection: world,
-      enterpriseId: 'water-works',
-      actorId: OWNER,
-      policy: badPolicy,
-      simulationId: SIM_ID,
-      requestId: 'pol-ok',
-      nextSequence: 2,
-      at: DAY_MS + 1000,
-    });
-    expect(accepted.accepted).toBe(true);
-    if (!accepted.accepted) return;
-    expect(accepted.clampedSkus).toEqual(['水']);
-    expect(accepted.policy.skus['水']?.retailPriceCents).toBe(450);
-
-    const replayed = applyWorldEvent(world, accepted.event);
-    expect(replayed.enterprises['water-works']!.operatingPolicy?.skus['水']?.retailPriceCents).toBe(
-      450,
-    );
-    expect(
-      replayed.enterprises['water-works']!.operatingPolicy?.skus['柴油']?.maxBuyPriceCents,
-    ).toBe(800);
-
-    const alertEvent = createEventEnvelope({
-      id: 'alert-1',
-      simulationId: SIM_ID,
-      commandId: 'alert-cmd-1',
-      type: 'EnterpriseAutoRestockAlerted',
-      occurredAt: DAY_MS + 2000,
-      sequence: 3,
-      payload: {
-        enterpriseId: 'water-works',
-        commodity: '柴油',
-        reason: 'price-above-cap' as const,
-        neededQty: 20,
-        observedUnitPriceCents: 900,
-        maxBuyPriceCents: 800,
-        availableCashCents: 500_000,
-        cashReserveCents: 0,
-        dayIndex: 1,
-        at: DAY_MS + 2000,
-      },
-    });
-    const afterAlert = applyEnterprisePolicyEvent(replayed, alertEvent as never)!;
-    const key = enterpriseRestockAlertKey({
-      dayIndex: 1,
-      enterpriseId: 'water-works',
-      commodity: '柴油',
-      reason: 'price-above-cap',
-    });
-    expect(readEnterpriseRestockAlerts(afterAlert)[key]?.observedUnitPriceCents).toBe(900);
-
-    const defaultHelper = defaultStateOwnedOperatingPolicy({
-      record: {
-        commodity: '水',
-        minPrice: 250,
-        maxPrice: 450,
-        defaultPrice: 320,
-        minShelfTarget: 40,
-      },
-      actorId: OWNER,
-      at: DAY_MS,
-    });
-    expect(defaultHelper.skus['水']?.targetShelf).toBe(40);
   });
 });

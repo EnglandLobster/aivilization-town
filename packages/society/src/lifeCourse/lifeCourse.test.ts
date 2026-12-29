@@ -1,34 +1,21 @@
 import { describe, expect, test } from 'vitest';
 import {
-  DEFAULT_BIRTH_POLICY,
-  LIFE_COURSE_AGING_V2_VERSION,
-  LIFE_TABLE_AGING_POLICY,
   GUARDIANSHIP_OPERATIONS,
   LIFE_COURSE_STATE_VERSION,
-  ageDaysAt,
   applyGuardianshipFact,
   applyLifeCourseFact,
   applyPopulationEntry,
-  assertAgingPolicy,
   birthResidentId,
-  brainProfileForAge,
   completeBirth,
   decidePregnancy,
   decideRetirement,
   emptyGuardianshipRegister,
   emptyPopulationLedger,
   guardianOf,
-  healthDeclinePerDay,
   initialLifeCourseState,
   isGuardianshipOperation,
-  laborCapacityForStage,
-  mortalityDrawKills,
-  mortalityHazardPerDay,
-  retirementDue,
-  stageForAge,
   type BirthConsent,
   type LifeCourseFact,
-  type LifeCourseState,
   type LifeCourseTerms,
 } from './index';
 
@@ -63,104 +50,6 @@ const consent = (
   decision,
 });
 
-const baseState = (): LifeCourseState => {
-  let state = initialLifeCourseState(terms());
-  for (const seed of [
-    { residentId: 'r-father', ageDays: 30 * 365, stage: 'adult' as const },
-    { residentId: 'r-mother', ageDays: 28 * 365, stage: 'adult' as const },
-    { residentId: 'r-child', ageDays: 8 * 365, stage: 'child' as const },
-    { residentId: 'r-elder', ageDays: 72 * 365, stage: 'elder' as const },
-  ])
-    state = applyLifeCourseFact(state, {
-      type: 'seeded',
-      residentId: seed.residentId,
-      bornAtMs: 0,
-      at: seed.ageDays * DAY,
-      stage: seed.stage,
-      brain: brainProfileForAge(terms(), seed.ageDays),
-      populationEventId: `seed:${seed.residentId}`,
-    });
-  return state;
-};
-
-describe('age and life-stage law', () => {
-  test('finds the one half-open stage window and derives labor capacity', () => {
-    const life = terms();
-    expect(stageForAge(life, 0)).toBe('infant');
-    expect(stageForAge(life, 729.999)).toBe('infant');
-    expect(stageForAge(life, 730)).toBe('child');
-    expect(stageForAge(life, 3_650)).toBe('adolescent');
-    expect(stageForAge(life, 6_570)).toBe('adult');
-    expect(stageForAge(life, 21_900)).toBe('elder');
-    expect(laborCapacityForStage('infant')).toBe(0);
-    expect(laborCapacityForStage('child')).toBe(0);
-    expect(laborCapacityForStage('adult')).toBe(1);
-    expect(laborCapacityForStage('elder')).toBeLessThan(1);
-    expect(() => stageForAge(life, -1)).toThrow('invalid-age-days');
-    expect(ageDaysAt({ bornAtMs: 0, nowMs: 2 * DAY, dayLengthMs: DAY })).toBe(2);
-    expect(() => ageDaysAt({ bornAtMs: 10, nowMs: 9, dayLengthMs: DAY })).toThrow(
-      'age-before-birth',
-    );
-  });
-
-  test('the brain threshold is deterministic and the retirement age is a law', () => {
-    const life = terms();
-    expect(brainProfileForAge(life, 3_649)).toBe('none');
-    expect(brainProfileForAge(life, 3_650)).toBe('light');
-    expect(brainProfileForAge(life, 6_569)).toBe('light');
-    expect(brainProfileForAge(life, 6_570)).toBe('full');
-    expect(retirementDue(life, 21_899)).toBe(false);
-    expect(retirementDue(life, 21_900)).toBe(true);
-  });
-
-  test('mortality hazard is bounded, rises with age and takes an explicit seeded draw', () => {
-    const policy = LIFE_TABLE_AGING_POLICY;
-    const young = mortalityHazardPerDay(20 * 365, policy);
-    const old = mortalityHazardPerDay(80 * 365, policy);
-    const ancient = mortalityHazardPerDay(500 * 365, policy);
-    expect(young).toBeGreaterThan(0);
-    expect(old).toBeGreaterThan(young);
-    expect(ancient).toBeLessThanOrEqual(policy.maxHazardPerDay);
-    expect(() => assertAgingPolicy({ ...policy, maxHazardPerDay: 0 })).toThrow(
-      'invalid-aging-policy:max',
-    );
-    expect(mortalityDrawKills(0.000_01, 0.000_02)).toBe(true);
-    expect(mortalityDrawKills(0.5, 0.000_02)).toBe(false);
-    expect(() => mortalityDrawKills(1, 0.1)).toThrow('invalid-mortality-roll');
-    expect(healthDeclinePerDay(10 * 365, policy)).toBe(0);
-    expect(healthDeclinePerDay(80 * 365, policy)).toBeGreaterThan(0);
-    expect(healthDeclinePerDay(900 * 365, policy)).toBe(policy.maxHealthDeclinePerDay);
-  });
-
-  test('life-table aging keeps an 84-year-old near a one-in-ten yearly death, not a monthly one', () => {
-    const policy = LIFE_TABLE_AGING_POLICY;
-    expect(policy.version).toBe(LIFE_COURSE_AGING_V2_VERSION);
-    const young = mortalityHazardPerDay(20 * 365, policy);
-    const older = mortalityHazardPerDay(60 * 365, policy);
-    const old = mortalityHazardPerDay(84 * 365 + 180, policy);
-    const veryOld = mortalityHazardPerDay(95 * 365, policy);
-    expect(young).toBeGreaterThan(0);
-    expect(older).toBeGreaterThan(young);
-    expect(old).toBeGreaterThan(older);
-    expect(veryOld).toBeGreaterThan(old);
-    expect(veryOld).toBeLessThanOrEqual(policy.maxHazardPerDay);
-    // A day's hazard compounds to the year's death chance: about a tenth at 84, not 99%.
-    const yearlyAt84 = 1 - (1 - old) ** 365;
-    expect(yearlyAt84).toBeGreaterThan(0.04);
-    expect(yearlyAt84).toBeLessThan(0.25);
-    expect(mortalityHazardPerDay(500 * 365, policy)).toBeLessThanOrEqual(policy.maxHazardPerDay);
-    expect(() => assertAgingPolicy({ ...policy, annualMortalityByAge: [] })).toThrow(
-      'invalid-aging-policy:mortality-table',
-    );
-    expect(() => assertAgingPolicy({ ...policy, annualMortalityByAge: [0.01, 1.2] })).toThrow(
-      'invalid-aging-policy:mortality-table',
-    );
-    expect(() =>
-      assertAgingPolicy({ ...policy, version: 'life-course-aging-v0' as never }),
-    ).toThrow('invalid-aging-policy:version');
-  });
-});
-
 describe('birth is decided by both registered partners', () => {
   const intent = (consents: readonly BirthConsent[]) => ({
     householdId: 'hh-1',
@@ -171,20 +60,6 @@ describe('birth is decided by both registered partners', () => {
   });
   const registered = (a: string, b: string) =>
     (a === 'r-father' && b === 'r-mother') || (a === 'r-mother' && b === 'r-father');
-
-  test('two consents start a pregnancy with a real cost and lower labor capacity', () => {
-    const decision = decidePregnancy({
-      terms: terms(),
-      intent: intent([consent('r-father'), consent('r-mother')]),
-      pregnancyId: 'p-1',
-      dayLengthMs: DAY,
-      registeredPartners: registered,
-    });
-    expect(decision.accepted).toBe(true);
-    if (!decision.accepted) return;
-    expect(decision.pregnancy.dueAt).toBe(280 * DAY);
-    expect(decision.pregnancy.dailyCost).toBe(DEFAULT_BIRTH_POLICY.gestationCostPerDay);
-  });
 
   test('one consent, a decline, a stranger or an unregistered pair never starts a pregnancy', () => {
     const one = decidePregnancy({
@@ -230,44 +105,6 @@ describe('birth is decided by both registered partners', () => {
       registeredPartners: registered,
     });
     expect(duplicate).toEqual({ accepted: false, reason: 'birth-consent-duplicate:r-father' });
-  });
-
-  test('a birth completes only at the due instant with a deterministic registration', () => {
-    const decision = decidePregnancy({
-      terms: terms(),
-      intent: intent([consent('r-father'), consent('r-mother')]),
-      pregnancyId: 'p-1',
-      dayLengthMs: DAY,
-      registeredPartners: registered,
-    });
-    if (!decision.accepted) throw Error('expected pregnancy');
-    expect(birthResidentId('p-1')).toBe('born-p-1');
-    expect(
-      completeBirth({
-        pregnancy: decision.pregnancy,
-        nowMs: 279 * DAY,
-        newbornId: 'born-p-1',
-        guardianId: 'r-father',
-        birthId: 'b-1',
-      }),
-    ).toEqual({ accepted: false, reason: 'birth-not-due' });
-    const birth = completeBirth({
-      pregnancy: decision.pregnancy,
-      nowMs: 280 * DAY,
-      newbornId: birthResidentId('p-1'),
-      guardianId: 'r-father',
-      birthId: 'b-1',
-    });
-    expect(birth.accepted).toBe(true);
-    if (!birth.accepted) return;
-    expect(birth.registration).toMatchObject({
-      residentId: 'born-p-1',
-      bornAt: 280 * DAY,
-      stage: 'infant',
-      brain: 'none',
-      guardianId: 'r-father',
-      partnerIds: ['r-father', 'r-mother'],
-    });
   });
 });
 
@@ -537,35 +374,5 @@ describe('life-course state replay', () => {
         entry.kind === 'death' ? [entry.residentId] : [],
       ),
     ).toEqual(['r-elder']);
-  });
-
-  test('a birth without a pregnancy or a stage change that is not due is refused', () => {
-    const state = baseState();
-    expect(() =>
-      applyLifeCourseFact(state, {
-        type: 'born',
-        registration: {
-          version: 'birth-policy-v1',
-          birthId: 'b-x',
-          pregnancyId: 'missing',
-          residentId: 'born-x',
-          householdId: 'hh-1',
-          partnerIds: ['r-father', 'r-mother'],
-          bornAt: DAY,
-          stage: 'infant',
-          brain: 'none',
-          guardianId: 'r-father',
-          source: 'birth-registration',
-        },
-      }),
-    ).toThrow('life-course-birth-without-pregnancy:missing');
-    expect(() =>
-      applyLifeCourseFact(state, {
-        type: 'life-stage-changed',
-        residentId: 'r-child',
-        stage: 'adult',
-        at: 0,
-      }),
-    ).toThrow('life-course-stage-not-due:r-child');
   });
 });

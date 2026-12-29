@@ -71,7 +71,6 @@ export {
   OpenSocietyJournal,
   forEachCommittedRecord,
   recoverOpenSocietyJournal,
-  verifyOpenSocietyJournal,
   stableJson,
   digest,
 } from './openSociety/journal';

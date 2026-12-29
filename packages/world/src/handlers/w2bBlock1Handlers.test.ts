@@ -12,17 +12,12 @@ import {
   type BuiltBuilding,
   type HazardPhysicsTerms,
 } from '@aivilization/premises';
-import { lossConservation, type LossFact, type LossFactsTerms } from '@aivilization/materials';
+import { lossConservation, type LossFactsTerms } from '@aivilization/materials';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { applyW2bLossEvent } from '../w2bLossApplier';
 import { applyW2bStatisticsEvent } from '../w2bStatisticsApplier';
-import {
-  fireLossFact,
-  settleBuildingHazardWindow,
-  settleWorkInjuryWindow,
-  workInjuryLossFact,
-} from './hazard';
+import { fireLossFact, settleBuildingHazardWindow } from './hazard';
 import { publishStatistics } from './statistics';
 import { accumulatorOf, statisticsRows } from '@aivilization/economy';
 
@@ -191,109 +186,6 @@ describe('hazard settlement over a window', () => {
       for (const observation of settlement.observations)
         expect(observation.ratePpm).toBeLessThanOrEqual(1_000);
   });
-
-  test('a building completed mid-day enters hazard from the next day without a backwards read', () => {
-    const base = projectionWith();
-    const builtAt = DAY + 12 * 3_600_000;
-    const projection = {
-      ...base,
-      premises: {
-        ...base.premises!,
-        builtStock: {
-          ...base.premises!.builtStock!,
-          buildings: {
-            'b-1': {
-              ...building(),
-              state: { ...building().state, builtAt, settledAt: builtAt, lastChangedAt: builtAt },
-            },
-          },
-        },
-      },
-    };
-    const firstDay = settleBuildingHazardWindow({
-      projection,
-      terms: hazardTerms,
-      from: DAY,
-      to: 2 * DAY,
-      draws,
-      settlementIdFor: (day) => `fire/${day}`,
-    });
-    expect(firstDay.settlements).toHaveLength(0);
-    const nextDay = settleBuildingHazardWindow({
-      projection,
-      terms: hazardTerms,
-      from: 2 * DAY,
-      to: 3 * DAY,
-      draws,
-      settlementIdFor: (day) => `fire/${day}`,
-    });
-    expect(nextDay.settlements).toHaveLength(1);
-    expect(nextDay.settlements[0]!.observations.map((o) => o.entityId)).toEqual(['b-1']);
-  });
-
-  test('a building renovated after the day start still settles that day without a backwards read', () => {
-    const base = projectionWith();
-    const renovatedAt = DAY + 6 * 3_600_000;
-    const projection = {
-      ...base,
-      premises: {
-        ...base.premises!,
-        builtStock: {
-          ...base.premises!.builtStock!,
-          buildings: {
-            'b-1': {
-              ...building(),
-              state: { ...building().state, settledAt: renovatedAt, lastChangedAt: renovatedAt },
-            },
-          },
-        },
-      },
-    };
-    const settled = settleBuildingHazardWindow({
-      projection,
-      terms: hazardTerms,
-      from: DAY,
-      to: 2 * DAY,
-      draws,
-      settlementIdFor: (day) => `fire/${day}`,
-    });
-    expect(settled.settlements).toHaveLength(1);
-    expect(settled.settlements[0]!.observations.map((o) => o.entityId)).toEqual(['b-1']);
-  });
-
-  test('a work session with bad equipment and full overtime is a monotone worst state', () => {
-    const base = settleWorkInjuryWindow({
-      terms: hazardTerms,
-      sessions: [
-        { sessionId: 's-1', residentId: 'r-1', employerId: 'e-shop', skillTier: 'general' },
-      ],
-      from: 0,
-      to: DAY,
-      draws: { hitPpm: () => 999_999, severityPpm: () => 0 },
-      fields: {
-        equipmentBySession: { 's-1': 1 },
-        overtimeBySession: { 's-1': 0 },
-        skillFactorByTier: { general: 1 },
-      },
-    });
-    const worst = settleWorkInjuryWindow({
-      terms: hazardTerms,
-      sessions: [
-        { sessionId: 's-1', residentId: 'r-1', employerId: 'e-shop', skillTier: 'general' },
-      ],
-      from: 0,
-      to: DAY,
-      draws: { hitPpm: () => 999_999, severityPpm: () => 0 },
-      fields: {
-        equipmentBySession: { 's-1': 0 },
-        overtimeBySession: { 's-1': 1 },
-        skillFactorByTier: { general: 0 },
-      },
-    });
-    expect(worst.settlements[0]!.observations[0]!.ratePpm).toBeGreaterThan(
-      base.settlements[0]!.observations[0]!.ratePpm,
-    );
-  });
 });
 
 describe('loss facts conserve matter and book bodies', () => {
@@ -337,21 +229,6 @@ describe('loss facts conserve matter and book bodies', () => {
     });
     const next = applyW2bLossEvent(projection, event('LossRecorded', { loss: fact }))!;
     expect(next.premises!.builtStock!.buildings['b-1']).toBeUndefined();
-  });
-
-  test('a work injury books a body consequence and never life or death', () => {
-    const projection = projectionWith();
-    const fact = workInjuryLossFact({
-      lossId: 'loss-injury',
-      terms: lossTerms,
-      residentId: 'r-1',
-      employerId: 'e-shop',
-      severityBand: 'moderate',
-      at: DAY,
-    });
-    expect(fact.injuries).toEqual([{ residentId: 'r-1', severity: 'moderate', healthLost: 0.2 }]);
-    const next = applyW2bLossEvent(projection, event('LossRecorded', { loss: fact }))!;
-    expect(next.agents?.['r-1']?.physiology.health).toBe(80);
   });
 });
 

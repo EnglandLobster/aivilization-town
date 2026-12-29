@@ -847,16 +847,6 @@ export function recoverOpenSocietyJournal(rootDir: string): JournalRecoveryRepor
   }
 }
 
-/** Explicit operator verification from genesis; takes the writer lock like any other writer. */
-export function verifyOpenSocietyJournal(rootDir: string): JournalVerificationReport {
-  const journal = new OpenSocietyJournal(rootDir);
-  try {
-    return journal.verifyFromGenesis();
-  } finally {
-    journal.close();
-  }
-}
-
 /**
  * Complete records in sequence order without the writer lock, for read-only reports while a town
  * runs. Stops at the first incomplete line and follows a rotation that happens during the read.

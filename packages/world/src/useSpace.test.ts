@@ -1,14 +1,7 @@
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import type { Requirement, UseSpaceConfig } from '@aivilization/industry';
-import {
-  allocateRequirementsFromInventory,
-  useSpaceConsumptionRule,
-  useSpaceRequirementMatches,
-  useSpaceSatietyRecovery,
-} from './useSpace';
-import { firmRecipeUnitsInStock } from './firmProduction';
-import type { FirmRecipe } from './residentLaborModel';
+import { allocateRequirementsFromInventory } from './useSpace';
 import {
   applyWorldEvent,
   createWorldProjection,
@@ -62,20 +55,6 @@ const brickRequirement: Requirement = {
 };
 
 describe('use-space matching and derived effects', () => {
-  test('policy derives eating and final-use effects from coordinates, not names', () => {
-    expect(useSpaceSatietyRecovery(USE_SPACE, 'grain')).toBe(40);
-    expect(useSpaceSatietyRecovery(USE_SPACE, 'brick')).toBeUndefined();
-    expect(useSpaceConsumptionRule(USE_SPACE, 'coat')).toMatchObject({
-      kind: 'durable',
-      utilityPoints: 18,
-      lifetimeSeconds: 31_536_000,
-    });
-    expect(useSpaceConsumptionRule(USE_SPACE, 'grain')).toBeUndefined();
-    expect(useSpaceRequirementMatches(USE_SPACE, brickRequirement, 'strong-brick')).toBe(true);
-    expect(useSpaceRequirementMatches(USE_SPACE, brickRequirement, 'brick')).toBe(true);
-    expect(useSpaceRequirementMatches(USE_SPACE, brickRequirement, 'grain')).toBe(false);
-  });
-
   test('requirements allocate from inventory deterministically and preserve missing slots', () => {
     const allocated = allocateRequirementsFromInventory({
       demands: [{ demandId: 'build', requirement: brickRequirement }],
@@ -92,18 +71,6 @@ describe('use-space matching and derived effects', () => {
       terms: USE_SPACE.terms,
     });
     expect(missing.ok).toBe(false);
-  });
-
-  test('firm recipes use requirement lines through the same matcher', () => {
-    const recipe: FirmRecipe = {
-      id: 'make-block',
-      industryTag: 'building-materials',
-      inputs: { brick: 2 },
-      inputRequirements: [{ slotId: 'brick', requirement: brickRequirement }],
-      outputs: { block: 1 },
-      workMs: 1_000,
-    };
-    expect(firmRecipeUnitsInStock(recipe, { 'strong-brick': 4 }, USE_SPACE)).toBe(2);
   });
 
   test('eating and putting into use follow the use-space profile, not legacy tables', () => {

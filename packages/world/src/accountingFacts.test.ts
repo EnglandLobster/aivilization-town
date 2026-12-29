@@ -1,5 +1,5 @@
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import { asAgentId, createEventEnvelope, replayEvents } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { emptyCommerceState } from '@aivilization/commerce';
 import { describe, expect, test } from 'vitest';
 import {
@@ -120,18 +120,13 @@ describe('accounting facts carried by legacy money events', () => {
       agentId: 'agent-1',
       amount: 30,
     })!;
-    const carried = replayEvents(
+    const carried = applyWorldEvent(
       initial,
-      [upkeepEvent({ id: 'upkeep-1', header: true, transactions: [tx] })],
-      applyWorldEvent,
+      upkeepEvent({ id: 'upkeep-1', header: true, transactions: [tx] }),
     );
     expect(carried.agents['agent-1']?.balance).toBe(970);
     expect(carried.moneySupply).toBe(1_970);
-    const legacy = replayEvents(
-      initial,
-      [upkeepEvent({ id: 'upkeep-legacy', header: true })],
-      applyWorldEvent,
-    );
+    const legacy = applyWorldEvent(initial, upkeepEvent({ id: 'upkeep-legacy', header: true }));
     expect(legacy.agents['agent-1']?.balance).toBe(970);
     expect(legacy.moneySupply).toBe(1_970);
     const badTx = createMoneyTransfer({

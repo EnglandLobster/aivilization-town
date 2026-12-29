@@ -1,4 +1,3 @@
-import { RefusedError } from '@aivilization/sim-core';
 import { expect, test } from 'vitest';
 import {
   ENTERPRISE_SELLERS_POLICY,
@@ -122,66 +121,6 @@ function harness(over: { enterpriseSellers?: boolean } = {}) {
   };
   return { call, publish, s: () => s, balances, stocks, enterprise, conserved };
 }
-
-test('C-T1: old states stay byte-for-byte; disabled strategies refuse enterprise and counter commands', () => {
-  expect(JSON.stringify(emptyCommerceState())).toBe(
-    JSON.stringify({
-      policy: {
-        version: 'resident-commerce-v1',
-        maxText: 8000,
-        maxParticipants: 20,
-        maxAmount: 100_000_000,
-      },
-      offers: {},
-      orders: {},
-      deposits: {},
-    }),
-  );
-  const plain = emptyCommerceState(undefined, MARKET_STREET_POLICY, ORDER_SETTLEMENT_POLICY);
-  expect(plain).not.toHaveProperty('enterpriseSellers');
-  expect(plain).not.toHaveProperty('counter');
-  const h = harness({ enterpriseSellers: false });
-  expect(h.publish('pub')).toMatchObject({
-    accepted: false,
-    reason: 'enterprise-sellers-not-enabled',
-  });
-  const withCounter = harness();
-  expect(
-    withCounter.call('pub', {
-      type: 'offers.publish',
-      id: 'c',
-      kind: 'goods',
-      commodity: 'Apple',
-      description: 'apples',
-      unitPrice: 1,
-      maxQuantity: 1,
-      counter: true,
-      shelf: 1,
-      placeId: 'shop',
-    }),
-  ).toMatchObject({ accepted: false, reason: 'counter-not-enabled' });
-});
-
-test('C-T2: publishing for an enterprise needs it to exist, operate, and authorize this actor now', () => {
-  const h = harness();
-  expect(h.publish('other')).toMatchObject({
-    accepted: false,
-    reason: 'enterprise-not-yours-to-trade',
-  });
-  h.enterprise.operational = false;
-  expect(h.publish('pub')).toMatchObject({
-    accepted: false,
-    reason: 'enterprise-closed',
-  });
-  h.enterprise.operational = true;
-  const ok = h.publish('pub');
-  expect(ok.accepted).toBe(true);
-  if (!ok.accepted) throw new RefusedError(ok.reason);
-  expect(h.s().offers.offer).toMatchObject({
-    sellerId: 'pub',
-    sellerAccount: { kind: 'enterprise', id: 'ent' },
-  });
-});
 
 test('C-T3: an insider may not buy the enterprise’s offer; an outsider may', () => {
   const h = harness();

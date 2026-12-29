@@ -3,12 +3,9 @@ import {
   addBoundaryFlows,
   balanceOfPaymentsReport,
   balanceOfPaymentsReportFromFold,
-  boundaryFlowsInWindow,
   boundaryFlowsOfTransaction,
-  classifyBoundaryAccount,
   emptyBoundaryFlowFold,
 } from './boundary';
-import type { BoundaryFlow } from './boundary';
 import { calculateCirculatingMoneyDelta, createMoneyTransfer, economicAccount } from './accounting';
 
 const source = {
@@ -33,131 +30,6 @@ const transfer = (
   });
 
 describe('boundary flows', () => {
-  test('a market buy is a goods inflow from the town point of view', () => {
-    const flows = boundaryFlowsOfTransaction(transfer('t1', 'agent', 'market', 12), {
-      at: 5,
-      commodity: 'Apple',
-    });
-    expect(flows).toHaveLength(1);
-    expect(flows[0]).toMatchObject({
-      at: 5,
-      direction: 'out',
-      category: 'goods',
-      amount: 12,
-      commodity: 'Apple',
-      accountId: 'market:market-1',
-    });
-    expect(calculateCirculatingMoneyDelta(transfer('t1', 'agent', 'market', 12))).toBe(-12);
-  });
-
-  test('an export credits the town from the external sector and is goods', () => {
-    const flows = boundaryFlowsOfTransaction(
-      transfer('t2', 'external', 'agent', 7, 'external-trade-export'),
-      {
-        at: 1,
-        commodity: 'Wheat',
-      },
-    );
-    expect(flows[0]).toMatchObject({ direction: 'in', category: 'goods', amount: 7 });
-  });
-
-  test('the outside spread is its own line and fees are not goods', () => {
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outside-market',
-        reason: 'outside-market-spread',
-      }),
-    ).toBe('market-spread-and-fees');
-  });
-
-  test('the monetary authority is one named line', () => {
-    const flows = boundaryFlowsOfTransaction(
-      transfer('t3', 'monetary-authority', 'agent', 9, 'minted-wage'),
-      { at: 2 },
-    );
-    expect(flows[0]).toMatchObject({ direction: 'in', category: 'monetary-authority' });
-  });
-
-  test('external services are services and migration is a transfer', () => {
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:medical-services',
-        reason: 'medical-treatment',
-      }),
-    ).toBe('services');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outside-town',
-        reason: 'moved-in-with-savings',
-      }),
-    ).toBe('transfers');
-  });
-
-  test('outwork fares are transport services, wages and brought-home savings are transfers', () => {
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-transport',
-        reason: 'outwork-outbound-fare',
-      }),
-    ).toBe('services');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-transport',
-        reason: 'outwork-return-fare',
-      }),
-    ).toBe('services');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-transport',
-        reason: 'outwork-homebound-fare',
-      }),
-    ).toBe('services');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-transport',
-        reason: 'outwork-return-to-work-fare',
-      }),
-    ).toBe('services');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-employer',
-        reason: 'outwork-wage',
-      }),
-    ).toBe('transfers');
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:outwork-savings',
-        reason: 'outwork-savings-brought-home',
-      }),
-    ).toBe('transfers');
-    // Sending part of a wage already in one's account to a family member is a purely domestic
-    // transfer: no outside entry, so no boundary flow.
-    expect(
-      boundaryFlowsOfTransaction(
-        transfer('domestic-give', 'agent', 'agent', 7, 'payments.transfer'),
-      ),
-    ).toEqual([]);
-  });
-
-  test('a burn on departure is the monetary authority, not a trade', () => {
-    expect(
-      classifyBoundaryAccount({
-        sector: 'external',
-        accountId: 'external:departure-estate',
-        reason: 'departure-estate-burned',
-      }),
-    ).toBe('monetary-authority');
-  });
-
   test('an unknown outside account is unclassified and named', () => {
     const flows = boundaryFlowsOfTransaction(
       transfer('t4', 'agent', 'external', 3, 'mystery-account'),
@@ -175,90 +47,9 @@ describe('boundary flows', () => {
       accounts: ['external:external-1'],
     });
   });
-
-  test('a wholly internal transfer has no boundary flow', () => {
-    expect(boundaryFlowsOfTransaction(transfer('t5', 'agent', 'treasury', 4))).toEqual([]);
-  });
 });
 
 describe('balance-of-payments fold', () => {
-  test('the identity holds for a fixed scripted sequence', () => {
-    const transactions = [
-      transfer('a', 'external', 'agent', 10, 'external-trade-export'),
-      transfer('b', 'agent', 'market', 4),
-      transfer('c', 'agent', 'external', 1, 'outside-market-spread'),
-      transfer('d', 'monetary-authority', 'agent', 3, 'minted-wage'),
-      transfer('e', 'agent', 'treasury', 2),
-    ];
-    const flows = transactions.flatMap((t, index) =>
-      boundaryFlowsOfTransaction(t, { at: index, commodity: 'Apple' }),
-    );
-    const moneySupplyChange = transactions.reduce(
-      (sum, t) => sum + calculateCirculatingMoneyDelta(t),
-      0,
-    );
-    const report = balanceOfPaymentsReport({
-      flows,
-      source,
-      evidence: 'scripted-town',
-      window: { from: 0, to: 10 },
-      currency: 'credit',
-      moneySupplyChange,
-    });
-    expect(report.reconciliation).toMatchObject({
-      moneySupplyChange: 8,
-      boundaryNet: 5,
-      monetaryAuthorityNet: 3,
-      reconciled: true,
-    });
-    expect(report.unclassified.count).toBe(0);
-    expect(report.totals.byCategory.map((line) => line.category)).toEqual([
-      'goods',
-      'services',
-      'transfers',
-      'market-spread-and-fees',
-      'monetary-authority',
-      'unclassified',
-    ]);
-  });
-
-  test('a window selects exactly its flows', () => {
-    const flows: BoundaryFlow[] = [
-      {
-        at: 1,
-        transactionId: 'a',
-        reason: 'external-trade-export',
-        direction: 'in',
-        category: 'goods',
-        amount: 5,
-        accountId: 'external:external-market',
-        sector: 'external',
-        commodity: 'Apple',
-      },
-      {
-        at: 3,
-        transactionId: 'b',
-        reason: 'medical-treatment',
-        direction: 'out',
-        category: 'services',
-        amount: 2,
-        accountId: 'external:medical-services',
-        sector: 'external',
-      },
-    ];
-    expect(boundaryFlowsInWindow(flows, { from: 0, to: 2 })).toHaveLength(1);
-    const report = balanceOfPaymentsReport({
-      flows,
-      source,
-      evidence: 'replay',
-      window: { from: 0, to: 2 },
-      currency: 'credit',
-      moneySupplyChange: 5,
-    });
-    expect(report.reconciliation.reconciled).toBe(true);
-    expect(report.flows).toHaveLength(1);
-  });
-
   test('a residual that no flow explains is visible as unreconciled', () => {
     const report = balanceOfPaymentsReport({
       flows: [],

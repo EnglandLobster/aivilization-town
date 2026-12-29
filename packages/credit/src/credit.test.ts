@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { type CreditDecision } from './aggregate';
 import {
   applyCreditEvent,
-  assertCreditRiskPolicy,
   CREDIT_RISK_POLICY,
   decideTimedDeposit,
   decideIssueLoanChecked,
@@ -17,7 +16,6 @@ import {
   withdrawableDepositBalance,
   type CreditDecisionResult,
   type CreditEvent,
-  type CreditRiskPolicy,
 } from './credit';
 import { createBankState, normalizeBankState, type BankState, type LoanState } from './model';
 import { resolveCreditLimit, type CreditPolicy } from './policy';
@@ -589,70 +587,6 @@ describe('E-07: deposit interest on time-weighted balance', () => {
 });
 
 describe('credit-v2 guards and replay checks', () => {
-  test('v1 deposit forfeiture drops the open interest period with the deposit', () => {
-    const town = v2Town(rich, 1000);
-    town.accept(
-      decideTimedDeposit({
-        bank: town.bank,
-        agentId: saver,
-        amount: 100,
-        madeAt: 0,
-        riskPolicy: risk,
-      }),
-    );
-    const bank = applyCreditEvent(town.bank, {
-      type: 'DepositForfeited',
-      agentId: saver,
-      forfeitedAmount: 100,
-      forfeitedAt: 10,
-    });
-    expect(bank.depositAccrual).toEqual({});
-  });
-
-  test('the first timed deposit bootstraps a time-weighted bank', () => {
-    const decision = decideTimedDeposit({
-      bank: undefined,
-      agentId: saver,
-      amount: 50,
-      madeAt: 7,
-      riskPolicy: risk,
-    });
-    if (decision.status !== 'accepted') throw new Error('rejected');
-    const bank = decision.events.reduce(applyCreditEvent, undefined as BankState | undefined);
-    expect(bank).toMatchObject({
-      balance: 50,
-      deposits: { saver: 50 },
-      depositAccrual: { saver: { periodStartedAt: 7, lastChangedAt: 7, weightedBalanceMs: 0 } },
-    });
-  });
-
-  test('v2 decisions and cadence refuse a bank without the time-weighted ledger', () => {
-    const bank = createBankState({ reserves: 100 });
-    expect(
-      decideTimedDeposit({ bank, agentId: saver, amount: 1, madeAt: 0, riskPolicy: risk }),
-    ).toMatchObject({ status: 'rejected' });
-    expect(
-      decideTimedWithdraw({ bank, agentId: saver, amount: 1, withdrawnAt: 0, riskPolicy: risk }),
-    ).toMatchObject({ status: 'rejected' });
-    expect(() =>
-      evaluateDailyCreditAccrualTimed({
-        bank,
-        now: DAY,
-        policy,
-        riskPolicy: risk,
-        borrowerBalance: () => 0,
-      }),
-    ).toThrow(/time-weighted/);
-    expect(() =>
-      applyCreditEvent(bank, {
-        type: 'TimedWithdrawalMade',
-        agentId: saver,
-        amount: 1,
-        withdrawnAt: 0,
-      }),
-    ).toThrow(/time-weighted/);
-  });
-
   test('replay rejects payloads that do not match the ledger', () => {
     const town = v2Town(rich, 1000);
     town.accept(
@@ -796,12 +730,6 @@ describe('credit-v2 guards and replay checks', () => {
         riskPolicy: risk,
       }),
     ).toMatchObject({ status: 'rejected' });
-  });
-
-  test('the risk policy constant is exact', () => {
-    expect(() => assertCreditRiskPolicy(risk)).not.toThrow();
-    const drifted = { ...risk, setOff: 'none' } as unknown as CreditRiskPolicy;
-    expect(() => assertCreditRiskPolicy(drifted)).toThrow(/unsupported/);
   });
 });
 

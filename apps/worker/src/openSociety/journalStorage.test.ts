@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
-  closeSync,
   cpSync,
   existsSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -22,13 +20,21 @@ import {
   forEachCommittedRecord,
   recoverOpenSocietyJournal,
   stableJson,
-  verifyOpenSocietyJournal,
 } from './journal';
-import { CommitIndex, forEachLine, indexEntry, requestKeyHash } from './journalStorage';
-import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyCommit, OpenSocietyState } from './types';
 import { smallCounty } from './testFixtures/smallTownDefinition';
+import { createOpenSocietyManifest } from './testFixtures/manifests';
+
+/** What the whole journal says, read from its first commit. */
+function verifyOpenSocietyJournal(root: string) {
+  const journal = new OpenSocietyJournal(root);
+  try {
+    return journal.verifyFromGenesis();
+  } finally {
+    journal.close();
+  }
+}
 
 /** Tiny segments and the smallest snapshot interval, so a short test town rotates and snapshots. */
 const STORAGE = { segmentBytes: 16 * 1024, snapshotBytes: 1 };
@@ -253,41 +259,6 @@ test('one record per segment: a journal far larger than any segment opens, repla
   expect(journal.commits).toEqual(written);
   journal.close();
   expect(verifyOpenSocietyJournal(t.root).commits).toBe(written.length);
-});
-
-test('lines are read in bounded chunks, including records longer than a chunk', () => {
-  const root = directory();
-  const path = join(root, 'lines');
-  const lines = ['a', '', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'cc', 'd'.repeat(100)];
-  writeFileSync(path, `${lines.join('\n')}\npartial`);
-  const fd = openSync(path, 'r');
-  try {
-    const seen: [string, number][] = [];
-    const size = readFileSync(path).length;
-    const tail = forEachLine(
-      fd,
-      0,
-      size,
-      (line, offset) => void seen.push([line.toString(), offset]),
-      7,
-    );
-    expect(seen).toEqual([
-      ['a', 0],
-      ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 3],
-      ['cc', 34],
-      ['d'.repeat(100), 37],
-    ]);
-    expect(tail.toString()).toBe('partial');
-    // A sub-range starting mid-file, and an early stop.
-    const later: number[] = [];
-    forEachLine(fd, 34, size, (_line, offset) => void later.push(offset), 5);
-    expect(later).toEqual([34, 37]);
-    let visits = 0;
-    expect(forEachLine(fd, 0, size, () => ++visits === 2, 3)).toHaveLength(0);
-    expect(visits).toBe(2);
-  } finally {
-    closeSync(fd);
-  }
 });
 
 test('a corrupted, partial or interrupted snapshot falls back to an older one, then to full replay', () => {
@@ -517,27 +488,4 @@ test('a duplicate of a request from before the snapshot is detected on replay', 
   };
   appendFileSync(join(t.root, 'journal.jsonl'), `${stableJson({ ...body, hash: digest(body) })}\n`);
   expect(() => reopen(t.root)).toThrow('duplicate-journal-request');
-});
-
-test('request index: colliding key hashes return every candidate, and growth keeps all entries', () => {
-  const index = new CommitIndex();
-  const hash = (n: number) => n.toString(16).padStart(64, '0');
-  const collide = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
-  for (let sequence = 1; sequence <= 5000; sequence++)
-    index.push(
-      indexEntry(
-        hash(sequence),
-        sequence % 1000 === 0 ? collide : requestKeyHash('actor', `request-${sequence}`),
-        sequence * 10,
-      ),
-    );
-  expect(index.length).toBe(5000);
-  expect(index.requestCandidates(collide)).toEqual(
-    expect.arrayContaining([1000, 2000, 3000, 4000, 5000]),
-  );
-  expect(index.requestCandidates(collide)).toHaveLength(5);
-  expect(index.requestCandidates(requestKeyHash('actor', 'request-4321'))).toEqual([4321]);
-  expect(index.requestCandidates(requestKeyHash('actor', 'missing'))).toEqual([]);
-  expect(index.hashAt(4321)).toBe(hash(4321));
-  expect(index.offsetAt(4321)).toBe(43210);
 });

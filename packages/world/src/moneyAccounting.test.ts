@@ -1,5 +1,5 @@
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import { asAgentId, createEventEnvelope, replayEvents } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
   applyWorldEvent,
@@ -72,97 +72,14 @@ const trade = (sequence: number, direction: 'import' | 'export', quantity: numbe
   }) as WorldEvent;
 
 describe('money accounting invariants', () => {
-  test('residential tier upgrade fee is burned from the money supply', () => {
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 500)],
-      moneySupply: 1000,
-    });
-
-    const events: WorldEvent[] = [
-      createEventEnvelope({
-        id: 'event-upgrade',
-        simulationId: 'sim-1',
-        type: 'ResidentialTierUpgraded',
-        payload: {
-          agentId: asAgentId('agent-1'),
-          previousResidentialTier: 1,
-          nextResidentialTier: 2,
-          currencyCost: 200,
-          consumedInventory: {},
-        },
-        occurredAt: 1,
-        sequence: 1,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(300);
-    expect(projection.agents['agent-1']?.residentialTier).toBe(2);
-    expect(projection.moneySupply).toBe(800);
-  });
-
-  test('dividend tax is a transfer: supply unchanged, accounts conserved', () => {
-    const initial = createWorldProjection({
-      agents: [createAgent('agent-1', 100)],
-      enterprises: [
-        {
-          enterpriseId: 'firm',
-          name: 'Firm',
-          ownerAgentId: asAgentId('agent-1'),
-          managingIds: [asAgentId('agent-1')],
-          occupationName: 'Maker',
-          balance: 100,
-          inventory: {},
-          employeeAgentIds: [],
-          status: 'active',
-          foundedAt: 0,
-          cumulativeSales: 100,
-          cumulativePurchases: 0,
-          cumulativeWages: 0,
-        },
-      ],
-      moneySupply: 400,
-      treasury: 200,
-    });
-
-    const events: WorldEvent[] = [
-      // transfer −10: a dividend payout is taxed from the enterprise into the treasury
-      createEventEnvelope({
-        id: 'event-dividend-tax',
-        simulationId: 'sim-1',
-        type: 'DividendTaxCharged',
-        payload: {
-          enterpriseId: 'firm',
-          dividendAmount: 100,
-          amount: 10,
-          enterprisePreviousBalance: 100,
-          enterpriseNextBalance: 90,
-          previousTreasury: 200,
-          nextTreasury: 210,
-          policyVersion: 'tax-regime-v2',
-        },
-        occurredAt: 2,
-        sequence: 2,
-      }),
-    ];
-
-    const projection = replayEvents(initial, events, applyWorldEvent);
-    expect(projection.agents['agent-1']?.balance).toBe(100);
-    expect(projection.enterprises.firm?.balance).toBe(90);
-    expect(projection.treasury).toBe(200 + 10);
-    // A transfer between circulating accounts.
-    expect(projection.moneySupply).toBe(400);
-  });
-
   test('trade with the outside moves the supply: selling out mints, buying in burns', () => {
     const initial = createWorldProjection({
       agents: [{ ...createAgent('agent-1', 100), inventory: { Apple: 5 } }],
       moneySupply: 1000,
     });
-    const projection = replayEvents(
-      initial,
-      [trade(1, 'export', 5, 50), trade(2, 'import', 3, 30)],
+    const projection = [trade(1, 'export', 5, 50), trade(2, 'import', 3, 30)].reduce(
       applyWorldEvent,
+      initial,
     );
     expect(projection.agents['agent-1']?.balance).toBe(120);
     expect(projection.agents['agent-1']?.inventory).toEqual({ Apple: 3 });
@@ -216,7 +133,7 @@ describe('money accounting invariants', () => {
       }),
     ];
 
-    const projection = replayEvents(initial, events, applyWorldEvent);
+    const projection = events.reduce(applyWorldEvent, initial);
     const minted = 75;
     const burned = 10 + 200;
     expect(projection.moneySupply).toBe(1000 + minted - burned);

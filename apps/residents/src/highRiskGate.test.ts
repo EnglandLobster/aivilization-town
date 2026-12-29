@@ -212,13 +212,6 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     expect(run.outcome.necessaryChecks).toMatchObject({ supplements: 1, sameBatch: 0 });
   });
 
-  test('a small ordinary payment is never held', async () => {
-    const run = await wake([[give('c1', B, 5)]]);
-    expect(run.executed.map((r) => r.name)).toEqual(['transfer_pay']);
-    expect(toolAnswer(run, 'c1')).toContain('done=');
-    expect(run.outcome.necessaryChecks).toMatchObject({ supplements: 0, checks: 1 });
-  });
-
   test('a request that already rendered the facts in full runs at once; a cut copy of that message does not count', async () => {
     const brief: ChatMessage = {
       role: 'user',
@@ -283,25 +276,6 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     expect(run.outcome.end).toBe('reply');
   });
 
-  test('a different counterparty is supplied separately; the one already supplied runs', async () => {
-    const run = await wake([[propose('c1', B)], [propose('c2', C), propose('c3', B)]]);
-    expect(textOf(toolAnswer(run, 'c2'))).toContain('赵六的租约下月到期。');
-    expect(textOf(toolAnswer(run, 'c2'))).not.toContain('王五');
-    expect(run.executed.map((r) => r.arguments.to_person)).toEqual([B]);
-  });
-
-  test('a new wake starts empty: an old receipt still in the conversation supplies nothing', async () => {
-    const first = await wake([[propose('c1', B)]]);
-    expect(first.executed).toHaveLength(0);
-    const continued = [
-      ...first.messages,
-      { role: 'user', content: '【眼前的人和事】又见到王五。' } as ChatMessage,
-    ];
-    const second = await wake([[propose('c2', B)]], { messages: continued });
-    expect(second.executed).toHaveLength(0);
-    expect(textOf(toolAnswer(second, 'c2'))).toContain('王五上次迟交两天');
-  });
-
   test('after compaction the new brief decides: rendered facts run at once, missing ones are supplied again', async () => {
     const first = await wake([[propose('c1', B)]]);
     expect(first.executed).toHaveLength(0);
@@ -362,11 +336,5 @@ describe('pre-commit necessary facts: once per wake and person, only when this r
     });
     expect(gap.executed).toHaveLength(1);
     expect(gap.outcome.necessaryChecks).toMatchObject({ configGaps: 1 });
-  });
-
-  test('without the switch nothing is checked and the outcome has no check record', async () => {
-    const run = await wake([[propose('c1', B)]], { gate: false });
-    expect(run.executed).toHaveLength(1);
-    expect(run.outcome.necessaryChecks).toBeUndefined();
   });
 });

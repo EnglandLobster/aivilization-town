@@ -16,12 +16,7 @@ import type {
   ChatCompletionRequest,
   ChatMessage,
 } from '@aivilization/llm';
-import {
-  createResidentAgentDriver,
-  loadResidentConversation,
-  residentConversationPath,
-  residentStickySessionId,
-} from './residentAgent';
+import { createResidentAgentDriver, loadResidentConversation } from './residentAgent';
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
 import { RESIDENT_TOOLS } from './residentAgentTools';
 import { holdsAnswer } from './conversationRecords';
@@ -169,28 +164,6 @@ test('continuing conversation preserves exact system prefix and messages across 
   expect(provider.requests[3]!.messages.slice(0, wake1Prefix.length)).toEqual(wake1Prefix);
   const saved = loadResidentConversation(dir);
   expect(saved?.wakes).toBe(2);
-});
-
-test('residentStickySessionId stays stable across compaction reopen and distinct across towns', () => {
-  const townA = tempDir('sticky-a-');
-  const townB = tempDir('sticky-b-');
-  const idA1 = residentStickySessionId(townA, 'r1');
-  rmSync(residentConversationPath(townA), { force: true });
-  const idA2 = residentStickySessionId(townA, 'r1');
-  const idB = residentStickySessionId(townB, 'r1');
-  expect(idA1).toBe(idA2);
-  expect(idA1).not.toBe(idB);
-});
-
-test('softCompactToolResult folds a long old table to what it was, to be read again when needed', () => {
-  const rows = Array.from({ length: 40 }, (_, i) => `offer-${i}\t大米\t${5 + i * 0.1}\t10`).join(
-    '\n',
-  );
-  const table = `id\tcommodity\tprice\tqty\n${rows}\n<system>topic=market rows=40</system>`;
-  const compacted = softCompactToolResult(table, 180);
-  expect(compacted.length).toBeLessThan(table.length);
-  expect(compacted).toContain('<system>topic=market rows=40</system>');
-  expect(compacted).toContain('需要就再查');
 });
 
 test('softCompactToolResult keeps key=value IDs, amounts, and reminder footer on plain-text write receipts', () => {

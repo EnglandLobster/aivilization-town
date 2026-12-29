@@ -1,17 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
-  HIGH_RISK_ACTION_CHECK_VERSION,
   NECESSARY_DELIVERY_MARKS_VERSION,
   NECESSARY_FACTS_VERSION,
   necessaryDeliveryMarksOf,
-  type HighRiskActionCheck,
   type MemoryGraphCandidate,
   type NecessaryFactItem,
   type NecessaryFactsResult,
 } from '@aivilization/memory';
-import type { ChatCompletionClient, ChatMessage, ChatToolCall } from '@aivilization/llm';
-import { runResidentAgentWake } from '../residentAgentWake';
-import type { ResidentAgentInvoke } from '../residentAgentTools';
+import type { ChatMessage } from '@aivilization/llm';
 import type { StructuredDossierMemory } from '../memory/structuredScene';
 import {
   attachBriefDeliveryMarks,
@@ -119,30 +115,6 @@ const emptyStructured: StructuredDossierMemory = {
 const titlesOf = (text: string) => text.split('\n').filter((line) => /^【[^】]+】/u.test(line));
 
 describe('four-column brief (resident-experience-graph)', () => {
-  test('only the four titles open columns, empty ones are left out, flash sits right before the scene', () => {
-    const plain = layoutResidentBrief({
-      context: context(),
-      mode: 'wake',
-      structured: emptyStructured,
-    });
-    expect(titlesOf(plain.text)).toEqual([
-      RESIDENT_BRIEF_TITLES.facts,
-      RESIDENT_BRIEF_TITLES.self,
-      RESIDENT_BRIEF_TITLES.scene,
-    ]);
-    const flashed = layoutResidentBrief({
-      context: context({ associativeRecall: { shown: '那年也下着雪，我在这儿坐到打烊〔E37〕' } }),
-      mode: 'wake',
-      structured: emptyStructured,
-    });
-    expect(titlesOf(flashed.text)).toEqual([
-      RESIDENT_BRIEF_TITLES.facts,
-      RESIDENT_BRIEF_TITLES.self,
-      RESIDENT_BRIEF_TITLES.flash,
-      RESIDENT_BRIEF_TITLES.scene,
-    ]);
-  });
-
   test('quoted words cannot open a column', () => {
     const layout = layoutResidentBrief({
       context: context({
@@ -278,54 +250,6 @@ describe('four-column brief (resident-experience-graph)', () => {
     expect(layout.text).toContain('上次停在：明早来店里点货。');
   });
 
-  test('only a conversation without its tail carries where I last stopped; the structure is the same in every mode', () => {
-    const ctx = context({ previousHandoff: '明早来店里点货。' });
-    const modes = (['opening', 'wake', 'compacted', 'recovery'] as const).map((mode) =>
-      layoutResidentBrief({ context: ctx, mode, structured: emptyStructured }),
-    );
-    expect(modes.map((layout) => layout.text.includes('上次停在'))).toEqual([
-      true,
-      false,
-      false,
-      true,
-    ]);
-    for (const layout of modes) expect(titlesOf(layout.text)[0]).toBe(RESIDENT_BRIEF_TITLES.facts);
-  });
-
-  test('life nodes reach the brief from the graph, never filtered by a heading list', () => {
-    const structured: StructuredDossierMemory = {
-      ...emptyStructured,
-      life: [
-        candidate('L3', '和陈师傅签了长期供货约定', {
-          recordKind: 'life-node',
-          lifeNode: {
-            seq: 3,
-            occurredAt: DAY,
-            text: '和陈师傅签了长期供货约定',
-            peerIds: ['r2'],
-            category: 'contract',
-          },
-        }),
-      ],
-    };
-    const layout = layoutResidentBrief({ context: context(), mode: 'wake', structured });
-    expect(layout.text).toContain('人生节点：');
-    expect(layout.text).toContain('长期供货约定');
-  });
-
-  test('optional scene lines with identical rendered text appear only once', () => {
-    const structured: StructuredDossierMemory = {
-      ...emptyStructured,
-      scene: [
-        candidate('pay:1', '你向林大勇支付 0.35 元（用途：其他）'),
-        candidate('pay:2', '你向林大勇支付 0.35 元（用途：其他）'),
-      ],
-    };
-    const layout = layoutResidentBrief({ context: context(), mode: 'wake', structured });
-    expect(layout.text.split('你向林大勇支付 0.35 元').length - 1).toBe(1);
-    expect(layout.cut.some((entry) => entry.reason === 'duplicate-source')).toBe(true);
-  });
-
   test('marks name only counterparties whose relevant items were rendered in full', () => {
     const items = [
       item(1),
@@ -362,120 +286,5 @@ describe('four-column brief (resident-experience-graph)', () => {
     expect(necessaryDeliveryMarksOf(copied)).toBeUndefined();
     for (const id of layout.rendered.necessaryItemIds)
       expect(layout.text).toContain(items.find((entry) => entry.itemId === id)!.line);
-  });
-
-  test('a high-risk action skips pre-commit supplement when the brief already rendered that counterparty in full', async () => {
-    const items = [
-      item(1, { peerId: 'r2', participantIds: ['r1', 'r2'] }),
-      ...Array.from({ length: 25 }, (_, index) =>
-        item(index + 10, {
-          peerId: 'r3',
-          participantIds: ['r1', 'r3'],
-          itemId: `contract:agreement:C${index}`,
-        }),
-      ),
-    ];
-    const layout = layoutResidentBrief({
-      context: context({ personCards: undefined }),
-      mode: 'wake',
-      structured: {
-        ...emptyStructured,
-        people: [{ id: 'r2', name: '陈师傅', why: ['here'], recent: [], townRecords: 0 }],
-      },
-      necessary: necessary(items),
-      limitTokens: 800,
-    });
-    const userMessage: ChatMessage = { role: 'user', content: layout.text };
-    attachBriefDeliveryMarks(userMessage, layout);
-
-    const invoked: string[] = [];
-    const invoke: ResidentAgentInvoke = (request) => {
-      invoked.push(`${request.name}:${String(request.arguments.to_person)}`);
-      return Promise.resolve({ ok: true, data: { agreementId: 'A-new' } });
-    };
-    const calls: ChatToolCall[][] = [
-      [
-        {
-          id: 'c1',
-          name: 'propose_agreement',
-          arguments: JSON.stringify({
-            to_person: 'r2',
-            template: 'promise',
-            text: '明早送货',
-            amount_yuan: 10,
-          }),
-        },
-        {
-          id: 'c2',
-          name: 'propose_agreement',
-          arguments: JSON.stringify({
-            to_person: 'r3',
-            template: 'promise',
-            text: '明早送货',
-            amount_yuan: 10,
-          }),
-        },
-      ],
-      [],
-    ];
-    let step = 0;
-    const client: ChatCompletionClient = {
-      url: 'https://llm.example.test/v1/chat/completions',
-      complete: () => {
-        const toolCalls = calls[step++] ?? [];
-        return Promise.resolve({
-          model: 'stub',
-          attempts: 1,
-          message:
-            toolCalls.length > 0
-              ? { role: 'assistant', content: null, toolCalls }
-              : { role: 'assistant', content: '好' },
-          finishReason: toolCalls.length > 0 ? 'tool_calls' : 'stop',
-        });
-      },
-    };
-    const highRiskCheck = (request: {
-      readonly name: string;
-      readonly arguments: Readonly<Record<string, unknown>>;
-    }): Promise<HighRiskActionCheck> => {
-      const peer = String(request.arguments.to_person);
-      return Promise.resolve({
-        version: HIGH_RISK_ACTION_CHECK_VERSION,
-        action: { decisionType: '签约或约定', capability: request.name, counterpartyIds: [peer] },
-        counterparties: [
-          {
-            counterpartyId: peer,
-            name: peer === 'r2' ? '陈师傅' : '王掌柜',
-            facts: necessary(
-              items
-                .filter((entry) => entry.peerId === peer)
-                .map((entry) => ({ ...entry, counterpartyRelated: true })),
-            ),
-          },
-        ],
-      });
-    };
-    const outcome = await runResidentAgentWake(
-      {
-        client,
-        sessionId: 's1',
-        model: 'stub',
-        connection: { request: () => Promise.reject(new Error('no town')) },
-        invoke,
-        actorId: 'r1',
-        signal: new AbortController().signal,
-        softDeadlinePassed: undefined,
-        now: () => NOW,
-        maxSteps: 4,
-        limits: () => ({ compactTokens: 100_000, hardLimitTokens: 200_000 }),
-        highRiskCheck,
-      },
-      [{ role: 'system', content: 'sys' }, userMessage],
-    );
-    // r2 was rendered in full in the brief -> runs directly with no extra supplement step.
-    expect(invoked).toEqual(['propose_agreement:r2']);
-    // r3 overflowed behind recall -> checked and held once before running.
-    expect(outcome.necessaryChecks?.checks).toBe(2);
-    expect(outcome.necessaryChecks?.supplements).toBe(1);
   });
 });

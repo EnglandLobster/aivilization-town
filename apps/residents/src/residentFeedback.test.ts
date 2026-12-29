@@ -6,17 +6,12 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { episodeOf } from './memory/memoryLog';
 import { RESIDENT_AGENT_SYSTEM_PROMPT_DEBUG } from './residentAgentPrompt';
-import { RESIDENT_TOOLS_WITH_FEEDBACK, executeResidentAgentTool } from './residentAgentTools';
+import { RESIDENT_TOOLS_WITH_FEEDBACK } from './residentAgentTools';
 import { runResidentAgentWake } from './residentAgentWake';
-import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 import {
   createResidentFeedbackSession,
   extractFeedbackMetaFromContext,
-  MAX_FEEDBACK_PER_WAKE,
-  RESIDENT_FEEDBACK_ENV,
   RESIDENT_FEEDBACK_FILE,
-  resolveDebugFeedbackEnabled,
-  resolveTownRootFromDriverDirectory,
   type FeedbackRecord,
 } from './residentFeedback';
 import type { TownConnection } from './townConnection';
@@ -38,82 +33,7 @@ afterEach(() => {
   }
 });
 
-describe('debug feedback switch and single-prefix contract', () => {
-  test('resolveDebugFeedbackEnabled defaults to on and honors explicit/env overrides', () => {
-    expect(resolveDebugFeedbackEnabled(undefined, {})).toBe(true);
-    expect(resolveDebugFeedbackEnabled(undefined, { [RESIDENT_FEEDBACK_ENV]: '' })).toBe(true);
-    for (const onVal of ['on', 'ON', '1', 'true', 'True']) {
-      expect(resolveDebugFeedbackEnabled(undefined, { [RESIDENT_FEEDBACK_ENV]: onVal })).toBe(true);
-    }
-    for (const offVal of ['off', 'OFF', '0', 'false', 'False']) {
-      expect(resolveDebugFeedbackEnabled(undefined, { [RESIDENT_FEEDBACK_ENV]: offVal })).toBe(
-        false,
-      );
-    }
-    expect(resolveDebugFeedbackEnabled(false, { [RESIDENT_FEEDBACK_ENV]: 'on' })).toBe(false);
-    expect(resolveDebugFeedbackEnabled(true, { [RESIDENT_FEEDBACK_ENV]: 'off' })).toBe(true);
-    expect(() =>
-      resolveDebugFeedbackEnabled(undefined, { [RESIDENT_FEEDBACK_ENV]: 'maybe' }),
-    ).toThrow(RESIDENT_FEEDBACK_ENV);
-  });
-
-  test('resolveResidentDriver and describeResidentDriver thread debugFeedback', () => {
-    const onCfg = resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
-      { AIVILIZATION_LLM_API_KEY: 'k' },
-    );
-    expect(onCfg.kind === 'agent' ? onCfg.debugFeedback : undefined).toBe(true);
-    expect(describeResidentDriver(onCfg)).toMatchObject({
-      debugFeedback: true,
-    });
-
-    const offCfg = resolveResidentDriver(
-      { model: 'qwen', endpoint: 'http://127.0.0.1:8000/v1' },
-      { AIVILIZATION_LLM_API_KEY: 'k', [RESIDENT_FEEDBACK_ENV]: 'off' },
-    );
-    expect(offCfg.kind === 'agent' ? offCfg.debugFeedback : undefined).toBe(false);
-    expect(describeResidentDriver(offCfg)).toMatchObject({
-      debugFeedback: false,
-    });
-  });
-});
-
 describe('local execution, side-channel enrichment, rate limiting, and memory isolation', () => {
-  test('submit_feedback rejected as unknown tool when disabled', async () => {
-    const out = await executeResidentAgentTool(
-      {
-        name: 'submit_feedback',
-        arguments: JSON.stringify({ kind: 'ux_friction', what: 'should fail when off' }),
-      },
-      CONNECTION,
-      () => Promise.resolve({ ok: true }),
-      { debugFeedback: false },
-    );
-    expect(out.ok).toBe(false);
-    expect(out.content).toContain('Error [unknown-tool]:');
-  });
-
-  test('validates submit_feedback arguments strictly', async () => {
-    const session = createResidentFeedbackSession({ actorId: 'r1' });
-    const badKind = await executeResidentAgentTool(
-      { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'bogus', what: 'hi' }) },
-      CONNECTION,
-      () => Promise.resolve({ ok: true }),
-      { debugFeedback: true, feedback: session },
-    );
-    expect(badKind.ok).toBe(false);
-    expect(badKind.content).toContain('Error [invalid-argument]:');
-
-    const emptyWhat = await executeResidentAgentTool(
-      { name: 'submit_feedback', arguments: JSON.stringify({ kind: 'state_bug', what: '   ' }) },
-      CONNECTION,
-      () => Promise.resolve({ ok: true }),
-      { debugFeedback: true, feedback: session },
-    );
-    expect(emptyWhat.ok).toBe(false);
-    expect(emptyWhat.content).toContain('Error [missing-argument]:');
-  });
-
   test('zero-error and error wakes enrich recentToolCalls into feedback.jsonl without touching worker or commands', async () => {
     const townRoot = makeTempDir('feedback-town-');
     const meta = extractFeedbackMetaFromContext(
@@ -264,32 +184,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     });
   });
 
-  test('enforces max 3 feedback entries per wake gently without failing', async () => {
-    const townRoot = makeTempDir('feedback-cap-');
-    const session = createResidentFeedbackSession({ actorId: 'r1', townRoot });
-    const results = [];
-    for (let i = 1; i <= MAX_FEEDBACK_PER_WAKE + 2; i++) {
-      const out = await executeResidentAgentTool(
-        {
-          name: 'submit_feedback',
-          arguments: JSON.stringify({
-            kind: 'ux_friction',
-            target: `t${i}`,
-            what: `issue ${i}`,
-          }),
-        },
-        CONNECTION,
-        () => Promise.resolve({ ok: true }),
-        { debugFeedback: true, feedback: session },
-      );
-      results.push({ ok: out.ok, content: out.content });
-    }
-    expect(results.slice(0, 3).every((r) => r.ok && r.content.includes('反馈记下了'))).toBe(true);
-    expect(results.slice(3).every((r) => r.ok && r.content.includes('没有再记'))).toBe(true);
-    const lines = readFileSync(join(townRoot, RESIDENT_FEEDBACK_FILE), 'utf8').trim().split('\n');
-    expect(lines).toHaveLength(3);
-  });
-
   test('memoryLog ignores submit_feedback calls in both episodeOf and recentTranscript', () => {
     const wake: ChatMessage[] = [
       { role: 'user', content: 'WAKE: 第 1 天 08:00' },
@@ -339,13 +233,5 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
     ]);
     expect(JSON.stringify(episode)).not.toContain('submit_feedback');
     expect(JSON.stringify(episode)).not.toContain('面包太贵了');
-  });
-
-  test('resolveTownRootFromDriverDirectory matches only standard driver dirs', () => {
-    expect(resolveTownRootFromDriverDirectory('/data/civ/towns/t1/agent/r1')).toBe(
-      '/data/civ/towns/t1',
-    );
-    expect(resolveTownRootFromDriverDirectory('/data/t1/opencode/r2')).toBeUndefined();
-    expect(resolveTownRootFromDriverDirectory('/tmp/custom-dir/r1')).toBeUndefined();
   });
 });

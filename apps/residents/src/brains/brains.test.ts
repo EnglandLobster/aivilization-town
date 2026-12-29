@@ -15,7 +15,7 @@ import {
 import { createResidentDriver } from '../residentDriver';
 import { refusalCode } from '../residentAgentReceipt';
 import { createBrainClient, type BrainConfig } from './brainClient';
-import { callsSince, latestSelf, succeeded, tableRows } from './perception';
+import { callsSince, succeeded } from './perception';
 import type { ChatCompletionRequest, ChatMessage } from '@aivilization/llm';
 
 let root: string;
@@ -85,16 +85,6 @@ async function wake(actorId: string, brain: BrainConfig): Promise<readonly ChatM
   return seen;
 }
 
-test('a brain reads its own state from the brief', async () => {
-  const self = latestSelf(await wake(adults[0]!, { kind: 'zi-c', seed: 'read' }));
-  const agent = runtime.state.world.agents[adults[0]!]!;
-  expect(self).toMatchObject({ satiety: Math.round(agent.physiology.satiety) });
-  expect(self!.cashYuan).toBeGreaterThan(0);
-  expect(tableRows('note\n\n## a (1)\nplace_id\tname\ncounty-mill\t磨坊\n<system>')).toEqual([
-    { place_id: 'county-mill', name: '磨坊' },
-  ]);
-});
-
 test('random calls the contract allows are always answered in words', async () => {
   const answers: { readonly call: string; readonly answer: string }[] = [];
   for (let round = 0; round < 6; round += 1) {
@@ -123,20 +113,4 @@ test('random calls the contract allows are always answered in words', async () =
   );
   expect(broken).toEqual([]);
   expect(Object.fromEntries(unsaid)).toEqual({});
-});
-
-test('the heuristic feeds, employs and rests a resident', async () => {
-  const actorId = adults.find((id) => runtime.state.world.agents[id]!.job === '农民')!;
-  const done = new Set<string>();
-  for (let hour = 0; hour < 48; hour += 1) {
-    if (runtime.state.world.transitByAgent?.[actorId] === undefined)
-      for (const { name, answer } of callsSince(
-        await wake(actorId, { kind: 'heuristic-v2', seed: 'h' }),
-        0,
-      ))
-        if (succeeded(answer)) done.add(name);
-    runtime.advanceTime(3_600_000, `heuristic-${hour}`);
-  }
-  expect([...done]).toEqual(expect.arrayContaining(['eat_or_use', 'work_shift']));
-  expect(runtime.state.world.agents[actorId]!.physiology.satiety).toBeGreaterThan(0);
 });

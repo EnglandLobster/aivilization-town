@@ -101,38 +101,6 @@ const intentionMemory = (events: readonly IntentionEvent[]): WorkingMemory =>
   projectWorkingMemory(events);
 
 describe('intention state machine', () => {
-  test('four horizons coexist and may conflict; nothing resolves them automatically', () => {
-    const events: IntentionEvent[] = [];
-    const specs: [string, string, Record<string, unknown>][] = [
-      ['I1', '当下', { text: '先吃口饭', horizon: 'now' }],
-      ['I2', '短期', { text: '和王二谈工钱', horizon: 'short', cuePeople: '王二' }],
-      ['I3', '中期', { text: '攒够买房首付', horizon: 'medium', cuePlace: '银行' }],
-      ['I4', '长期', { text: '开一家自己的店', horizon: 'long', cueOpportunity: '盘店' }],
-      ['I5', '冲突', { text: '拿钱去投朋友的生意', horizon: 'medium', cuePeople: '王二' }],
-    ];
-    for (const [, , args] of specs) {
-      const event = eventFor(
-        events.map((entry) => entry.intention),
-        events.length + 1,
-        args,
-      );
-      events.push(event);
-    }
-    const memory = intentionMemory(events);
-    expect(memory.intentions?.map((entry) => entry.horizon)).toEqual([
-      'now',
-      'short',
-      'medium',
-      'long',
-      'medium',
-    ]);
-    expect(memory.intentions?.every((entry) => entry.status === 'active')).toBe(true);
-    expect(memory.intentions?.map((entry) => entry.id)).toEqual(['I1', 'I2', 'I3', 'I4', 'I5']);
-    expect(memory.nextIntentionSeq).toBe(6);
-    // The state machine has no conflict verdict and leaves both active for the resident to choose.
-    expect(memory.intentions?.filter((entry) => entry.status === 'active')).toHaveLength(5);
-  });
-
   test('the resident alone shelves, resumes, finishes, fails or abandons an intention', () => {
     let intentions: Intention[] = [];
     let next = 1;

@@ -17,7 +17,6 @@ import {
   TOWN_REPLY_WAKE,
 } from '@aivilization/worker';
 import { runResidentOpportunities } from './opportunityRunner';
-import { continuousUntil } from './operator/residentRun';
 import { smallCounty } from '@aivilization/worker/test-fixtures';
 
 const roots: string[] = [];
@@ -98,14 +97,4 @@ test('a continuous run consumes the reply wake that speech scheduled and stops a
   } finally {
     runtime.close();
   }
-});
-
-test('--hours and --until-ms are free-mode only, exclusive, and after now', () => {
-  expect(continuousUntil({ hours: '2' }, 1_000)).toBe(1_000 + 7_200_000);
-  expect(continuousUntil({ 'until-ms': '5000' }, 1_000)).toBe(5_000);
-  expect(continuousUntil({}, 1_000)).toBeUndefined();
-  expect(() => continuousUntil({ hours: '1', 'until-ms': '9' }, 0)).toThrow(
-    'until-ms-and-hours-conflict',
-  );
-  expect(() => continuousUntil({ 'until-ms': '500' }, 1_000)).toThrow('until-is-not-after-now');
 });

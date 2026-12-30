@@ -163,6 +163,10 @@ declare module '@aivilization/sim-core' {
     'state-owned-enterprise-no-private-dividend': null;
     /** Whoever runs a firm of the town's leaves it to its staff or to the mayor. */
     'town-firm-needs-somebody': null;
+    /** In charge of a firm of the town's is one of its staff, or the mayor. */
+    'state-owned:manager-from-outside': null;
+    /** A decision would set what stands already. */
+    'public-already-so': null;
     'pay-earned-wages-first': { readonly owedCents: number; readonly cashCents: number };
     'partner-short-of-money': { readonly personId: string };
     'enterprise-has-open-commerce': {

@@ -312,7 +312,9 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
   keys(
     a,
     ['kind', 'expectedRevision', 'terms'],
-    ['set-tax', 'set-relief', 'set-town-rule', 'set-sector-tax'].includes(a.kind) ? ['change'] : [],
+    ['set-tax', 'set-relief', 'set-town-rule', 'set-sector-tax', 'set-state-owned'].includes(a.kind)
+      ? ['change']
+      : [],
   );
   if (a.kind === 'set-housing') {
     require(!!grant.housing && a.expectedRevision >= 1);

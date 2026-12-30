@@ -8,6 +8,7 @@
 import { wireKey } from './wireFormat';
 import {
   PUBLIC_SECTOR_TAX_PARAMETER_VERSION,
+  PUBLIC_STATE_OWNED_BOUNDS,
   publicParameterRevision,
   sameSetting,
   valueAt,
@@ -18,12 +19,15 @@ import {
 } from '@aivilization/governance';
 import {
   sectorTaxScheduleOf,
+  standingStateOwnedTerms,
   standingTownRuleTerms,
+  stateOwnedManagers,
+  stateOwnedRecordOf,
   townRuleValue,
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { aiErr, centsToYuan, yuanToCents, type AiToolErr } from './selfHeal';
+import { aiErr, centsToYuan, residentNameOf, yuanToCents, type AiToolErr } from './selfHeal';
 
 type PolicyContext = {
   readonly state: OpenSocietyState;
@@ -46,6 +50,8 @@ export type PublicPolicy = {
   readonly write: (value: unknown) => string;
   /** The action that sets this policy to what the text says, or what the text should look like. */
   readonly set: (text: string) => ReadValue<PublicAction>;
+  /** The value a text means, where it is said otherwise than it is given (somebody, by their ID). */
+  readonly said?: (text: string) => string;
 };
 
 const DAYS_PER_YEAR = 365;
@@ -206,6 +212,110 @@ function sectorTaxPolicies({ state, manifest }: PolicyContext): readonly PublicP
             },
           }),
       }),
+    ];
+  });
+}
+
+/** The town's own firms: what they may ask, what the treasury makes up, and who is in charge. */
+function townFirmPolicies({ state, manifest }: PolicyContext): readonly PublicPolicy[] {
+  const { world } = state;
+  const standing = standingStateOwnedTerms(world);
+  const authority = world.publicGovernance?.authority;
+  if (standing === undefined || authority === undefined) return [];
+  const expectedRevision = publicParameterRevision(
+    authority.proposals,
+    'set-state-owned',
+    authority.offices?.acts,
+  );
+  return Object.entries(standing.enterprises).flatMap(([firmId, terms]) => {
+    const firm = world.enterprises[firmId]!;
+    const { commodity } = stateOwnedRecordOf(world, firmId)!;
+    type Term = keyof typeof terms;
+    const pathTo = (term: Term): SettingPath => ['enterprises', firmId, term];
+    // Money inside public terms is written in 元, like every amount a resident gives.
+    const inYuan = Object.fromEntries(
+      Object.entries(standing.enterprises).map(([id, one]) => [
+        id,
+        {
+          ...one,
+          dailySubsidyCap: centsToYuan(one.dailySubsidyCap),
+          cashFloor: centsToYuan(one.cashFloor),
+          minPrice: centsToYuan(one.minPrice),
+          maxPrice: centsToYuan(one.maxPrice),
+        },
+      ]),
+    );
+    const setting = (term: Term, value: number | string): PublicAction =>
+      changing(pathTo(term), {
+        kind: 'set-state-owned',
+        expectedRevision,
+        terms: {
+          ...standing,
+          enterprises: { ...inYuan, [firmId]: { ...inYuan[firmId]!, [term]: value } },
+        },
+      });
+    const common = { changedBy: 'decree', kind: 'set-state-owned' } as const;
+    const money = (
+      term: Exclude<Term, 'managerAgentId'>,
+      key: string,
+      name: string,
+      unit: string,
+      [min, max]: readonly [number, number],
+    ): PublicPolicy => ({
+      ...common,
+      key: `town_firm.${firmId}.${key}`,
+      name: `「${firm.name}」${name}`,
+      value: trimZeros(centsToYuan(terms[term])),
+      unit,
+      allowed: `${centsToYuan(min)}～${centsToYuan(max)}`,
+      path: pathTo(term),
+      write: (value) => trimZeros(centsToYuan(value as number)),
+      set: (text) =>
+        then(numberIn(text, centsToYuan(min), centsToYuan(max)), (yuan) => setting(term, yuan)),
+    });
+    const {
+      maximumPrice,
+      maximumDailySubsidyCap: mostSubsidy,
+      maximumCashFloor: mostFloor,
+    } = PUBLIC_STATE_OWNED_BOUNDS;
+    const who = (id: string) => `${residentNameOf(state, id, manifest)}（${id}）`;
+    const fit = stateOwnedManagers(world, firmId);
+    const meant = (text: string) =>
+      fit.find((id) => [id, who(id), residentNameOf(state, id, manifest)].includes(text.trim()));
+    return [
+      money('minPrice', 'min_price_yuan', `${commodity}价下限（店里定价不能低于它）`, '元/份', [
+        1,
+        terms.maxPrice,
+      ]),
+      money('maxPrice', 'max_price_yuan', `${commodity}价上限（店里定价不能高于它）`, '元/份', [
+        terms.minPrice,
+        maximumPrice,
+      ]),
+      money('cashFloor', 'subsidy_below_yuan', '店里现金少于多少，镇库每天补到这个数', '元', [
+        0,
+        mostFloor,
+      ]),
+      money('dailySubsidyCap', 'subsidy_most_yuan', '镇库一天最多补多少', '元/天', [
+        0,
+        mostSubsidy,
+      ]),
+      {
+        ...common,
+        key: `town_firm.${firmId}.manager`,
+        name: `「${firm.name}」的管事人`,
+        value: who(terms.managerAgentId),
+        unit: '',
+        allowed: `${fit.map(who).join('、')}（店里在册的人和现任镇长；要任命外面的人，镇长先接过来，招进店再任命）`,
+        path: pathTo('managerAgentId'),
+        write: (value) => who(String(value)),
+        said: (text) => who(meant(text)!),
+        set: (text) => {
+          const person = meant(text);
+          return person === undefined
+            ? { expected: `店里在册的人或现任镇长的 ID：${fit.map(who).join('、')}` }
+            : { value: setting('managerAgentId', person) };
+        },
+      },
     ];
   });
 }
@@ -396,6 +506,7 @@ export function publicPolicies(context: PolicyContext): readonly PublicPolicy[] 
     ...sectorTaxPolicies(context),
     ...reliefPolicies(context),
     ...bankPolicies(context),
+    ...townFirmPolicies(context),
     ...townRulePolicies(context),
   ];
 }
@@ -422,7 +533,13 @@ export function policyChange(
   key: string,
   text: string,
 ):
-  | { readonly ok: true; readonly policy: PublicPolicy; readonly action: PublicAction }
+  | {
+      readonly ok: true;
+      readonly policy: PublicPolicy;
+      readonly action: PublicAction;
+      /** The new value with its unit. */
+      readonly to: string;
+    }
   | { readonly ok: false; readonly err: AiToolErr } {
   const all = publicPolicies(context);
   const policy = all.find((entry) => entry.key === key);
@@ -458,5 +575,6 @@ export function policyChange(
         `policy_value 应为：${read.expected}（现为 ${policy.value}${policy.unit}）。`,
       ),
     };
-  return { ok: true, policy, action: read.value };
+  const to = `${policy.said?.(text) ?? text}${policy.unit}`;
+  return { ok: true, policy, action: read.value, to };
 }

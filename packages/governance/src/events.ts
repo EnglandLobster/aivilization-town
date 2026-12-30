@@ -157,6 +157,10 @@ export function applyPublicGovernanceEvent(
         closedBy: e.actorId,
       };
       break;
+    case 'PublicProposalAlreadySo':
+      if (p.status !== 'voting' || !publicTime(e.at) || e.at < p.createdAt) return fail();
+      next = { ...p, revision: p.revision + 1, status: 'already-so', closedAt: e.at };
+      break;
     case 'PublicDecisionExecuted': {
       const executors =
         p.procedure.executors === 'electorate' ? p.procedure.electorate : p.procedure.executors;

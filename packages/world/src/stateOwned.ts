@@ -35,10 +35,13 @@ import {
 } from '@aivilization/enterprise';
 import {
   assertPublicStateOwnedTerms,
+  PUBLIC_STATE_OWNED_PARAMETER_VERSION,
   PUBLIC_STATE_OWNED_BOUNDS,
+  publicEqual,
   publicParameterRevision,
   type PublicParameterDecision,
   type PublicProposal,
+  type PublicStateOwnedEnterpriseTerms,
   type PublicStateOwnedTerms,
 } from '@aivilization/governance';
 import {
@@ -330,21 +333,28 @@ export function stateOwnedPriceRefusal(
 }
 
 /**
- * Who runs a firm of the town's once whoever did has left it: one of its staff, else the mayor, who
- * answers for what the town owns. Undefined: there is nobody to leave it to.
+ * Who may be in charge of a firm of the town's: its grown-up staff, who took the work on themselves,
+ * and the mayor, who answers for what the town owns.
+ */
+export function stateOwnedManagers(w: WorldProjection, enterpriseId: string): readonly string[] {
+  const mayor = w.publicGovernance?.authority.offices?.seats['mayor']?.holder?.residentId;
+  const staff = w.enterprises[enterpriseId]?.employeeAgentIds.map(String) ?? [];
+  return [...new Set([...staff, ...(mayor === undefined ? [] : [mayor])])].filter(
+    (id) =>
+      w.agents[id] !== undefined && !['child', 'teen'].includes(w.agents[id].lifeStage ?? 'adult'),
+  );
+}
+
+/**
+ * Who runs a firm of the town's once whoever did has left it: one of its staff, else the mayor.
+ * Undefined: there is nobody to leave it to.
  */
 export function stateOwnedPassedOn(
   w: WorldProjection,
   enterpriseId: string,
 ): EnterprisePartnersChangedPayload | undefined {
-  const { ownerAgentId, employeeAgentIds } = w.enterprises[enterpriseId]!;
-  const mayor = w.publicGovernance?.authority.offices?.seats['mayor']?.holder?.residentId;
-  const next = [...employeeAgentIds.map(String), ...(mayor === undefined ? [] : [mayor])].find(
-    (id) =>
-      id !== String(ownerAgentId) &&
-      w.agents[id] !== undefined &&
-      !['child', 'teen'].includes(w.agents[id].lifeStage ?? 'adult'),
-  );
+  const now = String(w.enterprises[enterpriseId]!.ownerAgentId);
+  const next = stateOwnedManagers(w, enterpriseId).find((id) => id !== now);
   if (next === undefined) return undefined;
   const { type: _type, ...change } = firmInherited([next]);
   void _type;
@@ -407,101 +417,126 @@ export function decideStateOwnedAction(
       reason: refusalCodeOf(reasonOfError(error)),
     };
   }
-  const enterprise = projection.enterprises[action.terms.enterpriseId];
-  if (enterprise === undefined || enterprise.status === 'closed')
-    return { accepted: false, reason: 'state-owned:enterprise-missing' };
-  if (!isStateOwnedEnterprise(enterprise))
-    return { accepted: false, reason: 'state-owned:not-state-owned' };
-  const record = stateOwnedRecordOf(projection, action.terms.enterpriseId);
-  if (record === undefined) return { accepted: false, reason: 'state-owned:not-registered' };
-  if (record.commodity !== action.terms.commodity)
-    return { accepted: false, reason: 'state-owned:commodity-mismatch' };
-  if (projection.agents[action.terms.managerAgentId] === undefined)
-    return { accepted: false, reason: 'state-owned:manager-not-living' };
+  for (const [enterpriseId, terms] of Object.entries(action.terms.enterprises)) {
+    const enterprise = projection.enterprises[enterpriseId];
+    if (
+      enterprise === undefined ||
+      enterprise.status === 'closed' ||
+      stateOwnedRecordOf(projection, enterpriseId) === undefined
+    )
+      return { accepted: false, reason: 'state-owned:not-registered' };
+    if (
+      terms.managerAgentId !== String(enterprise.ownerAgentId) &&
+      !stateOwnedManagers(projection, enterpriseId).includes(terms.managerAgentId)
+    )
+      return { accepted: false, reason: refusal('state-owned:manager-from-outside') };
+  }
   return { accepted: true, action };
 }
 
-/**
- * Apply enacted `set-state-owned` governance terms to world projection:
- * 1. Updates governed subsidy cap, cash floor, and price band on `world.stateOwned`.
- * 2. Updates the appointed manager (`EnterpriseManagerChanged`) when changed.
- * 3. Clamps any active counter of the enterprise for that commodity into `[minPrice, maxPrice]`.
- */
+/** What the town has set for each of its enterprises, as they stand now. */
+export function standingStateOwnedTerms(w: WorldProjection): PublicStateOwnedTerms | undefined {
+  const records = Object.values(readStateOwnedState(w)?.enterprises ?? {}).filter(
+    ({ enterpriseId }) => w.enterprises[enterpriseId] !== undefined,
+  );
+  if (records.length === 0) return undefined;
+  return {
+    version: PUBLIC_STATE_OWNED_PARAMETER_VERSION,
+    enterprises: Object.fromEntries(
+      records.map(({ enterpriseId, dailySubsidyCap, cashFloor, minPrice, maxPrice }) => [
+        enterpriseId,
+        {
+          managerAgentId: String(w.enterprises[enterpriseId]!.ownerAgentId),
+          dailySubsidyCap,
+          cashFloor,
+          minPrice,
+          maxPrice,
+        },
+      ]),
+    ),
+  };
+}
+
+/** Puts enacted `set-state-owned` terms into force: the band, the subsidy and who is in charge. */
 export function applyStateOwnedGovernanceTerms(
   world: WorldProjection,
-  terms: PublicStateOwnedTerms,
+  { enterprises }: PublicStateOwnedTerms,
+  at: number,
+  actorId: string,
+): WorldProjection {
+  const before = standingStateOwnedTerms(world)?.enterprises;
+  return Object.entries(enterprises)
+    .filter(([enterpriseId, terms]) => !publicEqual(terms, before?.[enterpriseId]))
+    .reduce((w, [enterpriseId, terms]) => withTermsOf(w, enterpriseId, terms, at, actorId), world);
+}
+
+function withTermsOf(
+  world: WorldProjection,
+  enterpriseId: string,
+  terms: PublicStateOwnedEnterpriseTerms,
   at: number,
   actorId: string,
 ): WorldProjection {
   const state = readStateOwnedState(world);
-  if (state === undefined) return world;
-  const existing = state.enterprises[terms.enterpriseId];
-  if (existing === undefined) return world;
-  let next: WorldProjection = writeStateOwnedState(world, {
+  const existing = state?.enterprises[enterpriseId];
+  if (state === undefined || existing === undefined) return world;
+  const { managerAgentId, dailySubsidyCap, cashFloor, minPrice, maxPrice } = terms;
+  const clamped = (price: number) => Math.min(maxPrice, Math.max(minPrice, price));
+  let next = writeStateOwnedState(world, {
     ...state,
     enterprises: {
       ...state.enterprises,
-      [terms.enterpriseId]: {
+      [enterpriseId]: {
         ...existing,
-        dailySubsidyCap: terms.dailySubsidyCap,
-        cashFloor: terms.cashFloor,
-        minPrice: terms.minPrice,
-        maxPrice: terms.maxPrice,
-        defaultPrice: Math.min(terms.maxPrice, Math.max(terms.minPrice, existing.defaultPrice)),
+        dailySubsidyCap,
+        cashFloor,
+        minPrice,
+        maxPrice,
+        defaultPrice: clamped(existing.defaultPrice),
         lastChangedAt: at,
         lastChangedBy: actorId,
       },
     },
   });
-  const enterprise = next.enterprises[terms.enterpriseId];
-  if (
-    enterprise !== undefined &&
-    isStateOwnedEnterprise(enterprise) &&
-    enterprise.ownerAgentId !== terms.managerAgentId
-  ) {
+  const enterprise = next.enterprises[enterpriseId];
+  if (enterprise !== undefined && String(enterprise.ownerAgentId) !== managerAgentId)
     next = {
       ...next,
       enterprises: cowSet(
         'enterprises',
         next.enterprises,
-        terms.enterpriseId,
-        applyEnterpriseDomainEvent(enterprise, {
-          type: 'EnterpriseManagerChanged',
-          managerAgentId: asAgentId(terms.managerAgentId),
-          changedAt: at,
-        }),
+        enterpriseId,
+        applyEnterpriseDomainEvent(enterprise, firmInherited([managerAgentId])),
       ),
     };
-  }
-  // Clamp any active counter price for this regulated commodity into the new governed band.
-  if (next.residentCommerce !== undefined) {
-    let changedOffers: Record<string, (typeof next.residentCommerce.offers)[string]> | undefined;
-    for (const [offerId, offer] of Object.entries(next.residentCommerce.offers)) {
-      if (
-        !offer.active ||
-        offer.sellerAccount?.kind !== 'enterprise' ||
-        offer.sellerAccount.id !== terms.enterpriseId ||
-        offer.commodity !== terms.commodity
-      )
-        continue;
-      const clamped = Math.min(terms.maxPrice, Math.max(terms.minPrice, offer.unitPrice));
-      if (clamped !== offer.unitPrice) {
-        changedOffers ??= { ...next.residentCommerce.offers };
-        changedOffers[offerId] = {
-          ...offer,
-          unitPrice: clamped,
-          revision: offer.revision + 1,
-        };
-      }
-    }
-    if (changedOffers !== undefined) {
-      next = {
+  const commerce = next.residentCommerce;
+  if (commerce === undefined) return next;
+  // What is on its counter now is sold within the new band.
+  const moved = Object.values(commerce.offers).filter(
+    (offer) =>
+      offer.active &&
+      offer.sellerAccount?.kind === 'enterprise' &&
+      offer.sellerAccount.id === enterpriseId &&
+      offer.commodity === existing.commodity &&
+      clamped(offer.unitPrice) !== offer.unitPrice,
+  );
+  return moved.length === 0
+    ? next
+    : {
         ...next,
-        residentCommerce: { ...next.residentCommerce, offers: changedOffers },
+        residentCommerce: {
+          ...commerce,
+          offers: {
+            ...commerce.offers,
+            ...Object.fromEntries(
+              moved.map((offer) => [
+                offer.id,
+                { ...offer, unitPrice: clamped(offer.unitPrice), revision: offer.revision + 1 },
+              ]),
+            ),
+          },
+        },
       };
-    }
-  }
-  return next;
 }
 
 /**

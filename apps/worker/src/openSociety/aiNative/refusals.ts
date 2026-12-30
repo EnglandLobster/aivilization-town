@@ -766,6 +766,14 @@ const WORDS: Dictionary = {
     message: '国营企业归镇上，个人不能替它改股东、发股、发债或卖保单。',
     next: '不想管了就辞工：job_employment(action="leave", firm_id="<企业ID>")，由店里别的人接着管，没有别人就归镇长管。',
   },
+  'state-owned:manager-from-outside': {
+    message: '管事人要是这家店在册的人或现任镇长，到时候这个人已经不是了。',
+    next: '店里现在有谁见 query_table(topic="gov")。',
+  },
+  'public-already-so': {
+    message: '现在就是这样，不用再改；没有提出。',
+    next: GOV,
+  },
   'town-firm-needs-somebody': {
     message: '这家归镇上的企业现在没有别人能接手，你走了就没人管。',
     next: '先招一个人进来再辞：job_employment(action="post_job", firm_id="<企业ID>", open_slots=1)。',
@@ -783,7 +791,7 @@ const WORDS: Dictionary = {
     next: '先找工作：query_table(topic="jobs", scope="open")。',
   },
   ...same(['public-voting-closed', 'public-voting-deadline-passed'], {
-    message: '这项表决已经截止，不能再投。',
+    message: '这项表决已经了结，不能再投。',
     next: GOV,
   }),
   ...same(['public-vote-change-disabled', 'public-vote-change-limit'], {

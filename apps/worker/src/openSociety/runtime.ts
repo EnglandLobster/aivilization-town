@@ -263,6 +263,7 @@ import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { appointPublicOffice, nextPublicOfficesBoundary } from '@aivilization/governance';
 import {
   publicOfficesSettledEvent,
+  billsAlreadySoEvents,
   publicOfficeNoticesDueEvents,
   publicTermsCatalogsOf,
 } from '@aivilization/world';
@@ -3818,10 +3819,32 @@ export class OpenSocietyRuntime {
    * choices: the residents' ballots decide. Left to a resident to notice, a relief the town voted
    * for waited a day more for someone to press close and then execute (live run 12: voting ended on
    * day 5 23:35, the first payment came on day 7). Each is attributed to the proposal's author; a
-   * decision that cannot execute (superseded, author gone) stays open for a resident to act on.
+   * decision that cannot execute (superseded, author gone) stays open for a resident to act on. A
+   * bill whose thing stands already by another decision is over: nobody is asked about it any more.
    */
   private settleDecisions(): void {
     const now = this.state.world.clock.now;
+    const overId = `bills-already-so-${now}-${this.state.revision}`;
+    const isVoting = Object.values(
+      this.state.world.publicGovernance?.authority.proposals ?? {},
+    ).some(({ status }) => status === 'voting');
+    const over = isVoting
+      ? billsAlreadySoEvents({
+          projection: this.state.world,
+          simulationId: this.manifest.simulationId,
+          requestId: overId,
+          nextSequence: this.state.worldSequence + 1,
+          standingPolicies: this.policiesFor(this.state.world),
+        })
+      : [];
+    if (over.length > 0)
+      this.systemCommit(
+        'system',
+        overId,
+        'system.bills-already-so',
+        { worldEvents: over },
+        { at: now, bills: over.length },
+      );
     const ids = Object.values(this.state.world.publicGovernance?.authority.proposals ?? {})
       .filter(
         (p) =>

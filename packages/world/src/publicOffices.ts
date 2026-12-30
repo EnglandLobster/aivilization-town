@@ -32,6 +32,7 @@ import {
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { standingStateOwnedTerms } from './stateOwned';
 import { readTownRulesState } from './townRules';
 
 /** The salary transfers of one settlement, each a whole balanced treasury-to-holder transfer. */
@@ -211,6 +212,12 @@ export function standingSetting(
               ),
             },
           },
+        };
+      const owned = kind === 'set-state-owned' ? standingStateOwnedTerms(w) : undefined;
+      if (owned !== undefined)
+        return {
+          revision,
+          action: { kind: 'set-state-owned', expectedRevision: revision, terms: owned },
         };
       const action = standingPublicParameterAction(proposals, kind, acts);
       return action && { revision, action };

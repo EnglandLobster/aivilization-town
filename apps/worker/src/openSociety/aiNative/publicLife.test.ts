@@ -1,6 +1,7 @@
 /** Offices, votes, land and homes. */
 import { afterEach, describe, expect, test } from 'vitest';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
+import { residentStakes } from '../stakes/residentStakes';
 import { adultsOf, advanceTo, bootTown, callTool, closeTowns } from '../testFixtures/townForTools';
 import type { AiToolErr, AiToolOk } from './index';
 
@@ -163,6 +164,36 @@ describe('public life', () => {
     });
     expect(payments().map(({ status }) => status)).toEqual(['in-force', 'pending-notice']);
     expect(runtime.state.world.agents[paidId!]!.balance).toBeGreaterThan(before);
+  }, 60_000);
+
+  test('a bill for what a decree has done already is over, and its proposer reads so', () => {
+    const { runtime } = bootTown({ withLife: true, count: 40, seed: 'one-thing-at-a-time' });
+    advanceTo(runtime, runtime.state.world.clock.now + 300_000, 'seat-acting-mayor');
+    const authority = () => runtime.state.world.publicGovernance!.authority;
+    const mayorId = authority().offices!.seats['mayor']!.holder!.residentId;
+    const [proposer, voter] = adultsOf(runtime, [mayorId]) as [string, string];
+    const wanted = { policy_key: 'relief.amount_yuan', policy_value: '15' };
+    const other = { policy_key: 'relief.below', policy_value: '70' };
+    const does = (id: string, args: Record<string, unknown>) =>
+      callTool(runtime, id, 'civic_governance', args);
+    for (const policy of [wanted, other])
+      expect(does(proposer, { action: 'propose_bill', ...policy, text: '救济' }).ok).toBe(true);
+    const said = does(mayorId, { action: 'decree', ...wanted });
+    expect(said.ok, JSON.stringify(said)).toBe(true);
+    const statuses = () => Object.values(authority().proposals).map(({ status }) => status);
+    expect(statuses()).toEqual(['voting', 'voting']);
+    const [act] = Object.values(authority().offices!.acts);
+    advanceTo(runtime, act!.effectiveAt! + 60_000, 'in-force');
+    // The other bill asks for something else of the same law, and goes on.
+    expect(statuses().sort()).toEqual(['already-so', 'voting']);
+    const bill = Object.values(authority().proposals).find(({ status }) => status !== 'voting')!;
+    expect(JSON.stringify(runtime.state.resultsToTell?.[proposer])).toContain(bill.id);
+    const { stakesFeed } = runtime.manifest.policy;
+    const asked = residentStakes(runtime.state, runtime.manifest, voter, stakesFeed!);
+    expect(JSON.stringify(asked)).not.toContain(bill.id);
+    expect(callTool(runtime, voter, 'vote', { bill_id: bill.id, choice: 'yes' }).ok).toBe(false);
+    const again = does(proposer, { action: 'propose_bill', ...wanted, text: '救济' });
+    expect((again as AiToolErr).error).toBe('public-already-so');
   }, 60_000);
 
   test('works begun after a payment was promised push it back until they are a day old', () => {

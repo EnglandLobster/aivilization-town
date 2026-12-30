@@ -15,6 +15,7 @@ import {
   completePublicOfficeAct,
   decidePublicOfficeCommand,
   preparePublicOfficeAct,
+  stillStands,
   dueOfficeNotices,
   officeActAuthorization,
   officeChecksOf,
@@ -344,6 +345,11 @@ export function residentPublicGovernanceCommand(
         (input.voters?.() ?? Object.keys(input.projection.agents).sort()).filter(votes),
     };
   if (c.type !== 'act' && !votes(input.actorId)) return no(refusal('vote-not-yet'));
+  if (
+    (c.type === 'act' || c.type === 'propose') &&
+    isAlreadySo(input.projection, c.action, input.standingPolicies)
+  )
+    return no(refusal('public-already-so'));
   if (c.type === 'stand' || c.type === 'withdraw-candidacy' || c.type === 'elect') {
     const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, votes);
     return d.accepted ? committed(input, eventId, d.events) : d;
@@ -432,6 +438,49 @@ export function residentPublicGovernanceCommand(
   );
   if (!complete.accepted) return complete;
   return committed(input, eventId, complete.events, d.effects);
+}
+/**
+ * The bills whose thing stands already by another decision: whoever is asked to vote on one would
+ * vote on nothing. Each is over, told in a commit of its own.
+ */
+export function billsAlreadySoEvents(input: Omit<Context, 'actorId'>): WorldEvent[] {
+  const { projection, requestId, simulationId, nextSequence, standingPolicies } = input;
+  const { now: at } = projection.clock;
+  return Object.values(projection.publicGovernance?.authority.proposals ?? {})
+    .filter(
+      ({ status, action }) =>
+        status === 'voting' && isAlreadySo(projection, action, standingPolicies),
+    )
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((bill, index) =>
+      createEventEnvelope({
+        id: `${requestId}:${bill.id}`,
+        simulationId,
+        type: 'ResidentPublicGovernanceCommitted' as const,
+        sequence: nextSequence + index,
+        occurredAt: at,
+        payload: {
+          policyVersion: PUBLIC_GOVERNANCE_POLICY.version,
+          events: [
+            {
+              type: 'PublicProposalAlreadySo' as const,
+              proposalId: bill.id,
+              previousRevision: bill.revision,
+              at,
+            },
+          ],
+        },
+      }),
+    );
+}
+/** Whether a decision would set what is set already. */
+function isAlreadySo(
+  w: WorldProjection,
+  action: PublicAction,
+  policies: StandingPolicies | undefined,
+): boolean {
+  const standing = standingSetting(w, action.kind, policies);
+  return standing !== undefined && stillStands(action, standing.action);
 }
 /** The office act an invalidation names, when it names one rather than a voted decision. */
 export function invalidatedOfficeAct(s: PublicGovernanceState, id: string) {

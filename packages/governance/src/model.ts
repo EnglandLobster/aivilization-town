@@ -151,13 +151,15 @@ export type PublicAction =
     }
   | {
       /**
-       * `state-owned-v1`: town-enacted governance terms for a state-owned public-utility
-       * enterprise (appointed manager, daily fiscal loss-coverage ceiling, cash floor, and
-       * regulated retail price band).
+       * `state-owned-v1`: town-enacted governance terms for the town's own utility enterprises
+       * (appointed manager, daily fiscal loss-coverage ceiling, cash floor, and regulated retail
+       * price band of each).
        */
       readonly kind: 'set-state-owned';
       readonly expectedRevision: number;
       readonly terms: PublicStateOwnedTerms;
+      /** The one thing in the terms it changes; absent: all of them. */
+      readonly change?: SettingPath;
     }
   | {
       /**
@@ -291,7 +293,14 @@ export type PublicProposal = {
   readonly expiresAt: number;
   readonly votes: Readonly<Record<string, PublicVote>>;
   readonly voteChanges: Readonly<Record<string, number>>;
-  readonly status: 'voting' | 'approved' | 'rejected' | 'withdrawn' | 'executed' | 'invalidated';
+  readonly status:
+    | 'voting'
+    | 'approved'
+    | 'rejected'
+    | 'withdrawn'
+    | 'executed'
+    | 'invalidated'
+    | 'already-so';
   readonly closedAt?: number;
   readonly closedBy?: string;
   readonly result?: { readonly yes: number; readonly no: number; readonly abstain: number };
@@ -371,6 +380,13 @@ export type PublicGovernanceEvent =
       readonly proposalId: string;
       readonly previousRevision: number;
       readonly actorId: string;
+      readonly at: number;
+    }
+  | {
+      /** What it asks for stands already, by another decision: there is nothing left to vote on. */
+      readonly type: 'PublicProposalAlreadySo';
+      readonly proposalId: string;
+      readonly previousRevision: number;
       readonly at: number;
     }
   | {

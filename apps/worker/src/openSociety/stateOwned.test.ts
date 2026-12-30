@@ -12,7 +12,6 @@ import {
   evaluateEnterpriseLifecycle,
   isStateOwnedEnterprise,
 } from '@aivilization/enterprise';
-import { publicParameterRevision } from '@aivilization/governance';
 import { readStateOwnedState } from '@aivilization/world';
 import { domesticMoney } from './townAudit';
 import { balanceOfPaymentsOfTown } from './boundary/offline';
@@ -392,57 +391,28 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         const living = Object.keys(w0.agents)
           .filter((id) => t.runtime.state.lifeCourse?.residents[id]?.brain !== 'none')
           .sort();
-        const adults = living.filter((id) => {
-          const res = t.runtime.state.lifeCourse?.residents[id];
-          return res === undefined || res.stage === 'adult' || res.stage === 'elder';
-        });
-        // The county appoints the mayor (no election); the mayor decides state-owned matters
-        // directly through the 政务 menu, and each decision takes effect after its short notice.
+        // The county appoints the mayor (no election); the mayor decides on the town's own firms by
+        // decree, and each decision takes effect after its short notice.
         t.advanceHours(1);
         const mayor =
           t.runtime.state.world.publicGovernance!.authority.offices!.seats['mayor']!.holder!
             .residentId;
-        const newMgr = adults.find((id) => id !== oldMgr && id !== mayor)!;
-        const mayorSetStateOwned = (
-          patch: Partial<{
-            maxPrice: number;
-            managerAgentId: string;
-            dailySubsidyCap: number;
-          }>,
-        ) => {
-          const cur = readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!;
-          const ent = t.runtime.state.world.enterprises['power-station']!;
-          const govAuth = t.runtime.state.world.publicGovernance!.authority;
-          const rev = publicParameterRevision(
-            govAuth.proposals,
-            'set-state-owned',
-            govAuth.offices?.acts,
+        // Nobody else works there: the mayor takes it on, and may hire and appoint from there.
+        const newMgr = mayor;
+        const mayorSets = (key: string, policy_value: string) => {
+          t.turn(mayor, () =>
+            t.ok(mayor, 'civic_governance', {
+              action: 'decree',
+              policy_key: `town_firm.power-station.${key}`,
+              policy_value,
+              text: '调整变电所',
+            }),
           );
-          t.turn(mayor, () => {
-            t.ok(mayor, 'governance.act', {
-              office: 'mayor',
-              text: '调整国营公用事业治理参数',
-              action: {
-                kind: 'set-state-owned',
-                expectedRevision: rev,
-                terms: {
-                  version: 'public-state-owned-v1',
-                  enterpriseId: cur.enterpriseId,
-                  managerAgentId: patch.managerAgentId ?? ent.ownerAgentId,
-                  commodity: cur.commodity,
-                  dailySubsidyCap: (patch.dailySubsidyCap ?? cur.dailySubsidyCap) / 100,
-                  cashFloor: cur.cashFloor / 100,
-                  minPrice: cur.minPrice / 100,
-                  maxPrice: (patch.maxPrice ?? cur.maxPrice) / 100,
-                },
-              },
-            });
-          });
           t.advanceHours(3);
         };
 
         // Step A: the mayor lowers power-station max electricity price to 0.70 元.
-        mayorSetStateOwned({ maxPrice: 70 });
+        mayorSets('max_price_yuan', '0.7');
 
         // After the notice: governed maxPrice is 70 cents (0.70 元), active counter clamped to 70 cents!
         const soAfterPrice = readStateOwnedState(t.runtime.state.world)!.enterprises[
@@ -468,7 +438,18 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         });
 
         // Step B: the mayor replaces the manager with `newMgr`.
-        mayorSetStateOwned({ managerAgentId: newMgr });
+        const stranger = living.find((id) => id !== mayor && id !== oldMgr)!;
+        t.turn(mayor, () => {
+          const outsider = t.invoke(mayor, 'civic_governance', {
+            action: 'decree',
+            policy_key: 'town_firm.power-station.manager',
+            policy_value: stranger,
+          });
+          expect(outsider.ok).toBe(false);
+        });
+        mayorSets('manager', newMgr);
+        for (const id of [oldMgr, newMgr])
+          expect(JSON.stringify(t.runtime.state.resultsToTell?.[id])).toContain(newMgr);
         expect(t.runtime.state.world.enterprises['power-station']!.ownerAgentId).toBe(newMgr);
 
         // New manager immediately inherits counter control and can reprice within [0.60, 0.70]; old manager cannot!
@@ -490,7 +471,7 @@ describe('state-owned utilities vs private enterprises (county-g2)', () => {
         });
 
         // Step C: the mayor lowers the daily subsidy cap to 5,000 元 (500,000 cents), then check next-day settlement.
-        mayorSetStateOwned({ dailySubsidyCap: 500_000 });
+        mayorSets('subsidy_most_yuan', '5000');
         expect(
           readStateOwnedState(t.runtime.state.world)!.enterprises['power-station']!.dailySubsidyCap,
         ).toBe(500_000);

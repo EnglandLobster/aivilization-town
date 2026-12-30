@@ -403,7 +403,8 @@ export type AtlasFact =
         | 'rejected'
         | 'withdrawn'
         | 'executed'
-        | 'invalidated';
+        | 'invalidated'
+        | 'already-so';
       readonly signed: number;
       readonly needed: number;
       readonly ballotOpen: boolean;

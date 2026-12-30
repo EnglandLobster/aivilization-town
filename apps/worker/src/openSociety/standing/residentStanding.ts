@@ -69,6 +69,7 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   'propose-shift': '给员工排班（对方答应才算）',
   pay: '公共支付',
   'set-town-rule': '镇规（集市、地租等，gov 表里列着的）',
+  'set-state-owned': '国营企业的限价、补贴和管事人',
   'set-bank': '镇银行利率',
   'set-relief': '救济',
   'set-transit': '公共交通',

@@ -204,6 +204,7 @@ export function chronicle(data: TownAtlas) {
             approved: '表决通过，等待执行',
             executed: '表决通过，已经执行',
             withdrawn: '提案已撤回',
+            'already-so': '要改的已经办成，不用表决',
             rejected: fact.ballotOpen ? '表决未通过' : '联名未达标，提案未通过',
             invalidated: '决定已撤销',
           }[fact.status];

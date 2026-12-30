@@ -43,6 +43,7 @@ export function officeHolders(state: OpenSocietyState) {
 
 function policyOf(
   act: Offices['acts'][string],
+  world: OpenSocietyState['world'],
 ): Extract<AtlasFact, { kind: 'policy' }>['setting'] | undefined {
   const action = act.action;
   switch (action.kind) {
@@ -68,14 +69,10 @@ function policyOf(
       };
     }
     case 'set-state-owned': {
-      const t = action.terms;
-      return {
-        kind: 'utility',
-        firm: t.enterpriseId,
-        commodity: t.commodity,
-        min: t.minPrice,
-        max: t.maxPrice,
-      };
+      const [, firm = ''] = action.change ?? Object.keys(action.terms.enterprises);
+      const { minPrice: min, maxPrice: max } = action.terms.enterprises[firm]!;
+      const commodity = stateOwnedRecordOf(world, String(firm))?.commodity ?? '';
+      return { kind: 'utility', firm: String(firm), commodity, min, max };
     }
     case 'pay':
       if (action.recipient.kind === 'resident')
@@ -176,7 +173,7 @@ export function atlasFacts(
           (act.status !== 'in-force' && act.status !== 'pending-notice')
         )
           continue;
-        const setting = policyOf(act);
+        const setting = policyOf(act, after.world);
         if (setting)
           facts.push({
             kind: 'policy',

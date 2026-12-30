@@ -4,7 +4,11 @@ import { holdersOf, netOpenJobSlots } from '@aivilization/enterprise';
 import { firmIdOfBorrower, outstandingLoanDebt } from '@aivilization/credit';
 import { PAYMENT_PURPOSE_LABELS, type InterTownOrder } from '@aivilization/commerce';
 import { officeTitle } from './publicOfficesView';
-import type { PublicOfficeElection } from '@aivilization/governance';
+import type {
+  PublicAction,
+  PublicGovernanceEvent,
+  PublicOfficeElection,
+} from '@aivilization/governance';
 import {
   formatTownClock,
   publicEmploymentAtCycle,
@@ -166,9 +170,9 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly kind: 'firm-inherited';
       readonly firmName: string;
       readonly runs: boolean;
-      /** A firm of the town's: whoever ran it left it to them to run. */
-      readonly ofTheTown?: true;
     }
+  /** Somebody else is in charge of a firm of the town's: told to all who work there. */
+  | { readonly kind: 'town-firm-head'; readonly firmName: string; readonly headId: string }
   | { readonly kind: 'credit'; readonly text: string }
   /** A dealing with a neighbour town came through, or came back. */
   | {
@@ -331,6 +335,38 @@ const spentBy = (events: readonly WorldEvent[], residentId: string): number =>
     .flatMap((event) => accountingTransactions(event.payload).flatMap(({ entries }) => entries))
     .filter(({ account, amount }) => amount < 0 && account.accountId === `agent:${residentId}`)
     .reduce((sum, { amount }) => sum - amount, 0);
+
+/** Who is in charge of a firm of the town's from now on, for everybody who works there. */
+function newHead(
+  state: OpenSocietyState,
+  enterpriseId: string,
+  of: { readonly id: string; readonly at: number },
+): readonly Told[] {
+  const { name, ownerAgentId, employeeAgentIds } = state.world.enterprises[enterpriseId]!;
+  const headId = String(ownerAgentId);
+  return [...new Set([headId, ...employeeAgentIds.map(String)])].map((residentId) => ({
+    residentId,
+    result: { ...of, kind: 'town-firm-head', firmName: name, headId },
+  }));
+}
+
+/** The decision this governance event puts into force, if it does. */
+function decidedBy(
+  { world }: OpenSocietyState,
+  event: PublicGovernanceEvent,
+): PublicAction | undefined {
+  const { proposals, offices } = world.publicGovernance!.authority;
+  switch (event.type) {
+    case 'PublicDecisionExecuted':
+      return proposals[event.proposalId]?.action;
+    case 'PublicOfficeActed':
+      return event.act.status === 'in-force' ? event.act.action : undefined;
+    case 'PublicOfficeNoticeEnded':
+      return event.outcome === 'in-force' ? offices?.acts[event.actId]?.action : undefined;
+    default:
+      return undefined;
+  }
+}
 
 function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] {
   const events = commit.worldEvents ?? [];
@@ -563,6 +599,16 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       }
       case 'ResidentPublicGovernanceCommitted':
         return event.payload.events.flatMap((one): readonly Told[] => {
+          if (one.type === 'PublicProposalAlreadySo') {
+            const bill = state.world.publicGovernance!.authority.proposals[one.proposalId]!;
+            return forPeople(
+              [bill.authorId],
+              `你提的议案 ${bill.id}「${clip(bill.text, 80)}」不用再表决，已经了结：别的决定先办成了，现在就是你要的那样`,
+            );
+          }
+          const decided = decidedBy(state, one);
+          const [, firmId, term] = (decided?.kind === 'set-state-owned' && decided.change) || [];
+          if (term === 'managerAgentId') return newHead(state, String(firmId), of);
           const putOff = one.type === 'PublicOfficePaymentPutOff';
           if (!putOff && !(one.type === 'PublicOfficeNoticeEnded' && one.outcome === 'lapsed'))
             return [];
@@ -708,6 +754,8 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       case 'EnterprisePartnersChanged': {
         const { enterpriseId, shares, managerAgentId, moves, signedBy } = event.payload;
         const firmName = state.world.enterprises[enterpriseId]?.name ?? enterpriseId;
+        if (state.world.enterprises[enterpriseId]?.ownership === 'state-owned')
+          return newHead(state, enterpriseId, of);
         if (signedBy === undefined && moves.length === 0)
           return Object.keys(shares).map((residentId) => ({
             residentId,
@@ -716,9 +764,6 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               kind: 'firm-inherited',
               firmName,
               runs: residentId === String(managerAgentId),
-              ...(state.world.enterprises[enterpriseId]?.ownership === 'state-owned'
-                ? { ofTheTown: true as const }
-                : {}),
             },
           }));
         return event.payload.moves
@@ -1279,9 +1324,11 @@ export function resultText(
       const said = result.note === undefined ? '' : `（${clip(result.note, 60)}）`;
       return `${when} 「${result.firmName}」${why[result.why]}${said}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
     }
+    case 'town-firm-head':
+      return result.headId === actorId
+        ? `${when} 镇上的企业「${result.firmName}」现在归你管，雇的人和账都照旧；不想管就辞工，由别人接着管`
+        : `${when} 镇上的企业「${result.firmName}」现在归${who(result.headId)}管`;
     case 'firm-inherited':
-      if (result.ofTheTown)
-        return `${when} 原来管「${result.firmName}」的人不管了，这家镇上的企业现在归你管，雇的人和账都照旧；你不想管就辞工，由别人接着管`;
       return `${when} 「${result.firmName}」的老板去世，店传给了你${result.runs ? '，由你来管' : '一份'}，雇的人和账都照旧`;
     case 'purse-elsewhere': {
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;

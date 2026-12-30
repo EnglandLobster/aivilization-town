@@ -138,7 +138,7 @@ export function execCivicGovernance(
         call,
         change.action,
         billText(
-          `把「${change.policy.name}」从 ${change.policy.value}${change.policy.unit} 改为 ${args.policy_value}${change.policy.unit}`,
+          `把「${change.policy.name}」从 ${change.policy.value}${change.policy.unit} 改为 ${change.to}`,
           args.text,
         ),
       );
@@ -160,7 +160,7 @@ export function execCivicGovernance(
             ? `可以提交表决：civic_governance(action="propose_bill", policy_key="${policy.key}", policy_value="${args.policy_value}")。`
             : '有选举权的居民可以提交表决；你还没有，条件和你的进度见 query_table(topic="gov")。',
         );
-      const told = `「${policy.name}」由 ${policy.value}${policy.unit} 改为 ${args.policy_value}${policy.unit}`;
+      const told = `「${policy.name}」由 ${policy.value}${policy.unit} 改为 ${change.to}`;
       const acted = call('governance.act', { office, action, text: billText(told, args.text) });
       const at = takesEffectAt(input, acted);
       return done(

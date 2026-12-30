@@ -791,12 +791,6 @@ export function officeParameterStepViolation(
   if (!('terms' in previous) || !('terms' in next)) return undefined;
   // A step this wide is no step at all: an appointed office decides its settings itself.
   if (step >= 1_000) return undefined;
-  if (
-    previous.kind === 'set-state-owned' &&
-    next.kind === 'set-state-owned' &&
-    previous.terms.enterpriseId !== next.terms.enterpriseId
-  )
-    return undefined;
   const within = (a: number, b: number) =>
     a === b ||
     (a !== 0 && b !== 0 && Math.sign(a) === Math.sign(b) && b / a <= step && a / b <= step);

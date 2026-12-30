@@ -51,11 +51,6 @@ export type EnterpriseDomainEvent =
       readonly ownership?: EnterpriseOwnership;
     }
   | {
-      readonly type: 'EnterpriseManagerChanged';
-      readonly managerAgentId: AgentId;
-      readonly changedAt: number;
-    }
-  | {
       readonly type: 'EnterpriseProductionLineSet';
       readonly recipeId: string;
       readonly industryTag?: string;
@@ -446,19 +441,6 @@ export function applyEnterpriseDomainEvent(
   switch (event.type) {
     case 'EnterprisePartnersChanged':
       return applyPartnersChanged(current, event);
-    case 'EnterpriseManagerChanged':
-      if (!isStateOwnedEnterprise(current)) {
-        throw new Error('state-owned-enterprise-required');
-      }
-      if (current.status === 'closed') {
-        throw new Error(refusal('enterprise is closed'));
-      }
-      return normalizeEnterpriseState({
-        ...current,
-        ownerAgentId: event.managerAgentId,
-        ownershipShares: { [event.managerAgentId]: 1 },
-        managingIds: [event.managerAgentId],
-      });
     case 'EnterpriseEarnedPayrollEnabled':
     case 'EnterpriseEarnedWageRecorded':
     case 'EnterpriseEarnedWagePaid':

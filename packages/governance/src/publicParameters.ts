@@ -12,7 +12,7 @@
 import type { PublicAction, PublicProposal } from './model';
 
 export const PUBLIC_SECTOR_TAX_PARAMETER_VERSION = 'public-sector-tax' as const;
-export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v1' as const;
+export const PUBLIC_STATE_OWNED_PARAMETER_VERSION = 'public-state-owned-v2' as const;
 
 /** The code bounds every sector-tax term is checked against. */
 export const PUBLIC_SECTOR_TAX_BOUNDS = {
@@ -51,15 +51,18 @@ export const PUBLIC_STATE_OWNED_BOUNDS = {
  * backstop ceiling and cash floor (in cents), and the regulated retail price band (in cents) for
  * its public-utility commodity.
  */
-export type PublicStateOwnedTerms = {
-  readonly version: typeof PUBLIC_STATE_OWNED_PARAMETER_VERSION;
-  readonly enterpriseId: string;
+export type PublicStateOwnedEnterpriseTerms = {
   readonly managerAgentId: string;
   readonly dailySubsidyCap: number;
   readonly cashFloor: number;
-  readonly commodity: string;
   readonly minPrice: number;
   readonly maxPrice: number;
+};
+
+/** The terms of every enterprise the town owns, by its ID. */
+export type PublicStateOwnedTerms = {
+  readonly version: typeof PUBLIC_STATE_OWNED_PARAMETER_VERSION;
+  readonly enterprises: Readonly<Record<string, PublicStateOwnedEnterpriseTerms>>;
 };
 
 export type PublicParameterKind = 'set-sector-tax' | 'set-town-rule' | 'set-state-owned';
@@ -137,33 +140,22 @@ export function assertPublicStateOwnedTerms(terms: PublicStateOwnedTerms): void 
   if (!isRecord(terms)) throw new Error('invalid-public-state-owned:shape');
   if (terms.version !== PUBLIC_STATE_OWNED_PARAMETER_VERSION)
     throw new Error(`invalid-public-state-owned:version:${String(terms.version)}`);
-  if (!isName(terms.enterpriseId)) throw new Error('invalid-public-state-owned:enterprise');
-  if (!isName(terms.managerAgentId)) throw new Error('invalid-public-state-owned:manager');
-  if (!isName(terms.commodity)) throw new Error('invalid-public-state-owned:commodity');
-  if (
-    !isWhole(terms.dailySubsidyCap) ||
-    terms.dailySubsidyCap < 0 ||
-    terms.dailySubsidyCap > PUBLIC_STATE_OWNED_BOUNDS.maximumDailySubsidyCap
-  )
-    throw new Error('invalid-public-state-owned:subsidy-cap');
-  if (
-    !isWhole(terms.cashFloor) ||
-    terms.cashFloor < 0 ||
-    terms.cashFloor > PUBLIC_STATE_OWNED_BOUNDS.maximumCashFloor
-  )
-    throw new Error('invalid-public-state-owned:cash-floor');
-  if (
-    !isWhole(terms.minPrice) ||
-    terms.minPrice < 1 ||
-    terms.minPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
-  )
-    throw new Error('invalid-public-state-owned:min-price');
-  if (
-    !isWhole(terms.maxPrice) ||
-    terms.maxPrice < terms.minPrice ||
-    terms.maxPrice > PUBLIC_STATE_OWNED_BOUNDS.maximumPrice
-  )
-    throw new Error('invalid-public-state-owned:max-price');
+  if (!isRecord(terms.enterprises) || Object.keys(terms.enterprises).length === 0)
+    throw new Error('invalid-public-state-owned:enterprises');
+  for (const one of Object.values(terms.enterprises)) {
+    if (!isRecord(one)) throw new Error('invalid-public-state-owned:enterprise');
+    if (!isName(one.managerAgentId)) throw new Error('invalid-public-state-owned:manager');
+    const within = (value: unknown, min: number, max: number): boolean =>
+      isWhole(value) && value >= min && value <= max;
+    if (!within(one.dailySubsidyCap, 0, PUBLIC_STATE_OWNED_BOUNDS.maximumDailySubsidyCap))
+      throw new Error('invalid-public-state-owned:subsidy-cap');
+    if (!within(one.cashFloor, 0, PUBLIC_STATE_OWNED_BOUNDS.maximumCashFloor))
+      throw new Error('invalid-public-state-owned:cash-floor');
+    if (!within(one.minPrice, 1, PUBLIC_STATE_OWNED_BOUNDS.maximumPrice))
+      throw new Error('invalid-public-state-owned:min-price');
+    if (!within(one.maxPrice, one.minPrice, PUBLIC_STATE_OWNED_BOUNDS.maximumPrice))
+      throw new Error('invalid-public-state-owned:max-price');
+  }
 }
 
 /**

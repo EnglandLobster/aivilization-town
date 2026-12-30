@@ -65,6 +65,7 @@ const BILL_STATUS = {
   rejected: '没有通过',
   withdrawn: '撤回了',
   invalidated: '被表决撤销',
+  'already-so': '不用表决了：要改的已经是这样',
 } as const;
 
 export function queryGov(input: AiQueryInput, args: AiQueryArgs) {

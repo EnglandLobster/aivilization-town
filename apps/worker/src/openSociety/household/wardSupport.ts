@@ -11,7 +11,7 @@
 import type { AgreementEvent, Obligation } from '@aivilization/agreements';
 import { enterprisePartyId, TOWN_PARTY, type TownDefinition } from '@aivilization/world';
 import type { WorldCommandPolicies } from '@aivilization/world';
-import { buyFromLocalFoodCounter, stockedLocalFoodCounters } from '../body/localFoodPurchase';
+import { buyFromLocalFoodCounter, localFood } from '../body/localFoodPurchase';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { guardianOfWard } from './wardCare';
 
@@ -62,22 +62,20 @@ export function supportForWard(input: {
   }
   if (bought.status === 'no-local-food') return undefined;
   // Local food exists but the guardian cannot pay for it: the day's keep is owed.
-  const cheapest = stockedLocalFoodCounters({
-    state,
-    policies: input.policies,
-    buyerId: guardianId,
-  }).candidates[0];
-  if (cheapest === undefined) return undefined;
-  const cents = Math.round(cheapest.offer.unitPrice * portions);
+  const [cheapest] = localFood(
+    { state, policies: input.policies, buyerId: guardianId },
+    { ownShops: false },
+  ).within;
+  if (cheapest === undefined || !('offer' in cheapest.from)) return undefined;
+  const { sellerAccount } = cheapest.from.offer;
+  const cents = Math.round(cheapest.unitPrice * portions);
   const now = state.world.clock.now;
   const obligation: Obligation = {
     id: `ws:${input.dayIndex}:${wardId}`,
     source: { kind: 'support', id: wardId },
     debtorId: guardianId,
     creditorId:
-      cheapest.offer.sellerAccount?.kind === 'enterprise'
-        ? enterprisePartyId(cheapest.offer.sellerAccount.id)
-        : TOWN_PARTY,
+      sellerAccount?.kind === 'enterprise' ? enterprisePartyId(sellerAccount.id) : TOWN_PARTY,
     content: { kind: 'money', amountCents: cents },
     dueAt: now,
     graceUntil: now + 3 * input.dayMs,

@@ -8,111 +8,139 @@
  * cheapest (per satiety) and nearest stocked local seller; callers only fall back to outside-market
  * import when no local seller in town has any edible food in stock.
  *
- * An owner whose own shop has priced food takes it there first (`offers.take-own`), as they would
- * themselves: they are not its customer, so its counter is not among the sellers they buy from.
+ * What an owner's own shop has priced is on the same list: it is chosen by the same taste and the same
+ * price cap, before a like portion of somebody else's, and taken instead of bought (`offers.take-own`),
+ * since they are not its customer.
  */
 import type { CommerceCommand, Offer } from '@aivilization/commerce';
 import { enterpriseInsider, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   commoditySatietyRecovery,
+  goodsOnSaleHere,
   residentCommerceEvent,
   type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
   secondsOnFoot,
 } from '@aivilization/world';
-import { ownShopGoods, ownShopsOf } from '../enterprise/ownShop';
+import { ownShopGoods, ownShopsOf, type OwnShopGoods } from '../enterprise/ownShop';
 import { digest } from '../journal';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
 const STAPLE_MIN_SATIETY = 10;
 
-export type LocalFoodOffer = {
-  readonly offer: Offer & { readonly shelf: number; readonly placeId: string };
+/** Food somebody can get in town now: at a counter, or out of their own shop. */
+export type LocalFood = {
+  readonly commodity: string;
+  readonly unitPrice: number;
   readonly recovery: number;
-  readonly costPerSatiety: number;
-  readonly travelSeconds: number;
+  /** How many there are. */
+  readonly held: number;
+  readonly placeId: string;
+  readonly from: { readonly offer: Offer } | { readonly own: OwnShopGoods };
 };
 
-/**
- * List stocked local food counters eligible for `buyerId`, ranked by staple/meal tier
- * (`recovery >= 10` before drinks/snacks), resident preferred foods (if any), cheapest cost per
- * satiety, nearest walking distance, and offer ID.
- */
-export function stockedLocalFoodCounters(input: {
+type FoodSearch = {
   readonly state: OpenSocietyState;
   readonly policies: WorldCommandPolicies;
   readonly buyerId: string;
   readonly preferredFoods?: readonly string[];
   /** What a portion may cost at most, by their own word. */
   readonly maxUnitPrice?: number;
-}): { readonly hasAnyLocalFood: boolean; readonly candidates: readonly LocalFoodOffer[] } {
-  const { state, policies, buyerId } = input;
-  const commerce = state.world.residentCommerce;
-  if (commerce === undefined || !commerce.counter) {
-    return { hasAnyLocalFood: false, candidates: [] };
-  }
-  const buyerLoc = state.world.agents[buyerId]?.locationId;
-  const secondsTo = secondsOnFoot(state.world, buyerLoc);
-  const preferred = input.preferredFoods ?? [];
-  const recoveryTable = policies.satietyRecoveryByCommodity;
+};
 
-  const candidates: LocalFoodOffer[] = [];
-  for (const offer of Object.values(commerce.offers)) {
-    if (!offer.active || offer.counter !== true) continue;
-    const shelf = offer.shelf ?? 0;
-    if (shelf < 1) continue;
-    if (offer.placeId === undefined || !Object.hasOwn(state.world.locations, offer.placeId))
-      continue;
-    if (offer.sellerId === buyerId) continue;
-    if (offer.sellerAccount?.kind === 'enterprise') {
-      const enterprise = state.world.enterprises[offer.sellerAccount.id];
+const satietyOf = ({ state, policies }: FoodSearch, commodity: string): number =>
+  commoditySatietyRecovery(
+    state.world,
+    policies.satietyRecoveryByCommodity,
+    commodity,
+    policies.useSpace,
+  ) ?? 0;
+
+/** Stocked food counters of shops that are not the buyer's own. */
+function onCounters(search: FoodSearch): readonly LocalFood[] {
+  const { world } = search.state;
+  const { buyerId } = search;
+  return Object.values(world.residentCommerce?.offers ?? {}).flatMap((offer) => {
+    const { commodity, unitPrice, placeId, sellerAccount } = offer;
+    const held = offer.counter === true ? goodsOnSaleHere(world, offer) : 0;
+    if (held < 1 || placeId === undefined || !Object.hasOwn(world.locations, placeId)) return [];
+    if (offer.sellerId === buyerId || !(unitPrice > 0)) return [];
+    if (sellerAccount?.kind === 'enterprise') {
+      const firm = world.enterprises[sellerAccount.id];
       if (
-        enterprise === undefined ||
-        !isEnterpriseOperational(enterprise) ||
-        enterpriseInsider(enterprise, buyerId, [])
+        firm === undefined ||
+        !isEnterpriseOperational(firm) ||
+        enterpriseInsider(firm, buyerId, [])
       )
-        continue;
+        return [];
     }
-    const recovery =
-      commoditySatietyRecovery(state.world, recoveryTable, offer.commodity, policies.useSpace) ?? 0;
-    if (!(recovery > 0) || !(offer.unitPrice > 0)) continue;
-    candidates.push({
-      offer: offer as Offer & { readonly shelf: number; readonly placeId: string },
-      recovery,
-      costPerSatiety: offer.unitPrice / recovery,
-      travelSeconds: secondsTo(offer.placeId) ?? Number.MAX_SAFE_INTEGER,
-    });
-  }
-
-  candidates.sort((a, b) => {
-    const aStaple = a.recovery >= STAPLE_MIN_SATIETY ? 0 : 1;
-    const bStaple = b.recovery >= STAPLE_MIN_SATIETY ? 0 : 1;
-    if (aStaple !== bStaple) return aStaple - bStaple;
-
-    if (preferred.length > 0) {
-      const pa = preferred.indexOf(a.offer.commodity);
-      const pb = preferred.indexOf(b.offer.commodity);
-      if (pa !== -1 || pb !== -1) {
-        if (pa === -1) return 1;
-        if (pb === -1) return -1;
-        if (pa !== pb) return pa - pb;
-      }
-    }
-
-    if (Math.abs(a.costPerSatiety - b.costPerSatiety) > 1e-9) {
-      return a.costPerSatiety - b.costPerSatiety;
-    }
-    if (a.travelSeconds !== b.travelSeconds) return a.travelSeconds - b.travelSeconds;
-    return a.offer.id.localeCompare(b.offer.id, 'en');
+    const recovery = satietyOf(search, commodity);
+    return recovery > 0 ? [{ commodity, unitPrice, recovery, held, placeId, from: { offer } }] : [];
   });
+}
 
-  return {
-    hasAnyLocalFood: candidates.length > 0,
-    candidates: candidates.filter(
-      ({ offer }) => offer.unitPrice <= (input.maxUnitPrice ?? Infinity),
-    ),
+/** Food in the buyer's own shops that has a price. */
+function inOwnShops(search: FoodSearch): readonly LocalFood[] {
+  const { state, buyerId } = search;
+  return ownShopsOf(state, buyerId).flatMap((firm) => {
+    const shelves = Object.values(state.world.residentCommerce?.offers ?? {})
+      .filter((offer) => offer.active && offer.sellerAccount?.id === firm.enterpriseId)
+      .map((offer) => offer.commodity);
+    return [...new Set([...Object.keys(firm.inventory), ...shelves])].flatMap((commodity) => {
+      const recovery = satietyOf(search, commodity);
+      const own = ownShopGoods(state, buyerId, commodity).find(
+        (one) => one.firmId === firm.enterpriseId,
+      );
+      return recovery > 0 && own?.unitPrice !== undefined
+        ? [
+            {
+              commodity,
+              unitPrice: own.unitPrice,
+              recovery,
+              held: own.held,
+              placeId: own.placeId,
+              from: { own },
+            },
+          ]
+        : [];
+    });
+  });
+}
+
+/**
+ * The food in town within the buyer's price, the first to take first: a meal before a drink or a
+ * snack (`recovery >= 10`), what they like, their own shop's, the cheapest for what it fills, the
+ * nearest.
+ */
+export function localFood(
+  search: FoodSearch,
+  { ownShops }: { readonly ownShops: boolean },
+): { readonly any: boolean; readonly within: readonly LocalFood[] } {
+  const { state, buyerId, preferredFoods = [], maxUnitPrice = Infinity } = search;
+  const all = [...(ownShops ? inOwnShops(search) : []), ...onCounters(search)];
+  const secondsTo = secondsOnFoot(state.world, state.world.agents[buyerId]?.locationId);
+  const rank = (one: LocalFood) => {
+    const liked = preferredFoods.indexOf(one.commodity);
+    return [
+      one.recovery >= STAPLE_MIN_SATIETY ? 0 : 1,
+      liked === -1 ? preferredFoods.length : liked,
+      'own' in one.from ? 0 : 1,
+      one.unitPrice / one.recovery,
+      secondsTo(one.placeId) ?? Number.MAX_SAFE_INTEGER,
+    ];
   };
+  const idOf = ({ from, commodity }: LocalFood) =>
+    'own' in from ? `${from.own.firmId}:${commodity}` : from.offer.id;
+  const within = all
+    .filter(({ unitPrice }) => unitPrice <= maxUnitPrice)
+    .map((one) => ({ one, rank: rank(one) }))
+    .sort((a, b) => {
+      const at = a.rank.findIndex((value, index) => Math.abs(value - b.rank[index]!) > 1e-9);
+      return at === -1 ? idOf(a.one).localeCompare(idOf(b.one), 'en') : a.rank[at]! - b.rank[at]!;
+    })
+    .map(({ one }) => one);
+  return { any: all.length > 0, within };
 }
 
 export type LocalFoodPurchaseResult =
@@ -130,64 +158,31 @@ export type LocalFoodPurchaseResult =
   | { readonly status: 'no-local-food' }
   | { readonly status: 'cannot-afford-local' };
 
-/** Food in the resident's own shops that has a price, most filling for its price first. */
-function ownShopFood(state: OpenSocietyState, policies: WorldCommandPolicies, buyerId: string) {
-  return ownShopsOf(state, buyerId)
-    .flatMap((firm) => {
-      const shelves = Object.values(state.world.residentCommerce?.offers ?? {})
-        .filter((offer) => offer.active && offer.sellerAccount?.id === firm.enterpriseId)
-        .map((offer) => offer.commodity);
-      return [...new Set([...Object.keys(firm.inventory), ...shelves])].flatMap((commodity) => {
-        const recovery =
-          commoditySatietyRecovery(
-            state.world,
-            policies.satietyRecoveryByCommodity,
-            commodity,
-            policies.useSpace,
-          ) ?? 0;
-        const goods = ownShopGoods(state, buyerId, commodity).find(
-          (one) => one.firmId === firm.enterpriseId,
-        );
-        return recovery > 0 && goods?.unitPrice !== undefined
-          ? [{ ...goods, unitPrice: goods.unitPrice, commodity, recovery }]
-          : [];
-      });
-    })
-    .sort(
-      (a, b) =>
-        Number(b.recovery >= STAPLE_MIN_SATIETY) - Number(a.recovery >= STAPLE_MIN_SATIETY) ||
-        a.unitPrice / a.recovery - b.unitPrice / b.recovery ||
-        `${a.firmId}:${a.commodity}`.localeCompare(`${b.firmId}:${b.commodity}`, 'en'),
-    );
-}
-
 /**
- * Attempt to buy food from a stocked local town counter via `orders.buy-now`.
- * Returns `no-local-food` only when no eligible local counter in town has edible stock on its
- * shelf; returns `cannot-afford-local` when local food exists but the buyer cannot afford any.
+ * Get food in town, from a counter (`orders.buy-now`) or out of their own shop. `no-local-food` only
+ * when nobody in town has any; `cannot-afford-local` when there is some, but none within the buyer's
+ * cap and purse.
  */
-export function buyFromLocalFoodCounter(input: {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly policies: WorldCommandPolicies;
-  readonly buyerId: string;
-  readonly requestId: string;
-  readonly preferredFoods?: readonly string[];
-  readonly maxUnitPrice?: number;
-  readonly desiredQuantity: (food: { readonly commodity: string }, recovery: number) => number;
-  /** Optional treasury top-up for town-care wards before buying from a local counter. */
-  readonly prepareFunds?: (
-    totalCents: number,
-    offer: Offer,
-    quantity: number,
-  ) => { readonly state: OpenSocietyState; readonly events: readonly WorldEvent[] } | undefined;
-}): LocalFoodPurchaseResult {
+export function buyFromLocalFoodCounter(
+  input: FoodSearch & {
+    readonly manifest: OpenSocietyManifest;
+    readonly requestId: string;
+    readonly desiredQuantity: (food: { readonly commodity: string }, recovery: number) => number;
+    /** Optional treasury top-up for town-care wards before buying from a local counter. */
+    readonly prepareFunds?: (
+      totalCents: number,
+      offer: Offer,
+      quantity: number,
+    ) => { readonly state: OpenSocietyState; readonly events: readonly WorldEvent[] } | undefined;
+  },
+): LocalFoodPurchaseResult {
+  const { buyerId, prepareFunds } = input;
   const trade = (state: OpenSocietyState, id: string, command: CommerceCommand) =>
     residentCommerceEvent({
       projection: state.world,
-      actorId: input.buyerId,
+      actorId: buyerId,
       command,
-      requestId: `commerce-${digest([input.buyerId, input.requestId, id]).slice(0, 28)}`,
+      requestId: `commerce-${digest([buyerId, input.requestId, id]).slice(0, 28)}`,
       simulationId: input.manifest.simulationId,
       nextSequence: state.worldSequence + 1,
       satietyRecoveryByCommodity: input.policies.satietyRecoveryByCommodity,
@@ -196,83 +191,49 @@ export function buyFromLocalFoodCounter(input: {
     });
 
   // Town care buys with the treasury's money, never from the keeper's own shop.
-  for (const food of input.prepareFunds === undefined
-    ? ownShopFood(input.state, input.policies, input.buyerId)
-    : []) {
-    const wanted = Math.max(1, Math.floor(input.desiredQuantity(food, food.recovery)));
-    for (const quantity of new Set([Math.min(food.held, wanted), 1])) {
-      const taken = trade(input.state, `own:${food.firmId}:${food.commodity}:${quantity}`, {
-        type: 'offers.take-own',
-        enterpriseId: food.firmId,
-        commodity: food.commodity,
-        quantity,
-      });
-      if (taken.accepted)
-        return {
-          status: 'bought',
-          commodity: food.commodity,
+  const { any, within } = localFood(input, { ownShops: prepareFunds === undefined });
+  if (!any) return { status: 'no-local-food' };
+
+  for (const { commodity, unitPrice, recovery, held, from } of within) {
+    const wanted = Math.max(1, Math.floor(input.desiredQuantity({ commodity }, recovery)));
+    for (const quantity of new Set([Math.min(held, wanted), 1])) {
+      const got = { status: 'bought' as const, commodity, quantity, unitPrice };
+      if ('own' in from) {
+        const { firmId } = from.own;
+        const taken = trade(input.state, `own:${firmId}:${commodity}:${quantity}`, {
+          type: 'offers.take-own',
+          enterpriseId: firmId,
+          commodity,
           quantity,
-          unitPrice: food.unitPrice,
-          sellerId: input.buyerId,
-          sellerEnterpriseId: food.firmId,
-          events: taken.events,
-        };
-    }
-  }
-
-  const { hasAnyLocalFood, candidates } = stockedLocalFoodCounters({
-    state: input.state,
-    policies: input.policies,
-    buyerId: input.buyerId,
-    ...(input.preferredFoods === undefined ? {} : { preferredFoods: input.preferredFoods }),
-    ...(input.maxUnitPrice === undefined ? {} : { maxUnitPrice: input.maxUnitPrice }),
-  });
-  if (!hasAnyLocalFood) return { status: 'no-local-food' };
-
-  for (const candidate of candidates) {
-    const { offer, recovery } = candidate;
-    const capQty = Math.min(
-      offer.shelf,
-      offer.maxQuantity,
-      Math.max(1, Math.floor(input.desiredQuantity(offer, recovery))),
-    );
-    const quantities = capQty > 1 ? [capQty, 1] : [1];
-    for (const quantity of quantities) {
-      const totalCents = Math.round(offer.unitPrice * quantity);
-      let workingState = input.state;
-      let prefixEvents: readonly WorldEvent[] = [];
-      if (input.prepareFunds !== undefined) {
-        const prepared = input.prepareFunds(totalCents, offer, quantity);
-        if (prepared === undefined) continue;
-        workingState = prepared.state;
-        prefixEvents = prepared.events;
-      } else {
-        const balance = workingState.world.agents[input.buyerId]?.balance ?? 0;
-        if (balance < totalCents) continue;
+        });
+        if (taken.accepted)
+          return { ...got, sellerId: buyerId, sellerEnterpriseId: firmId, events: taken.events };
+        continue;
       }
-      const orderId = `bmeal-${digest([input.buyerId, input.requestId, offer.id, String(quantity)]).slice(0, 24)}`;
-      const decision = trade(workingState, `${offer.id}:${quantity}`, {
+      const { offer } = from;
+      const prepared =
+        prepareFunds === undefined
+          ? { state: input.state, events: [] }
+          : prepareFunds(Math.round(unitPrice * quantity), offer, quantity);
+      if (prepared === undefined) continue;
+      const bought = trade(prepared.state, `${offer.id}:${quantity}`, {
         type: 'orders.buy-now',
-        id: orderId,
+        id: `bmeal-${digest([buyerId, input.requestId, offer.id, String(quantity)]).slice(0, 24)}`,
         offerId: offer.id,
         offerRevision: offer.revision,
         quantity,
       });
-      if (!decision.accepted) continue;
+      if (!bought.accepted) continue;
       return {
-        status: 'bought',
-        commodity: offer.commodity,
-        quantity,
-        unitPrice: offer.unitPrice,
+        ...got,
         offerId: offer.id,
         sellerId: offer.sellerId,
         ...(offer.sellerAccount?.kind === 'enterprise'
           ? { sellerEnterpriseId: offer.sellerAccount.id }
           : {}),
-        events: [...prefixEvents, ...decision.events],
+        events: [...prepared.events, ...bought.events],
       };
     }
   }
-
   return { status: 'cannot-afford-local' };
 }

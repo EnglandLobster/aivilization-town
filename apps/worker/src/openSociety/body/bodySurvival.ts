@@ -21,6 +21,7 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { dispatchOpenWorldCommand, eatWithinReach } from '../worldTools';
 import { foodWithinReach } from '../household/homeTable';
+import { outsideAskCents } from '../aiNative/sourcing';
 import { buyFromLocalFoodCounter } from './localFoodPurchase';
 
 export const DEFAULT_BODY_EAT_SATIETY = 40;
@@ -221,6 +222,12 @@ export function bodyEatForResident(input: {
       // No local seller in town has any edible stock: fall back to the outside market.
       const purchasable = Object.keys(recoveryTable)
         .filter((food) => (recoveryTable[food] ?? 0) > 0)
+        .filter(
+          (food) =>
+            most === undefined ||
+            (outsideAskCents({ ...input, actorId: residentId, state: run.state }, food) ?? 0) <=
+              most,
+        )
         .sort((a, b) => {
           const pa = preferred.indexOf(a);
           const pb = preferred.indexOf(b);

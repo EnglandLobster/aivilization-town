@@ -64,7 +64,7 @@ export function bedTakenLines(
   const living = resolveResidentialOccupancy(state.world, asLocationId(placeId));
   return [
     `你租下了${placeNameOf(state, placeId)}（${placeId}）的床（约定 ${agreementId}），可那里已经住满 ${living} 人，没有床给你，现在搬不进去；租约还在，租金照约定付`,
-    `要退租：和房东${residentNameOf(state, landlordId, manifest)}（${landlordId}）都签 propose_agreement(template="end", to_person="${landlordId}", text="<要说的话>")；谈不拢可以请法官判退钱、了结租约：court_case(action="file", against="${agreementId}", amount_yuan=<要退多少>, text="<怎么回事>")`,
+    `要退租：和房东${residentNameOf(state, landlordId, manifest)}（${landlordId}）都签 propose_agreement(template="end", to_person="${landlordId}", text="<要说的话>")；谈不拢可以请法官判退钱、了结租约：court_case(action="file", against="${agreementId}", text="<怎么回事、要退多少>")`,
   ];
 }
 
@@ -127,7 +127,7 @@ export function withoutHomeOrWorkLines(input: {
       const call =
         here === undefined
           ? `go_to(destination="${ask}")`
-          : `propose_agreement(template="rent", my_side="pay", to_person="${ask}", place_id="${homeToAskFor(world, manifest.townDefinition, home.placeId, ask)}", quantity=<租几张床>, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="1 小时后", until_time="<到什么时候>", text="<怎么租>")`;
+          : `propose_agreement(template="rent", to_person="${ask}", place_id="${homeToAskFor(world, manifest.townDefinition, home.placeId, ask)}", quantity=<租几张床>, amount_yuan=<每期付多少>, every_days=<几天一期>, times=<租几期>, text="<怎么租>")`;
       lines.push(
         `${noHome}。离你最近的空房：${placeNameOf(state, home.placeId)}（${home.placeId}），空着 ${home.beds} 张床，${lastRentText(home)}。全镇有 ${homes.length} 处：query_table(topic="property")`,
         here === undefined

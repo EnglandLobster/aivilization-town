@@ -234,14 +234,16 @@ export class Livelihood {
         continue;
       // A home among ordinary people has its price, which is paid as it is; others are bargained.
       const asked =
-        written.args.to_person === '开发商' ? Number(written.args.amount_yuan) : undefined;
+        typeof written.args.place_id === 'string' && written.args.place_id.startsWith('普通楼')
+          ? Number(written.args.amount_yuan)
+          : undefined;
       const rent = /最近一份房租是一个月 ([\d,]+(?:\.\d+)?) 元/u.exec(brief)?.[1];
       const fills: Readonly<Record<string, unknown>> = {
         amount_yuan: Math.min(
           rent === undefined ? 200 : Number(rent.replaceAll(',', '')),
           Math.floor(cash / 200),
         ),
-        until_time: `${20 + 10 * (actorId.length % 2)} 天后`,
+        times: 1 + (actorId.length % 2),
         candidate_id: this.candidate(actorId),
         every_days: 30,
         quantity: 1,

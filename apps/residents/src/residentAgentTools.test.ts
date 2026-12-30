@@ -432,63 +432,38 @@ test('every agreement template can be proposed as its schema says', async () => 
     Object.assign(runtime.state.world.agents[bob]!, {
       locationId: runtime.state.world.agents[alice]!.locationId,
     });
+    const loan = { amount_yuan: 50, repay_yuan: 52, due_time: '3 天后' };
+    const goods = { commodity: '大米', quantity: 1, amount_yuan: 6 };
+    const task = { amount_yuan: 50, due_time: '3 天后' };
     const cases: readonly Record<string, unknown>[] = [
-      { template: 'loan', text: '借钱', amount_yuan: 50, repay_yuan: 52, due_time: '3 天后' },
-      { template: 'payment', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
+      { template: 'lend', text: '借钱', ...loan },
+      { template: 'borrow', text: '借钱', ...loan },
+      { template: 'lend', text: '押货借', ...loan, collateral: '大米', collateral_quantity: 5 },
+      { template: 'pay', text: '欠条', amount_yuan: 30, due_time: '3 天后' },
       {
-        template: 'payment',
-        text: '定期付',
+        template: 'charge',
+        text: '定期收',
         amount_yuan: 20,
         every_days: 7,
-        due_time: '2 天后',
-        until_time: '30 天后',
-      },
-      { template: 'sale', text: '买卖', commodity: '大米', quantity: 1, unit_price_yuan: 6 },
-      {
-        template: 'sale',
-        text: '赊账',
-        commodity: '大米',
-        quantity: 1,
-        unit_price_yuan: 6,
-        due_time: '3 天后',
-      },
-      {
-        template: 'supply',
-        text: '供货',
-        my_side: 'provide',
-        commodity: '大米',
-        quantity: 1,
-        unit_price_yuan: 6,
-        due_time: '3 天后',
-        every_days: 2,
         times: 4,
+        due_time: '2 天后',
       },
-      {
-        template: 'paid_task',
-        text: '雇人',
-        my_side: 'pay',
-        task: '看店',
-        amount_yuan: 50,
-        due_time: '3 天后',
-        place_id: placeId,
-      },
-      { template: 'meet', text: '约见', task: '广场见面', due_time: '2 天后' },
-      { template: 'promise', text: '承诺', task: '还书', due_time: '3 天后' },
-      {
-        template: 'loan',
-        text: '押货借',
-        amount_yuan: 50,
-        repay_yuan: 55,
-        due_time: '5 天后',
-        collateral: '大米',
-        collateral_quantity: 5,
-      },
+      { template: 'sell', text: '买卖', ...goods },
+      { template: 'sell', text: '赊账', ...goods, pay_time: '3 天后' },
+      { template: 'sell', text: '供货', ...goods, due_time: '3 天后', every_days: 2, times: 4 },
+      { template: 'buy', text: '买米', ...goods, due_time: '3 天后' },
+      { template: 'entrust', text: '代为保管', commodity: '大米', quantity: 1, due_time: '1 天后' },
+      { template: 'pay_for_task', text: '看店', ...task, place_id: placeId },
+      { template: 'do_task', text: '看店', ...task },
+      { template: 'meet', text: '广场见面', due_time: '2 天后' },
+      { template: 'promise', text: '还书', due_time: '3 天后' },
     ];
     const { template } = RESIDENT_TOOLS.find((tool) => tool.name === 'propose_agreement')!
       .parameters.properties;
     // Asked of one person by who may (`verifyLoops`).
     const elsewhere = [
       'rent',
+      'rent_out',
       'end',
       'joint',
       'marriage',

@@ -1,5 +1,11 @@
-import { caseJudgeNow, type AgreementRules, type Case } from '@aivilization/agreements';
-import { isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
+import {
+  caseJudgeNow,
+  type AgreementLeg,
+  type AgreementRules,
+  type Case,
+} from '@aivilization/agreements';
+import { decisionProblem, isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
+import type { RefusalReason } from '@aivilization/sim-core';
 import {
   isAgentOnOutwork,
   isResidentPresent,
@@ -31,6 +37,7 @@ export function agreementRulesOf(
     defaultProposalMs: terms.defaultProposalHours * hour,
     maxProposalMs: terms.maxProposalHours * hour,
     graceMs: Math.round(terms.defaultGraceHours * hour),
+    answerMs: Math.round(terms.answerHours * hour),
     remedies: terms.remedies,
   };
 }
@@ -101,6 +108,31 @@ export function townRepresentativeOf(world: WorldProjection): string | undefined
     if (!office.actions.includes('pay')) continue;
     const holder = offices!.seats[office.id]?.holder?.residentId;
     if (holder !== undefined) return holder;
+  }
+  return undefined;
+}
+
+/** The accounts of the firms these people run, whose money and goods they may promise. */
+export const firmAccountsOf = (state: OpenSocietyState, personIds: readonly string[]): string[] =>
+  personIds.flatMap((id) => partyIdsFor(state, id).filter((one) => parseEnterprisePartyId(one)));
+
+/**
+ * Why somebody may not promise a firm's money in these legs by their word alone: its partners agreed
+ * on how much whoever runs it pays without them.
+ */
+export function firmMoneyProblem(
+  state: OpenSocietyState,
+  personId: string,
+  legs: readonly AgreementLeg[],
+): RefusalReason | undefined {
+  for (const leg of legs) {
+    if (leg.kind !== 'pay' && leg.kind !== 'deliver' && leg.kind !== 'deed') continue;
+    const [payer, cents] =
+      leg.kind === 'pay' ? [leg.from, leg.amountCents] : [leg.to, leg.priceCents];
+    const firm = state.world.enterprises[parseEnterprisePartyId(payer) ?? ''];
+    if (cents === undefined || String(firm?.ownerAgentId) !== personId) continue;
+    const problem = decisionProblem({ enterprise: firm!, actorId: personId, outCents: cents });
+    if (problem !== undefined) return problem;
   }
   return undefined;
 }

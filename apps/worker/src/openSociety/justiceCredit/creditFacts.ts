@@ -128,7 +128,8 @@ export function computeActorCreditFacts(
         if (remedy.kind === 'judgment-obligation') {
           return debtorMatchesActor(remedy.debtorId, actorId, ownedEnts);
         }
-        return remedy.kind === 'foreclose' && kase.respondentId === actorId;
+        if (remedy.kind === 'order') return debtorMatchesActor(remedy.from, actorId, ownedEnts);
+        return ['foreclose', 'sign'].includes(remedy.kind) && kase.respondentId === actorId;
       });
       if (lost) courtLostCount += 1;
     }

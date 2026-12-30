@@ -251,11 +251,9 @@ export function execManageProperty(
 ): AiToolResult {
   const { args } = input;
   switch (args.action) {
-    case 'sell':
     case 'pledge': {
       const other = resolveParty(input, args.to_person!);
       if (!other.ok) return other.err;
-      const sells = args.action === 'sell';
       const amount = args.amount_yuan;
       const { world } = input.state;
       const definition = input.manifest.townDefinition;
@@ -263,19 +261,17 @@ export function execManageProperty(
       if (property === undefined)
         return explained(refusal('property:unknown-property'), dayLengthOfState(input.state));
       const what = propertyName(world, definition, property.propertyId);
-      const result = featureCall(call, sells ? 'property.sell' : 'property.lien', {
+      const result = featureCall(call, 'property.lien', {
         propertyId: property.propertyId,
         counterpartyId: other.id,
-        ...(sells ? { price: amount } : { amount }),
+        amount,
       });
       // The same terms the other side had already offered are an acceptance.
       const done =
         (result.data as { readonly status?: unknown } | null | undefined)?.status === 'accepted';
       return wrapResult(
         result,
-        sells
-          ? `${done ? '成交：' : '向对方提出：'}${what}，${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才成交'}`
-          : `${done ? '抵押登记好了：' : '向对方提出抵押：'}${what}，担保 ${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才登记'}`,
+        `${done ? '抵押登记好了：' : '向对方提出抵押：'}${what}，担保 ${amount} 元，另一方 ${other.name}${done ? '' : '；对方答应了才登记'}`,
       );
     }
     case 'release_pledge': {

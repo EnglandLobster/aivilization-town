@@ -56,13 +56,13 @@ test('a deal between towns is offered, signed, delivered, changed and called off
 
   // Offered from the seller's town, read and signed in the buyer's.
   does(SELLER, seller, 'propose_agreement', {
-    template: 'supply',
-    my_side: 'provide',
+    template: 'sell',
+    as_enterprise_id: 'brickworks',
     to_person: buyer,
     text: '每天给你发四块砖。',
     commodity: '砖',
     quantity: 4,
-    unit_price_yuan: 10,
+    amount_yuan: 40,
     due_time: '第 3 天 08:00',
     every_days: 1,
     times: 5,
@@ -99,13 +99,13 @@ test('a deal between towns is offered, signed, delivered, changed and called off
 
   // Two a day will do: the buyer says so from home, in a deal that stands in their own town.
   does(BUYER, buyer, 'propose_agreement', {
-    template: 'supply',
-    my_side: 'pay',
+    template: 'buy',
+    as_enterprise_id: 'grocery',
     to_person: seller,
     text: '往后每天两块。',
     commodity: '砖',
     quantity: 2,
-    unit_price_yuan: 10,
+    amount_yuan: 20,
     due_time: '第 4 天 08:00',
   });
   const less = last(BUYER);

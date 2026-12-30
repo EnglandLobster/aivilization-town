@@ -23,13 +23,14 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
           'Template parameter values, e.g. {"amount": "500 元", "due": "第 33 天 18:00"}',
       },
       side: choice(['provide', 'pay']),
-      asEnterprise: text('Your firm that deals, when you run several', 96),
-      theirEnterprise: text('Their firm that deals, when they run several', 96),
+      mine: text('Your side as an account, when it is a firm you run (enterprise:<id>)', 96),
+      theirs: text('Their side as an account, when it is a firm they run', 96),
+      firm: text('employ: the firm', 96),
       payments: {
         type: 'array',
         items: { type: 'object' },
         description:
-          'Between several: each {from, to, amount (元), due (a town time), everyDays with count or until}',
+          'Between several: each {from, to, amount (元), due (a town time), everyDays with count}',
       },
       expires: text('When the offer lapses (a town time); default one day', 40),
       arbitrator: text('A resident both accept as judge of disputes (ID)', 96),
@@ -54,11 +55,11 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'obligations.release',
-    'As the one owed: confirm a promised deed was done (its agreed price is paid now), forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
+    'As the one owed: confirm a promised deed was done (its agreed price is paid now), prepay that price, forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
     true,
     {
       ref: ref('The obligation (A12.2)'),
-      act: choice(['confirm', 'forgive', 'extend', 'assign', 'enforce']),
+      act: choice(['confirm', 'prepay', 'forgive', 'extend', 'assign', 'enforce']),
       due: text('act=extend: the new due time', 40),
       to: text('act=assign: the new creditor (ID)', 96),
     },
@@ -87,7 +88,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   }),
   tool(
     'cases.rule',
-    'As the judge of a case, rule with your reasons and remedies from the closed list: transfer {from, to, amount} (paid up to what the payer holds, the rest becomes a debt), fine {from, amount} (to the treasury), judgment-obligation {debtor, creditor, amount, due}, discharge {obligation}, foreclose (a bank loan case: the pledged house goes for the loan), or dismiss. The engine carries them out at once.',
+    'As the judge of a case, rule with your reasons and remedies from the closed list: transfer {from, to, amount} (paid up to what the payer holds, the rest becomes a debt), fine {from, amount} (to the treasury), judgment-obligation {debtor, creditor, amount, due}, order {from, to, text, due} (something to do), sign (the offer the case is about is in force as if the respondent had signed), discharge {obligation}, foreclose (a bank loan case: the pledged house goes for the loan), or dismiss. The engine carries them out at once.',
     true,
     {
       ref: ref('The case (C-id)'),

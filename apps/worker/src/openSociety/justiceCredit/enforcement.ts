@@ -12,6 +12,7 @@
 import { type RefusalReason } from '@aivilization/sim-core';
 import {
   bankLoansOf,
+  courtMaySign,
   type AgreementEvent,
   type Case,
   type Obligation,
@@ -36,7 +37,7 @@ import { applyOpenSocietyEffects } from '../state';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { centsToYuan, formatTownTime, residentNameOf } from '../aiNative/selfHeal';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { findCaseEvidenceBetween } from './plainCaseFile';
+import { findCaseEvidenceBetween } from './caseEvidence';
 
 const citedEnterpriseIdsOf = (kase: Case): ReadonlySet<string> => {
   const out = new Set<string>();
@@ -116,12 +117,14 @@ export function buildCaseJudgeDossier(input: {
       dueAt: formatTownTime(o.dueAt, dayMs),
     }));
 
+  const offer =
+    kase.subject.kind === 'agreement' ? state.agreements?.agreements[kase.subject.id] : undefined;
+  const signs = offer !== undefined && courtMaySign(offer, kase.filerId);
+
   const discharged =
-    kase.subject.kind === 'obligation'
+    kase.subject.kind === 'obligation' || (kase.subject.kind === 'agreement' && !signs)
       ? kase.subject.id
-      : evidence.obligations.length === 1
-        ? evidence.obligations[0]
-        : undefined;
+      : undefined;
 
   return {
     id: kase.id,
@@ -135,6 +138,7 @@ export function buildCaseJudgeDossier(input: {
     claim: kase.claim,
     answer: kase.answer ?? null,
     filedAt: formatTownTime(kase.filedAt, dayMs),
+    answerBy: formatTownTime(kase.answerBy, dayMs),
     ...(kase.ruling === undefined
       ? {}
       : {
@@ -174,6 +178,8 @@ export function buildCaseJudgeDossier(input: {
             { kind: 'dismiss' },
             { kind: 'transfer', amount_yuan: '<元>' },
             { kind: 'judgment-obligation', amount_yuan: '<元>', due_time: '3 天后' },
+            { kind: 'order', text: '<做什么>', due_time: '3 天后' },
+            ...(signs ? [{ kind: 'sign' }] : []),
             ...(discharged === undefined ? [] : [{ kind: 'discharge', obligation_id: discharged }]),
             { kind: 'fine', amount_yuan: '<元>' },
           ],

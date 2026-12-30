@@ -19,6 +19,7 @@ import {
   proposeAgreement,
   repeatOf,
   respondToAgreement,
+  offerRevived,
   ruleCase,
   unsignedIn,
   withdrawAgreement,
@@ -38,6 +39,8 @@ import {
 } from '@aivilization/enterprise';
 import {
   BUILDERS_PARTY,
+  CASE_REMEDY_KINDS,
+  firmStockOf,
   isAlive,
   parseEnterprisePartyId,
   type TownDefinition,
@@ -58,7 +61,10 @@ import {
   agreementRulesOf,
   courtJudgeOf,
   dayLengthOf,
+  firmAccountsOf,
+  firmMoneyProblem,
   partyIdsFor,
+  personOfParty,
   townHasCourt,
   townRepresentativeOf,
   townActor,
@@ -168,15 +174,10 @@ function paymentRow(raw: unknown, now: number, dayLengthMs: number): AgreementLe
   if (amountCents === undefined) throw new ToolRefusal('payment-row:amount-in-yuan');
   const due = instant(raw.due);
   const { everyDays, count } = raw;
-  const repeat = repeatOf(
-    {
-      first: due,
-      everyMs: typeof everyDays === 'number' ? Math.round(everyDays * dayLengthMs) : undefined,
-      count: typeof count === 'number' ? count : undefined,
-      until: raw.until === undefined ? undefined : instant(raw.until),
-    },
-    dayLengthMs,
-  );
+  const repeat = repeatOf({
+    everyMs: typeof everyDays === 'number' ? Math.round(everyDays * dayLengthMs) : undefined,
+    count: typeof count === 'number' ? count : undefined,
+  });
   if (typeof repeat === 'string') throw new ToolRefusal(repeat);
   return { kind: 'pay', from: str(raw, 'from'), to: str(raw, 'to'), amountCents, due, ...repeat };
 }
@@ -259,13 +260,20 @@ function remediesOf(
       }
       case 'foreclose':
         return { kind: 'foreclose', worthCents: worthCents() };
+      case 'order': {
+        const dueAt = readTime(r.due, now, dayLengthMs);
+        if (dueAt === undefined) throw new ToolRefusal(refusal('due-unreadable'));
+        return { kind: 'order', from: id('from'), to: id('to'), text: id('text'), dueAt };
+      }
+      case 'sign':
+        return { kind: 'sign' };
       case 'discharge':
         return { kind: 'discharge', obligationId: id('obligation') };
       case 'dismiss':
         return { kind: 'dismiss' };
       default:
         throw new ToolRefusal(`${at}:kind`, {
-          kinds: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss', 'foreclose'],
+          kinds: CASE_REMEDY_KINDS,
         });
     }
   });
@@ -384,7 +392,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           {
             proposerId: actorId,
             counterpartyId: to,
-            ...(template.eitherSide === true ? dealSides(state, template, actorId, to, args) : {}),
+            ...(template.eitherSide === true ? dealSides(state, actorId, to, args) : {}),
           },
           values,
           dayLengthMs,
@@ -399,10 +407,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             values: Object.fromEntries(template.parameters.map((p) => [p.name, p.label])),
             example: template.example,
           });
-        const named = optional(args, 'asEnterprise') ?? optional(args, 'theirEnterprise');
-        legs = employingFirm(state, filled.legs, actorId, named).map((leg) =>
-          workplaceOf(state, leg),
-        );
+        legs = employingFirm(state, filled.legs, actorId, optional(args, 'firm'));
       }
       // A shift is kept at a place the town knows: a habit with a name or a made-up place would
       // never run (live run 4: shifts "at 镇生猪屠宰点" were accepted and then clashed with the
@@ -464,12 +469,23 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         // What is handed over at the signing is in hand now, and they are in one town.
         if ([leg.from, leg.to].some((id) => awayTownOf(state, id) !== undefined))
           throw new ToolRefusal(refusal('agreement:no-hand-over-between-towns'));
-        const held = state.world.agents[leg.from]?.inventory[leg.commodity] ?? 0;
-        if (leg.from === actorId && held + 1e-9 < leg.quantity)
+        const firm = state.world.enterprises[parseEnterprisePartyId(leg.from) ?? ''];
+        const stock = firm && firmStockOf(state.world, firm, leg.commodity);
+        const held =
+          stock === undefined
+            ? (state.world.agents[leg.from]?.inventory[leg.commodity] ?? 0)
+            : stock.warehouse + stock.counter;
+        if (partyIdsFor(state, actorId).includes(leg.from) && held + 1e-9 < leg.quantity)
           throw new ToolRefusal(
-            refusal('agreement:goods-not-in-hand', { commodity: leg.commodity, held }),
+            refusal('agreement:goods-not-in-hand', {
+              commodity: leg.commodity,
+              held,
+              whose: firm?.name ?? null,
+            }),
           );
       }
+      const alone = firmMoneyProblem(state, actorId, legs);
+      if (alone !== undefined) throw new ToolRefusal(alone);
       const childs = workOfAMinorRefusal(
         state,
         str(args, 'text'),
@@ -534,6 +550,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           text: str(args, 'text'),
           legs,
           ...townActor(state),
+          firmAccounts: firmAccountsOf(state, [actorId, ...others]),
           ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
           ...(expiresAt === undefined ? {} : { expiresAt }),
           ...(arbitratorId === undefined ? {} : { arbitratorId }),
@@ -568,6 +585,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           at,
         }),
       );
+      const alone = accept ? firmMoneyProblem(state, actorId, d.agreement.legs) : undefined;
+      if (alone !== undefined) throw new ToolRefusal(alone);
       // What the clock will settle later, said now from this resident's side ("不用再给").
       const later = accept
         ? openedObligationLines(state, manifest, ports.policies, d.events, actorId)
@@ -668,6 +687,32 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         };
       }
       const claimObligation = agreements.obligations[ref];
+      if (act === 'prepay') {
+        const { content, priceCents, creditorId, debtorId, status } = claimObligation ?? {};
+        if (
+          creditorId !== actorId ||
+          content?.kind !== 'deed' ||
+          priceCents === undefined ||
+          status !== 'open'
+        )
+          throw new ToolRefusal(refusal('obligation:not-your-debt'));
+        const { priceCents: _paid, ...rest } = claimObligation!;
+        void _paid;
+        return {
+          data: { ref, act },
+          effects: settleTransfers({
+            state,
+            manifest,
+            ref,
+            reason: 'obligation',
+            transfers: [{ from: actorId, to: debtorId!, amountCents: priceCents, what: 'price' }],
+            requestId,
+            before: {
+              agreementEvents: [{ type: 'ObligationChanged', change: 'prepaid', obligation: rest }],
+            },
+          }),
+        };
+      }
       const creditorActor =
         claimObligation === undefined
           ? actorId
@@ -749,6 +794,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           subject,
           claim: str(args, 'claim'),
           ...(judgeNow === undefined ? {} : { courtJudgeId: judgeNow }),
+          answerMs: rules.answerMs,
           court: townHasCourt(state.world),
           feeCents: state.world.treasury === undefined ? 0 : terms.filingFee,
           // Whoever has not got the fee is heard all the same: the loser pays it at the ruling.
@@ -774,6 +820,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       const data = {
         case: d.case.id,
         ...judgeData(d.case),
+        answerBy: d.case.answerBy,
         ...(forTown || forStateOwned ? { forTown: true } : {}),
         ...(fee === undefined ? {} : { fee: feeLine(fee) }),
       };
@@ -893,6 +940,29 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
               requestId: `${requestId}:${id}`,
             }).effects,
           );
+      // What the court signed for the respondent is carried out like any other acceptance.
+      const signed = d.signed === undefined ? undefined : heard!.respondentId;
+      let terms: string | undefined;
+      if (signed !== undefined) {
+        const after = applyOpenSocietyEffects(state, effects);
+        const offer = offerRevived(after.agreements!, d.signed!, at);
+        terms = termsText(state, manifest, ports.policies, offer, actorId);
+        const done = executeAgreementCall({
+          ...input,
+          state: {
+            ...after,
+            agreements: {
+              ...after.agreements!,
+              agreements: { ...after.agreements!.agreements, [offer.id]: offer },
+            },
+          },
+          actorId: personOfParty(state.world, signed),
+          name: 'agreements.respond',
+          args: { ref: offer.id, answer: 'accept' },
+          requestId: `${requestId}:signed`,
+        });
+        effects = mergeStepEffects(effects, done.effects);
+      }
       const sale = courtSaleOfCase(applyOpenSocietyEffects(state, effects), manifest, ref);
       return {
         data: {
@@ -902,6 +972,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             ? {}
             : { paid: transferLines(state, manifest, d.transfers, actorId) }),
           ...(d.fee === undefined ? {} : { fee: borneLine(state, manifest, d.fee, actorId) }),
+          ...(terms === undefined ? {} : { signed: `${d.signed} 当场生效，${terms}` }),
           ...(sale === undefined ? {} : { sale }),
         },
         effects,
@@ -963,15 +1034,12 @@ function citesUnpaidWages(state: OpenSocietyState, subject: CaseSubject, filerId
   );
 }
 
-type EitherSideTemplate = { readonly betweenFirms?: true };
-
 /**
- * Who provides and who pays in a deal either may propose. Between firms it is their accounts: the
- * one firm a person runs, the person when they run none; of several, the one that was named.
+ * Who provides and who pays in a deal either may propose: each side is the person, or the firm of
+ * theirs they were named with. A firm nobody named is not in it.
  */
 function dealSides(
   state: OpenSocietyState,
-  template: EitherSideTemplate,
   me: string,
   them: string,
   args: Readonly<Record<string, unknown>>,
@@ -979,40 +1047,19 @@ function dealSides(
   const side = args.side;
   if (side !== 'provide' && side !== 'pay') throw new ToolRefusal('agreement:side');
   const account = (personId: string, named: string | undefined): string => {
-    if (template.betweenFirms !== true) return personId;
-    const firms = partyIdsFor(state, personId).filter((id) => parseEnterprisePartyId(id));
-    const listed = (ids: readonly string[]) =>
-      ids.map((id) => {
-        const firm = state.world.enterprises[parseEnterprisePartyId(id)!]!;
-        return `${firm.name}（${firm.enterpriseId}）`;
-      });
-    const whose = personId === me ? 'mine' : 'theirs';
-    if (named !== undefined) {
-      const chosen = firms.find((id) => parseEnterprisePartyId(id) === named);
-      if (chosen !== undefined) return chosen;
-      throw new ToolRefusal(refusal('agreement:not-their-firm', { whose, firms: listed(firms) }));
-    }
-    if (firms.length > 1)
-      throw new ToolRefusal(refusal('agreement:which-firm', { whose, firms: listed(firms) }));
-    return firms[0] ?? personId;
+    if (named === undefined || named === personId) return personId;
+    if (partyIdsFor(state, personId).includes(named)) return named;
+    const firms = firmAccountsOf(state, [personId]).map((id) => {
+      const firm = state.world.enterprises[parseEnterprisePartyId(id)!]!;
+      return `${firm.name}（${firm.enterpriseId}）`;
+    });
+    throw new ToolRefusal(
+      refusal('agreement:not-their-firm', { whose: personId === me ? 'mine' : 'theirs', firms }),
+    );
   };
-  const mine = account(me, optional(args, 'asEnterprise'));
-  const theirs = account(them, optional(args, 'theirEnterprise'));
-  // Two who run the same shop have nothing to sell each other from it.
-  if (mine === theirs) throw new ToolRefusal(refusal('agreement:one-shop'));
+  const mine = account(me, optional(args, 'mine'));
+  const theirs = account(them, optional(args, 'theirs'));
   return side === 'provide'
     ? { providerId: mine, payerId: theirs }
     : { providerId: theirs, payerId: mine };
-}
-
-/** Paid work is done somewhere: at the one shop of whoever pays for it, unless it was said. */
-function workplaceOf(state: OpenSocietyState, leg: AgreementLeg): AgreementLeg {
-  if (leg.kind !== 'deed' || leg.priceCents === undefined || leg.placeId !== undefined) return leg;
-  const places = partyIdsFor(state, leg.to).flatMap((id) => {
-    const firm = state.world.enterprises[parseEnterprisePartyId(id) ?? ''];
-    return firm?.placeId === undefined ? [] : [firm.placeId];
-  });
-  const [placeId, ...others] = new Set(places);
-  if (placeId === undefined || others.length > 0) throw new ToolRefusal(refusal('agreement:where'));
-  return { ...leg, placeId };
 }

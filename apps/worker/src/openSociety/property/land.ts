@@ -31,6 +31,7 @@ import {
   consentGate,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
+  withOffer,
 } from '../featureOperations';
 import {
   actsFor,
@@ -186,7 +187,8 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
 
 // --- the property registry -------------------------------------------------------------------
 
-export function propertySell(context: FeatureOperationContext): FeatureOperationOutcome {
+export function propertySell(asked: FeatureOperationContext): FeatureOperationOutcome {
+  const context = withOffer(asked);
   const terms = context.definition.w3?.property;
   if (terms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
@@ -215,9 +217,13 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
   if (coOwned && propertyShareOf(record, sellerId) === 0)
     return refuse(refusal('property:seller-not-a-co-owner'));
   const asSeller = actsFor(context, sellerId);
+  // A firm of theirs may be the one that buys.
+  const asFirm = p['buyerId'];
+  if (asFirm !== undefined && !(isName(asFirm) && actsFor(context, asFirm)))
+    return refuse(refusal('property:unknown-buyer'));
   if (!asSeller && counterpartyId !== sellerId)
     return refuse(refusal('property:seller-not-a-party'));
-  const buyerId = asSeller ? counterpartyId : context.actorId;
+  const buyerId = asSeller ? counterpartyId : (asFirm ?? context.actorId);
   if (!share && record.liens.length > 0) return refuse(refusal('property:lien-blocks-transfer'));
   const transferId = isName(p['transferId'])
     ? p['transferId']

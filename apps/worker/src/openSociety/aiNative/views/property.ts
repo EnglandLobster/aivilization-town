@@ -14,6 +14,7 @@ import {
   hasActiveFormalEmployment,
   landAuctionSettings,
   listedParcels,
+  parseEnterprisePartyId,
   propertyRegistryOf,
   readStateOwnedState,
   resolveAgentResidenceLocationId,
@@ -34,6 +35,7 @@ import {
   spotOfParcel,
 } from '@aivilization/world';
 import { townRepresentativeOf } from '../../agreements/agreementPolicy';
+import { wholeLeasesOf } from '../../housing/holding';
 import { homesOfYard, propertyName } from '../../housing/homeNames';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { courtSales } from '../../mortgage/courtSale';
@@ -113,6 +115,32 @@ function shopsToLet(c: QueryContext) {
       why: goingAt(w, spotOfParcel(w, shop.parcelId), shop.use)?.why ?? null,
     })),
   ];
+}
+
+/** The town's shops asked for by name that are not to let: who rents each until when, and who is in it. */
+function shopsTaken(c: QueryContext, filter: string) {
+  const w = c.state.world;
+  const called = (partyId: string): string =>
+    w.enterprises[parseEnterprisePartyId(partyId) ?? '']?.name ??
+    `${residentNameOf(c.state, partyId, c.manifest)}（${partyId}）`;
+  return (c.policies.shopfronts ?? []).flatMap(({ placeId }) => {
+    const name = placeNameOf(c.state, placeId);
+    if (!matchesText(placeId, filter) && !matchesText(name, filter)) return [];
+    const [lease] = wholeLeasesOf(w, placeId, w.clock.now);
+    const firm = firmAt(w, placeId);
+    return lease === undefined && firm === undefined
+      ? []
+      : [
+          {
+            placeId,
+            placeName: name,
+            landlordId: 'public',
+            rentedBy: lease === undefined ? null : called(lease.customerId),
+            rentedUntil: lease === undefined ? null : formatTownTime(lease.to, dayMsOf(c.policies)),
+            shopInside: firm?.name ?? null,
+          },
+        ];
+  });
 }
 
 /** Asked for as `filter`, the whole catalogue is what is shown. */
@@ -536,7 +564,19 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
     permits,
     properties,
     openConstructions,
-    ...(args.scope === 'mine' ? {} : { shopsToLet: shopsToLet(input) }),
+    ...(args.scope === 'mine'
+      ? {}
+      : {
+          shopsToLet: shopsToLet(input).filter(
+            ({ placeId, placeName }) =>
+              args.filter === undefined ||
+              matchesText(placeId, args.filter) ||
+              matchesText(placeName, args.filter),
+          ),
+          toRentAShop:
+            'propose_agreement(template="rent", place_id="<place_id>", amount_yuan=<表里的月租>, every_days=30, times=<租几个月>, text="<要说的话>")',
+          ...(args.filter === undefined ? {} : { shopsTaken: shopsTaken(input, args.filter) }),
+        }),
     recentSales,
     ...(soldByCourt.length === 0 ? {} : { soldByCourt }),
   };

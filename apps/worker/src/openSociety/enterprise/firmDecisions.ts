@@ -30,6 +30,7 @@ import {
   shopRentCents,
   mayUseBuilding,
 } from '@aivilization/world';
+import { leasesWithFirm } from '../housing/renting';
 import { townShopGivenBack, townShopLet } from '../housing/townLeases';
 import { ToolRefusal } from '../arguments';
 import {
@@ -255,7 +256,10 @@ const ACTS: Acts = {
         }) as WorldEvent,
     });
     if (!decided.accepted) throw new ToolRefusal(decided.reason);
+    const leftBy = String(steps.firm(enterpriseId).ownerAgentId);
     steps.add({ worldEvents: [decided.event] });
+    if (String(steps.firm(enterpriseId).ownerAgentId) !== leftBy)
+      steps.add(leasesWithFirm(steps.input(), { enterpriseId, leftBy }));
     if (rows.some((row) => row.takesCents > 0)) protectCreditors(steps, enterpriseId);
     return {};
   },

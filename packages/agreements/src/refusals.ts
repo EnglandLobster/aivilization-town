@@ -15,13 +15,13 @@ declare module '@aivilization/sim-core' {
     'agreement:not-addressed-to-you': null;
     'agreement:not-yours': null;
     'agreement:same-account': null;
-    'agreement:ends-before-it-starts': null;
     'agreement:payment-between-others': { readonly personId: string };
     'agreement:date-passed': { readonly at: number };
     'agreement:payment-needs-a-date': null;
     'agreement:payments-too-many': { readonly max: number };
     'agreement:person-named-twice': { readonly personId: string };
     'agreement:how-often': null;
+    'agreement:how-many-times': null;
     'agreement:repeat-shape': null;
     'agreement:same-payment-twice': {
       readonly from: string;
@@ -35,7 +35,14 @@ declare module '@aivilization/sim-core' {
     'agreement:unknown': null;
     'agreement:with-yourself': null;
     'case:against-yourself': null;
-    'case:agreement-not-in-force': null;
+    /** An offer of the other side's they may answer themselves, or one no court signs. */
+    'case:nothing-to-judge': null;
+    /** Nobody has to pay it before then, whatever case it comes up in. */
+    'case:not-due-yet': { readonly id: string; readonly dueAt: number };
+    'case:answer-first': { readonly answerBy: number };
+    'case:order-text': null;
+    'case:paid-since': { readonly id: string };
+    'case:no-offer-to-sign': null;
     'case:already-closed': null;
     'case:already-open-on-this-subject': null;
     'case:amount': null;

@@ -14,13 +14,12 @@ import type {
 } from '@aivilization/world';
 import { COUNTY_CATALOG_SHELF_LIFE_MS } from './base/shelfLife';
 
-/** Done once, or again every so many days: so many times in all, or until a day. */
+/** Done once, or again every so many days, so many times in all. */
 const AGAIN = [
   { name: 'everyDays', label: '每几天一次', unit: 'quantity', optional: true },
   { name: 'count', label: '共几次', unit: 'quantity', optional: true },
-  { name: 'until', label: '或者到什么时候为止（含当日）', unit: 'time', optional: true },
 ] as const satisfies readonly AgreementTemplateParameter[];
-const REPEAT = { everyDays: '$everyDays', count: '$count', until: '$until' } as const;
+const REPEAT = { everyDays: '$everyDays', count: '$count' } as const;
 
 /** The daily round of whoever works somewhere, as the habit their body keeps. */
 const commute = (worker: AgreementSide): AgreementTemplateLeg => ({
@@ -42,8 +41,9 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     id: 'loan',
     label: '借钱',
     description:
-      '你现在借给对方一笔钱，对方到期还你约定的数目；可以押一批货或一处房产，到期不还归你抵债。',
+      '一方现在借给另一方一笔钱，借钱的到期还约定的数目；可以押一批货或一处房产，到期不还归出借的一方抵债。',
     example: '借给李四 800 元，第 40 天前还 850 元，押大米 50 斤',
+    eitherSide: true,
     parameters: [
       { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
       { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
@@ -53,82 +53,45 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
       { name: 'property', label: '抵押的房产', unit: 'property', optional: true },
     ],
     legs: [
-      { kind: 'pay', from: 'proposer', amount: '$amount' },
-      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
+      { kind: 'pay', from: 'provider', amount: '$amount' },
+      { kind: 'pay', from: 'payer', amount: '$repay', due: '$due' },
       {
         kind: 'pledge',
-        from: 'counterparty',
+        from: 'payer',
         commodity: '$collateral',
         quantity: '$collateralQuantity',
         if: '$collateral',
       },
-      { kind: 'pledge', from: 'counterparty', property: '$property', if: '$property' },
+      { kind: 'pledge', from: 'payer', property: '$property', if: '$property' },
     ],
   },
   {
     id: 'payment',
-    label: '到期付款',
+    label: '付款',
     description:
-      '你到期付给对方一笔钱，可以只付一次（欠条），也可以每几天付一次；到期自动从你账上付，付不出过了宽限期记违约。',
+      '一方付给另一方一笔钱：签成当场付，或到期付，也可以每几天付一次；到期自动从账上付，付不出过了宽限期记违约。',
     example: '从第 3 天起每 30 天付给李四 500 元，共付 6 次',
+    eitherSide: true,
     parameters: [
       { name: 'amount', label: '每次金额（元）', unit: 'yuan' },
-      { name: 'due', label: '付款时间（分几次的，是第一次）', unit: 'time' },
+      { name: 'due', label: '付款时间（分几次的，是第一次）', unit: 'time', optional: true },
       ...AGAIN,
     ],
-    legs: [{ kind: 'pay', from: 'proposer', amount: '$amount', due: '$due', repeat: REPEAT }],
+    legs: [{ kind: 'pay', from: 'payer', amount: '$amount', due: '$due', repeat: REPEAT }],
   },
   {
     id: 'sale',
-    label: '买卖',
-    description: '你现在交给对方一批货，对方当场付钱；说好了付款期限的，是赊账，到期付。',
-    example: '卖给王五 大米 10 斤，每斤 3.2 元',
-    parameters: [
-      { name: 'commodity', label: '货品', unit: 'commodity' },
-      { name: 'quantity', label: '数量', unit: 'quantity' },
-      { name: 'unitPrice', label: '单价（元）', unit: 'yuan' },
-      { name: 'due', label: '付款期限（不当场付的话）', unit: 'time', optional: true },
-    ],
-    legs: [
-      {
-        kind: 'deliver',
-        from: 'proposer',
-        commodity: '$commodity',
-        quantity: '$quantity',
-        unitPrice: '$unitPrice',
-        unless: '$due',
-      },
-      {
-        kind: 'deliver',
-        from: 'proposer',
-        commodity: '$commodity',
-        quantity: '$quantity',
-        if: '$due',
-      },
-      {
-        kind: 'pay',
-        from: 'counterparty',
-        amount: '$unitPrice',
-        per: '$quantity',
-        due: '$due',
-        if: '$due',
-      },
-    ],
-  },
-  {
-    id: 'supply',
-    label: '供货（货到付款）',
+    label: '买卖货物',
     description:
-      '一方到约好的时间交一批货，货到对方当场付钱；可以只交一次，也可以每几天一次。各自开店的，货从卖方店里出、进买方店里，钱也走店里的账。货也可以只是交给对方保管、加工，还是原主的，不付货款。',
-    example: '每 3 天供面馆 面粉 20 斤，每斤 4 元，第 3 天 08:00 第一次交，共 5 次',
+      '一方交一批货，另一方付钱，一手交货一手付钱：签成当场办，或到约好的时间办，也可以每几天一次。说好货到以后再付的，是赊账。',
+    example: '卖给王五 大米 10 斤，共 32 元，第 3 天 08:00 交货',
     eitherSide: true,
-    betweenFirms: true,
     parameters: [
       { name: 'commodity', label: '货品', unit: 'commodity' },
       { name: 'quantity', label: '每次交多少', unit: 'quantity' },
-      { name: 'unitPrice', label: '单价（元）', unit: 'yuan', optional: true },
-      { name: 'stays', label: '货还是交货一方的', unit: 'text', optional: true },
-      { name: 'due', label: '交货时间（分几次的，是第一次）', unit: 'time' },
+      { name: 'amount', label: '每次的总价（元）', unit: 'yuan' },
+      { name: 'due', label: '交货时间（分几次的，是第一次）', unit: 'time', optional: true },
+      { name: 'payDue', label: '付款期限（赊账）', unit: 'time', optional: true },
       ...AGAIN,
     ],
     legs: [
@@ -137,8 +100,41 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
         from: 'provider',
         commodity: '$commodity',
         quantity: '$quantity',
-        unitPrice: '$unitPrice',
-        stays: '$stays',
+        price: '$amount',
+        due: '$due',
+        repeat: REPEAT,
+        unless: '$payDue',
+      },
+      {
+        kind: 'deliver',
+        from: 'provider',
+        commodity: '$commodity',
+        quantity: '$quantity',
+        due: '$due',
+        if: '$payDue',
+      },
+      { kind: 'pay', from: 'payer', amount: '$amount', due: '$payDue', if: '$payDue' },
+    ],
+  },
+  {
+    id: 'entrust',
+    label: '托管、来料加工',
+    description: '一方把货交给另一方保管或加工，货还是原主的，不付货款。',
+    example: '每 3 天交给面馆 面粉 20 斤代做挂面，共 5 次，货还是我的',
+    eitherSide: true,
+    parameters: [
+      { name: 'commodity', label: '货品', unit: 'commodity' },
+      { name: 'quantity', label: '每次交多少', unit: 'quantity' },
+      { name: 'due', label: '交货时间（分几次的，是第一次）', unit: 'time', optional: true },
+      ...AGAIN,
+    ],
+    legs: [
+      {
+        kind: 'deliver',
+        from: 'provider',
+        commodity: '$commodity',
+        quantity: '$quantity',
+        stays: true,
         due: '$due',
         repeat: REPEAT,
       },
@@ -257,8 +253,19 @@ export const GEN2_CLAUSES: Gen2Terms = {
     defaultProposalHours: 24,
     maxProposalHours: 24 * 14,
     defaultGraceHours: 24,
+    // A day to answer in: whoever is sued sleeps and works too (repository choice).
+    answerHours: 24,
     filingFee: 2000,
-    remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss', 'foreclose'],
+    remedies: [
+      'transfer',
+      'fine',
+      'judgment-obligation',
+      'order',
+      'sign',
+      'discharge',
+      'dismiss',
+      'foreclose',
+    ],
     templates: GEN2_AGREEMENT_TEMPLATES,
     // A ruling against the town it cannot pay at once: daily installments of at most half the
     // treasury, so the town keeps paying its posts (repository choice).

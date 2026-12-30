@@ -49,6 +49,7 @@ test('guarded decisions are classified as the town would run them, with the coun
       to: [b],
       text: '借你 500 元，三天后还 520 元',
       template: 'loan',
+      side: 'provide',
       values: { amount: '500 元', repay: '520 元', due: '3 天后' },
     },
     requestId: 'loan-offer',

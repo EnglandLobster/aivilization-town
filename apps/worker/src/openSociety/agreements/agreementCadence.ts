@@ -7,8 +7,10 @@
  * commit per instant.
  */
 import {
+  casesUnanswered,
   deliveryUnpaid,
   expireAgreements,
+  isHeard,
   obligationDefaulted,
   obligationsToSettle,
   policyClaimsDue,
@@ -34,7 +36,7 @@ import { sweepForJudgments } from '../justiceCredit/enforcement';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { mergeStepEffects, performObligation, withSecurityReleases } from './settlement';
-import { agreementRulesOf, personOfParty } from './agreementPolicy';
+import { agreementRulesOf, caseJudgeOf, personOfParty } from './agreementPolicy';
 import { townDefinitionOf } from '../townDefinition';
 
 /** The next instant something in the context falls due, after now; undefined when nothing does. */
@@ -47,6 +49,8 @@ export function nextAgreementBoundary(state: OpenSocietyState): number | undefin
     if (at > now && (next === undefined || at < next)) next = at;
   };
   for (const id of s.openAgreements) consider(s.agreements[id]!.expiresAt);
+  for (const id of s.openCases)
+    if (s.cases[id]!.answer === undefined) consider(s.cases[id]!.answerBy);
   for (const series of Object.values(s.certificates?.series ?? {}))
     if (series.kind === 'policy' && series.coverUntil !== undefined) consider(series.coverUntil);
   const recurring = recurringNextBoundary(s, now);
@@ -85,6 +89,7 @@ export function settleAgreementsNow(input: {
       }),
     ),
     ...policyClaims.events,
+    ...casesUnanswered(s, at),
   ];
   let effects: OpenSocietyEffects =
     openingEvents.length === 0 ? {} : { agreementEvents: openingEvents };
@@ -248,14 +253,16 @@ export function agreementAddressedRequests(
         to: [e.obligation.creditorId, e.obligation.debtorId],
       });
     else if (e.type === 'CaseChanged' && e.change === 'filed')
-      out.push({
-        kind: 'case',
-        id: e.case.id,
-        to: [e.case.respondentId, ...(e.case.judgeId === undefined ? [] : [e.case.judgeId])],
-      });
-    else if (e.type === 'CaseChanged' && e.change === 'referred')
-      out.push({ kind: 'case', id: e.case.id, to: [e.case.actingJudgeId!] });
-    else if (e.type === 'SecurityChanged' && e.change === 'enforced')
+      out.push({ kind: 'case', id: e.case.id, to: [e.case.respondentId] });
+    // Its judge is asked once both sides were heard, or could have been.
+    else if (
+      e.type === 'CaseChanged' &&
+      ['answered', 'unanswered', 'referred'].includes(e.change) &&
+      isHeard(e.case, state.world.clock.now)
+    ) {
+      const judge = caseJudgeOf(state.world, e.case);
+      if (judge !== undefined) out.push({ kind: 'case', id: e.case.id, to: [judge] });
+    } else if (e.type === 'SecurityChanged' && e.change === 'enforced')
       out.push({ kind: 'security-enforced', id: e.security.id, to: [e.security.grantorId] });
     else if (e.type === 'CaseChanged' && e.change === 'ruled')
       out.push({ kind: 'case-ruling', id: e.case.id, to: [e.case.filerId, e.case.respondentId] });

@@ -201,7 +201,7 @@ export function buildingLines(
       ...(homes === 0 || lived || rents !== undefined
         ? []
         : [
-            `能住 ${homes} 人：${isTowns ? '' : `自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；`}想出租就跟人提租约${isTowns ? '，租金进镇公账' : ''}：propose_agreement(template="rent", my_side="provide", place_id="${placeId}", …)，quantity 写几张床，不写就是整处`,
+            `能住 ${homes} 人：${isTowns ? '' : `自己住，到了那里用 manage_property(action="home_move", place_id="${placeId}")；`}想出租就跟人提租约${isTowns ? '，租金进镇公账' : ''}：propose_agreement(template="rent_out", place_id="${placeId}", …)，quantity 写几张床，不写就是整处`,
           ]),
       ...(!mayTrade
         ? []

@@ -113,11 +113,10 @@ export type RenqingTerms = {
  */
 export type AgreementSide = 'proposer' | 'counterparty' | 'provider' | 'payer';
 
-/** The leg is done over: every `everyDays` days, `count` times in all or up to `until`. */
+/** The leg is done over: every `everyDays` days, `count` times in all. */
 export type AgreementLegRepeat = {
   readonly everyDays: string;
   readonly count: string;
-  readonly until?: string;
 };
 
 /**
@@ -134,8 +133,6 @@ export type AgreementTemplateLeg = {
       readonly kind: 'pay';
       readonly from: AgreementSide;
       readonly amount: string;
-      /** The amount is for one of these (a unit price and a quantity). */
-      readonly per?: string;
       readonly due?: string;
       readonly repeat?: AgreementLegRepeat;
     }
@@ -144,9 +141,10 @@ export type AgreementTemplateLeg = {
       readonly from: AgreementSide;
       readonly commodity: string;
       readonly quantity: string;
-      /** What the other side pays for one unit, as the goods change hands. */
-      readonly unitPrice?: string;
-      readonly stays?: string;
+      /** What the other side pays for all of it each time, as the goods change hands. */
+      readonly price?: string;
+      /** The goods stay whose they are. */
+      readonly stays?: true;
       readonly due?: string;
       readonly repeat?: AgreementLegRepeat;
     }
@@ -221,8 +219,6 @@ export type AgreementTemplate = {
   readonly legs: readonly AgreementTemplateLeg[];
   /** Either side may propose it and says which side they are; its legs name `provider`/`payer`. */
   readonly eitherSide?: true;
-  /** Made between businesses: a party who runs a firm deals from its account, not their own. */
-  readonly betweenFirms?: true;
 };
 
 /** The closed set of remedies a resident judge may order. */
@@ -230,6 +226,8 @@ export const CASE_REMEDY_KINDS = [
   'transfer',
   'fine',
   'judgment-obligation',
+  'order',
+  'sign',
   'discharge',
   'dismiss',
   'foreclose',
@@ -245,6 +243,8 @@ export type AgreementTerms = {
   readonly maxProposalHours: number;
   /** After an obligation falls due, how long until it is recorded as defaulted. */
   readonly defaultGraceHours: number;
+  /** How long whoever is sued has to answer before the case may be ruled without their word. */
+  readonly answerHours: number;
   /** Paid by whoever files a case, into the public treasury when there is one (0: free). */
   readonly filingFee: number;
   /** The remedies judges may order; a subset of `CASE_REMEDY_KINDS`. */
@@ -818,18 +818,15 @@ function assertTemplate(template: AgreementTemplate): void {
     if ('repeat' in leg && leg.repeat !== undefined) {
       reference(leg.repeat.everyDays, 'everyDays');
       reference(leg.repeat.count, 'count');
-      reference(leg.repeat.until, 'until');
       if (leg.due === undefined) throw at('repeat-needs-due');
     }
     if (leg.kind === 'pay') {
       reference(leg.amount, 'amount');
-      reference(leg.per, 'per');
       reference(leg.due, 'due');
     } else if (leg.kind === 'deliver') {
       reference(leg.commodity, 'commodity');
       reference(leg.quantity, 'quantity');
-      reference(leg.unitPrice, 'unitPrice');
-      reference(leg.stays, 'stays');
+      reference(leg.price, 'price');
       reference(leg.due, 'due');
     } else if (leg.kind === 'deed') {
       reference(leg.text, 'text');
@@ -871,6 +868,7 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (a.defaultProposalHours > a.maxProposalHours)
       throw new Error('agreements:default-exceeds-max');
     if (!nonNegative(a.defaultGraceHours)) throw new Error('agreements:grace-hours');
+    if (!positiveInteger(a.answerHours)) throw new Error('agreements:answer-hours');
     if (!nonNegative(a.filingFee)) throw new Error('agreements:filing-fee');
     if (
       a.remedies.length === 0 ||

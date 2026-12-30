@@ -1,7 +1,12 @@
 /**
  * Executors of binding deals: `propose_agreement` and `respond_agreement`.
  */
-import { partyIdsFor, townRepresentativeOf } from '../../agreements/agreementPolicy';
+import {
+  firmAccountsOf,
+  partyIdsFor,
+  personOfParty,
+  townRepresentativeOf,
+} from '../../agreements/agreementPolicy';
 import { agreementParties } from '@aivilization/agreements';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
@@ -14,13 +19,17 @@ import {
   propertyName,
   propertyNamed,
 } from '../../housing/homeNames';
+import { innkeeperOf, ownersOf } from '../../housing/holding';
 import { leasesBetween } from '../../housing/renting';
+import type { ServiceAssetRef } from '@aivilization/services';
 import { readTime } from '../../units/humanUnits';
 import { explainRefusal } from '../refusals';
 import {
   aiErr,
+  type AiToolErr,
   type AiToolResult,
   centsToYuan,
+  residentNameOf,
   dayLengthOfState,
   explained,
   formatTownTime,
@@ -30,7 +39,7 @@ import {
   resolveResident,
   aiOk,
 } from '../selfHeal';
-import type { ToolParam } from '../toolContract';
+import { DEAL_FORMS, type ToolParam } from '../toolContract';
 import {
   type AiNativeCallFn,
   dayLengthOf,
@@ -43,33 +52,132 @@ import {
   affairsElsewhereOf,
   BUILDERS_PARTY,
   civTownText,
+  enterprisePartyId,
   isAgentOnOutwork,
   livesInTown,
+  parseEnterprisePartyId,
   readCivMigration,
   TOWN_PARTY,
 } from '@aivilization/world';
-import { askedFor, BUILDERS_NAME, houseNamed, isBuilders } from '../../housing/ordinaryHomes';
+import {
+  askedFor,
+  BUILDERS_NAME,
+  houseNamed,
+  isBuilders,
+  isOrdinaryHome,
+} from '../../housing/ordinaryHomes';
 import { townShopLeases } from '../../housing/townLeases';
 import { execTalk, isHere, peopleNamed, type Person } from './talk';
 import { execFulfillOrder } from './trade';
 import { offerCertificate } from './certificates';
 
 /** Which argument carries each value a town's agreement template asks for. */
-export const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propose_agreement'>>> = {
+const TEMPLATE_VALUE_ARGUMENTS: Readonly<Record<string, ToolParam<'propose_agreement'>>> = {
   amount: 'amount_yuan',
   repay: 'repay_yuan',
-  unitPrice: 'unit_price_yuan',
   due: 'due_time',
+  payDue: 'pay_time',
   commodity: 'commodity',
   quantity: 'quantity',
-  task: 'task',
+  task: 'text',
   everyDays: 'every_days',
-  until: 'until_time',
   count: 'times',
   place: 'place_id',
   collateral: 'collateral',
   collateralQuantity: 'collateral_quantity',
 };
+
+/** Somebody a deal is made with: who answers for them, and whose money and goods are in it. */
+type Party = Person & { readonly account: string };
+
+const isTheTown = (ref: string): boolean =>
+  ref.trim() === TOWN_PARTY ||
+  /^(?:镇上|镇里|公家|镇政府|镇长|mayor|镇公共账户.*)$/iu.test(ref.trim());
+
+/**
+ * Whom a deal is with, by the one name it was given: a person, for themselves; a firm by its own
+ * name, for the firm; or the town, for which its mayor signs. No firm of theirs is put in unasked.
+ */
+function partyNamed(
+  input: ToolContext,
+  ref: string,
+): { readonly ok: true; readonly party: Party } | { readonly ok: false; readonly err: AiToolErr } {
+  const { state } = input;
+  const called = (id: string) => `${residentNameOf(state, id, input.manifest)}（${id}）`;
+  if (isTheTown(ref)) {
+    const mayor = townRepresentativeOf(state.world);
+    return mayor === undefined
+      ? {
+          ok: false,
+          err: aiErr(
+            'no-mayor',
+            '镇长的位子空着，眼下没有人能替镇上签约。',
+            '什么时候选出来见 query_table(topic="gov")。',
+          ),
+        }
+      : {
+          ok: true,
+          party: { id: mayor, name: `镇上（镇长 ${called(mayor)} 代签）`, account: TOWN_PARTY },
+        };
+  }
+  if (isBuilders(ref))
+    return {
+      ok: true,
+      party: { id: BUILDERS_PARTY, name: BUILDERS_NAME, account: BUILDERS_PARTY },
+    };
+  const written = ref.trim().replace(/^enterprise:/u, '');
+  const firm = Object.values(state.world.enterprises).find(
+    ({ status, name, enterpriseId }) =>
+      status === 'active' && [enterpriseId, name, `${name}（${enterpriseId}）`].includes(written),
+  );
+  if (firm !== undefined) {
+    const account = enterprisePartyId(firm.enterpriseId);
+    const id = personOfParty(state.world, account);
+    return {
+      ok: true,
+      party: { id, name: `「${firm.name}」（${called(id)} 代签）`, account },
+    };
+  }
+  const found = peopleNamed(input, ref);
+  if (!found.ok) return found;
+  const [person, another] = found.people;
+  return person === undefined || another !== undefined
+    ? {
+        ok: false,
+        err: aiErr(
+          'invalid-argument',
+          person === undefined ? '没写跟谁签。' : '这是两方之间的约定，to_person 只写一方。',
+          person === undefined ? '在 to_person 写上对方。' : '几个人一起签用 template="joint"。',
+        ),
+      }
+    : { ok: true, party: { ...person, account: person.id } };
+}
+
+/** Whose deal it is on this side: the firm they named as theirs, or they themselves. */
+function ownAccount({
+  args,
+  state,
+  actorId,
+}: ToolInput<'propose_agreement'>):
+  | { readonly ok: true; readonly account: string; readonly firmId?: string }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  if (args.as_enterprise_id === undefined) return { ok: true, account: actorId };
+  const firm = resolveEnterprise(state, args.as_enterprise_id);
+  if (!firm.ok) return firm;
+  const account = enterprisePartyId(firm.id);
+  if (partyIdsFor(state, actorId).includes(account)) return { ok: true, account, firmId: firm.id };
+  const firms = firmAccountsOf(state, [actorId]).map((id) => {
+    const one = state.world.enterprises[parseEnterprisePartyId(id)!]!;
+    return `${one.name}（${one.enterpriseId}）`;
+  });
+  return {
+    ok: false,
+    err: explained(
+      refusal('agreement:not-their-firm', { whose: 'mine', firms }),
+      dayLengthOfState(state),
+    ),
+  };
+}
 
 /**
  * An offer is made to somebody: to their face, or by private message, with the same reach, wakes
@@ -79,91 +187,43 @@ export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const same = saidTwice(input);
-  if (same !== undefined) return same;
-  if (
-    input.args.template === 'bond' ||
-    input.args.template === 'share' ||
-    input.args.template === 'policy'
-  )
+  const { args } = input;
+  const { template, to_person: named, text } = args;
+  if (template === 'bond' || template === 'share' || template === 'policy')
     return offerCertificate(input, call);
-  if (input.args.to_person === undefined)
+  if (template === 'rent' || template === 'rent_out') return offerToRent(input, call);
+  if (named === undefined)
     return aiErr('missing-argument', '没写跟谁签。', '在 to_person 写上对方。');
-  const toPersonGiven = input.args.to_person;
-  const several = input.args.template === 'joint';
-  // The town's places are let by whoever acts for it.
-  const mayor = townRepresentativeOf(input.state.world);
-  const args =
-    input.args.template === 'rent' && isTheTown(toPersonGiven) && mayor !== undefined
-      ? { ...input.args, to_person: mayor }
-      : { ...input.args, to_person: toPersonGiven };
-  if (isBuilders(args.to_person)) return offerToBuilders(input, call);
-  if (args.template === 'end' && isTheTown(args.to_person)) return giveBackTownShop(input);
-  const found = peopleNamed(input, args.to_person);
+  if (template === 'joint') {
+    const found = peopleNamed(input, named);
+    if (!found.ok) return found.err;
+    return offerAndTell(input, call, found.people, text, () =>
+      offerToSeveral(input, call, found.people),
+    );
+  }
+  const found = partyNamed(input, named);
   if (!found.ok) return found.err;
-  const [first, second] = found.people;
-  if (
-    args.template === 'end' &&
-    args.ref_id === undefined &&
-    first !== undefined &&
-    first.id === townRepresentativeOf(input.state.world) &&
-    leasesBetween(input.state, input.actorId, first.id).length === 0 &&
-    townShopsOf(input).length > 0
-  )
-    return giveBackTownShop(input);
-  if (first === undefined || (second !== undefined && !several))
+  const { party } = found;
+  if (template === 'end') {
+    // A firm gives its shop back to the town by itself; any other lease of the two takes both.
+    const withTown =
+      party.account === TOWN_PARTY || party.id === townRepresentativeOf(input.state.world);
+    const isTheirShop = townShopsOf(input).some(
+      ({ agreement }) => args.ref_id === undefined || agreement.id === args.ref_id,
+    );
+    const others = leasesBetween(input.state, input.actorId, party.id);
+    if (withTown && isTheirShop && (args.ref_id !== undefined || others.length === 0))
+      return giveBackTownShop(input);
+    if (party.id === BUILDERS_PARTY) return offerToEndLease(input, call, party);
+  }
+  if (party.id === BUILDERS_PARTY)
     return aiErr(
       'invalid-argument',
-      first === undefined ? '没写跟谁签。' : `「${args.template}」是两个人之间的约定。`,
-      first === undefined ? '在 to_person 写上对方。' : '几个人一起签用 template="joint"。',
+      '开发商不在镇上，只出租普通楼里的空房，别的约签不了。',
+      '租房：propose_agreement(template="rent", …)；退租：template="end"。',
     );
-  return offerAndTell(input, call, found.people, args.text, () =>
-    several ? offerToSeveral(input, call, found.people) : offerTo({ ...input, args }, call, first),
-  );
+  return offerAndTell(input, call, [party], text, () => offerTo(input, call, party));
 }
-
-/** Goods have a price or stay whose they are; a total beside a price and a quantity has to agree. */
-function saidTwice({ args }: ToolInput<'propose_agreement'>): AiToolResult | undefined {
-  const { template, amount_yuan: total, quantity, unit_price_yuan: each } = args;
-  if (template === 'supply' && each === undefined && args.stays_mine !== true)
-    return aiErr(
-      'missing-argument',
-      '没写一份多少钱。',
-      '卖给对方就补上 unit_price_yuan；货还是交货一方的、只是给对方保管或加工，就写 stays_mine=true。',
-    );
-  if ((template !== 'sale' && template !== 'supply') || total === undefined || each === undefined)
-    return undefined;
-  const comesTo = Math.round(quantity! * each * 100) / 100;
-  return Math.abs(comesTo - total) < 0.01
-    ? undefined
-    : aiErr(
-        'invalid-argument',
-        `${quantity} 份、每份 ${each} 元，一次是 ${comesTo} 元，和 amount_yuan 写的 ${total} 元对不上；没有提出。`,
-        '改对其中一个；amount_yuan 是一次的总价，也可以不写。',
-      );
-}
-
-/** The end of a lease: the day it names, or so many times its rent is paid. */
-const lastRentDay = (from: number, times: number, every: number, dayMs: number) =>
-  from + Math.round(times * every * dayMs);
-
-function leaseEnd(
-  { every_days: every, times, until_time: until }: ToolInput<'propose_agreement'>['args'],
-  from: number | undefined,
-  now: number,
-  dayMs: number,
-): number | undefined {
-  const named = readTime(until, now, dayMs);
-  if (times === undefined || every === undefined || from === undefined) return named;
-  const counted = lastRentDay(from, times, every, dayMs);
-  // Said both ways, they have to be the same payments.
-  if (named !== undefined && Math.ceil((named - from) / (every * dayMs)) !== times)
-    return undefined;
-  return named ?? counted;
-}
-
-const isTheTown = (ref: string): boolean =>
-  ref.trim() === TOWN_PARTY || /^(?:镇上|镇里|公家|镇政府|镇公共账户.*)$/u.test(ref.trim());
 
 /** The town's shops the firms somebody runs are in. */
 function townShopsOf({ state, actorId }: ToolContext) {
@@ -176,7 +236,11 @@ function giveBackTownShop(input: ToolInput<'propose_agreement'>): AiToolResult {
   const { args, state } = input;
   const place = args.place_id === undefined ? undefined : resolvePlace(state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
-  const shops = townShopsOf(input).filter((one) => place === undefined || one.placeId === place.id);
+  const shops = townShopsOf(input).filter(
+    (one) =>
+      (place === undefined || one.placeId === place.id) &&
+      (args.ref_id === undefined || one.agreement.id === args.ref_id),
+  );
   const places = [...new Set(shops.map(({ placeId }) => placeId))];
   const [placeId] = places;
   if (placeId === undefined)
@@ -200,76 +264,6 @@ function giveBackTownShop(input: ToolInput<'propose_agreement'>): AiToolResult {
     `${placeNameOf(state, placeId)}（${placeId}）退给镇上了，以后的租金不用再付，已经付的不退`,
     `「${name}」还在，但没有铺面了：另找地方用 manage_enterprise(action="move", place_id="<地点ID>")，没有铺面也能在集市卖货`,
   ]);
-}
-
-/** A home in an ordinary house, or the end of its lease: whoever built it signs there and then. */
-function offerToBuilders(
-  input: ToolInput<'propose_agreement'>,
-  call: AiNativeCallFn,
-): AiToolResult {
-  const { args, state } = input;
-  const to: Person = { id: BUILDERS_PARTY, name: BUILDERS_NAME };
-  const signed = (offered: AiToolResult): AiToolResult => {
-    if (!offered.ok) return offered;
-    const { agreement } = (offered.data ?? {}) as { readonly agreement?: string };
-    if (agreement === undefined) return offered;
-    const answer = input.hooks.onBuildersSign({
-      agreementId: agreement,
-      requestId: `${input.requestId}:signed`,
-    });
-    return answer.ok
-      ? { ...offered, effects: [...(offered.effects ?? []), '开发商当场签了'] }
-      : answer;
-  };
-  if (args.template === 'end') return signed(offerToEndLease(input, call, to));
-  if (args.template !== 'rent' || args.my_side === 'provide')
-    return aiErr(
-      'invalid-argument',
-      '开发商不在镇上，只出租普通楼里的空房，别的约签不了。',
-      '租房：propose_agreement(template="rent", my_side="pay", to_person="开发商", …)；退租：template="end"。',
-    );
-  const dayMs = dayLengthOf(input);
-  const now = state.world.clock.now;
-  const from = readTime(args.due_time, now, dayMs);
-  const until = leaseEnd(args, from, now, dayMs);
-  const houseId = houseNamed(args.place_id ?? '');
-  const home = input.hooks.onOrdinaryHome({
-    actorId: input.actorId,
-    requestId: `${input.requestId}:home`,
-    ...(houseId === undefined ? {} : { houseId: `h${houseId}` }),
-    refuse: ({ monthlyCents }) => {
-      if (from === undefined || until === undefined || until <= from) return undefined;
-      const askedCents = askedFor(
-        monthlyCents,
-        args.every_days === undefined ? until - from : args.every_days * dayMs,
-      );
-      const offeredCents = Math.round((args.amount_yuan ?? 0) * 100);
-      return offeredCents < askedCents
-        ? refusal('rent:below-asking', { askedCents, offeredCents })
-        : undefined;
-    },
-  });
-  if (home === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
-  if ('refused' in home) return explained(home.refused, dayMs);
-  const { placeId } = home;
-  const { quantity: _beds, ...rest } = args;
-  void _beds;
-  const done = signed(
-    offerToRent({ ...input, state: home.state, args: { ...rest, place_id: placeId } }, call, to),
-  );
-  return done.ok
-    ? {
-        ...done,
-        effects: [
-          ...(done.effects ?? []),
-          isAgentOnOutwork(input.state.world, input.actorId)
-            ? '你在外地，回镇以后就能搬进去'
-            : from !== undefined && from > now
-              ? `${formatTownTime(from, dayMs)} 起能搬进去，地方是 ${placeId}`
-              : `现在就能搬进去：go_to(destination="${placeId}")，到了再 manage_property(action="home_move", place_id="${placeId}")`,
-        ],
-      }
-    : done;
 }
 
 /** Makes an offer to people and says it to them: everybody is told, or nobody is asked. */
@@ -344,7 +338,6 @@ function offerToSeveral(
       due: row.due_time,
       ...(row.every_days === undefined ? {} : { everyDays: row.every_days }),
       ...(row.times === undefined ? {} : { count: row.times }),
-      ...(row.until_time === undefined ? {} : { until: row.until_time }),
     });
   }
   const result = call('agreements.propose', {
@@ -375,67 +368,161 @@ const COUPLE_OFFERS = {
 function offerTo(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
-  to: Person,
+  to: Party,
 ): AiToolResult {
-  const { args } = input;
-  if (args.template === 'rent') return offerToRent(input, call, to);
-  if (args.template === 'end') return offerToEnd(input, call, to);
-  if (args.template === 'marriage' || args.template === 'divorce' || args.template === 'child') {
-    const { operation, words } = COUPLE_OFFERS[args.template];
+  const { args, state } = input;
+  const { template } = args;
+  if (template === 'end') return offerToEnd(input, call, to);
+  if (template === 'marriage' || template === 'divorce' || template === 'child') {
+    const { operation, words } = COUPLE_OFFERS[template];
     return wrapResult(
       featureCall(call, operation, { partnerId: to.id, note: args.text }),
-      `向 ${to.name} 提出${words}${args.template === 'divorce' ? `；一直不答复的话，可以请法官判离：${sueFor(to.id)}` : ''}`,
+      `向 ${to.name} 提出${words}${template === 'divorce' ? `；一直不答复的话，可以请法官判离：${sueFor(to.id)}` : ''}`,
     );
   }
-  const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
-  if (place !== undefined && !place.ok) return place.err;
-  const firms: Record<string, string> = {};
-  for (const [name, ref] of [
-    ['asEnterprise', args.as_enterprise_id],
-    ['theirEnterprise', args.their_enterprise_id],
-  ] as const) {
-    if (ref === undefined) continue;
-    const firm = resolveEnterprise(input.state, ref);
-    if (!firm.ok) return firm.err;
-    firms[name] = firm.id;
+  const own = ownAccount(input);
+  if (!own.ok) return own.err;
+  if (template === 'sell' || template === 'buy') {
+    const property = propertyNamed(state.world, input.manifest.townDefinition, args.commodity!);
+    if (property !== undefined) return offerProperty(input, call, to, property.propertyId, own);
+    if (args.quantity === undefined)
+      return aiErr(
+        'missing-argument',
+        `没写${args.commodity}要多少份。`,
+        '补上 quantity；amount_yuan 是这些一共多少钱。',
+      );
   }
+  if (args.pay_time !== undefined && (args.times ?? 1) > 1)
+    return aiErr(
+      'argument-not-used-here',
+      '赊账只能一批一批地赊：pay_time 和 times 不能一起写；没有提出。',
+      '货到付款就去掉 pay_time；要赊就去掉 every_days 和 times，每批另提一份。',
+    );
+  if ((args.times ?? 1) > 1 && args.due_time === undefined)
+    return aiErr(
+      'missing-argument',
+      `要办 ${args.times} 次，没写第一次是哪天。`,
+      '补上 due_time，例如 due_time="明天 08:00"。',
+    );
+  const place = args.place_id === undefined ? undefined : resolvePlace(state, args.place_id);
+  if (place !== undefined && !place.ok) return place.err;
   // What is pledged says itself whether it is a property or goods.
   const { collateral, ...rest } = args;
   const property =
     collateral === undefined
       ? undefined
-      : propertyNamed(input.state.world, input.manifest.townDefinition, collateral)?.propertyId;
+      : propertyNamed(state.world, input.manifest.townDefinition, collateral)?.propertyId;
   if (collateral !== undefined && property === undefined && args.collateral_quantity === undefined)
     return aiErr(
       'missing-argument',
       `没写押多少${collateral}。`,
       '押货要写 collateral_quantity；押房产就把 collateral 填成房产编号。',
     );
+  if (collateral !== undefined && [own.account, to.account].some(parseEnterprisePartyId))
+    return aiErr(
+      'argument-not-used-here',
+      '店里借钱或放款，这里押不了东西；没有提出。',
+      '去掉 collateral；店要抵押借款用 bank_account(action="borrow", firm_id="<店>", collateral_id="<抵押物>")。',
+    );
   const given = {
     ...rest,
-    // Work not described apart is what the offer says it is.
-    ...(args.template === 'paid_task' ? { task: args.task ?? args.text } : {}),
     ...(property !== undefined || collateral === undefined ? {} : { collateral }),
     ...(place === undefined ? {} : { place_id: place.id }),
   };
+  const deal = template in DEAL_FORMS ? DEAL_FORMS[template as keyof typeof DEAL_FORMS] : undefined;
+  const form = deal?.form ?? template;
+  const asked = new Set(
+    input.manifest.townDefinition?.gen2?.agreements?.templates
+      .find(({ id }) => id === form)
+      ?.parameters.map(({ name }) => name),
+  );
   const values = Object.fromEntries(
     Object.entries(TEMPLATE_VALUE_ARGUMENTS).flatMap(([name, key]) =>
-      given[key] === undefined ? [] : [[name, given[key]]],
+      given[key] === undefined || !asked.has(name) ? [] : [[name, given[key]]],
     ),
   );
-  return proposeTemplate(input, call, to, {
-    template: args.template,
+  const offered = proposeTemplate(input, call, to, {
+    template: form,
     text: args.text,
-    values: {
-      ...values,
-      ...(property === undefined ? {} : { property }),
-      ...(args.stays_mine === true ? { stays: 'yes' } : {}),
-    },
-    ...(args.my_side === undefined ? {} : { side: args.my_side }),
-    ...firms,
+    values: { ...values, ...(property === undefined ? {} : { property }) },
+    ...(deal === undefined ? {} : { side: deal.side, mine: own.account, theirs: to.account }),
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
   });
+  const firms = firmAccountsOf(state, [input.actorId]);
+  // Whoever runs a shop reads whose deal this is: nothing puts the shop in for them.
+  return offered.ok && deal !== undefined && own.firmId === undefined && firms.length > 0
+    ? {
+        ...offered,
+        effects: [
+          ...(offered.effects ?? []),
+          '这份约算你个人的，钱和货走你自己手里；是店里的事，就撤回，加上 as_enterprise_id 重提',
+        ],
+      }
+    : offered;
+}
+
+/** A home or a piece of land changes hands: its price paid and its title passed as it is signed. */
+function offerProperty(
+  input: ToolInput<'propose_agreement'>,
+  call: AiNativeCallFn,
+  to: Party,
+  propertyId: string,
+  own: { readonly firmId?: string },
+): AiToolResult {
+  const { args, state } = input;
+  const definition = input.manifest.townDefinition;
+  const what = propertyName(state.world, definition, propertyId);
+  const unused = (['due_time', 'pay_time', 'every_days', 'times'] as const).filter(
+    (key) => args[key] !== undefined,
+  );
+  if (unused.length > 0 || (args.quantity ?? 1) !== 1)
+    return aiErr(
+      'argument-not-used-here',
+      `${what}是整处一次过户，签成当场付清；${[...unused, ...((args.quantity ?? 1) === 1 ? [] : ['quantity'])].join('、')} 用不上，没有提出。`,
+      '去掉它们后重试。',
+    );
+  const sells = args.template === 'sell';
+  const offer = offerTerms(input);
+  if (!offer.ok) return offer.err;
+  const result = featureCall(call, 'property.sell', {
+    propertyId,
+    counterpartyId: parseEnterprisePartyId(to.account) ?? to.account,
+    price: args.amount_yuan,
+    note: args.text,
+    ...(sells || own.firmId === undefined ? {} : { buyerId: own.firmId }),
+    ...offer.terms,
+  });
+  return wrapResult(
+    result,
+    `向 ${to.name} 提出${sells ? '卖给对方' : '买下'} ${what}，${args.amount_yuan} 元；对方签了当场付款过户`,
+  );
+}
+
+/** How long an offer of an act stands and what it takes the place of, as its act carries it. */
+function offerTerms({
+  args,
+  state,
+}: ToolInput<'propose_agreement'>):
+  | { readonly ok: true; readonly terms: Readonly<Record<string, unknown>> }
+  | { readonly ok: false; readonly err: AiToolErr } {
+  const { expires_time: expires, ref_id: replaces } = args;
+  const dayMs = dayLengthOfState(state);
+  const expiresAt = readTime(expires, state.world.clock.now, dayMs);
+  if (expires !== undefined && expiresAt === undefined)
+    return { ok: false, err: explained(refusal('agreement:expires-unreadable'), dayMs) };
+  return {
+    ok: true,
+    terms:
+      expiresAt === undefined && replaces === undefined
+        ? {}
+        : {
+            offer: {
+              ...(expiresAt === undefined ? {} : { expiresAt }),
+              ...(replaces === undefined ? {} : { replaces }),
+            },
+          },
+  };
 }
 
 /** Proposes one of the town's own forms of agreement to one person. */
@@ -488,89 +575,148 @@ export function proposeTemplate(
   );
 }
 
-/** The lease of a place, or of some beds of a home, for a time: to them, or from them. */
-function offerToRent(
-  input: ToolInput<'propose_agreement'>,
-  call: AiNativeCallFn,
-  to: Person,
-): AiToolResult {
+/**
+ * The lease of a place, or of some beds of a home: so many periods of so many days, each paid for as
+ * it begins. A tenant names the place, and whoever lets it is asked.
+ */
+function offerToRent(input: ToolInput<'propose_agreement'>, call: AiNativeCallFn): AiToolResult {
   const { args, state } = input;
-  const wanted = args.place_id!;
-  const lets = args.my_side === 'provide';
+  const { world } = state;
   const definition = input.manifest.townDefinition;
-  const named = propertyNamed(state.world, definition, wanted);
-  const place = named === undefined ? resolvePlace(state, wanted) : undefined;
-  if (place !== undefined && !place.ok) return place.err;
-  // Of a yard with several homes, the lease says whose home it is.
-  const yard = place === undefined ? [] : homesOfYard(state.world, definition, place.id);
-  const theirs = yard.filter(({ record }) =>
-    holdsTitle(state.world, record, lets ? input.actorId : to.id),
-  );
-  if (yard.length > 1 && theirs.length > 1)
-    return aiErr(
-      'which-home',
-      `${placeNameOf(state, place!.id)}里${lets ? '你' : to.name}有 ${theirs.length} 套房：${theirs.map(({ name }) => name).join('、')}。`,
-      `把要租的那一套写进 place_id，例如 place_id="${theirs[0]!.name}"。`,
-    );
-  const home = yard.length > 1 ? theirs[0]?.record : named;
+  const wanted = args.place_id!;
+  const lets = args.template === 'rent_out';
   const dayMs = dayLengthOf(input);
-  const now = state.world.clock.now;
-  const from = readTime(args.due_time, now, dayMs);
-  const until = leaseEnd(args, from, now, dayMs);
-  const { times, every_days: every } = args;
-  const ends = readTime(args.until_time, now, dayMs);
-  // Each of the two can be read; they are not the same payments.
-  if (from !== undefined && ends !== undefined && ends > from && until === undefined)
-    return aiErr(
-      'invalid-argument',
-      `对不上：${times} 次、每 ${every} 天一次，是到 ${formatTownTime(lastRentDay(from, times!, every!, dayMs), dayMs)} 为止，你写的是到 ${formatTownTime(ends, dayMs)}。没有提出。`,
-      '两样留一样：按次数算就去掉 until_time，按日子算就去掉 times。',
-    );
-  if (from === undefined || until === undefined || until <= from) {
-    const begins = readTime('明天 08:00', now, dayMs)!;
-    const example = lastRentDay(begins, times ?? 1, every ?? 1, dayMs);
-    return aiErr(
-      'invalid-argument',
-      `租期读不懂：从「${args.due_time}」起，到「${args.until_time ?? '没写'}」${args.times === undefined ? '' : `，付 ${args.times} 次，每 ${args.every_days ?? '（没写）'} 天一次`}。`,
-      `写清哪天止，例如 due_time="明天 08:00", until_time="${formatTownTime(example, dayMs)}"；或写 every_days 和 times。两样都写就要对得上。`,
-    );
+  const { now } = world.clock;
+  const from = args.due_time === undefined ? now : readTime(args.due_time, now, dayMs);
+  if (from === undefined) return explained(refusal('due-unreadable'), dayMs);
+  if (from < now) return explained(refusal('agreement:date-passed', { at: from }), dayMs);
+  const everyMs = Math.round(args.every_days! * dayMs);
+  const to = from + args.times! * everyMs;
+  const named = args.to_person === undefined ? undefined : partyNamed(input, args.to_person);
+  if (named !== undefined && !named.ok) return named.err;
+  const asked = named?.party;
+  const own = ownAccount(input);
+  if (!own.ok) return own.err;
+
+  let running = input;
+  let asset: ServiceAssetRef;
+  let party = asked;
+  if (isOrdinaryHome(world, wanted) && !lets && (asked?.id ?? BUILDERS_PARTY) === BUILDERS_PARTY) {
+    if (args.quantity !== undefined)
+      return aiErr(
+        'argument-not-used-here',
+        '普通楼里的房子整套出租，不按床租；没有提出。',
+        '去掉 quantity，amount_yuan 写整套的租金。',
+      );
+    const houseId = houseNamed(wanted);
+    const home = input.hooks.onOrdinaryHome({
+      actorId: input.actorId,
+      requestId: `${input.requestId}:home`,
+      ...(houseId === undefined ? {} : { houseId: `h${houseId}` }),
+      refuse: ({ monthlyCents }) => {
+        const askedCents = askedFor(monthlyCents, everyMs);
+        const offeredCents = Math.round(args.amount_yuan! * 100);
+        return offeredCents < askedCents
+          ? refusal('rent:below-asking', { askedCents, offeredCents })
+          : undefined;
+      },
+    });
+    if (home === undefined) return explained(refusal('rent:no-ordinary-home'), dayMs);
+    if ('refused' in home) return explained(home.refused, dayMs);
+    running = { ...input, state: home.state };
+    asset = { kind: 'space', id: home.placeId };
+    party = { id: BUILDERS_PARTY, name: BUILDERS_NAME, account: BUILDERS_PARTY };
+  } else {
+    const record = propertyNamed(world, definition, wanted);
+    const place = record === undefined ? resolvePlace(state, wanted) : undefined;
+    if (place !== undefined && !place.ok) return place.err;
+    asset =
+      record === undefined
+        ? { kind: 'space', id: place!.id }
+        : { kind: 'property', id: record.propertyId };
+    if (party === undefined) {
+      const innkeeper = args.quantity === undefined ? undefined : innkeeperOf(world, asset.id);
+      const owners =
+        innkeeper === undefined
+          ? ownersOf(world, definition, input.policies.shopfronts ?? [], asset)
+          : [innkeeper];
+      const accounts = [...new Set(owners.map(({ holderId }) => holderId))];
+      const [account] = accounts;
+      if (account === undefined)
+        return explained(
+          refusal('rent:not-to-let', { place: placeNameOf(state, asset.id) }),
+          dayMs,
+        );
+      if (accounts.length > 1)
+        return aiErr(
+          'which-landlord',
+          `${placeNameOf(state, asset.id)}里的房子分属 ${accounts.length} 家：${accounts.map((id) => residentNameOf(state, id, input.manifest)).join('、')}。`,
+          '在 to_person 写上向哪一家租，租几张床写 quantity。',
+        );
+      const owner = partyNamed(input, account);
+      if (!owner.ok) return owner.err;
+      party = owner.party;
+    }
+    // Of a yard with several homes, the lease says whose home it is.
+    if (record === undefined) {
+      const yard = homesOfYard(world, definition, asset.id);
+      const landlordId = lets ? input.actorId : party.id;
+      const theirs = yard.filter(({ record: one }) => holdsTitle(world, one, landlordId));
+      if (yard.length > 1 && theirs.length > 1)
+        return aiErr(
+          'which-home',
+          `${placeNameOf(state, asset.id)}里${lets ? '你' : party.name}有 ${theirs.length} 套房：${theirs.map(({ name }) => name).join('、')}。`,
+          `把要租的那一套写进 place_id，例如 place_id="${theirs[0]!.name}"。`,
+        );
+      if (yard.length > 1 && theirs[0] !== undefined)
+        asset = { kind: 'property', id: theirs[0].record.propertyId };
+    }
   }
-  const { quantity: beds, every_days: everyDays } = args;
-  const { deposit_yuan: deposit = 0 } = args;
+  const { quantity: beds, deposit_yuan: deposit = 0, amount_yuan: price } = args;
+  const offer = offerTerms(input);
+  if (!offer.ok) return offer.err;
+  const landlord = party;
   const what =
-    home === undefined
-      ? placeNameOf(state, place!.id)
-      : propertyName(state.world, definition, home.propertyId);
-  const old = args.ref_id === undefined ? undefined : state.agreements?.agreements[args.ref_id];
-  if (args.ref_id !== undefined && old?.status !== 'open')
-    return explained(refusal('agreement:replaces-nothing-of-yours'), dayMs);
-  const offered = wrapResult(
-    featureCall(call, 'place.rent', {
-      counterpartyId: to.id,
-      tenantId: lets ? to.id : input.actorId,
-      note: args.text,
-      asset:
-        home === undefined
-          ? { kind: 'space', id: place!.id }
-          : { kind: 'property', id: home.propertyId },
-      from,
-      to: until,
-      price: args.amount_yuan,
-      ...(everyDays === undefined ? {} : { everyMs: Math.round(everyDays * dayMs) }),
-      ...(beds === undefined ? {} : { beds }),
-      ...(deposit === 0 ? {} : { deposit }),
-    }),
-    `向 ${to.name} 提出${lets ? '把' : '租用'} ${what}${beds === undefined ? '（整处，租期内别人租不了）' : `的 ${beds} 张床`}${lets ? '租给对方' : ''}，租金${everyDays === undefined ? `共 ${args.amount_yuan} 元，签成就付` : `每 ${everyDays} 天 ${args.amount_yuan} 元，签成就付第一次，以后到期镇上自动划`}${deposit === 0 ? '；没有押金' : `；押金 ${deposit} 元，签成就付，租期满了镇上自动退`}`,
-  );
-  if (!offered.ok || old === undefined) return offered;
-  // The one offer in the other's place: whoever made it takes it back, whoever was asked says no.
-  const gone =
-    old.proposerId === input.actorId
-      ? call('agreements.withdraw', { ref: old.id })
-      : call('agreements.respond', { ref: old.id, answer: 'decline' });
-  return gone.ok
-    ? { ...offered, effects: [...(offered.effects ?? []), `代替 ${old.id}，那份作废`] }
-    : offered;
+    asset.kind === 'space'
+      ? placeNameOf(running.state, asset.id)
+      : propertyName(world, definition, asset.id);
+  const total = Math.round(price! * args.times! * 100) / 100;
+  const terms = `${what}${beds === undefined ? '（整处）' : `的 ${beds} 张床`}，${formatTownTime(from, dayMs)} 到 ${formatTownTime(to, dayMs)}，每 ${args.every_days} 天 ${price} 元，付 ${args.times} 次、共 ${total} 元，每期开头付一次，到期镇上自动划${deposit === 0 ? '；没有押金' : `；押金 ${deposit} 元，签成就付，租期满了镇上自动退`}`;
+  const propose = () =>
+    wrapResult(
+      featureCall(call, 'place.rent', {
+        counterpartyId: landlord.id,
+        tenantId: !lets
+          ? own.account
+          : landlord.account === TOWN_PARTY
+            ? landlord.id
+            : landlord.account,
+        note: args.text,
+        asset,
+        from,
+        to,
+        price,
+        everyMs,
+        ...(beds === undefined ? {} : { beds }),
+        ...(deposit === 0 ? {} : { deposit }),
+        ...offer.terms,
+      }),
+      `向 ${landlord.name} 提出${lets ? '租给对方' : '租用'} ${terms}`,
+    );
+  if (landlord.id !== BUILDERS_PARTY)
+    return offerAndTell(running, call, [landlord], args.text, propose);
+  const done = propose();
+  if (!done.ok) return done;
+  const { agreement } = (done.data ?? {}) as { readonly agreement?: string };
+  return aiOk({ agreement: agreement ?? null, status: 'accepted' }, [
+    `租下了${terms}`,
+    '开发商当场签了，租约已经生效',
+    isAgentOnOutwork(world, input.actorId)
+      ? '你在外地，回镇以后就能搬进去'
+      : from > now
+        ? `${formatTownTime(from, dayMs)} 起能搬进去，地方是 ${asset.id}`
+        : `现在就能搬进去：go_to(destination="${asset.id}")，到了再 manage_property(action="home_move", place_id="${asset.id}")`,
+  ]);
 }
 
 /** Something in force is over: a lease by its own act, with its deposit; any other deal as signed. */
@@ -631,7 +777,9 @@ function offerToEndLease(
       deposit: back,
       note: args.text,
     }),
-    `向 ${to.name} 提出提前退租：租约 ${lease.leaseId} 到此为止，以后的租金不用再付${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}；对方签了才算`,
+    to.id === BUILDERS_PARTY
+      ? `租约 ${lease.leaseId} 退掉了，开发商当场签了；以后的租金不用再付，已经付的不退${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}`
+      : `向 ${to.name} 提出提前退租：租约 ${lease.leaseId} 到此为止，以后的租金不用再付${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}；对方签了才算`,
   );
 }
 

@@ -146,7 +146,7 @@ describe('moving to a neighbour town', () => {
     const home = county.town(BUYER).state;
     const family = familyOf(home, mover).map((one) => one.id);
     const lent = county.call(BUYER, lender, 'propose_agreement', {
-      template: 'loan',
+      template: 'lend',
       to_person: mover,
       text: '借你三百，明天还我三百。',
       amount_yuan: 300,

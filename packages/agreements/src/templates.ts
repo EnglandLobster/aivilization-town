@@ -8,7 +8,7 @@ import type { AgreementLeg, LegRepeat } from './model';
 
 /** The two who agree, or, where either may propose, who provides (goods, work) and who pays. */
 type Side = 'proposer' | 'counterparty' | 'provider' | 'payer';
-type Repeat = { readonly everyDays: string; readonly count: string; readonly until?: string };
+type Repeat = { readonly everyDays: string; readonly count: string };
 export type TemplateShape = {
   readonly id: string;
   readonly parameters: readonly {
@@ -25,8 +25,6 @@ export type TemplateShape = {
         readonly kind: 'pay';
         readonly from: Side;
         readonly amount: string;
-        /** The amount is for one of these (a unit price and a quantity). */
-        readonly per?: string;
         readonly due?: string;
         readonly repeat?: Repeat;
       }
@@ -35,10 +33,10 @@ export type TemplateShape = {
         readonly from: Side;
         readonly commodity: string;
         readonly quantity: string;
-        /** What the other side pays for one unit, as the goods change hands. */
-        readonly unitPrice?: string;
-        /** Given: the goods stay whose they are (a parameter that is there or not). */
-        readonly stays?: string;
+        /** What the other side pays for all of it each time, as the goods change hands. */
+        readonly price?: string;
+        /** The goods stay whose they are. */
+        readonly stays?: true;
         readonly due?: string;
         readonly repeat?: Repeat;
       }
@@ -87,86 +85,23 @@ export type TemplateShape = {
  */
 export type TemplateValues = Readonly<Record<string, number | string>>;
 
-/**
- * What goes without saying when a deal leaves it out: work nobody dated is done within a week,
- * several times is once a day, and what has no end goes on for a month. The terms of the offer say
- * what came of it, so whoever signs reads the dates. A town's journal is sealed with its
- * definition, so these are the custom of every town and not a term of one.
- */
-export const CUSTOM = { workWithinDays: 7, everyDays: 1, forDays: 30 } as const;
+/** Paid work nobody dated is done within a week: the tool says so, and so do the terms. */
+export const WORK_WITHIN_DAYS = 7;
 
-type WrittenRepeat = {
+/**
+ * How often something is done over, from what was written: nothing, or one time, is once; more than
+ * that takes both how far apart and how many. The one reading of a repetition, for a template's
+ * values and for a payment in a table alike. What was left out is asked for, never filled in.
+ */
+export function repeatOf(written: {
   readonly everyMs?: number | undefined;
   readonly count?: number | undefined;
-  /** The last one falls on this instant or before it. */
-  readonly until?: number | undefined;
-};
-/** How far apart, when it is done more than once and that was written or goes without saying. */
-const spacing = ({ everyMs, count, until }: WrittenRepeat, dayMs: number): number | undefined =>
-  everyMs ?? (until === undefined && (count ?? 1) > 1 ? CUSTOM.everyDays * dayMs : undefined);
-
-/**
- * How often something is done over, from what was written. Nothing, or one time, is once; half of
- * it is filled in by custom; with both a number and an end, it stops at whichever comes first. Only
- * an end after the first time, without how often, is asked about: that may be one long job or many.
- * The one reading of a repetition, for a template's values and for a payment in a table alike.
- */
-export function repeatOf(
-  written: WrittenRepeat & {
-    /** When the first one is due. */
-    readonly first: number;
-  },
-  dayMs = 86_400_000,
-): { readonly repeat?: LegRepeat } | string {
-  const { count, until, first } = written;
-  if (count === 1) return {};
-  const everyMs = spacing(written, dayMs);
-  if (everyMs === undefined)
-    return until === undefined || (count === undefined && until <= first)
-      ? {}
-      : refusal('agreement:how-often');
-  if (until !== undefined && until < first) return refusal('agreement:ends-before-it-starts');
-  const times = Math.min(
-    count ?? Infinity,
-    until === undefined
-      ? count === undefined
-        ? Math.max(1, Math.floor((CUSTOM.forDays * dayMs) / everyMs))
-        : Infinity
-      : Math.floor((until - first) / everyMs) + 1,
-  );
-  return times === 1 ? {} : { repeat: { everyMs, count: times } };
-}
-
-/**
- * The values with a first date where none was written: of what is done again and again, one stretch
- * from now; of one thing, by the end that was written; of paid work, within the week. A payment then
- * has none: it is made at the signing.
- */
-function withUsualDate(
-  template: TemplateShape,
-  values: TemplateValues,
-  at: number,
-  dayMs: number,
-): TemplateValues {
-  if (values.due !== undefined) return values;
-  const days = values.everyDays;
-  const every = spacing(
-    {
-      everyMs: days === undefined ? undefined : Math.round(Number(days) * dayMs),
-      count: values.count === undefined ? undefined : Number(values.count),
-      until: values.until === undefined ? undefined : Number(values.until),
-    },
-    dayMs,
-  );
-  const paidWork = template.legs.some((leg) => leg.kind === 'deed' && leg.price !== undefined);
-  const paidLater = template.legs.some((leg) => leg.kind === 'pay' && leg.repeat !== undefined);
-  if (!paidWork && !paidLater) return values;
-  if (every !== undefined && values.count !== 1) return { ...values, due: at + every };
-  const week = at + CUSTOM.workWithinDays * dayMs;
-  const { until } = values;
-  if (until !== undefined && (values.count === 1 || !paidWork || Number(until) <= week))
-    return { ...values, due: until };
-  return paidWork ? { ...values, due: week } : values;
+}): { readonly repeat?: LegRepeat } | string {
+  const { everyMs, count } = written;
+  if (count === 1 || (everyMs === undefined && count === undefined)) return {};
+  if (everyMs === undefined) return refusal('agreement:how-often');
+  if (count === undefined) return refusal('agreement:how-many-times');
+  return { repeat: { everyMs, count } };
 }
 
 export function instantiateTemplate(
@@ -186,12 +121,17 @@ export function instantiateTemplate(
   | { readonly legs: readonly AgreementLeg[] }
   | { readonly missing: readonly string[] }
   | { readonly refused: string } {
-  const values = withUsualDate(template, written, at, dayLengthMs);
-  // A payment with no date is made at the signing.
-  const atSigning = template.legs.every((leg) => leg.kind === 'pay' && leg.repeat !== undefined);
+  // What is done over and over has a first day; paid work done once, a week.
+  const repeats = written.count !== undefined && written.count !== 1;
+  const isWork = template.legs.some((leg) => leg.kind === 'deed' && leg.price !== undefined);
+  const values: TemplateValues =
+    isWork && !repeats && written.due === undefined
+      ? { ...written, due: at + WORK_WITHIN_DAYS * dayLengthMs }
+      : written;
   const missing = template.parameters
-    .filter((p) => p.optional !== true && values[p.name] === undefined)
-    .filter((p) => !(atSigning && p.name === 'due'))
+    .filter(
+      (p) => (p.optional !== true || (p.name === 'due' && repeats)) && values[p.name] === undefined,
+    )
     .map((p) => p.name);
   if (missing.length > 0) return { missing };
   const units = new Map(template.parameters.map((p) => [p.name, p.unit]));
@@ -214,19 +154,14 @@ export function instantiateTemplate(
   const given = (ref: string | undefined): ref is string =>
     ref !== undefined && (!ref.startsWith('$') || values[ref.slice(1)] !== undefined);
   let refused: string | undefined;
-  const repeat = (ref: Repeat | undefined, first: string | undefined) => {
-    if (ref === undefined || !given(first)) return {};
+  const repeat = (ref: Repeat | undefined) => {
+    if (ref === undefined) return {};
     const read = (one: string | undefined) => (given(one) ? num(one) : undefined);
     const everyDays = read(ref.everyDays);
-    const found = repeatOf(
-      {
-        everyMs: everyDays === undefined ? undefined : Math.round(everyDays * dayLengthMs),
-        count: read(ref.count),
-        until: read(ref.until),
-        first: num(first),
-      },
-      dayLengthMs,
-    );
+    const found = repeatOf({
+      everyMs: everyDays === undefined ? undefined : Math.round(everyDays * dayLengthMs),
+      count: read(ref.count),
+    });
     if (typeof found !== 'string') return found;
     refused = found;
     return {};
@@ -240,9 +175,9 @@ export function instantiateTemplate(
       return {
         kind: 'pay',
         ...side(leg.from),
-        amountCents: Math.round(num(leg.amount) * (leg.per === undefined ? 1 : num(leg.per))),
+        amountCents: num(leg.amount),
         ...due(leg.due),
-        ...repeat(leg.repeat, leg.due),
+        ...repeat(leg.repeat),
       };
     if (leg.kind === 'deliver')
       return {
@@ -250,12 +185,10 @@ export function instantiateTemplate(
         ...side(leg.from),
         commodity: str(leg.commodity),
         quantity: num(leg.quantity),
-        ...(given(leg.unitPrice)
-          ? { priceCents: Math.round(num(leg.unitPrice) * num(leg.quantity)) }
-          : {}),
-        ...(leg.stays !== undefined && given(leg.stays) ? { stays: true as const } : {}),
+        ...(given(leg.price) ? { priceCents: num(leg.price) } : {}),
+        ...(leg.stays === true ? { stays: true as const } : {}),
         ...due(leg.due),
-        ...repeat(leg.repeat, leg.due),
+        ...repeat(leg.repeat),
       };
     if (leg.kind === 'habit')
       return {
@@ -302,7 +235,7 @@ export function instantiateTemplate(
       ...(given(leg.place) ? { placeId: str(leg.place) } : {}),
       ...(given(leg.price) ? { priceCents: num(leg.price) } : {}),
       due: num(leg.due),
-      ...repeat(leg.repeat, leg.due),
+      ...repeat(leg.repeat),
     };
   });
   return refused === undefined ? { legs } : { refused };

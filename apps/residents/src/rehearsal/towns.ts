@@ -264,7 +264,7 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
             call: () => ({
               name: 'propose_agreement',
               args: {
-                template: 'loan',
+                template: 'lend',
                 to_person: settler,
                 text: '借你两百做路费，明天还我。',
                 amount_yuan: LOAN_YUAN,

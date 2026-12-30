@@ -216,7 +216,7 @@ function offerJob(
     proposeTemplate(input, call, other, {
       template: 'employ',
       side,
-      [side === 'pay' ? 'asEnterprise' : 'theirEnterprise']: firm.enterpriseId,
+      firm: firm.enterpriseId,
       text,
       values: {
         ...hoursAgreed(input, firm, side === 'pay' ? other.id : input.actorId),

@@ -99,12 +99,12 @@ export function offerCertificate(
 
   if (kind === 'policy') {
     const payoutCents = yuanToCents(args.payout_yuan!);
-    const coverUntil = readTime(args.until_time!, now, dayMs);
+    const coverUntil = readTime(args.due_time!, now, dayMs);
     if (payoutCents === undefined || coverUntil === undefined)
       return aiErr(
         'invalid-argument',
         '保单每份赔多少、保到哪天没写清。',
-        '写 payout_yuan（每份赔几元）和 until_time（如 第 10 天 08:00）。',
+        '写 payout_yuan（每份赔几元）和 due_time（如 第 10 天 08:00）。',
       );
     let policyFirmId: string | undefined;
     if (args.as_enterprise_id !== undefined) {

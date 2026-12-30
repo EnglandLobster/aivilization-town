@@ -105,6 +105,8 @@ export function legProblem(
   signers: readonly string[],
   at: number,
   forTownId?: string,
+  /** The accounts of firms whose money the signers may promise. */
+  firmAccounts: ReadonlySet<string> = new Set(),
 ): RefusalReason | undefined {
   const several = signers.length > 2;
   if (legs.length === 0) return 'agreement:no-legs';
@@ -130,7 +132,8 @@ export function legProblem(
       if (leg.from === leg.to) return refusal('agreement:same-account');
       if (!isText(leg.from, 200) || !isText(leg.to, 200)) return `${at_}:parties`;
     } else if (leg.kind === 'pay' || leg.kind === 'deed') {
-      // Money is promised by who signs; the work may be done, and its pay received, by a firm.
+      // Money is promised by who signs, their own or that of a firm they run; the work may be done,
+      // and its pay received, by a firm.
       const [payer, other] = leg.kind === 'pay' ? [leg.from, leg.to] : [leg.to, leg.from];
       // A deposit goes back from the account it was given to, which may be a firm's or the town's.
       const givesBack = leg.kind === 'pay' && leg.deposit === 'returned';
@@ -139,6 +142,7 @@ export function legProblem(
       for (const personId of [payer, other])
         if (
           !parties.has(personId) &&
+          !firmAccounts.has(personId) &&
           ((personId === payer && !givesBack && !(personId === TOWN && townOrders)) ||
             !(personId.startsWith('enterprise:') || isTownsBy(personId, forTownId)))
         )
@@ -219,6 +223,8 @@ export function proposeAgreement(input: {
   readonly replaces?: string;
   /** Who acts for the town now (the mayor), if anybody does. */
   readonly townActorId?: string;
+  /** The accounts of the firms the signers run and deal for here. */
+  readonly firmAccounts?: readonly string[];
 }): Decision<{ readonly agreement: Agreement }> {
   const { state, rules, at } = input;
   if (state.agreements[input.id] !== undefined) return refuse('agreement:id-taken');
@@ -235,7 +241,9 @@ export function proposeAgreement(input: {
   if (replaced !== undefined && 'refused' in replaced) return refuse(replaced.refused);
   // Nothing in the place of a deal in force: they agree that it is over.
   const callsOff = input.legs.length === 0 && replaced !== undefined && replaced.kind !== 'offer';
-  const problem = callsOff ? undefined : legProblem(input.legs, signers, at, forTownId);
+  const problem = callsOff
+    ? undefined
+    : legProblem(input.legs, signers, at, forTownId, new Set(input.firmAccounts));
   if (problem !== undefined) return refuse(problem);
   if (input.arbitratorId !== undefined && signers.includes(input.arbitratorId))
     return refuse('agreement:arbitrator-is-a-party');
@@ -245,7 +253,11 @@ export function proposeAgreement(input: {
   if (open >= rules.maxOpenProposals) return refuse(refusal('agreement:too-many-open-proposals'));
   // Nobody can accept what should have happened already: an offer lapses with its first date.
   const firstDate = Math.min(
-    ...input.legs.map((leg) => ('due' in leg ? (leg.due ?? Infinity) : Infinity)),
+    ...input.legs.map((leg) =>
+      'due' in leg && !(leg.kind === 'pay' && leg.orAtSigning === true)
+        ? (leg.due ?? Infinity)
+        : Infinity,
+    ),
   );
   const expiresAt = Math.min(input.expiresAt ?? at + rules.defaultProposalMs, firstDate);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= at || expiresAt > at + rules.maxProposalMs)
@@ -532,7 +544,11 @@ export function respondToAgreement(input: {
       events.push({ type: 'ObligationChanged', change: 'created', obligation });
       return;
     }
-    if (leg.kind === 'act' || leg.due === undefined) {
+    if (
+      leg.kind === 'act' ||
+      leg.due === undefined ||
+      (leg.kind === 'pay' && leg.orAtSigning === true && leg.due <= input.at)
+    ) {
       immediate.push(leg);
       return;
     }
@@ -723,22 +739,23 @@ export function jobEnded(
 }
 
 /**
- * Somebody takes the place of a side of an agreement between two, and the other (`staysId`) stays:
- * all that is still to come under it is theirs, and so are a deposit that was handed over and a case
+ * Somebody takes the place of a side of an agreement between two (whoever is `leaving` it), and the
+ * other stays: all that is still to come under it is theirs, and so are a deposit that was handed over and a case
  * over it. What had fallen due before stays with whom it fell due.
  */
 export function agreementPassed(
   state: AgreementsState,
   input: {
     readonly agreementId: string;
-    readonly staysId: string;
+    /** Whether a party or an account of the agreement is of the side that leaves it. */
+    readonly leaving: (id: string) => boolean;
     readonly toId: string;
     readonly at: number;
   },
 ): AgreementEvent[] {
-  const { agreementId, staysId, toId, at } = input;
+  const { agreementId, leaving, toId, at } = input;
   const agreement = state.agreements[agreementId]!;
-  const side = (id: string) => (id === staysId ? id : toId);
+  const side = (id: string) => (leaving(id) ? toId : id);
   const passes = new Set(
     state.openObligations.filter((id) => {
       const { source, content, status, dueAt } = state.obligations[id]!;
@@ -754,7 +771,7 @@ export function agreementPassed(
     {
       type: 'AgreementChanged',
       change: 'passed',
-      fromId: agreementParties(agreement).find((id) => id !== staysId)!,
+      fromId: agreementParties(agreement).find(leaving)!,
       agreement: {
         ...agreement,
         proposerId: side(agreement.proposerId),
@@ -774,7 +791,7 @@ export function agreementPassed(
     }),
     ...(state.openSecurities ?? []).flatMap((id): AgreementEvent[] => {
       const right = state.securities![id]!;
-      return right.agreementId === agreementId && right.holderId !== staysId
+      return right.agreementId === agreementId && leaving(right.holderId)
         ? [{ type: 'SecurityChanged', change: 'assigned', security: { ...right, holderId: toId } }]
         : [];
     }),
@@ -957,7 +974,14 @@ export function agreementsWithoutParty(
       staysId !== headId &&
       onlyOwes(running, one, partyId, at)
     )
-      add(agreementPassed(running, { agreementId: id, staysId, toId: headId, at }));
+      add(
+        agreementPassed(running, {
+          agreementId: id,
+          leaving: (one) => one !== staysId,
+          toId: headId,
+          at,
+        }),
+      );
   }
   add(
     endedWithoutParty(
@@ -1421,9 +1445,11 @@ function subjectParties(
   if (subject.kind === 'agreement') {
     const a = state.agreements[subject.id];
     if (a === undefined) return refusal('case:unknown-agreement');
-    if (a.status !== 'accepted') return refusal('case:agreement-not-in-force');
     const parties = agreementParties(a);
     if (!parties.includes(filerId)) return refusal('case:not-a-party');
+    // A dispute may be over what is in force, over what was, or over an offer the other did not sign.
+    if (a.status !== 'accepted' && a.status !== 'ended' && !courtMaySign(a, filerId))
+      return refusal('case:nothing-to-judge');
     // Between several, a claim is against whoever owes one payment, not against everybody.
     if (parties.length > 2) return refusal('case:name-one-payment');
     return {
@@ -1441,6 +1467,25 @@ function subjectParties(
     ...(arbitratorId === undefined ? {} : { arbitratorId }),
   };
 }
+
+/** What an institution does that a court may order done: a place let, a title passed. */
+const COURT_SIGNS = ['place.rent', 'property.sell'];
+
+/**
+ * Whether a court may sign an offer for the one it was made to: theirs who sue, unanswered, refused
+ * or lapsed, over money, goods, a place or a title. Nobody is made to work, marry or hold a firm.
+ */
+export const courtMaySign = (offer: Agreement, filerId: string): boolean =>
+  offer.proposerId === filerId &&
+  offer.counterpartyIds.length === 1 &&
+  ['open', 'declined', 'expired'].includes(offer.status) &&
+  offer.legs.length > 0 &&
+  offer.legs.every(
+    (leg) =>
+      leg.kind === 'pay' ||
+      leg.kind === 'deliver' ||
+      (leg.kind === 'act' && COURT_SIGNS.includes(leg.operation)),
+  );
 
 /** The judge a case would go to, or why it cannot be filed. */
 export function caseJudge(input: {
@@ -1534,6 +1579,8 @@ export function fileCase(input: {
   readonly feeCents?: number;
   /** The fee is not asked in advance: the town's own claim, or wages the caller knows are unpaid. */
   readonly feeLater?: boolean;
+  /** How long the respondent has to answer. */
+  readonly answerMs: number;
 }): Decision<{ readonly case: Case }> {
   const { state } = input;
   if (state.cases[input.id] !== undefined) return refuse('case:id-taken');
@@ -1544,6 +1591,9 @@ export function fileCase(input: {
   if (state.openCases.some((id) => subjectKey(state.cases[id]!.subject) === key))
     return refuse(refusal('case:already-open-on-this-subject'));
   const { subject, filerId, feeCents = 0 } = input;
+  const debt = subject.kind === 'obligation' ? state.obligations[subject.id] : undefined;
+  if (debt !== undefined && filerId === debt.creditorId && notDueYet(debt, input.at))
+    return refuse(refusal('case:not-due-yet', { id: debt.id, dueAt: debt.dueAt }));
   const cited =
     subject.kind === 'wrong' ? subject.refs : subject.kind === 'obligation' ? [subject.id] : [];
   const later = input.feeLater === true || cited.some((id) => paysForWork(state, id, filerId));
@@ -1558,9 +1608,27 @@ export function fileCase(input: {
     judgeKind: judge.judgeKind,
     status: 'open',
     filedAt: input.at,
+    answerBy: input.at + input.answerMs,
   };
   return { ok: true, events: [{ type: 'CaseChanged', change: 'filed', case: filed }], case: filed };
 }
+
+/** A debt in money or goods nobody has to pay yet. */
+const notDueYet = ({ status, content, dueAt }: Obligation, at: number): boolean =>
+  status === 'open' && (content.kind === 'money' || content.kind === 'goods') && dueAt > at;
+
+/** Whether both sides were heard, or could have been: then it may be ruled. */
+export const isHeard = (c: Case, at: number): boolean =>
+  c.answer !== undefined || c.unanswered === true || at >= c.answerBy;
+
+/** The cases whose respondent let the time to answer go by, as that fact; their judge is told. */
+export const casesUnanswered = (state: AgreementsState, at: number): AgreementEvent[] =>
+  state.openCases.flatMap((id): AgreementEvent[] => {
+    const c = state.cases[id]!;
+    return c.answer === undefined && c.unanswered !== true && at >= c.answerBy
+      ? [{ type: 'CaseChanged', change: 'unanswered', case: { ...c, unanswered: true } }]
+      : [];
+  });
 
 export function answerCase(input: {
   readonly state: AgreementsState;
@@ -1658,13 +1726,19 @@ function losesCase(
         : [],
   );
   if (pays.length > 0) return pays.includes(c.respondentId) ? c.respondentId : c.filerId;
-  // Nobody pays: the filer got the pledged house, was let off what they owed, or was let out of the
-  // agreement or of what else bound them; else nothing.
+  // Paid once it was sued for: the suit was not for nothing.
+  const debt = c.subject.kind === 'obligation' ? state.obligations[c.subject.id] : undefined;
+  if (debt?.status === 'fulfilled' && debt.creditorId === c.filerId && debt.closedAt! >= c.filedAt)
+    return c.respondentId;
+  // Nobody pays: the filer got the pledged house, what they asked to be done or signed, was let off
+  // what they owed, or was let out of the agreement or of what else bound them; else nothing.
   const won =
     parted.length > 0 ||
     remedies.some(
       (r) =>
         r.kind === 'foreclose' ||
+        r.kind === 'sign' ||
+        (r.kind === 'order' && r.from === c.respondentId) ||
         (r.kind === 'discharge' &&
           (state.agreements[r.obligationId] !== undefined ||
             state.obligations[r.obligationId]?.debtorId === c.filerId)),
@@ -1705,6 +1779,8 @@ export function ruleCase(input: {
   readonly ended: readonly string[];
   /** Those of `bonds` the filer is out of by this ruling, for the caller to carry out. */
   readonly parted: readonly string[];
+  /** The offer that is signed by this ruling, for the caller to carry out. */
+  readonly signed?: string;
   /** Who bears the filing fee, when it is still to be paid (to the filer, or to the treasury). */
   readonly fee?: { readonly from: string; readonly to: string; readonly amountCents: number };
 }> {
@@ -1716,6 +1792,30 @@ export function ruleCase(input: {
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('case:ruling-text');
   if (input.remedies.length === 0 || input.remedies.length > 6)
     return refuse(refusal('case:remedies'));
+  if (!isHeard(c, input.at) && input.remedies.some((r) => r.kind !== 'dismiss'))
+    return refuse(refusal('case:answer-first', { answerBy: c.answerBy }));
+  const debt = c.subject.kind === 'obligation' ? input.state.obligations[c.subject.id] : undefined;
+  if (
+    debt !== undefined &&
+    notDueYet(debt, input.at) &&
+    input.remedies.some(
+      (r) =>
+        (r.kind === 'transfer' && r.from === debt.debtorId) ||
+        (r.kind === 'judgment-obligation' && r.debtorId === debt.debtorId && r.dueAt < debt.dueAt),
+    )
+  )
+    return refuse(refusal('case:not-due-yet', { id: debt.id, dueAt: debt.dueAt }));
+  // Paid while the case waited: ordered again, it would be paid twice.
+  if (
+    debt?.content.kind === 'money' &&
+    debt.status === 'fulfilled' &&
+    input.remedies.some(
+      (r) =>
+        (r.kind === 'transfer' && r.from === debt.debtorId) ||
+        (r.kind === 'judgment-obligation' && r.debtorId === debt.debtorId),
+    )
+  )
+    return refuse(refusal('case:paid-since', { id: debt.id }));
   const parties = new Set([c.filerId, c.respondentId]);
   const allowed = new Set(input.rules.remedies);
   const canDischarge = dischargeable(input.state, c.subject);
@@ -1724,6 +1824,7 @@ export function ruleCase(input: {
   const over = endable(input.state, c.subject);
   const ended: string[] = [];
   const parted: string[] = [];
+  let signed: string | undefined;
   const loans = bankLoansOf(c, input.treasuryId);
   const held = new Map<string, number>();
   const take = (party: string, amount: number) => {
@@ -1733,7 +1834,7 @@ export function ruleCase(input: {
     return paid;
   };
   let judgment = 0;
-  const judgmentDebt = (debtorId: string, creditorId: string, amountCents: number, dueAt: number) =>
+  const owed = (debtorId: string, creditorId: string, content: ObligationContent, dueAt: number) =>
     events.push({
       type: 'ObligationChanged',
       change: 'created',
@@ -1742,13 +1843,15 @@ export function ruleCase(input: {
         source: { kind: 'case', id: c.id },
         debtorId,
         creditorId,
-        content: { kind: 'money', amountCents },
+        content,
         dueAt,
         graceUntil: dueAt + input.rules.graceMs,
         status: 'open',
         createdAt: input.at,
       },
     });
+  const judgmentDebt = (debtorId: string, creditorId: string, amountCents: number, dueAt: number) =>
+    owed(debtorId, creditorId, { kind: 'money', amountCents }, dueAt);
   if (input.remedies.some((r) => r.kind === 'dismiss') && input.remedies.length > 1)
     return refuse(refusal('case:dismiss-stands-alone'));
   for (const remedy of input.remedies) {
@@ -1782,6 +1885,19 @@ export function ruleCase(input: {
       if (!Number.isSafeInteger(remedy.dueAt) || remedy.dueAt < input.at)
         return refuse(refusal('case:judgment-due'));
       judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
+    } else if (remedy.kind === 'order') {
+      if (!parties.has(remedy.from) || !parties.has(remedy.to) || remedy.from === remedy.to)
+        return refuse(refusal('case:judgment-parties'));
+      if (!isText(remedy.text, 400)) return refuse(refusal('case:order-text'));
+      if (!Number.isSafeInteger(remedy.dueAt) || remedy.dueAt < input.at)
+        return refuse(refusal('case:judgment-due'));
+      owed(remedy.from, remedy.to, { kind: 'deed', text: remedy.text }, remedy.dueAt);
+    } else if (remedy.kind === 'sign') {
+      const offer =
+        c.subject.kind === 'agreement' ? input.state.agreements[c.subject.id] : undefined;
+      if (offer === undefined || !courtMaySign(offer, c.filerId))
+        return refuse(refusal('case:no-offer-to-sign'));
+      signed = offer.id;
     } else if (remedy.kind === 'foreclose') {
       // Its sale is read from the ruling, and carried out when somebody buys.
       if (!cents(remedy.worthCents)) return refuse(refusal('case:amount'));
@@ -1873,9 +1989,18 @@ export function ruleCase(input: {
     transfers,
     ended,
     parted,
+    ...(signed === undefined ? {} : { signed }),
     ...(fee === undefined ? {} : { fee }),
   };
 }
+
+/** The offer a ruling signs, as it stood when it was made: still there to be signed, now. */
+export const offerRevived = (state: AgreementsState, offerId: string, at: number): Agreement => {
+  const { decidedAt, declinedBy, ...offer } = state.agreements[offerId]!;
+  void decidedAt;
+  void declinedBy;
+  return { ...offer, status: 'open', expiresAt: at + 1 };
+};
 
 const closed = (o: Obligation | undefined) =>
   o === undefined || (o.status !== 'open' && o.status !== 'defaulted');

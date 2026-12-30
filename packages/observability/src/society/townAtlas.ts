@@ -446,7 +446,7 @@ export type AtlasFact =
       /** One read-only service-order fact for the map timeline and the town daily paper. */
       readonly kind: 'service';
       readonly id: string;
-      readonly change: 'use-right-granted' | 'use-right-expired';
+      readonly change: 'use-right-granted' | 'use-right-passed' | 'use-right-expired';
       readonly orderId?: string;
       readonly customerId?: string;
       readonly providerId?: string;

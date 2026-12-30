@@ -190,7 +190,7 @@ export function execTransferPay(
       'goods-or-money',
       `一次只给一样：你写的 ${commodity} 和 ${amountYuan} 元都会归${payee.name}，没有给出。`,
       payee.kind === 'resident'
-        ? `卖给对方：propose_agreement(template="sale", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, unit_price_yuan=<每份的价>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
+        ? `卖给对方：propose_agreement(template="sell", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, amount_yuan=<一共多少钱>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
         : '给钱就去掉 commodity 和 quantity，给东西就去掉 amount_yuan。',
     );
   if (commodity !== undefined && (movesOwnGoods(input, payee) || input.args.stays_mine === true))
@@ -200,7 +200,7 @@ export function execTransferPay(
       return aiErr(
         'firm-gives-money-only',
         `「${input.args.as_enterprise_id}」的货不能白送给别人。`,
-        '交给对方保管或加工、货还是店里的，加上 stays_mine=true；卖给对方用 propose_agreement(template="supply", …)。',
+        '交给对方保管或加工、货还是店里的，加上 stays_mine=true；卖给对方用 propose_agreement(template="sell", as_enterprise_id="<店>", …)。',
       );
     const target = actingFirm(input, input.args.as_enterprise_id, heldBy(input.actorId));
     if (!target.ok) return target.err;
@@ -424,6 +424,20 @@ function payMoney(
       return aiOk({ alreadySettled: true, obligationId: settledNow.id, amountYuan }, [
         `债务 ${settledNow.id}（${amountYuan} 元）此刻刚自动结清，没有再付一次。`,
       ]);
+    // The price of work they are to do, paid before it is confirmed, is that price and no gift.
+    const works = Object.values(input.state.agreements?.obligations ?? {}).filter(
+      (o) =>
+        o.status === 'open' &&
+        o.content.kind === 'deed' &&
+        o.creditorId === input.actorId &&
+        o.debtorId === payee.id &&
+        o.priceCents === cents,
+    );
+    if (works.length === 1)
+      return tellTrade(
+        call('obligations.release', { ref: works[0]!.id, act: 'prepay' }),
+        `先付了 ${works[0]!.id} 说好的 ${amountYuan} 元 → ${payee.name}；做完了确认时不会再付一次`,
+      );
     const owing = firmOwingWages(input.state, input.actorId, payee.id);
     if (owing !== undefined) return payWages(input, call, payee, owing, cents);
   }

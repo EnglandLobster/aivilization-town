@@ -240,6 +240,9 @@ export function remediesText(remedies: unknown): string {
     .filter(({ kind }) => kind === 'transfer' || kind === 'judgment-obligation')
     .reduce((sum, one) => sum + (num(one.amountCents) ?? 0), 0);
   if (cents > 0) return `判付 ${cents / 100} 元`;
+  if (list.some(({ kind }) => kind === 'sign')) return '约定由法院代签，已经生效';
+  const order = list.find(({ kind }) => kind === 'order');
+  if (order !== undefined) return `判去做：${str(order.text) ?? ''}`;
   if (list.some(({ kind }) => kind === 'foreclose')) return '抵押的房子由法院卖掉还贷';
   return list.some(({ kind }) => kind === 'dismiss') ? '驳回' : '已裁决';
 }

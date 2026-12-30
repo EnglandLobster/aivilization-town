@@ -8,9 +8,9 @@ export const RENTING_OPERATIONS: readonly FeatureOperation[] = [
     name: RENT_A_PLACE,
     feature: 'service-orders-v1',
     description:
-      'Let your place, or some beds of a home, to somebody, or rent theirs; the first rent is paid on acceptance.',
+      'Let your place, or some beds of a home, to somebody, or rent theirs; each period is paid for as it begins.',
     payload:
-      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "price": yuan, "everyMs"?: number, "beds"?: number, "deposit"?: yuan, "note"?: text}',
+      '{"counterpartyId": text, "tenantId": text, "asset": {"kind": "space"|"property", "id": text}, "from": time, "to": time, "everyMs": number, "price": yuan, "beds"?: number, "deposit"?: yuan, "note"?: text, "offer"?: {"replaces"?: text, "expiresAt"?: time}}',
   },
   {
     name: END_A_LEASE,

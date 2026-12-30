@@ -67,7 +67,7 @@ describe('contacts that come with a relation', () => {
     giveCash(runtime, lender, 100_00);
     for (const id of [lender, borrower]) moveTo(runtime, id, 'county-market');
     const offered = callTool(runtime, lender, 'propose_agreement', {
-      template: 'loan',
+      template: 'lend',
       to_person: borrower,
       text: '借 50 元，3 天后还 52 元',
       amount_yuan: 50,

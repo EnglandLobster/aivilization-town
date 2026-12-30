@@ -23,6 +23,14 @@ export function applyServiceEvent(
         useRights: { ...useRights, [grant.grantId]: grant },
       });
     }
+    case 'ServiceUseRightPassed': {
+      const { grantId, toId } = event.payload;
+      const grant = useRights[grantId];
+      if (grant?.status !== 'active') throw new Error(`service-use-right-unknown:${grantId}`);
+      return writeServiceProjection(projection, {
+        useRights: { ...useRights, [grantId]: { ...grant, customerId: toId } },
+      });
+    }
     case 'ServiceUseRightExpired': {
       const { grantId } = event.payload;
       const grant = useRights[grantId];

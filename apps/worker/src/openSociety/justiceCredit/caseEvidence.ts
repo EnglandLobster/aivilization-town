@@ -1,28 +1,19 @@
 /**
- * Files a case from plain words: who is sued and what happened. The town looks up what stands
- * between the two (open obligations, agreements, unpaid wages, orders) and cites it. One open
- * obligation and nothing else: the case is about that obligation, so a ruling can enforce it.
+ * Whom a suit is against, and what the town's records have between the two of them. Which matter a
+ * suit is about is for whoever files it to say (`against` names it); nothing here picks one.
  */
-import { bondsBetween } from '../agreements/bonds';
 import { agreementParties } from '@aivilization/agreements';
 import { unpaidEarnedCents } from '@aivilization/enterprise';
-import { enterprisePartyId, parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
-import { digest } from '../journal';
+import { parseEnterprisePartyId, TOWN_PARTY } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
   aiErr,
-  aiOk,
-  centsToYuan,
   residentNameOf,
   resolveEnterprise,
   resolveResident,
   type AiToolErr,
-  type AiToolResult,
 } from '../aiNative/selfHeal';
-import type { AiNativeCallFn } from '../aiNative/executors/shared';
-import { wrapResult } from '../aiNative/executors/shared';
 
-const MAX_CLAIM_LEN = 1000;
 const PUBLIC_ALIASES = new Set(['public', 'town', '镇政府', '政府', '公共财政', '镇上']);
 
 export type MatchedCaseEvidence = {
@@ -160,7 +151,7 @@ type ResolvedDefendant =
     }
   | { readonly ok: false; readonly err: AiToolErr };
 
-function resolveDefendant(
+export function resolveDefendant(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   rawTarget: string,
@@ -220,145 +211,4 @@ function resolveDefendant(
       },
     ),
   };
-}
-
-function enrichClaimWithAmount(
-  claim: string,
-  amountYuan: number | undefined,
-  wageClaims: MatchedCaseEvidence['wageClaims'],
-): string {
-  const base = claim.trim();
-  const suffixParts: string[] = [];
-  if (amountYuan !== undefined && Number.isFinite(amountYuan) && amountYuan > 0) {
-    const alreadyMentionsAmount =
-      base.includes(`${amountYuan}元`) || base.includes(`${amountYuan} 元`);
-    if (!alreadyMentionsAmount) suffixParts.push(`诉求金额：${amountYuan} 元`);
-  }
-  if (wageClaims.length > 0) {
-    const unpaidTotal = wageClaims.reduce((sum, w) => sum + w.unpaidCents, 0);
-    suffixParts.push(
-      `关联未结欠薪：${centsToYuan(unpaidTotal)} 元（${wageClaims.map((w) => w.claimId).join('、')}）`,
-    );
-  }
-  if (suffixParts.length === 0) return base.slice(0, MAX_CLAIM_LEN);
-  const suffix = `（${suffixParts.join('；')}）`;
-  const maxBase = Math.max(0, MAX_CLAIM_LEN - suffix.length);
-  return `${base.slice(0, maxBase)}${suffix}`;
-}
-
-/**
- * Execute low-barrier plain-language `gov.case_file` while delegating actual state mutation
- * to the canonical `cases.file` command.
- */
-export function executePlainCaseFile(input: {
-  readonly state: OpenSocietyState;
-  readonly manifest: OpenSocietyManifest;
-  readonly actorId: string;
-  readonly against: string;
-  readonly amountYuan?: number;
-  readonly text: string;
-  readonly call: AiNativeCallFn;
-}): AiToolResult {
-  const { state, manifest, actorId, against, amountYuan, call } = input;
-  const rawClaim = input.text;
-
-  // 1. Exact existing agreement or obligation ID -> pass through unchanged.
-  const ag = state.agreements;
-  if (
-    ag !== undefined &&
-    (ag.obligations[against] !== undefined || ag.agreements[against] !== undefined)
-  ) {
-    const enriched = enrichClaimWithAmount(rawClaim, amountYuan, []);
-    return wrapResult(
-      call('cases.file', { ref: against, claim: enriched }),
-      `已按凭证 ${against} 立案`,
-    );
-  }
-
-  // 2. Who is sued.
-  const defendant = resolveDefendant(state, manifest, against);
-  if (!defendant.ok) return defendant.err;
-  if (defendant.respondentId === actorId) {
-    return aiErr(
-      'case-against-yourself',
-      '不能起诉自己（或自己名下的企业）。',
-      '核对一下 against 填的是不是对方。',
-    );
-  }
-
-  // 3. Auto-match existing obligations, agreements, unpaid wage claims, and commerce orders.
-  const evidence = findCaseEvidenceBetween(
-    state,
-    actorId,
-    defendant.respondentId,
-    defendant.enterpriseIds,
-  );
-  const enrichedClaim = enrichClaimWithAmount(rawClaim, amountYuan, evidence.wageClaims);
-
-  // If a single open/defaulted obligation matches and there are no competing wage/order claims,
-  // bind directly to that obligation for exact contract enforcement. Not between a couple or partners
-  // in a firm: a suit that names no debt may be about what else binds them.
-  if (
-    bondsBetween(state, actorId, defendant.respondentId).length === 0 &&
-    evidence.obligations.length === 1 &&
-    evidence.wageClaims.length === 0 &&
-    evidence.orders.length === 0
-  ) {
-    const ref = evidence.obligations[0]!;
-    const res = call('cases.file', { ref, claim: enrichedClaim });
-    if (res.ok) {
-      const data =
-        res.data !== null && typeof res.data === 'object'
-          ? {
-              ...(res.data as Record<string, unknown>),
-              boundRef: ref,
-              mode: 'auto-bound-obligation',
-            }
-          : res.data;
-      return aiOk(data, [`已自动绑定未结义务 ${ref} 并立案（被告：${defendant.displayName}）`]);
-    }
-    return wrapResult(res);
-  }
-
-  // 4. General civil / multi-evidence / wage-claim lawsuit via standard `wrong` subject.
-  const cite: string[] = [];
-  for (const entId of [...defendant.enterpriseIds].sort((a, b) => a.localeCompare(b, 'en'))) {
-    cite.push(enterprisePartyId(entId));
-  }
-  for (const wc of evidence.wageClaims) cite.push(`wage:${wc.claimId}`);
-  for (const obId of evidence.obligations) cite.push(obId);
-  for (const agId of evidence.agreements) cite.push(agId);
-  for (const ord of evidence.orders) cite.push(`order:${ord.orderId}`);
-  if (cite.length === 0) {
-    const slug = digest([actorId, defendant.respondentId, rawClaim]).slice(0, 10);
-    cite.push(`civil:${slug}`);
-  }
-  const boundedCite = cite.slice(0, 20);
-  const res = call('cases.file', {
-    against: defendant.respondentId,
-    cite: boundedCite,
-    claim: enrichedClaim,
-  });
-  if (!res.ok) return wrapResult(res);
-
-  const boundSummary =
-    evidence.wageClaims.length > 0
-      ? `（自动关联 ${evidence.wageClaims.length} 笔未结欠薪凭证）`
-      : evidence.obligations.length > 0 ||
-          evidence.agreements.length > 0 ||
-          evidence.orders.length > 0
-        ? `（自动关联 ${evidence.obligations.length + evidence.agreements.length + evidence.orders.length} 项既有账本/协议记录）`
-        : '（一般民事诉讼立案，无需既有协议号）';
-  const data =
-    res.data !== null && typeof res.data === 'object'
-      ? {
-          ...(res.data as Record<string, unknown>),
-          mode: 'plain-civil-filing',
-          respondentId: defendant.respondentId,
-          respondentName: defendant.displayName,
-          citedRefs: boundedCite,
-          ...(amountYuan === undefined ? {} : { requestedAmountYuan: amountYuan }),
-        }
-      : res.data;
-  return aiOk(data, [`已受理民事诉讼立案，被告：${defendant.displayName}${boundSummary}`]);
 }

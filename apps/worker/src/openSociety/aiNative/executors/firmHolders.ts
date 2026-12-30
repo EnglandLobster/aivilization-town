@@ -16,6 +16,7 @@ import {
 import { parseEnterprisePartyId } from '@aivilization/world';
 import { FIRM_DECISION, type FirmDecision } from '../../enterprise/firmDecision';
 import { signersFor } from '../../enterprise/firmDecisions';
+import { wholeLeasesOf } from '../../housing/holding';
 import {
   aiErr,
   type AiToolErr,
@@ -162,6 +163,16 @@ function tableText(input: ToolContext, table: Table): string {
   return `${people.join('，')}${runs}${holding === 1 ? '' : '。分红和散伙余款按份额；店债只追店产，另签担保的除外'}${passiveNote}`;
 }
 
+/** The shop its head rents in their own name is the firm's to rent once somebody else runs it. */
+function shopGoesAlong({ state }: ToolContext, firm: Firm, managerId: string): string {
+  const leftBy = String(firm.ownerAgentId);
+  if (firm.placeId === undefined || managerId === leftBy) return '';
+  return wholeLeasesOf(state.world, firm.placeId, state.world.clock.now)
+    .filter(({ customerId }) => customerId === leftBy)
+    .map(({ agreementId }) => `；铺面的租约 ${agreementId} 跟着店走，以后的租金从店里账上付`)
+    .join('');
+}
+
 const whoIn = (input: ToolContext) => (id: string) =>
   `${residentNameOf(input.state, id, input.manifest)}（${id}）`;
 
@@ -256,7 +267,7 @@ export function changePartners(
   if (!table.ok) return table.err;
   const { ok: _ok, ...held } = table;
   void _ok;
-  const terms = `「${firm.name}」以后的份额：${tableText(input, held)}`;
+  const terms = `「${firm.name}」以后的份额：${tableText(input, held)}${shopGoesAlong(input, firm, held.managerId)}`;
   return decideOrOffer(
     input,
     call,

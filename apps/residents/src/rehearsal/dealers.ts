@@ -5,7 +5,7 @@
  * claim and ruling is a call their own brief wrote out. Where a brief does not write it, or the
  * call does nothing, the deal stops there and the rehearsal says so.
  */
-import { legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
+import { DEAL_FORMS, legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import { livesInTown } from '@aivilization/world';
 import { buildersOf } from './builders';
 import { newcomersOf } from './newcomers';
@@ -101,25 +101,32 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   });
   const offer = (
     who: string,
-    template: string,
+    signs: string,
+    template: keyof typeof DEAL_FORMS,
     args: Readonly<Record<string, unknown>>,
-  ): readonly Step[] => [
-    {
-      who,
-      brings: '提出约定',
-      reached: (now) => agreementOf(now, who, template) !== undefined,
-      call: () => ({ name: 'propose_agreement', args: { template, ...args } }),
-    },
-    {
-      who: String(args.to_person),
-      brings: '对方答应',
-      reached: (now) => agreementOf(now, who, template)?.status === 'accepted',
-      written: (now) =>
-        new RegExp(`ref_id="${agreementOf(now, who, template)?.id}", answer="accept"`, 'u'),
-    },
-  ];
+  ): readonly Step[] => {
+    const { form } = DEAL_FORMS[template];
+    return [
+      {
+        who,
+        brings: '提出约定',
+        reached: (now) => agreementOf(now, who, form) !== undefined,
+        call: () => ({
+          name: 'propose_agreement',
+          args: { template, to_person: signs, ...args },
+        }),
+      },
+      {
+        who: signs,
+        brings: '对方答应',
+        reached: (now) => agreementOf(now, who, form)?.status === 'accepted',
+        written: (now) =>
+          new RegExp(`ref_id="${agreementOf(now, who, form)?.id}", answer="accept"`, 'u'),
+      },
+    ];
+  };
   const shop = employer.placeId!;
-  const job = { task: '洗菜、打下手', amount_yuan: 5 };
+  const job = { text: '洗菜、打下手', amount_yuan: 5, place_id: shop, due_time: '1 小时后' };
   const first = (now: State) => obligationOf(now, boss, 'paid_task', '1');
   const second = (now: State) => obligationOf(now, hand, 'paid_task', '1');
   const [commodity] = most(seller);
@@ -140,13 +147,7 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       steps: [
         go(boss, shop),
         go(hand, shop),
-        ...offer(boss, 'paid_task', {
-          ...job,
-          to_person: hand,
-          text: '店里忙，来洗菜打下手，五块钱，干完就给。',
-          my_side: 'pay',
-          due_time: '1 小时后',
-        }),
+        ...offer(boss, hand, 'pay_for_task', job),
         {
           who: boss,
           brings: '老板确认，工钱付了',
@@ -154,18 +155,19 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
           paid: (now) => ({ ref: first(now)?.id, to: hand }),
           written: (now) => new RegExp(`ref_id="${first(now)?.id}", answer="confirm"`, 'u'),
         },
-        ...offer(hand, 'paid_task', {
-          ...job,
-          to_person: boss,
-          text: '我再帮您洗一回菜，还是五块，干完您给我。',
-          my_side: 'provide',
-          due_time: '1 小时后',
-        }),
+        ...offer(hand, boss, 'do_task', job),
         {
           who: hand,
           brings: '到期没人确认，起诉讨工钱',
           reached: (now) => caseOver(now, second(now)?.id) !== undefined,
           written: (now) => new RegExp(`action="file", against="${second(now)?.id}"`, 'u'),
+        },
+        {
+          who: boss,
+          brings: '老板答辩',
+          reached: (now) => caseOver(now, second(now)?.id)?.answer !== undefined,
+          written: (now) =>
+            new RegExp(`action="answer", case_id="${caseOver(now, second(now)?.id)?.id}"`, 'u'),
         },
         {
           who: 'judge',
@@ -186,13 +188,13 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       steps: [
         go(buyerId, buyer.placeId!),
         go(sellerId, buyer.placeId!),
-        ...offer(sellerId, 'supply', {
-          to_person: buyerId,
+        ...offer(sellerId, buyerId, 'sell', {
+          to_person: buyer.enterpriseId,
           text: `${commodity}一次两份，每份一块，明天再送一次，货到付钱。`,
-          my_side: 'provide',
+          as_enterprise_id: seller.enterpriseId,
           commodity,
           quantity: 2,
-          unit_price_yuan: 1,
+          amount_yuan: 2,
           due_time: '2 小时后',
           every_days: 1,
           times: 2,
@@ -200,9 +202,9 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
         {
           who: sellerId,
           brings: '第一批货到了，钱付了',
-          reached: (now) => obligationOf(now, sellerId, 'supply', '1.1')?.status === 'fulfilled',
+          reached: (now) => obligationOf(now, sellerId, 'sale', '1.1')?.status === 'fulfilled',
           paid: (now) => ({
-            ref: obligationOf(now, sellerId, 'supply', '1.1')?.id,
+            ref: obligationOf(now, sellerId, 'sale', '1.1')?.id,
             to: `enterprise:${seller.enterpriseId}`,
           }),
           call: () => ({ name: 'wait_until', args: { summary: '等交货', until_time: '1 小时后' } }),

@@ -99,6 +99,7 @@ function signed(
     defaultProposalMs: DAY_MS,
     maxProposalMs: 2 * NOTICE_MS,
     graceMs: terms.defaultGraceHours * 3_600_000,
+    answerMs: terms.answerHours * 3_600_000,
     remedies: terms.remedies,
   };
   const party = enterprisePartyId(lease.enterpriseId);

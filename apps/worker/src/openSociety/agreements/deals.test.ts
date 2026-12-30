@@ -108,19 +108,22 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
   const setFirm = (id: string, bricks: number, balance: number) =>
     Object.assign(firm(id), { inventory: { ...firm(id).inventory, 砖: bricks }, balance });
   const offer = {
-    to_person: buyerId,
-    template: 'supply',
+    to_person: buyer.name,
+    template: 'sell',
     text: '砖每天送十块，送三次，货到付钱。',
-    my_side: 'provide',
+    as_enterprise_id: seller.enterpriseId,
     commodity: '砖',
     quantity: 10,
-    unit_price_yuan: 2.5,
+    amount_yuan: 25,
     due_time: '5 小时后',
   };
-  expect(refused(sellerId, 'propose_agreement', { ...offer, until_time: '5 天后' })).toBe(
+  expect(refused(sellerId, 'propose_agreement', { ...offer, times: 3 })).toBe(
     'agreement:how-often',
   );
-  // Neither names a shop: each runs one. Both read each time, the price each time and the total.
+  expect(refused(sellerId, 'propose_agreement', { ...offer, every_days: 1 })).toBe(
+    'agreement:how-many-times',
+  );
+  // From shop to shop, as both are named. Both read each time, the price each time and the total.
   const terms = done(sellerId, 'propose_agreement', { ...offer, every_days: 1, times: 3 });
   for (const said of ['砖 10', '付 25 元', '共 3 次', '合计 75 元', buyer.name, seller.name])
     expect(terms).toContain(said);
@@ -189,10 +192,9 @@ test('a job is paid when it is confirmed, never by the clock', () => {
   setCash(hand, 5_000);
   const offer = {
     to_person: hand,
-    template: 'paid_task',
-    text: '下午来店里洗菜打下手，工钱八十，干完当天给。',
-    my_side: 'pay',
-    task: '洗菜、打下手',
+    template: 'pay_for_task',
+    text: '下午来店里洗菜、打下手',
+    place_id: buyer.placeId,
     amount_yuan: 80,
     due_time: '5 小时后',
   };
@@ -240,7 +242,6 @@ test('an offer made while the other is thinking wakes them once they are done, w
     to_person: hand,
     template: 'meet',
     text: '明天中午来店里坐坐。',
-    task: '店里见面',
     due_time: '明天 12:00',
   });
   const waiting = town.invoke(hand, {
@@ -263,10 +264,9 @@ test('pay nobody confirmed is claimed before the judge, who reads what the town 
   // Whoever looks for work may propose it as well.
   done(hand, 'propose_agreement', {
     to_person: boss,
-    template: 'paid_task',
-    text: '我下午来帮您洗菜，八十块，干完当天结。',
-    my_side: 'provide',
-    task: '洗菜、打下手',
+    template: 'do_task',
+    text: '我下午来帮您洗菜',
+    place_id: buyer.placeId,
     amount_yuan: 80,
     due_time: '3 小时后',
   });
@@ -322,17 +322,22 @@ test('a case against the judge is heard by somebody else the county names', () =
   setCash(judge, 9_000);
   done(judge, 'propose_agreement', {
     to_person: hand,
-    template: 'payment',
+    template: 'pay',
     text: '欠你五十块。',
     amount_yuan: 50,
     due_time: '2 天后',
   });
   done(hand, 'respond_agreement', { ref_id: last(), answer: 'accept' });
+  const suit = { action: 'file', against: `${last()}.1`, text: '他说不还了。' };
+  expect(refused(hand, 'court_case', suit)).toBe('case:not-due-yet');
+  setCash(judge, 0);
+  until(obligation(suit.against).dueAt + 1_000);
   const before = cash(hand);
-  done(hand, 'court_case', { action: 'file', against: `${last()}.1`, text: '他说不还了。' });
+  done(hand, 'court_case', suit);
   expect(before - cash(hand)).toBe(2_000);
   until(town.state.world.clock.now + 1_000);
   const kase = Object.values(town.state.agreements!.cases).at(-1)!;
+  done(judge, 'court_case', { action: 'answer', case_id: kase.id, text: '手头紧。' });
   const acting = kase.actingJudgeId!;
   expect(acting).toBeDefined();
   expect([judge, hand]).not.toContain(acting);
@@ -343,6 +348,7 @@ test('a case against the judge is heard by somebody else the county names', () =
     remedies: [{ kind: 'transfer', amount_yuan: 50 }],
   };
   expect(refused(judge, 'court_case', ruling)).toBe('case:not-the-judge');
+  setCash(judge, 9_000);
   const had = cash(hand);
   const receipt = done(acting, 'court_case', ruling);
   // What was won, and the fee the winner had advanced.
@@ -365,7 +371,6 @@ test("a place rented from tomorrow is the firm's to open in today, on that one l
     to_person: '镇上',
     template: 'rent',
     text: '租这间铺子开张。',
-    my_side: 'pay',
     place_id: shop,
     amount_yuan: 100,
     due_time: '第 2 天 09:00',
@@ -403,15 +408,13 @@ test('a grown-up cannot sign for paid work a child of theirs is to do; at home a
     )[0]!;
   put(parent, firm(people().buyer.enterpriseId).placeId!);
   const offer = {
-    template: 'paid_task',
-    text: '按当面说的走这份约，工钱我当面付你。',
-    task: `${nameOf(child)}到店里当学徒帮工，和面、看炉子`,
-    my_side: 'pay',
+    template: 'pay_for_task',
+    text: `${nameOf(child)}到店里当学徒帮工，和面、看炉子`,
     amount_yuan: 60,
     due_time: '5 小时后',
   };
   expect(refused(boss, 'propose_agreement', { ...offer, to_person: parent })).toBe(
     'agreement:work-of-a-minor',
   );
-  done(boss, 'propose_agreement', { ...offer, to_person: parent, task: '和面、看炉子' });
+  done(boss, 'propose_agreement', { ...offer, to_person: parent, text: '和面、看炉子' });
 });

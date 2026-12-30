@@ -121,7 +121,7 @@ export function toHaveItMade(
   const runs = (firmId: string) => String(enterprises[firmId]?.ownerAgentId);
   if (maker === undefined || runs(maker) === (firm === undefined ? ownerId : runs(firm)))
     return undefined;
-  return `propose_agreement(template="supply", my_side="pay", to_person="${runs(maker)}", their_enterprise_id="${maker}"${firm === undefined ? '' : `, as_enterprise_id="${firm}"`}, commodity="<做成什么>", quantity=<几份>, unit_price_yuan=<每份加工费>, due_time="<哪天几点>", text="<要说的话>")`;
+  return `propose_agreement(template="buy", to_person="${maker}"${firm === undefined ? '' : `, as_enterprise_id="${firm}"`}, commodity="<做成什么>", quantity=<几份>, amount_yuan=<加工费一共多少>, due_time="<哪天几点>", text="<要说的话>")`;
 }
 
 /** What lies with others that is theirs, and with them that is others', each lot by its account. */
@@ -152,7 +152,7 @@ export function entrustedLines(
     const toMake =
       theirs || ordered || toHaveItMade(state.world, { ownerId, holderId }) === undefined
         ? ''
-        : '；要做成东西交回去、收加工费，就约一份 supply，单价写加工费';
+        : '；要做成东西交回去、收加工费，就约一份买卖，价钱写加工费';
     const call = `transfer_pay(to_account="${ownerId}", commodity="${commodity}", quantity=${units(held)}`;
     return [
       `${name(holderId)}那里有${name(ownerId)}的 ${commodity} ${units(held)}（${account}）${

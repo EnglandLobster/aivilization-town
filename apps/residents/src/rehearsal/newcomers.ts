@@ -50,7 +50,7 @@ export function newcomersOf(runtime: OpenSocietyRuntime): readonly Deal[] {
         every_days: 5,
         amount_yuan: 20,
         quantity: 1,
-        until_time: '10 天后',
+        times: 2,
       },
       steps: [
         arrives(stays),

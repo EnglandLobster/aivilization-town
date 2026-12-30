@@ -10,10 +10,10 @@ export {
   type PublicDishonestEntry,
 } from './creditFacts';
 export {
-  executePlainCaseFile,
   findCaseEvidenceBetween,
+  resolveDefendant,
   type MatchedCaseEvidence,
-} from './plainCaseFile';
+} from './caseEvidence';
 export {
   buildCaseJudgeDossier,
   buildPostRulingEnforcementEffects,

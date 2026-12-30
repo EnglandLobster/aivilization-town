@@ -133,8 +133,13 @@ function invokeAi(
   return res;
 }
 
+const answered = (runtime: OpenSocietyRuntime, defendant: string, caseId: string) => {
+  const said = { action: 'answer', case_id: caseId, text: '眼下没钱。' };
+  expect(invokeAi(runtime, defendant, 'court_case', said, `answer-${caseId}`).ok).toBe(true);
+};
+
 describe('Batch B3: plain-language court filing, forced enforcement & objective credit facts', () => {
-  test('earnedPayroll wage claim auto-binds, commercial inventory seizes with goods conservation, and partial sweep works', () => {
+  test('earnedPayroll wage claim is cited, commercial inventory seizes with goods conservation, and partial sweep works', () => {
     const { runtime } = freshCountyG2(40);
     const adults = adultResidents(runtime);
     const judge = adults[0]!;
@@ -206,14 +211,16 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       {
         action: 'file',
         against: activeFirm.name,
-        amount_yuan: 50,
         text: '公司拖欠工资，请求强制执行',
       },
       'b3-wage-file',
     );
     expect(fileRes.ok).toBe(true);
-    const filed = (fileRes as unknown as AiToolOk<{ case: string; cited_refs: string[] }>).data;
-    expect(filed.cited_refs).toContain(`wage:${claimId}`);
+    const filed = (fileRes as unknown as AiToolOk<{ case: string }>).data;
+    expect(runtime.state.agreements!.cases[filed.case]!.subject).toMatchObject({
+      refs: expect.arrayContaining([`wage:${claimId}`]) as unknown,
+    });
+    answered(runtime, String(defendant), filed.case);
 
     // Rule transfer 50 Yuan: firm has 0 cash, so engine seizes commercial Apple inventory by title!
     const ruleRes = invokeAi(
@@ -436,13 +443,13 @@ describe('Batch B3: plain-language court filing, forced enforcement & objective 
       {
         action: 'file',
         against: activeFirm.name,
-        amount_yuan: 200,
         text: '商店未结清欠款，申请判令赔付 200 元',
       },
       'b3-firm-file',
     );
     expect(fileRes.ok).toBe(true);
     const caseId = (fileRes as unknown as AiToolOk<{ case: string }>).data.case;
+    answered(runtime, String(defendant), caseId);
 
     const ruleRes = invokeAi(
       runtime,

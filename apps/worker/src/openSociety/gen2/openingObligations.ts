@@ -69,6 +69,7 @@ export function openingTenancyEvents(
     defaultProposalMs: HOUR_MS,
     maxProposalMs: HOUR_MS,
     graceMs: terms.defaultGraceHours * HOUR_MS,
+    answerMs: terms.answerHours * HOUR_MS,
     remedies: terms.remedies,
   };
   const events: AgreementEvent[] = [];

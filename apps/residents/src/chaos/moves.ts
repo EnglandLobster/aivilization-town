@@ -563,13 +563,12 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
         {
           name: 'propose_agreement',
           args: {
-            template: 'supply',
-            my_side: rng.chance(0.6) ? 'provide' : 'pay',
+            template: rng.chance(0.6) ? 'sell' : 'buy',
             to_person: to,
             text: '货车送，行不行？',
             commodity,
             quantity: rng.int(1, 4),
-            unit_price_yuan: rng.int(1, 40),
+            amount_yuan: rng.int(1, 120),
             due_time: `${rng.int(3, 20)} 小时后`,
             ...(rng.chance(0.4) ? { every_days: 1, times: 3 } : {}),
             ...(firm === undefined ? {} : { as_enterprise_id: firm.enterpriseId }),
@@ -608,7 +607,7 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
           args: rng.chance(0.6)
             ? { template: 'end', ...args }
             : {
-                template: 'payment',
+                template: 'pay',
                 ...args,
                 amount_yuan: rng.int(1, 50),
                 due_time: `${rng.int(5, 60)} 小时后`,
@@ -647,15 +646,12 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
           name: 'propose_agreement',
           args: {
             template: 'rent',
-            my_side: 'pay',
-            to_person: '开发商',
             place_id: '普通楼',
             text: '租一套空房',
             // More than anybody asks for so few days.
             amount_yuan: 400 * every,
             every_days: every,
-            due_time: '1 小时后',
-            until_time: `${every * rng.int(1, 4)} 天后`,
+            times: rng.int(1, 4),
           },
         },
       ],

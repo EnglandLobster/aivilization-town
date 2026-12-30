@@ -34,12 +34,6 @@ declare module '@aivilization/sim-core' {
       readonly whose: 'mine' | 'theirs';
       readonly firms: readonly string[];
     };
-    'agreement:one-shop': null;
-    'agreement:where': null;
-    'agreement:which-firm': {
-      readonly whose: 'mine' | 'theirs';
-      readonly firms: readonly string[];
-    };
     'buyer-short-of-money': { readonly cents: number };
     'cannot-speak-to-self': null;
     'party-not-there': { readonly partyId: string };
@@ -115,8 +109,11 @@ declare module '@aivilization/sim-core' {
     'routine-overlap': null;
     'routine-revision-conflict': null;
     /** `beds`: how many of them somebody has; 0: they have the whole place. */
-    'service:already-let': { readonly until: number; readonly beds: number };
-    /** Whoever lets a place holds it, runs the firm in it, or is the mayor for the town's. */
+    'service:already-let': {
+      readonly until: number;
+      readonly beds: number;
+      readonly tenant: string;
+    };
     'rent:no-lease-between-you': null;
     /** A lease in force is not swapped for another deal: it ends by itself, with its deposit. */
     'rent:ends-by-itself': null;
@@ -127,7 +124,12 @@ declare module '@aivilization/sim-core' {
       readonly what: string;
       readonly firm: boolean;
     };
-    'agreement:goods-not-in-hand': { readonly commodity: string; readonly held: number };
+    'agreement:goods-not-in-hand': {
+      readonly commodity: string;
+      readonly held: number;
+      /** The firm whose stock it is; null: their own hands. */
+      readonly whose: string | null;
+    };
     /** They have said what they say to it; it is on its way to that town. */
     'affair:answered': { readonly ref: string };
     /** A job, a place or what changes hands on the spot in another town. */
@@ -135,7 +137,16 @@ declare module '@aivilization/sim-core' {
     'rent:deposit-above-held': { readonly heldCents: number };
     /** Several families have homes in the yard: how many, and the beds free then. */
     'rent:yard-is-shared': { readonly homes: number; readonly free: number };
-    'rent:not-theirs-to-let': { readonly landlordId: string; readonly byYou: boolean };
+    /** Whose the place is, and who signs for them; the one asked, or who asks, is not. */
+    'rent:held-by': {
+      readonly holders: readonly string[];
+      readonly signs: string | null;
+      readonly byYou: boolean;
+    };
+    /** A place of the public's, or none: nobody lets it. */
+    'rent:not-to-let': { readonly place: string };
+    /** An inn: its keeper has the house, and lets its beds. */
+    'rent:by-the-bed': { readonly place: string };
     'service:beds-short': { readonly free: number; readonly wanted: number };
     'service:beds-whole-number': null;
     'service:not-let-by-bed': null;

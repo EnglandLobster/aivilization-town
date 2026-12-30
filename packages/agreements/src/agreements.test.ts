@@ -31,6 +31,7 @@ const RULES: AgreementRules = {
   defaultProposalMs: 24 * HOUR,
   maxProposalMs: 72 * HOUR,
   graceMs: 24 * HOUR,
+  answerMs: 24 * HOUR,
   remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
 };
 const LOAN = {
@@ -292,17 +293,20 @@ describe('agreements-v1 domain', () => {
       }),
     );
     // The arbitrator the agreement named judges it, not the town's judge.
-    const filed = ok(
+    const file = (at: number, answerMs: number) =>
       fileCase({
         state: s,
         id: 'c1',
-        at: 2 * HOUR,
+        at,
+        answerMs,
         filerId: 'li',
         subject: { kind: 'obligation', id: 'a1.1' },
         claim: '张三没还钱',
         courtJudgeId: 'judge',
-      }),
-    );
+      });
+    // Nobody is sued for a debt before its day.
+    expect(file(1, 0)).toMatchObject({ reason: { code: 'case:not-due-yet' } });
+    const filed = ok(file(2 * HOUR, HOUR));
     expect(filed.case).toMatchObject({
       respondentId: 'zhang',
       judgeId: 'zhou',
@@ -313,6 +317,21 @@ describe('agreements-v1 domain', () => {
       { kind: 'transfer', from: 'zhang', to: 'li', amountCents: 30_000 },
       { kind: 'discharge', obligationId: 'a1.1' },
     ] as const;
+    // Whoever is sued is heard first, or given the time to be; only a claim that falls falls at once.
+    const early = (one: Parameters<typeof ruleCase>[0]['remedies']) =>
+      ruleCase({
+        state: s,
+        rules: RULES,
+        caseId: 'c1',
+        actorId: 'zhou',
+        text: '判',
+        remedies: one,
+        at: 2 * HOUR + 1,
+        available: () => 0,
+        treasuryId: 'public',
+      });
+    expect(early(remedies)).toMatchObject({ reason: { code: 'case:answer-first' } });
+    expect(early([{ kind: 'dismiss' }]).ok).toBe(true);
     expect(
       ruleCase({
         state: s,
@@ -321,7 +340,7 @@ describe('agreements-v1 domain', () => {
         actorId: 'li',
         text: '判',
         remedies,
-        at: 3,
+        at: 3 * HOUR,
         available: () => 0,
         treasuryId: 'public',
       }),
@@ -334,7 +353,7 @@ describe('agreements-v1 domain', () => {
         actorId: 'zhou',
         text: '张三应还李四 300 元',
         remedies,
-        at: 3,
+        at: 3 * HOUR,
         available: (id) => (id === 'zhang' ? 12_000 : 0),
         treasuryId: 'public',
       }),
@@ -421,26 +440,15 @@ describe('agreements-v1 domain', () => {
     });
   });
 
-  test('a repeated payment is written one way, by times or by an end, and opens one at a time', () => {
+  test('a repeated payment says how far apart and how often, and opens one at a time', () => {
     const DAY = 24 * HOUR;
     const first = 7 * DAY;
-    expect(repeatOf({ first })).toEqual({});
-    expect(repeatOf({ first, everyMs: DAY, count: 1 })).toEqual({});
-    expect(repeatOf({ first, everyMs: 7 * DAY, count: 2 })).toEqual(
-      repeatOf({ first, everyMs: 7 * DAY, until: 20.5 * DAY }),
-    );
-    // Half of it is filled in by custom; both ends stop at whichever comes first.
-    expect(repeatOf({ first, everyMs: 2 * DAY })).toEqual({
-      repeat: { everyMs: 2 * DAY, count: 15 },
-    });
-    expect(repeatOf({ first, count: 3 })).toEqual({ repeat: { everyMs: DAY, count: 3 } });
-    expect(repeatOf({ first, everyMs: DAY, count: 30, until: 9 * DAY })).toEqual({
-      repeat: { everyMs: DAY, count: 3 },
-    });
-    expect(repeatOf({ first, until: first })).toEqual({});
-    for (const unclear of [{ until: 9 * DAY }, { count: 3, until: 9 * DAY }])
-      expect(repeatOf({ first, ...unclear })).toBe('agreement:how-often');
-    expect(repeatOf({ first, everyMs: DAY, until: DAY })).toBe('agreement:ends-before-it-starts');
+    expect(repeatOf({})).toEqual({});
+    expect(repeatOf({ everyMs: DAY, count: 1 })).toEqual({});
+    expect(repeatOf({ everyMs: DAY, count: 3 })).toEqual({ repeat: { everyMs: DAY, count: 3 } });
+    // Half of it is asked for, never made up.
+    expect(repeatOf({ count: 3 })).toBe('agreement:how-often');
+    expect(repeatOf({ everyMs: DAY })).toBe('agreement:how-many-times');
 
     const leg = {
       kind: 'pay' as const,
@@ -572,6 +580,7 @@ describe('agreements-v1 domain', () => {
           subject: { kind, id },
           claim: '没付',
           court: true,
+          answerMs: 0,
         });
       expect(file('agreement', 'a1')).toMatchObject({ reason: 'case:name-one-payment' });
       expect(file('obligation', 'a1.2')).toMatchObject({ case: { respondentId: 'wang' } });
@@ -720,6 +729,7 @@ describe('agreements-v1 domain', () => {
           claim: '八十块没给',
           courtJudgeId: 'judge',
           feeCents: FEE,
+          answerMs: 0,
         }),
       );
       const s = applyAgreementEvents(before, filed.events);

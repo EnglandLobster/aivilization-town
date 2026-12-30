@@ -9,7 +9,12 @@
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { createHash } from 'node:crypto';
 import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
-import { agreementRulesOf, townActor } from './agreements/agreementPolicy';
+import {
+  agreementRulesOf,
+  firmAccountsOf,
+  firmMoneyProblem,
+  townActor,
+} from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
 import {
   createEventEnvelope,
@@ -72,6 +77,8 @@ export type FeatureOperationContext = {
   readonly actorId: string;
   readonly requestId: string;
   readonly payload: Readonly<Record<string, unknown>>;
+  /** Of the offer an act that takes two is made by: what it takes the place of, how long it stands. */
+  readonly offer?: { readonly replaces?: string; readonly expiresAt?: number };
   /** Set when an agreement's accepted act is performing this operation (`trial` in its dry run). */
   readonly agreementId?: string;
 };
@@ -187,6 +194,14 @@ export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: ()
   }
 }
 
+/** What an act takes, apart from how the offer to do it stands (`offer` in what was asked for). */
+export function withOffer(context: FeatureOperationContext): FeatureOperationContext {
+  const { offer, ...payload } = context.payload;
+  return offer === undefined
+    ? context
+    : { ...context, payload, offer: offer as NonNullable<FeatureOperationContext['offer']> };
+}
+
 /** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
 function actSummary(
   { state, manifest, definition, actorId, payload }: FeatureOperationContext,
@@ -212,12 +227,18 @@ function actSummary(
   if (operation === 'building.contract')
     return `在 ${String(payload['parcelId'])} 包工包料盖楼，总价 ${yuanText(Number(payload['price']))}`;
   if (operation === 'property.sell')
-    return `买卖房产 ${called(payload['propertyId'])}，${yuanText(Number(payload['price']))}${leasesText({ state, manifest }, String(payload['propertyId']), [actorId, payload['counterpartyId']])}`;
+    return `买卖房产 ${called(payload['propertyId'])}，${yuanText(Number(payload['price']))}${feeText(definition.w3?.property?.transferFeeBps ?? 0, Number(payload['price']))}${leasesText({ state, manifest }, String(payload['propertyId']), [actorId, payload['counterpartyId']])}`;
   if (operation === 'property.lien')
     return `抵押房产 ${called(payload['propertyId'])}，担保 ${yuanText(Number(payload['amount']))}`;
   const args = JSON.stringify(payload);
   return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
 }
+
+/** What of a price the town keeps for passing the title. */
+const feeText = (bps: number, cents: number): string => {
+  const fee = Math.round((cents * bps) / 10_000);
+  return fee === 0 ? '' : `（过户费 ${yuanText(fee)}从里面扣，卖方到手 ${yuanText(cents - fee)}）`;
+};
 
 /** Which firm an offer is to found or to share out anew; nothing for any other act. */
 function heldTogether(
@@ -314,6 +335,9 @@ export function consentGate(
   const trial = agreedActRunner?.({ context, operation, counterpartyIds });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
   const summary = actSummary(context, operation);
+  const alone = firmMoneyProblem(context.state, context.actorId, extraLegs);
+  if (alone !== undefined) return { ready: false, outcome: refuse(alone) };
+  const { replaces = superseded?.id, expiresAt } = context.offer ?? {};
   const decided = proposeAgreement({
     state: agreements,
     rules: agreementRulesOf(context.definition, {}),
@@ -329,8 +353,10 @@ export function consentGate(
       { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
       ...extraLegs,
     ],
-    ...(superseded === undefined ? {} : { replaces: superseded.id }),
+    ...(replaces === undefined ? {} : { replaces }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
     ...townActor(context.state),
+    firmAccounts: firmAccountsOf(context.state, [context.actorId, ...counterpartyIds]),
   });
   if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {
@@ -342,7 +368,7 @@ export function consentGate(
         status: 'proposed',
         agreement: decided.agreement.id,
         counterpartyIds,
-        ...(superseded === undefined ? {} : { replaces: superseded.id }),
+        ...(replaces === undefined ? {} : { replaces }),
         note:
           counterpartyIds.length === 1
             ? '对方会看到这份约定，答应了才算数。'

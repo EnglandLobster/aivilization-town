@@ -94,9 +94,10 @@ function proposedLegs(
         (t) => t.label !== undefined && (t.label === templateId || bare(t.label) === templateId),
       );
     if (template === undefined) return undefined;
+    const mine = ['proposer', args.side === 'provide' ? 'provider' : 'payer'];
     return template.legs.map((leg) => ({
       kind: leg.kind,
-      fromProposer: leg.from === 'proposer',
+      fromProposer: mine.includes(leg.from),
       deferred: leg.due !== undefined,
     }));
   }

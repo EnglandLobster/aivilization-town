@@ -40,7 +40,7 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
   'land.grant':
     'Take a public parcel by its published method (auction ask, listed floor, or a negotiated price agreed with the office). {"parcelId": text, "offer": number, "granteeId"?: text}',
   'property.sell':
-    'Sell or buy a property (both sides call with the same terms); money and title move together. A property held in shares: a co-owner sells the whole (every co-owner must first have consented: their own call with "coOwnerConsent": true and the same buyer and price; the price is split by shares) or with "share": true only their own share (to a co-owner buying them out, or to someone new). {"propertyId": text, "counterpartyId": text, "price": number, "share"?: boolean, "sellerId"?: text, "vacateBy"?: number, "coOwnerConsent"?: boolean}',
+    'Sell or buy a property (both sides call with the same terms); money and title move together. A property held in shares: a co-owner sells the whole (every co-owner must first have consented: their own call with "coOwnerConsent": true and the same buyer and price; the price is split by shares) or with "share": true only their own share (to a co-owner buying them out, or to someone new). {"propertyId": text, "counterpartyId": text, "price": number, "share"?: boolean, "sellerId"?: text, "vacateBy"?: number, "coOwnerConsent"?: boolean, "buyerId"?: text, "note"?: text, "offer"?: {"replaces"?: text, "expiresAt"?: time}}',
   'property.lien':
     'Register a pledge on a property (holder and lien holder call with the same terms). {"propertyId": text, "counterpartyId": text, "amount": number}',
   'property.release': 'As the lien holder, release a lien. {"propertyId": text, "lienId": text}',

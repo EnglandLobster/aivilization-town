@@ -34,6 +34,8 @@ export type AgreementLeg =
       /** Absent: settles on acceptance. Present: an obligation due then. */
       readonly due?: number;
       readonly repeat?: LegRepeat;
+      /** Signed after `due`, it settles on acceptance: the first rent of a time that has begun. */
+      readonly orAtSigning?: true;
       /** Not a payment for anything: a deposit handed over to be kept, or that one given back. */
       readonly deposit?: 'given' | 'returned';
     }
@@ -288,6 +290,19 @@ export type CaseRemedy =
       readonly amountCents: number;
       readonly dueAt: number;
     }
+  /** From one party to the other: something to do, in words, by a day; not done, a default. */
+  | {
+      readonly kind: 'order';
+      readonly from: string;
+      readonly to: string;
+      readonly text: string;
+      readonly dueAt: number;
+    }
+  /**
+   * The offer the case is about is in force as if the respondent had signed it: the court signs for
+   * them, and it is carried out on its own terms like any other.
+   */
+  | { readonly kind: 'sign' }
   /**
    * The house pledged for the bank loan the case is about is put up for sale for what is owed on it;
    * what it was worth that day is what its price is reckoned from.
@@ -317,6 +332,10 @@ export type Case = {
   readonly subject: CaseSubject;
   readonly claim: string;
   readonly answer?: string;
+  /** Until then the respondent is waited for; from their answer or then on, it may be ruled. */
+  readonly answerBy: number;
+  /** They let that time go by without a word. */
+  readonly unanswered?: true;
   /**
    * The arbitrator the agreement named; for a court case the judge in office when it was filed
    * (absent when the seat was empty or its holder a party). A court case is the court's: whoever
@@ -367,10 +386,20 @@ export type ObligationChange =
   | 'assigned'
   /** Owed by or to whoever took a side's place in the agreement it comes from. */
   | 'passed'
+  /** Its price is paid before the work is done: confirmed, nothing more is. */
+  | 'prepaid'
   /** Paid in part: the same debt, for what is left. */
   | 'reduced'
   | 'discharged';
-export type CaseChange = 'passed' | 'filed' | 'referred' | 'answered' | 'ruled' | 'withdrawn';
+export type CaseChange =
+  | 'passed'
+  | 'filed'
+  | 'referred'
+  | 'answered'
+  /** The time to answer in is over, and there was no answer. */
+  | 'unanswered'
+  | 'ruled'
+  | 'withdrawn';
 export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 
 /** Each event carries the whole record after the change. */
@@ -565,6 +594,8 @@ export type AgreementRules = {
   readonly defaultProposalMs: number;
   readonly maxProposalMs: number;
   readonly graceMs: number;
+  /** How long whoever is sued has to answer. */
+  readonly answerMs: number;
   readonly remedies: readonly CaseRemedy['kind'][];
 };
 

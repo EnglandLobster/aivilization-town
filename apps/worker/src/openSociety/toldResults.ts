@@ -18,6 +18,7 @@ import {
   isAlive,
   parseEnterprisePartyId,
   readInterTownTradeState,
+  serviceStateOf,
   unplacedStartupFallbackPlace,
   type RecipeMakingEndedPayload,
   type WorldEvent,
@@ -227,6 +228,14 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly leaseId: string;
       readonly fromId: string;
       readonly toId: string;
+      readonly tenantId: string;
+    }
+  /** The firm in a shop somebody had rented for it rents it itself, from the same landlord. */
+  | {
+      readonly kind: 'tenant-changed';
+      readonly leaseId: string;
+      readonly fromId: string;
+      readonly landlordId: string;
       readonly tenantId: string;
     }
   /** What somebody who is no more was owed, or a closed firm owed, is somebody else's now. */
@@ -823,8 +832,8 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
   });
 }
 
-/** Each lease that went with a house, for its tenant and both landlords. */
-const landlordsChanged = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
+/** Each lease that went with a house or with a firm, for its landlord and both others. */
+const leasesPassed = (state: OpenSocietyState, commit: OpenSocietyCommit): readonly Told[] =>
   (commit.agreementEvents ?? []).flatMap((event): readonly Told[] => {
     if (event.type !== 'AgreementChanged' || event.change !== 'passed') return [];
     const { agreement, fromId = '' } = event;
@@ -833,6 +842,26 @@ const landlordsChanged = (state: OpenSocietyState, commit: OpenSocietyCommit): r
     const { holderId: toId, tenantId } = sides;
     const at = state.world.clock.now;
     const id = `${commit.requestId}:landlord:${agreement.id}`;
+    const rights = serviceStateOf(state.world).useRights;
+    const withFirm = (commit.worldEvents ?? []).some(
+      ({ type, payload }) =>
+        type === 'ServiceUseRightPassed' && rights[payload.grantId]?.agreementId === agreement.id,
+    );
+    if (withFirm)
+      return [
+        ...new Set([fromId, toId, tenantId].map((one) => personOfParty(state.world, one))),
+      ].map((residentId) => ({
+        residentId,
+        result: {
+          kind: 'tenant-changed',
+          id,
+          at,
+          leaseId: agreement.id,
+          fromId,
+          landlordId: toId,
+          tenantId,
+        },
+      }));
     return [fromId, toId, tenantId].map((partyId) => ({
       residentId: personOfParty(state.world, partyId),
       result: { kind: 'landlord-changed', id, at, leaseId: agreement.id, fromId, toId, tenantId },
@@ -1129,7 +1158,7 @@ export function recordResultsToTell(
   for (const { residentId, result } of [
     ...socialInsuranceOf(state, commit),
     ...paymentsOf(state, commit),
-    ...landlordsChanged(state, commit),
+    ...leasesPassed(state, commit),
     ...rulingsOf(state, commit),
     ...termsOver(state, commit),
     ...jobsOver(state, commit),
@@ -1359,6 +1388,8 @@ export function resultText(
       const to = who(result.toId);
       return `${when} 房子换了主人，租约 ${result.leaseId} 跟着过去：房东从${who(result.fromId)}换成${to}，租客还是${who(result.tenantId)}；租金、押金、到期日都不变，以后的租金付给${to}，押金也由${to}退`;
     }
+    case 'tenant-changed':
+      return `${when} 店换了管事的人，铺面跟着店走：租约 ${result.leaseId} 的租客从${who(result.fromId)}换成${who(result.tenantId)}，房东还是${who(result.landlordId)}；租金、到期日都不变，以后的租金从店里账上自动付`;
     case 'debt-passed': {
       const { ref, what } = result;
       const [from, debtor, creditor] = [result.fromId, result.debtorId, result.creditorId].map(who);

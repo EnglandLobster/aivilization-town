@@ -40,6 +40,7 @@ import { mergeStepEffects, settleTransfers, withSecurityReleases } from './agree
 import { familyOf } from './household/family';
 import { householdEstateSuccession } from './household/householdRegistry';
 import { leasesWithTitles } from './housing/leaseWithTitle';
+import { leasesWithFirm } from './housing/renting';
 import { tenanciesInForce } from './housing/residencePermit';
 import { introduced } from './migration/people';
 import { applyOpenSocietyEffects } from './state';
@@ -166,12 +167,38 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
       for (const { id, status, legs } of Object.values(agreements.agreements)) {
         const job = legs.find((leg) => leg.kind === 'employ' && leg.enterpriseId === enterpriseId);
         if (status !== 'accepted' || job?.kind !== 'employ' || !gone.has(job.from)) continue;
-        const to = { agreementId: id, staysId: job.to, toId: String(managerAgentId), at };
-        const contract = job.to === to.toId ? [] : agreementPassed(agreements, to);
+        const toId = String(managerAgentId);
+        const leaving = (partyId: string) => partyId !== job.to;
+        const contract =
+          job.to === toId
+            ? []
+            : agreementPassed(agreements, { agreementId: id, leaving, toId, at });
         agreements = applyAgreementEvents(agreements, contract);
         agreementEvents.push(...contract);
       }
     }
+  // And so does the shop they had rented for it.
+  const kept: WorldEvent[] = [];
+  if (agreements !== undefined)
+    for (const event of input.worldEvents) {
+      if (event.type !== 'EnterprisePartnersChanged') continue;
+      const { enterpriseId } = event.payload;
+      const leftBy = String(state.world.enterprises[enterpriseId]?.ownerAgentId);
+      if (!gone.has(leftBy)) continue;
+      const lease = leasesWithFirm(
+        { state: { ...state, agreements }, manifest, requestId: `${requestId}:${enterpriseId}` },
+        { enterpriseId, leftBy },
+      );
+      kept.push(...(lease.worldEvents ?? []));
+      agreements = applyAgreementEvents(agreements, lease.agreementEvents ?? []);
+      agreementEvents.push(...(lease.agreementEvents ?? []));
+    }
+  const keptGrants = new Set(
+    kept.flatMap((one) => (one.type === 'ServiceUseRightPassed' ? [one.payload.grantId] : [])),
+  );
+  const keptLeases = new Set(
+    [...keptGrants].map((id) => serviceStateOf(state.world).useRights[id]!.agreementId),
+  );
   for (const { residentId: id, cause, heirIds } of input.going) {
     const left = groupsWithoutDeceased(groups, id);
     groups = left.reduce(applyGroupEvent, groups);
@@ -225,7 +252,10 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
       // What they rented is given back, and their deposit due.
       if (cause !== 'lives-elsewhere' || !familyStaysAt(state, id, gone))
         for (const { agreementId } of tenanciesInForce(state, id))
-          if (agreements.agreements[agreementId]!.status === 'accepted')
+          if (
+            !keptLeases.has(agreementId) &&
+            agreements.agreements[agreementId]!.status === 'accepted'
+          )
             add(
               endedEarly(agreements, {
                 agreementId,
@@ -248,6 +278,7 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
     .filter(
       (right) =>
         right.status === 'active' &&
+        !keptGrants.has(right.grantId) &&
         (gone.has(right.customerId) || own.has(right.grantId)) &&
         !(
           gone.get(right.customerId) === 'lives-elsewhere' &&
@@ -262,7 +293,7 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
         simulationId: manifest.simulationId,
         type: 'ServiceUseRightExpired' as const,
         occurredAt: at,
-        sequence: state.worldSequence + input.worldEvents.length + index + 1,
+        sequence: state.worldSequence + input.worldEvents.length + kept.length + index + 1,
         payload: { grantId, at },
       }),
     );
@@ -271,7 +302,14 @@ export function effectsOfGoing(input: Going): OpenSocietyEffects {
     return resident === undefined ? [] : [{ ...resident, gone: { at, cause } }];
   });
   const effects: OpenSocietyEffects = {
-    worldEvents: [...input.worldEvents, ...rooms],
+    worldEvents: [
+      ...input.worldEvents,
+      ...kept.map((event, index) => ({
+        ...event,
+        sequence: state.worldSequence + input.worldEvents.length + index + 1,
+      })),
+      ...rooms,
+    ],
     residents,
     turns: residents.flatMap(({ activeTurnId }) => {
       const turn = activeTurnId === undefined ? undefined : state.turns[activeTurnId];

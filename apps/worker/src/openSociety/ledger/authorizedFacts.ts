@@ -411,6 +411,8 @@ function caseRemedySummaryFull(
       if (remedy.kind === 'judgment-obligation')
         return `${displayNameOf(state, manifest, remedy.debtorId)} 应向 ${displayNameOf(state, manifest, remedy.creditorId)} 支付 ${yuanText(remedy.amountCents)}`;
       if (remedy.kind === 'foreclose') return '抵押的房子由法院卖掉还贷';
+      if (remedy.kind === 'sign') return '约定由法院代签，已经生效';
+      if (remedy.kind === 'order') return `判 ${remedy.from} 去做：${remedy.text}`;
       if (remedy.kind === 'discharge') return `解除义务 ${remedy.obligationId}`;
       return '驳回请求';
     })
@@ -979,6 +981,8 @@ function addSupplementalFacts(
         if (remedy.kind === 'judgment-obligation')
           return `${remedy.debtorId} 应向 ${remedy.creditorId} 支付 ${yuanText(remedy.amountCents)}`;
         if (remedy.kind === 'foreclose') return '抵押的房子由法院卖掉还贷';
+        if (remedy.kind === 'sign') return '约定由法院代签，已经生效';
+        if (remedy.kind === 'order') return `判 ${remedy.from} 去做：${remedy.text}`;
         if (remedy.kind === 'discharge') return `解除义务 ${remedy.obligationId}`;
         return '驳回请求';
       })

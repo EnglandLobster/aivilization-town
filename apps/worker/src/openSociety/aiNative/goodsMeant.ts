@@ -162,14 +162,18 @@ function whereToLook(context: ToolContext, name: TownToolName, args: Args): Sear
       return { shelves: mine().shelves.slice(1) };
     }
     case 'propose_agreement': {
-      const { template, my_side: side, to_person: to } = args as ToolArgs<'propose_agreement'>;
-      // A loan is pledged for by whoever borrows; goods are handed over by whoever provides them.
-      const theirs = template === 'loan' || side === 'pay';
+      const { template, to_person: to } = args as ToolArgs<'propose_agreement'>;
+      // A loan is pledged for by whoever borrows; goods are handed over by whoever sells them.
+      const theirs = template === 'lend' || template === 'buy';
       if (!theirs || to === undefined) return mine(args['as_enterprise_id']);
+      const firm = resolveEnterprise(context.state, to);
       const other = resolveResident(context.state, to, { manifest: context.manifest });
+      const ownerId = firm.ok ? context.state.world.enterprises[firm.id]?.ownerAgentId : undefined;
       return other.ok
-        ? { shelves: holdingsOf(context, other.id, args['their_enterprise_id']) }
-        : undefined;
+        ? { shelves: holdingsOf(context, other.id, undefined) }
+        : ownerId === undefined
+          ? undefined
+          : { shelves: holdingsOf(context, String(ownerId), to) };
     }
     default:
       return undefined;

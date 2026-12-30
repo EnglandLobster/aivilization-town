@@ -203,7 +203,7 @@ test('episodeOf extracts result IDs from plain-text receipts (snake_case and cam
         {
           id: 'c2',
           name: 'propose_agreement',
-          arguments: JSON.stringify({ to_person: 'r2', template: 'loan', amount_yuan: 50 }),
+          arguments: JSON.stringify({ to_person: 'r2', template: 'lend', amount_yuan: 50 }),
         },
         {
           id: 'c3',

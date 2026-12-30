@@ -381,6 +381,9 @@ export function chronicle(data: TownAtlas) {
                 ...placeLink,
               );
               break;
+            case 'use-right-passed':
+              add('服务', `铺面的租约转到了${name(customer ?? id)}名下。`, person(customer ?? id));
+              break;
             case 'use-right-expired':
               add(
                 '服务',

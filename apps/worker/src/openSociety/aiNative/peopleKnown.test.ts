@@ -143,11 +143,9 @@ describe('people', () => {
     // Propose and accept a temporary trial-work deed agreement with money leg.
     const proposeRes = callTool(runtime, employer.agentId, 'propose_agreement', {
       to_person: worker.agentId,
-      template: 'paid_task',
-      my_side: 'pay',
+      template: 'pay_for_task',
       place_id: 'county-restaurant',
-      text: '镇食堂临时杂工试工一天',
-      task: '洗碗择菜试工一天',
+      text: '洗碗择菜试工一天',
       amount_yuan: 150,
       due_time: '第 2 天 16:00',
     }) as AiToolOk;

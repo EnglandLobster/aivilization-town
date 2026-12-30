@@ -24,6 +24,8 @@ import {
   type Case,
   bankLoansOf,
   calledOff,
+  courtMaySign,
+  isHeard,
   type AgreementsState,
   type Obligation,
 } from '@aivilization/agreements';
@@ -656,9 +658,9 @@ export function pendingRequestLines(
     const c = s.cases[id]!;
     if (mine.has(c.respondentId) && c.answer === undefined)
       lines.push(
-        `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉${name(c.respondentId)}：「${clip(c.claim, 50)}」，可以答辩：court_case(action="answer", case_id="${c.id}", text="<你的说法>")`,
+        `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉${name(c.respondentId)}：「${clip(c.claim, 50)}」，${timeText(c.answerBy, day)}前可以答辩，不说就照对方说的判：court_case(action="answer", case_id="${c.id}", text="<你的说法>")`,
       );
-    else if (caseJudgeOf(state.world, c) === actorId)
+    else if (isHeard(c, now) && caseJudgeOf(state.world, c) === actorId)
       lines.push(judgeLine(state, manifest, c, name, day));
   }
   lines.push(
@@ -724,7 +726,7 @@ function endingSoon(
     }
     const other = people.find((id) => id !== actorId)!;
     const place = `${world.locations[placeId]?.name ?? placeId}（${placeId}）`;
-    const side = tenantId === actorId ? 'pay' : 'provide';
+    const verb = tenantId === actorId ? 'rent' : 'rent_out';
     // The very home they have, where the lease names it; else one of the landlord's there.
     const leased = agreement.legs.flatMap((leg) => {
       const asset =
@@ -735,12 +737,7 @@ function endingSoon(
     })[0];
     const landlord = tenantId === actorId ? other : actorId;
     const ref = leased ?? homeToAskFor(world, definition, placeId, landlord);
-    // For as long again; they may say another day.
-    const asLong = timeText(Math.ceil((2 * term.until - term.from) / 60_000) * 60_000, day);
-    const renewed =
-      beds === undefined
-        ? `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${ref}", amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`
-        : `propose_agreement(template="rent", my_side="${side}", to_person="${other}", place_id="${ref}", quantity=${beds}, amount_yuan=<每次付多少>, every_days=<几天付一次>, due_time="${until}", until_time="${asLong}", text="<续租>")`;
+    const renewed = `propose_agreement(template="${verb}", to_person="${other}", place_id="${ref}"${beds === undefined ? '' : `, quantity=${beds}`}, amount_yuan=<每期付多少>, every_days=<几天一期>, times=<几期>, due_time="${until}", text="<续租>")`;
     return [
       `[${agreement.id}] ${name(tenantId)}租${place}的租约 ${until}到期，没有续签就到这天为止${world.locations[placeId]?.kind === 'residence' ? '，要搬出来' : ''}。要续：${renewed}`,
     ];
@@ -781,6 +778,8 @@ function owedToTown(s: AgreementsState, name: Names, day: number): string[] {
     `欠镇公共账户、已经违约的有 ${debtors.length} 户，共 ${yuanText(total)}：${named}${debtors.length > DEBTORS_NAMED ? '；其余见 query_table(topic="agreements")' : ''}。你替镇上出面：起诉 court_case(action="file", against="<义务编号>", text="<怎么回事>")；免掉 respond_agreement(ref_id="<义务编号>", answer="forgive")`,
   ];
 }
+
+const ruleHead = (c: Case): string => `court_case(action="rule", case_id="${c.id}", text="<理由>"`;
 
 /** A case as its judge reads it: both sides' words, the terms, what the town knows, how to rule. */
 function judgeLine(
@@ -825,12 +824,16 @@ function judgeLine(
   ];
   if (lease?.locationId !== undefined) facts.push(lodgingText(state, lease, name));
   const amount = o?.priceCents ?? (o?.content.kind === 'money' ? o.content.amountCents : undefined);
-  const rule = `court_case(action="rule", case_id="${c.id}", text="<理由>"`;
+  const offer =
+    agreement !== undefined && courtMaySign(agreement, c.filerId)
+      ? `让这份约生效，等于${name(c.respondentId)}签了字：${ruleHead(c)}, remedies=[{kind:"sign"}])；`
+      : '';
+  const rule = ruleHead(c);
   // The bank asks for the house and nothing else: a payment is not what this case can be ruled to.
   const orders =
     bankLoansOf(c, TOWN_PARTY).length > 0
       ? `判卖房还贷，还完剩下的钱归房主：${rule}, remedies=[{kind:"foreclose"}])`
-      : `判${name(c.respondentId)}付钱：${rule}, remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
+      : `${offer}判${name(c.respondentId)}付钱：${rule}, remedies=[{kind:"transfer", amount_yuan:${amount === undefined ? '<元>' : amount / 100}}])${lease === undefined ? '' : `；了结租约，以后的租金不用再付：remedies 里加 {kind:"discharge", obligation_id:"${lease.agreementId}"}`}${bondsBetween(
           state,
           c.filerId,
           c.respondentId,
@@ -839,8 +842,10 @@ function judgeLine(
             ({ id, words }) =>
               `；${words.is}，${words.ends}：remedies=[{kind:"discharge", obligation_id:"${id}"}]`,
           )
-          .join('')}`;
-  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}还没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}${orders}；驳回：remedies=[{kind:"dismiss"}]。${c.fee === undefined ? '' : `立案费 ${yuanText(c.fee.amountCents)}由输的一方出，镇上自动算，不用写进判决；`}判了这件事就了结，不会再付第二次`;
+          .join(
+            '',
+          )}；要${name(c.respondentId)}去做一件事：{kind:"order", text:"<做什么>", due_time:"<哪天前>"}`;
+  return `[${c.id}] 可以判了，请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）。${name(c.filerId)}说：「${clip(c.claim, 200)}」；${c.answer === undefined ? `${name(c.respondentId)}到时间没有答辩` : `${name(c.respondentId)}说：「${clip(c.answer, 200)}」`}。${facts.length === 0 ? '' : `${facts.join('。')}。`}${orders}；驳回：remedies=[{kind:"dismiss"}]。镇上只执行 remedies 里写的，写在 text 里的只是理由。${c.fee === undefined ? '' : `立案费 ${yuanText(c.fee.amountCents)}由输的一方出，镇上自动算，不用写进判决；`}判了这件事就了结，不会再付第二次`;
 }
 
 /** What the town's register says of a lease somebody sues over: whether they live there, and who does. */

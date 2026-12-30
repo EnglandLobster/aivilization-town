@@ -28,7 +28,7 @@ import {
   type TownDefinition,
 } from '@aivilization/world';
 import { nextCaseId } from '../agreements/agreementIds';
-import { courtJudgeOf, townHasCourt } from '../agreements/agreementPolicy';
+import { agreementRulesOf, courtJudgeOf, townHasCourt } from '../agreements/agreementPolicy';
 import { mergeStepEffects, propertyFacts } from '../agreements/settlement';
 import { TOWN } from '../agreements/townDebt';
 import { centsToYuan } from '../aiNative/selfHeal';
@@ -134,6 +134,7 @@ export function settleMortgages(input: {
           state,
           id: nextCaseId(state),
           at,
+          answerMs: agreementRulesOf(manifest.townDefinition!, policies).answerMs,
           filerId: TOWN,
           subject: { kind: 'wrong', respondentId: borrowerId, refs: [loanRef(loanId)] },
           claim: `镇银行：房贷 ${loanId} 连着 ${loan.missedPayments} 期没还够，还欠 ${centsToYuan(owedCents(loan))} 元。请判把抵押的房产 ${record.propertyId} 卖掉还贷，还完剩下的钱归房主。`,

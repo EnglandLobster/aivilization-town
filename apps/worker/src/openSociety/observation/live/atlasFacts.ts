@@ -369,6 +369,14 @@ export function atlasFacts(
         });
         break;
       }
+      case 'ServiceUseRightPassed':
+        facts.push({
+          kind: 'service',
+          id: event.payload.grantId,
+          change: 'use-right-passed',
+          customerId: event.payload.toId,
+        });
+        break;
       case 'ServiceUseRightExpired': {
         const grant = serviceStateOf(after.world).useRights[event.payload.grantId];
         facts.push({

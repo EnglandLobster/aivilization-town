@@ -547,25 +547,6 @@ export class OpenSocietyRuntime {
           );
         return home === undefined ? undefined : { placeId: home.placeId, state: this.state };
       },
-      onBuildersSign: ({ agreementId, requestId }) => {
-        try {
-          const { effects, data } = executeAgreementTool({
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition!,
-            actorId: BUILDERS_PARTY,
-            name: 'agreements.respond',
-            args: { ref: agreementId, answer: 'accept' },
-            requestId,
-            ports: this.agreementPorts(),
-          });
-          this.systemCommit('system', requestId, 'agreements.respond', effects, data);
-          return aiOk({ agreementId });
-        } catch (error) {
-          if (error instanceof ToolRefusal) return explained(error.refused, this.dayLengthMs());
-          throw error;
-        }
-      },
       onMoveEnterprise: ({ actorId, enterpriseId, placeId, requestId }) => {
         const { shopfronts } = this.policies();
         const plan = planEnterpriseMove({
@@ -4629,15 +4610,19 @@ export class OpenSocietyRuntime {
         actorId,
         request.requestId,
         () =>
-          (operation === RENT_A_PLACE ? rentPlace : endLease)({
-            state: this.state,
-            manifest: this.manifest,
-            definition: this.townDefinition,
-            policies: this.policies(),
-            actorId,
-            requestId: request.requestId,
+          this.signedByBuilders(
+            (operation === RENT_A_PLACE ? rentPlace : endLease)({
+              state: this.state,
+              manifest: this.manifest,
+              definition: this.townDefinition,
+              policies: this.policies(),
+              actorId,
+              requestId: request.requestId,
+              payload,
+            }),
             payload,
-          }),
+            request.requestId,
+          ),
         fingerprint,
       );
     }
@@ -4667,6 +4652,33 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     return this.failure(`feature-operation-not-wired:${operation}`);
+  }
+  /**
+   * Whoever built the ordinary houses signs what they are offered there and then, in the commit that
+   * offers it: it is in force, or nothing of it was ever offered.
+   */
+  private signedByBuilders(
+    outcome: FeatureOperationOutcome,
+    payload: Readonly<Record<string, unknown>>,
+    requestId: string,
+  ): FeatureOperationOutcome {
+    if (outcome.kind !== 'commit' || payload.counterpartyId !== BUILDERS_PARTY) return outcome;
+    const { agreement } = outcome.data as { readonly agreement: string };
+    const signed = executeAgreementTool({
+      state: applyOpenSocietyEffects(this.state, outcome.effects),
+      manifest: this.manifest,
+      definition: this.townDefinition,
+      actorId: BUILDERS_PARTY,
+      name: 'agreements.respond',
+      args: { ref: agreement, answer: 'accept' },
+      requestId: `${requestId}:signed`,
+      ports: this.agreementPorts(),
+    });
+    return {
+      ...outcome,
+      effects: mergeStepEffects(outcome.effects, signed.effects),
+      data: { status: 'accepted', agreement },
+    };
   }
   private runW3Operation(
     operation: string,

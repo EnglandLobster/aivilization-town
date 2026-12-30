@@ -7,6 +7,7 @@ export {
   QUERY_TOPICS,
   TOOL_ACTIONS,
   TOWN_TOOL_CONTRACT_SHA256,
+  DEAL_FORMS,
   TOWN_TOOLS,
   type ActionArguments,
   type ResidentToolDefinition,

@@ -143,9 +143,8 @@ const PAYMENT_ITEM = {
     to_person: { ...PERSON, description: 'Resident, or public: the town, if the mayor signs' },
     amount_yuan: YUAN,
     due_time: { type: 'string', description: 'When (of several: the first)' },
-    every_days: { ...COUNT, description: 'Again every N days' },
+    every_days: { ...COUNT, description: 'Again every N days, with times' },
     times: COUNT,
-    until_time: { type: 'string', description: 'Instead of times' },
   },
   required: ['from_person', 'to_person', 'amount_yuan', 'due_time'],
   additionalProperties: false,
@@ -156,14 +155,24 @@ const REMEDY_ITEM = {
   properties: {
     kind: {
       type: 'string',
-      enum: ['dismiss', 'transfer', 'fine', 'judgment-obligation', 'discharge', 'foreclose'],
+      enum: [
+        'dismiss',
+        'transfer',
+        'judgment-obligation',
+        'order',
+        'sign',
+        'discharge',
+        'fine',
+        'foreclose',
+      ],
       description:
-        'transfer 现付，judgment-obligation 判到期债，fine 罚入镇库，discharge 免债，dismiss 驳回，foreclose 拍卖抵押房还银行',
+        'transfer 现付，judgment-obligation 判到期债，order 判去做一件事，sign 让被告没签的那份约生效，discharge 免债或了结约定，fine 罚入镇库，dismiss 驳回，foreclose 拍卖抵押房还银行',
     },
-    from_id: { type: 'string', description: 'Payer (default: defendant)' },
-    to_id: { type: 'string', description: 'Payee (default: plaintiff)' },
+    from_id: { type: 'string', description: 'Who pays or does it (default: defendant)' },
+    to_id: { type: 'string', description: 'For whom (default: plaintiff)' },
     amount_yuan: YUAN,
     obligation_id: { type: 'string', description: 'A12.1, or A12 to end it all' },
+    text: { type: 'string', maxLength: 400, description: 'order: what is to be done' },
     due_time: { type: 'string', description: 'e.g. 7 天后' },
   },
   required: ['kind'],
@@ -737,19 +746,25 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'propose_agreement',
-    description: '提约，签齐生效。长期雇用用 job_employment。',
+    description:
+      '提约，对方签了才生效。镇上只按参数办，text 是说给对方听的话。长期雇用用 job_employment。',
     parameters: {
       type: 'object',
       properties: {
         template: {
           type: 'string',
           enum: [
-            'loan',
-            'payment',
-            'sale',
-            'supply',
-            'paid_task',
+            'borrow',
+            'lend',
+            'pay',
+            'charge',
+            'buy',
+            'sell',
+            'entrust',
+            'pay_for_task',
+            'do_task',
             'rent',
+            'rent_out',
             'end',
             'meet',
             'promise',
@@ -762,42 +777,32 @@ export const TOWN_TOOLS = [
             'policy',
           ],
           description:
-            'loan 现借，payment 后付，sale 现卖，supply 供货，paid_task 付费办事，rent 租，end 解约，joint 多人付款。公开发行 bond 债券、share 入股、policy 保险不填买主。',
+            '说的是你做什么：borrow 你借入，lend 你借出，pay 你付钱，charge 你收钱，buy 你买，sell 你卖（货、房、地），entrust 你把货交人保管加工，pay_for_task 你出钱请人做事，do_task 你做事收钱，rent 你租入，rent_out 你租出，end 解约，joint 多人付款。公开发行 bond 债券、share 入股、policy 保险不填对方。',
         },
         to_person: {
           type: 'string',
           maxLength: 400,
-          description: '居民名或编号，joint 填其余各人',
+          description: '对方：居民、店（名字或编号）或 public 镇上。joint 填其余各人。rent 可不填',
         },
         text: {
           type: 'string',
           maxLength: 400,
-          description: 'The offer in plain Chinese (bond: use of funds), said at once',
-        },
-        my_side: {
-          type: 'string',
-          enum: ['provide', 'pay'],
-          description: 'provide = you deliver/do/let; pay = you pay',
+          description: 'What you say to them; for a task, meet or promise: what will be done',
         },
         amount_yuan: {
           ...YUAN,
-          description: 'Unit price (bond/share/policy), or yuan',
+          description: 'Money each time, for all units together (bond/share/policy: per unit)',
         },
-        repay_yuan: { ...YUAN, description: 'loan: total back; bond: back per unit' },
+        repay_yuan: { ...YUAN, description: 'borrow/lend: total paid back; bond: per unit' },
         deposit_yuan: {
           ...YUAN,
           minimum: 0,
           description: 'rent/end deposit; bond/policy cash collateral/unit',
         },
-        commodity: { type: 'string', description: 'sale/supply: goods' },
-        unit_price_yuan: { ...YUAN, description: 'sale/supply: price of one unit' },
-        stays_mine: {
-          type: 'boolean',
-          description: "supply: still the giver's, to keep or work on; no price",
-        },
+        commodity: { type: 'string', description: 'Goods, or a home or parcel by ID' },
         quantity: {
           ...UNITS,
-          description: 'sale/supply units; bond/share/policy units offered',
+          description: 'Units each time; rent: beds (omit = the whole place)',
         },
         share_percent: {
           type: 'number',
@@ -811,26 +816,19 @@ export const TOWN_TOOLS = [
           enum: ['fire', 'injury', 'illness', 'goods'],
           description: 'policy risk: fire/injury/illness/goods',
         },
-        task: {
-          type: 'string',
-          maxLength: 300,
-          description: 'paid_task/promise: task (default text); meet: what',
-        },
         due_time: {
           type: 'string',
-          description: '如第 7 天 18:00、3 天后。债券还款日。默认现在，paid_task 默认7天后',
+          description:
+            '哪天办（几次的，是第一次），如第 7 天 18:00、3 天后。借款、债券写还款日，保单写保到哪天。不写就是签成当场，请人做事是 7 天内',
         },
-        every_days: {
-          ...COUNT,
-          description: 'Again every N days',
+        pay_time: {
+          type: 'string',
+          description: 'buy/sell on credit: paid later than handed over',
         },
-        times: { ...COUNT, description: 'How many' },
-        until_time: { type: 'string', description: 'Last repeat; rent/policy end' },
-        place_id: {
-          ...PLACE,
-          description: "rent: place; paid_task: where (default payer's)",
-        },
-        collateral: { type: 'string', description: 'loan: goods or home they pledge' },
+        every_days: { ...COUNT, description: 'Again every N days; rent: days in one rent period' },
+        times: { ...COUNT, description: 'How many times in all; rent: how many periods' },
+        place_id: { ...PLACE, description: 'rent: place; task: where it is done' },
+        collateral: { type: 'string', description: 'borrow/lend: goods or home pledged' },
         collateral_quantity: { ...UNITS, description: 'Units of the goods pledged' },
         payments: {
           type: 'array',
@@ -839,8 +837,10 @@ export const TOWN_TOOLS = [
           items: PAYMENT_ITEM,
           description: 'joint: every payment between the signers',
         },
-        as_enterprise_id: { ...FIRM, description: 'Firm that deals (share: firm issuing)' },
-        their_enterprise_id: { ...FIRM, description: 'supply: their firm, if they run several' },
+        as_enterprise_id: {
+          ...FIRM,
+          description: "Your firm, if the deal is the firm's; omit = you yourself",
+        },
         expires_time: { type: 'string', description: 'Offer end (default 1 天后)' },
         ref_id: {
           type: 'string',
@@ -936,7 +936,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'manage_property',
-    description: '迁居、退房、升级、通水电、卖房或抵押。租房用 rent 约定。',
+    description: '迁居、退房、升级、通水电或抵押。租房、买卖房地用 propose_agreement。',
     parameters: {
       type: 'object',
       properties: {
@@ -947,16 +947,15 @@ export const TOWN_TOOLS = [
             'home_leave',
             'home_upgrade',
             'utility_connect',
-            'sell',
             'pledge',
             'release_pledge',
           ],
         },
         place_id: { ...PLACE, description: 'New home (home_move)' },
         connection_id: { type: 'string', description: 'Connection ID (utility_connect)' },
-        property_id: { type: 'string', description: 'Name or ID (sell/pledge)' },
-        to_person: { ...PERSON, description: 'Buyer (sell) or lender (pledge)' },
-        amount_yuan: { ...YUAN, description: 'Price (sell) or debt secured (pledge)' },
+        property_id: { type: 'string', description: 'Name or ID (pledge)' },
+        to_person: { ...PERSON, description: 'Lender (pledge)' },
+        amount_yuan: { ...YUAN, description: 'Debt secured (pledge)' },
         pledge_id: { type: 'string', description: 'Pledge ID (release_pledge)' },
       },
       required: ['action'],
@@ -1099,17 +1098,21 @@ export const TOWN_TOOLS = [
         },
         against: {
           type: 'string',
-          description: 'Obligation, agreement, resident or firm you sue (file)',
+          description:
+            'What it is over: A12 or A12.2, signed or not. No such thing: the person or firm (file)',
         },
-        amount_yuan: { ...YUAN, description: 'Sum you claim (file)' },
         case_id: { type: 'string', description: 'Case ID (answer/rule/withdraw)' },
-        text: { type: 'string', maxLength: 1000, description: 'Your claim, answer or reasoning' },
+        text: {
+          type: 'string',
+          maxLength: 1000,
+          description: 'What you ask for (file), your answer, or the reasons (rule)',
+        },
         remedies: {
           type: 'array',
           minItems: 1,
           maxItems: 6,
           items: REMEDY_ITEM,
-          description: 'What you order (rule)',
+          description: 'All that is carried out (rule); text orders nothing',
         },
       },
       required: ['action'],
@@ -1125,6 +1128,28 @@ export type ToolArgs<N extends TownToolName> = ArgsOf<ToolNamed<N>['parameters']
 export type ToolParam<N extends TownToolName> = Extract<keyof ToolArgs<N>, string>;
 export type QueryTopic = ToolArgs<'query_table'>['topic'];
 export const QUERY_TOPICS: readonly QueryTopic[] = TOWN_TOOLS[0].parameters.properties.topic.enum;
+
+/**
+ * Which of the town's forms a deal by two is (`gen2.agreements.templates`), and whether whoever
+ * proposes it is the one who provides or the one who pays: each template says it from their side, so
+ * nobody has to say it apart.
+ */
+export const DEAL_FORMS = {
+  lend: { form: 'loan', side: 'provide' },
+  borrow: { form: 'loan', side: 'pay' },
+  charge: { form: 'payment', side: 'provide' },
+  pay: { form: 'payment', side: 'pay' },
+  sell: { form: 'sale', side: 'provide' },
+  buy: { form: 'sale', side: 'pay' },
+  entrust: { form: 'entrust', side: 'provide' },
+  do_task: { form: 'paid_task', side: 'provide' },
+  pay_for_task: { form: 'paid_task', side: 'pay' },
+} as const satisfies Partial<
+  Record<
+    ToolArgs<'propose_agreement'>['template'],
+    { readonly form: string; readonly side: 'provide' | 'pay' }
+  >
+>;
 
 /** Which arguments one action (or template, or answer) needs, and which others it can use. */
 export type ActionArguments = {
@@ -1149,7 +1174,24 @@ type ActionTable = {
 };
 
 const OFFER = ['expires_time', 'ref_id'] as const;
-const AGAIN = ['every_days', 'times', 'until_time'] as const;
+const AGAIN = ['every_days', 'times'] as const;
+const LOAN = {
+  required: ['to_person', 'amount_yuan', 'repay_yuan', 'due_time'],
+  optional: ['collateral', 'collateral_quantity', 'as_enterprise_id', ...OFFER],
+} as const;
+const PAYMENT = {
+  required: ['to_person', 'amount_yuan'],
+  optional: ['due_time', ...AGAIN, 'as_enterprise_id', ...OFFER],
+} as const;
+const SALE = {
+  required: ['to_person', 'commodity', 'amount_yuan'],
+  optional: ['quantity', 'due_time', 'pay_time', ...AGAIN, 'as_enterprise_id', ...OFFER],
+} as const;
+const TASK = {
+  required: ['to_person', 'amount_yuan'],
+  optional: ['due_time', ...AGAIN, 'place_id', 'as_enterprise_id', ...OFFER],
+} as const;
+
 /** What a contract of employment says; what is left out, the town's own terms fill in. */
 const JOB_TERMS = [
   'occupation_name',
@@ -1328,41 +1370,36 @@ export const TOOL_ACTIONS: ActionTable = {
   propose_agreement: {
     by: 'template',
     actions: {
-      loan: {
-        required: ['to_person', 'amount_yuan', 'repay_yuan', 'due_time'],
-        optional: ['collateral', 'collateral_quantity', ...OFFER],
+      borrow: LOAN,
+      lend: LOAN,
+      pay: PAYMENT,
+      charge: PAYMENT,
+      buy: SALE,
+      sell: SALE,
+      entrust: {
+        required: ['to_person', 'commodity', 'quantity'],
+        optional: ['due_time', ...AGAIN, 'as_enterprise_id', ...OFFER],
       },
-      payment: {
-        required: ['to_person', 'amount_yuan'],
-        optional: ['due_time', ...AGAIN, ...OFFER],
-      },
-      sale: {
-        required: ['to_person', 'commodity', 'quantity', 'unit_price_yuan'],
-        optional: ['due_time', 'amount_yuan', ...OFFER],
-      },
-      supply: {
-        required: ['to_person', 'my_side', 'commodity', 'quantity', 'due_time'],
+      pay_for_task: TASK,
+      do_task: TASK,
+      rent: {
+        required: ['place_id', 'amount_yuan', 'every_days', 'times'],
         optional: [
-          'unit_price_yuan',
-          'stays_mine',
-          'amount_yuan',
-          ...AGAIN,
+          'to_person',
+          'due_time',
+          'quantity',
+          'deposit_yuan',
           'as_enterprise_id',
-          'their_enterprise_id',
           ...OFFER,
         ],
       },
-      paid_task: {
-        required: ['to_person', 'my_side', 'amount_yuan'],
-        optional: ['task', 'due_time', ...AGAIN, 'place_id', ...OFFER],
-      },
-      rent: {
-        required: ['to_person', 'my_side', 'place_id', 'amount_yuan', 'due_time'],
-        optional: ['quantity', 'deposit_yuan', ...AGAIN, 'ref_id'],
+      rent_out: {
+        required: ['to_person', 'place_id', 'amount_yuan', 'every_days', 'times'],
+        optional: ['due_time', 'quantity', 'deposit_yuan', ...OFFER],
       },
       end: { required: ['to_person'], optional: ['ref_id', 'place_id', 'deposit_yuan'] },
-      meet: { required: ['to_person', 'task', 'due_time'], optional: OFFER },
-      promise: { required: ['to_person', 'task', 'due_time'], optional: OFFER },
+      meet: { required: ['to_person', 'due_time'], optional: OFFER },
+      promise: { required: ['to_person', 'due_time'], optional: OFFER },
       joint: { required: ['to_person', 'payments'], optional: OFFER },
       marriage: { required: ['to_person'] },
       child: { required: ['to_person'] },
@@ -1377,7 +1414,7 @@ export const TOOL_ACTIONS: ActionTable = {
           'amount_yuan',
           'payout_yuan',
           'cover_for',
-          'until_time',
+          'due_time',
           'deposit_yuan',
         ],
         optional: ['as_enterprise_id', 'expires_time'],
@@ -1427,7 +1464,6 @@ export const TOOL_ACTIONS: ActionTable = {
       home_leave: {},
       home_upgrade: {},
       utility_connect: { required: ['connection_id'] },
-      sell: { required: ['property_id', 'to_person', 'amount_yuan'] },
       pledge: { required: ['property_id', 'to_person', 'amount_yuan'] },
       release_pledge: { required: ['pledge_id'] },
     },
@@ -1473,7 +1509,7 @@ export const TOOL_ACTIONS: ActionTable = {
   court_case: {
     by: 'action',
     actions: {
-      file: { required: ['against', 'text'], optional: ['amount_yuan'] },
+      file: { required: ['against', 'text'] },
       answer: { required: ['case_id', 'text'] },
       rule: { required: ['case_id', 'text', 'remedies'] },
       withdraw: { required: ['case_id'] },

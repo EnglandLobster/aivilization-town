@@ -140,7 +140,14 @@ export function leasesWithTitles(
           });
         add(endedEarly(agreements, { agreementId: lease.id, at, by: 'one-party', graceMs }));
       } else
-        add(agreementPassed(agreements, { agreementId: lease.id, staysId: tenantId, toId, at }));
+        add(
+          agreementPassed(agreements, {
+            agreementId: lease.id,
+            leaving: (id) => id !== tenantId,
+            toId,
+            at,
+          }),
+        );
     }
   return { agreementEvents, freed };
 }

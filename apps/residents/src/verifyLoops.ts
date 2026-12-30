@@ -1117,11 +1117,10 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const signs = (by: string) =>
         ctx.mustOk(by, 'respond_agreement', { ref_id: last().id, answer: 'accept' });
       const supply = (quantity: number) => ({
-        template: 'supply',
-        my_side: 'provide',
+        template: 'sell',
         commodity: '大米',
         quantity,
-        unit_price_yuan: 6,
+        amount_yuan: 6 * quantity,
         due_time: '明天 12:00',
         every_days: 1,
         times: 10,
@@ -1241,7 +1240,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         purpose: '来料磨面粉',
       });
       need(
-        handed.content.includes(`to_person="${miller}", their_enterprise_id="mill"`) &&
+        handed.content.includes('template="buy", to_person="mill"') &&
           ctx.brief(miller).includes('收加工费'),
         `neither reads how to agree on what is made of it: ${ctx.brief(miller)}`,
       );
@@ -1256,13 +1255,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(!sold.ok, 'the miller sold wheat that is not theirs');
 
       await ctx.mustOk(miller, 'propose_agreement', {
-        template: 'supply',
-        my_side: 'provide',
+        template: 'sell',
         to_person: customer,
+        as_enterprise_id: 'mill',
         text: '你来料，我磨二十斤，一斤 5 毛工钱。',
         commodity: '面粉',
         quantity: 20,
-        unit_price_yuan: 0.5,
+        amount_yuan: 10,
         due_time: '明天 20:00',
       });
       const deal = Object.values(runtime.state.agreements!.agreements).at(-1)!.id;
@@ -1810,14 +1809,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const month = cheapest.monthlyCents / 100;
       const rent = (yuan: number) => ({
         template: 'rent',
-        my_side: 'pay',
-        to_person: '开发商',
         place_id: `普通楼 ${cheapest.houseId}`,
         text: '租一套空房',
         amount_yuan: yuan,
         every_days: 30,
-        due_time: '1 小时后',
-        until_time: '40 天后',
+        times: 2,
       });
       const cheap = await ctx.call(tenant, 'propose_agreement', rent(1));
       need(cheap.content.includes('rent:below-asking'), `let for one yuan: ${cheap.content}`);
@@ -1827,6 +1823,24 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(home !== undefined, `signed, and not told where it is: ${signed.content}`);
       need(ctx.balanceOf(tenant) === cash - month * 100, 'the first month is not what it says');
       need(world().moneySupply === supply - month * 100, 'the rent did not leave the town');
+      // A place of the town's is not theirs to let: nothing else is let in its stead, or paid for.
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      const wrong = await ctx.call(tenant, 'propose_agreement', {
+        ...rent(month),
+        to_person: '开发商',
+        place_id: shop.placeId,
+      });
+      need(wrong.content.includes('rent:held-by'), `let what is not theirs: ${wrong.content}`);
+      need(ctx.balanceOf(tenant) === cash - month * 100, 'paid for a place nobody let');
+      // Nobody is told no and bound all the same.
+      const signedNow = Object.keys(runtime.state.agreements!.agreements).length;
+      const broke = { ...rent(ctx.balanceOf(tenant) / 100 + 1_000), place_id: '普通楼' };
+      const short = await ctx.call(tenant, 'propose_agreement', broke);
+      need(short.content.includes('payer-short'), `rented without the money: ${short.content}`);
+      need(
+        Object.keys(runtime.state.agreements!.agreements).length === signedNow,
+        'refused, and an offer stands',
+      );
       ctx.advance(HOUR_MS);
       await ctx.goToAndArrive(tenant, home);
       await ctx.mustOk(tenant, 'manage_property', { action: 'home_move', place_id: home });
@@ -2592,7 +2606,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       for (const id of [cook, other]) await ctx.goToAndArrive(id, 'county-market');
       await ctx.mustOk(cook, 'propose_agreement', {
         to_person: other,
-        template: 'loan',
+        template: 'lend',
         text: '借 50 元 3 天后还 52 元',
         amount_yuan: 50,
         repay_yuan: 52,
@@ -2685,7 +2699,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
 
       await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
-        template: 'loan',
+        template: 'lend',
         text: '借 50 元 3 天后还 52 元',
         amount_yuan: 50,
         repay_yuan: 52,
@@ -2709,9 +2723,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // A job for pay: the money moves when whoever pays confirms it, and not before.
       await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
-        template: 'paid_task',
+        template: 'pay_for_task',
         text: '帮我打扫院子，20 元，扫完就付。',
-        my_side: 'pay',
         amount_yuan: 20,
         place_id: place,
       });
@@ -2735,7 +2748,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const again = cash();
       await ctx.mustOk(alice, 'propose_agreement', {
         to_person: bob,
-        template: 'payment',
+        template: 'pay',
         text: '旧账 30 元，签了就两清。',
         amount_yuan: 30,
       });
@@ -3104,7 +3117,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // The same table for a rent one of them has paid: one no, and nobody owes anything.
       const rent: Row[] = [
         [b, a, 40, '20 小时后', { every_days: 1, times: 3 }],
-        [c, a, 40, '20 小时后', { every_days: 1, until_time: '3 天后' }],
+        [c, a, 40, '20 小时后', { every_days: 1, times: 3 }],
       ];
       const say = '房子是我租的，房租三个人平摊，我先垫了，你们按天还我。';
       const refused = await propose(a, say, rent);
@@ -3113,12 +3126,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(owedUnder(refused.ref).length === 0, 'a refused agreement left something owed');
       need(ctx.brief(b).includes('整份作废'), 'who had signed is not told it is over');
       const shared = await propose(a, say, rent);
-      need(
-        book().agreements[shared.ref]!.legs.every(
-          (leg) => leg.kind === 'pay' && leg.repeat?.count === 3,
-        ),
-        'an end and a number of times do not come to the same',
-      );
       for (const id of [b, c]) reads(ctx.brief(id), id, shared.ref, say);
       await answer(b, shared.ref, true);
       await answer(c, shared.ref, true);
@@ -3173,6 +3180,183 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     },
   },
   {
+    id: 'shop-handed-on',
+    domain: 'household-property-bank',
+    description:
+      'She rents a shop in her own name and opens in it; the firm passes to her husband and its lease with it, he works on and pays the rent; given back, the mayor will not let it again, and the court, asked about that lease, lets it and leaves an old debt alone',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const need: (ok: unknown, why: string) => asserts ok = (ok, why) => {
+        if (!ok) throw new Error(why);
+      };
+      const book = () => runtime.state.agreements!;
+      const last = () => Object.values(book().agreements).at(-1)!;
+      const holds = (office: string) =>
+        Object.values(world().publicGovernance!.authority.offices!.seats).flatMap(
+          ({ officeId, holder }) =>
+            officeId === office && holder !== undefined ? [holder.residentId] : [],
+        )[0]!;
+      const [mayor, judge] = [holds('mayor'), holds('judge')];
+      const [wife, husband] = ctx.wakeableIds.filter(
+        (id) =>
+          legalCapacityOf(runtime.state, id) === 'full' &&
+          ![mayor, judge].includes(id) &&
+          world().agents[id]!.job === null &&
+          Object.values(world().enterprises).every((one) => String(one.ownerAgentId) !== id),
+      ) as [string, string];
+      const signs = (by: string) =>
+        ctx.mustOk(by, 'respond_agreement', { ref_id: last().id, answer: 'accept' });
+      const rightOf = (lease: string) =>
+        Object.values(serviceStateOf(world()).useRights).find(
+          ({ agreementId }) => agreementId === lease,
+        )!;
+      const owedUnder = (ref: string) =>
+        Object.values(book().obligations).filter(({ source }) => source.id === ref);
+
+      // An old debt between the same two, due in its own time.
+      await ctx.fundFromRichest(mayor, 200);
+      await ctx.goToAndArrive(husband, 'county-gate');
+      await ctx.goToAndArrive(mayor, 'county-gate');
+      await ctx.mustOk(mayor, 'propose_agreement', {
+        template: 'borrow',
+        to_person: husband,
+        text: '借我十块，二十天后还。',
+        amount_yuan: 10,
+        repay_yuan: 10,
+        due_time: '20 天后',
+      });
+      await signs(husband);
+      const debt = owedUnder(last().id)[0]!;
+      need(debt.debtorId === mayor && debt.creditorId === husband, 'whoever borrows is not owing');
+
+      const shop = vacantShopfronts(world(), runtime.townDefinition.w1!.land.shopfronts!)[0]!;
+      const { placeId } = shop;
+      await ctx.fundFromRichest(wife, 4_000);
+      await ctx.fundFromRichest(husband, 500);
+      for (const id of [mayor, wife, husband]) await ctx.goToAndArrive(id, placeId);
+      const rent = {
+        template: 'rent',
+        text: '租这间铺面，两天付一次，先租三期。',
+        place_id: placeId,
+        amount_yuan: 120,
+        every_days: 2,
+        times: 3,
+      };
+      await ctx.mustOk(wife, 'propose_agreement', rent);
+      const lease = last().id;
+      await signs(mayor);
+      await ctx.mustOk(wife, 'manage_enterprise', {
+        action: 'found',
+        firm_name: '夫妻熟食铺',
+        industry_tag: 'catering',
+        place_id: placeId,
+        amount_yuan: 2_000,
+      });
+      const { enterpriseId } = Object.values(world().enterprises).find(
+        (one) => one.placeId === placeId,
+      )!;
+      const firm = () => world().enterprises[enterpriseId]!;
+      await ctx.mustOk(wife, 'manage_enterprise', {
+        action: 'partners',
+        firm_id: enterpriseId,
+        partners: [
+          { person: husband, share_percent: 100 },
+          { person: wife, share_percent: 0 },
+        ],
+        run_by: husband,
+      });
+      need(ctx.brief(husband).includes(`租约 ${lease} 跟着店走`), 'he does not read of the lease');
+      await signs(husband);
+      const party = `enterprise:${enterpriseId}`;
+      need(
+        rightOf(lease).customerId === party,
+        `the lease stays with ${rightOf(lease).customerId}`,
+      );
+      need(ctx.brief(mayor).includes('铺面跟着店走'), 'the landlord is not told who rents now');
+      const work = await ctx.call(husband, 'work_shift', { action: 'start', hours: 1 });
+      need(!work.content.includes('use-right'), `he may not work in his shop: ${work.content}`);
+
+      // Three periods are three rents: hers at the signing, the shop's on their days.
+      const rents = () =>
+        runtime.journal.commits
+          .flatMap(({ worldEvents }) => worldEvents ?? [])
+          .flatMap((event) => (event.type === 'ResidentAgreementSettled' ? [event.payload] : []))
+          .filter(({ ref }) => ref === lease || ref.startsWith(`${lease}.`))
+          .flatMap(({ transfers }) => transfers);
+      need(
+        rents().length === 1 && rents()[0]!.from === wife && rents()[0]!.amount === 12_000,
+        `not one rent of hers: ${JSON.stringify(rents())}`,
+      );
+      const next = owedUnder(lease).find(({ status }) => status === 'open')!;
+      need(next.debtorId === party, `the next rent is owed by ${next.debtorId}`);
+      need(
+        book().agreements[lease]!.legs.reduce(
+          (sum, leg) => sum + (leg.kind === 'pay' ? (leg.repeat?.count ?? 1) : 0),
+          0,
+        ) === 3,
+        'three periods do not come to three rents',
+      );
+      ctx.advance(next.dueAt - world().clock.now + HOUR_MS);
+      need(
+        rents().length === 2 && rents()[1]!.from === party && rents()[1]!.amount === 12_000,
+        `the shop did not pay its rent: ${JSON.stringify(rents())}`,
+      );
+      need(firm().placeId === placeId, 'he pays the rent and is out of the shop');
+
+      // Given back, it is the town's to let again; the mayor will not, and it goes to court.
+      await ctx.mustOk(husband, 'propose_agreement', {
+        template: 'end',
+        to_person: '镇上',
+        text: '换个租法',
+      });
+      need(firm().placeId === undefined, 'out of its lease, and still in the shop');
+      await ctx.mustOk(husband, 'propose_agreement', { ...rent, as_enterprise_id: enterpriseId });
+      const offer = last().id;
+      await ctx.mustOk(mayor, 'respond_agreement', { ref_id: offer, answer: 'decline' });
+      const claim = { action: 'file', text: '铺面空着，请判镇上照约租给我的店。' };
+      const early = await ctx.call(husband, 'court_case', { ...claim, against: debt.id });
+      need(early.content.includes('case:not-due-yet'), `sued before its day: ${early.content}`);
+      await ctx.mustOk(husband, 'court_case', { ...claim, against: offer });
+      const suit = Object.values(book().cases).at(-1)!;
+      need(ctx.brief(mayor).includes('可以答辩'), 'who is sued does not read that they may answer');
+      const ruling = {
+        action: 'rule',
+        case_id: suit.id,
+        text: '铺面空着，照约租给他。',
+        remedies: [{ kind: 'sign' }],
+      };
+      const hasty = await ctx.call(judge, 'court_case', ruling);
+      need(hasty.content.includes('case:answer-first'), `ruled unheard: ${hasty.content}`);
+      ctx.advance(suit.answerBy - world().clock.now + 60_000);
+      const docket = ctx.brief(judge);
+      need(
+        docket.includes('可以判了') && docket.includes('kind:"sign"'),
+        `the judge does not read what can be ruled: ${docket}`,
+      );
+      const till = firm().balance;
+      await ctx.mustOk(judge, 'court_case', ruling);
+      need(
+        book().agreements[offer]!.status === 'accepted' && rightOf(offer).customerId === party,
+        'ruled, and the shop is not let',
+      );
+      need(
+        till - firm().balance === 12_000,
+        `the rent was not paid once: ${till - firm().balance}`,
+      );
+      need(book().obligations[debt.id]!.status === 'open', 'the case took a debt that was not due');
+      await ctx.goToAndArrive(husband, placeId);
+      await ctx.mustOk(husband, 'manage_enterprise', {
+        action: 'move',
+        firm_id: enterpriseId,
+        place_id: placeId,
+      });
+      need(firm().placeId === placeId, 'the shop is not back in its place');
+      ctx.advance(DAY_MS);
+      need(firm().placeId === placeId, 'put out of a place it rents');
+    },
+  },
+  {
     id: 'letting',
     domain: 'household-property-bank',
     description:
@@ -3216,24 +3400,19 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           .map(({ amount }) => amount);
       const lets = {
         to_person: tenant,
-        template: 'rent',
-        my_side: 'provide',
+        template: 'rent_out',
         text: '租你一张床，一天十块。',
         place_id: placeId,
         quantity: 1,
         amount_yuan: 10,
         every_days: 1,
-        due_time: '1 分钟后',
-        until_time: '4 天后',
+        times: 4,
       };
-      const { content } = await ctx.call(other, 'propose_agreement', {
-        ...lets,
-        my_side: 'provide',
-      });
-      need(content.includes('not-theirs-to-let'), `somebody let a home of others: ${content}`);
+      const { content } = await ctx.call(other, 'propose_agreement', lets);
+      need(content.includes('rent:held-by'), `somebody let a home of others: ${content}`);
       // A deposit is given with the first rent and comes back by itself when the time is over.
       const pocket = (id: string) => ctx.balanceOf(id);
-      const kept = { ...lets, deposit_yuan: 30, until_time: '2 天后', every_days: undefined };
+      const kept = { ...lets, deposit_yuan: 30, every_days: 2, times: 1 };
       const offer = (by: string, terms: Record<string, unknown>) =>
         ctx.mustOk(by, 'propose_agreement', JSON.parse(JSON.stringify(terms)));
       await offer(landlord, { ...kept, to_person: other });
@@ -3262,7 +3441,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(back().status === 'fulfilled', `the deposit did not come back: ${back().status}`);
 
       // Over early, and part of it kept, only as both sign; no rent falls due after that.
-      await offer(landlord, { ...kept, to_person: other, every_days: 1, until_time: '9 天后' });
+      await offer(landlord, { ...kept, to_person: other, every_days: 1, times: 9 });
       const long = last().id;
       await ctx.mustOk(other, 'respond_agreement', { ref_id: long, answer: 'accept' });
       [theirs, his] = [pocket(other), pocket(landlord)];
@@ -3302,7 +3481,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         text: '镇上的空铺租给你四天，一共三十块。',
         place_id: shop.placeId,
         quantity: undefined,
-        every_days: undefined,
+        every_days: 4,
+        times: 1,
         amount_yuan: 30,
       };
       await ctx.mustOk(mayor, 'propose_agreement', JSON.parse(JSON.stringify(shopLease)));
@@ -3522,13 +3702,12 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         to_person: landlordId,
         template: 'rent',
         deposit_yuan: 20,
-        my_side: 'pay',
         text: '租您家一张床，住十天，先付二十元。',
         place_id: placeId,
         quantity: 1,
         amount_yuan: 20,
-        due_time: '1 分钟后',
-        until_time: '10 天后',
+        every_days: 10,
+        times: 1,
       });
       const before = ctx.balanceOf(landlordId);
       await accept(id, landlordId);
@@ -3568,12 +3747,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const lease = {
         to_person: landlordId,
         template: 'rent',
-        my_side: 'pay',
         text: '也租您家的床，住十天。',
         place_id: placeId,
         amount_yuan: 20,
-        due_time: '1 分钟后',
-        until_time: '10 天后',
+        every_days: 10,
+        times: 1,
       };
       for (const [asked, code] of [
         [{ quantity: left + 1 }, 'beds-short'],
@@ -3588,7 +3766,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       // The rent of the days after falls due by itself.
       await ctx.mustOk(id, 'propose_agreement', {
         to_person: landlordId,
-        template: 'payment',
+        template: 'pay',
         text: '房租还有两笔，每天付十元。',
         amount_yuan: 10,
         every_days: 1,
@@ -3928,7 +4106,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 10,
         deposit_yuan: 10,
         cover_for: 'fire',
-        until_time: '5 天后',
+        due_time: '5 天后',
         text: '房屋火险',
       });
       const policy = Object.values(runtime.state.agreements!.certificates!.series).find(
@@ -4008,7 +4186,6 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(plaintiff!, 'court_case', {
         action: 'file',
         against: defendant!,
-        amount_yuan: 50,
         text: '修坏了我的车没有赔',
       });
       const caseId = Object.keys(ctx.runtime.state.agreements?.cases ?? {}).at(-1);
@@ -4237,7 +4414,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 100,
         deposit_yuan: 100,
         cover_for: 'illness',
-        until_time: '3 天后',
+        due_time: '3 天后',
         text: '门诊实付',
       });
       const cover = Object.values(runtime.state.agreements!.certificates!.series).at(-1)!;
@@ -4460,7 +4637,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 100,
         deposit_yuan: 100,
         cover_for: 'injury',
-        until_time: '3 天后',
+        due_time: '3 天后',
         text: '工伤缺口',
       });
       const cover = Object.values(runtime.state.agreements!.certificates!.series).at(-1)!;
@@ -4606,6 +4783,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const judge = judgeNow();
       const table = (await ctx.mustOk(judge, 'query_table', { topic: 'gov' })).content;
       if (!table.includes(suit.id)) throw new Error('the judge does not see the case');
+      // They say nothing to it: once their time to answer is over, it is ruled without them.
+      ctx.advance(Math.max(0, suit.answerBy - world().clock.now) + 60_000);
       const money = await ctx.call(judge, 'court_case', {
         action: 'rule',
         case_id: suit.id,
@@ -6143,7 +6322,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 3,
         cover_for: 'goods',
         deposit_yuan: 5,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '菜货损保单甲',
       });
       await ctx.mustOk(insB, 'propose_agreement', {
@@ -6153,7 +6332,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 6,
         cover_for: 'goods',
         deposit_yuan: 6,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '菜货损保单乙',
       });
       const seriesA = Object.values(certs().series).find((s) => s.text === '菜货损保单甲')!;
@@ -6167,7 +6346,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 50000,
         cover_for: 'goods',
         deposit_yuan: 50000,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '天文保额试探保单',
       });
       const tooBig = Object.values(certs().series).find((s) => s.text === '天文保额试探保单')!;
@@ -6266,7 +6445,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 50,
         cover_for: 'goods',
         deposit_yuan: 50,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '后买的保单丙',
       });
       const seriesLate = Object.values(certs().series).find((s) => s.text === '后买的保单丙')!;
@@ -6303,7 +6482,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 100,
         cover_for: 'fire',
         deposit_yuan: 100,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '火灾保单测说不清的损失',
       });
       const fireSeries = Object.values(certs().series).find(
@@ -6334,7 +6513,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         payout_yuan: 30,
         cover_for: 'goods',
         deposit_yuan: 30,
-        until_time: '10 天后',
+        due_time: '10 天后',
         text: '赔付违约测试保单',
       });
       const seriesC = Object.values(certs().series).find((s) => s.text === '赔付违约测试保单')!;

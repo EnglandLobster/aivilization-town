@@ -73,12 +73,17 @@ export function propertyNamed(
   const plain = (text: string) => text.replace(/[\s（）()]/gu, '');
   const units = unitsOf(world, definition);
   const titles = Object.values(records).filter(({ rightKind }) => rightKind === 'building-title');
-  return titles.find(({ parcelId }) => {
+  const home = titles.find(({ parcelId }) => {
     if (parcelId === ref) return true;
     // A yard with several homes is no home by its bare name.
     const name = unitName(placeNamesOf(world), units, parcelId);
     return name !== undefined && plain(name) === plain(ref);
   });
+  // Bare land goes by its parcel.
+  return (
+    home ??
+    Object.values(records).find(({ parcelId }) => plain(ref).replace(/^地块/u, '') === parcelId)
+  );
 }
 
 /** The yard or house a home is in. */

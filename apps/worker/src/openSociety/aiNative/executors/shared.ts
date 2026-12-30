@@ -84,11 +84,6 @@ export type AiNativeHooks = {
     readonly placeId: string;
     readonly requestId: string;
   }) => AiToolResult;
-  /** Whoever built the ordinary houses signs what a resident offered them. */
-  readonly onBuildersSign: (input: {
-    readonly agreementId: string;
-    readonly requestId: string;
-  }) => AiToolResult;
   /** Change a firm's operating policy; what the change leaves out stays as it is. */
   readonly onSetEnterprisePolicy: (input: {
     readonly actorId: string;

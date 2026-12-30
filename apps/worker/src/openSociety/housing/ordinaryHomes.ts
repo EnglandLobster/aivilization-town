@@ -40,7 +40,7 @@ export const isBuilders = (ref: string): boolean =>
 
 /** How one is rented, as a call a resident can make. */
 export const ordinaryHomeCall = (home: OrdinaryHome | undefined): string =>
-  `propose_agreement(template="rent", my_side="pay", to_person="开发商", place_id="${home === undefined ? '普通楼' : homeRef(home)}", amount_yuan=${home === undefined ? '<每期房租>' : home.monthlyCents / 100}, every_days=30, due_time="1 小时后", until_time="<租到什么时候>", text="租一套空房")`;
+  `propose_agreement(template="rent", place_id="${home === undefined ? '普通楼' : homeRef(home)}", amount_yuan=${home === undefined ? '<每月房租>' : home.monthlyCents / 100}, every_days=30, times=<租几个月>, text="租一套空房")`;
 /** What a house is called in a call. */
 export const homeRef = ({ houseId }: Pick<OrdinaryHome, 'houseId'>): string => `普通楼 ${houseId}`;
 
@@ -146,6 +146,10 @@ function walkFromTheirs(
   const walk = walkFrom({ ...traffic, roads: EMPTY_ROADS }, near);
   return (house) => walk(houseDoor(traffic.streets, house));
 }
+
+/** Whether a place somebody names is a home in an ordinary house. */
+export const isOrdinaryHome = (world: WorldProjection, ref: string): boolean =>
+  settlementOf(world)?.flats[ref] !== undefined || /普通楼|^(?:flat-)?h\d+/u.test(ref);
 
 /** The house somebody named: 普通楼 alone is any, the nearest. */
 export const houseNamed = (ref: string): string | undefined =>

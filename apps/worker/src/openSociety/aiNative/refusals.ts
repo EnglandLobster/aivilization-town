@@ -260,25 +260,17 @@ const WORDS: Dictionary = {
     message: `「${label}」不能定成这个值${options === undefined ? '' : `，只能从这些里选：${options.join('、')}`}${min === undefined && max === undefined ? '' : `，范围是 ${min ?? '不限'} 到 ${max ?? '不限'}`}。`,
     next: '现在的规矩和取值见 query_table(topic="gov")。',
   }),
-  'agreement:one-shop': {
-    message: '你们经营的是同一家店，店里的货不用自己卖给自己。',
-    next: '找别家供货：各家见 query_table(topic="business")。',
-  },
-  'agreement:which-firm': ({ whose, firms }) => ({
-    message: `${whose === 'mine' ? '你' : '对方'}经营着不止一家店，要说清是哪一家：${firms.join('、')}。`,
-    next: `补上 ${whose === 'mine' ? 'as_enterprise_id' : 'their_enterprise_id'} 重试；还没有提出。`,
-  }),
   'agreement:not-their-firm': ({ whose, firms }) => ({
-    message: `${whose === 'mine' ? 'as_enterprise_id 不是你经营的店' : 'their_enterprise_id 不是对方经营的店'}${firms.length === 0 ? '（名下没有店）' : `；${whose === 'mine' ? '你' : '对方'}经营的是 ${firms.join('、')}`}。`,
+    message: `${whose === 'mine' ? 'as_enterprise_id 不是你经营的店' : 'to_person 写的不是对方经营的店'}${firms.length === 0 ? '（名下没有店）' : `；${whose === 'mine' ? '你' : '对方'}经营的是 ${firms.join('、')}`}。`,
     next: '改对或去掉这个参数重试；还没有提出。',
   }),
   'agreement:how-often': {
-    message: '写了到哪天为止，没写几天一次：是只做一次，还是隔几天就做一次，说不清；没有提出。',
-    next: '只做一次就去掉 until_time，把期限写在 due_time；做好多次就补上 every_days。',
+    message: '写了要办几次，没写隔几天一次；没有提出。',
+    next: '补上 every_days；只办一次就去掉 times。',
   },
-  'agreement:ends-before-it-starts': {
-    message: '结束的日子在第一次之前，一次也轮不到。',
-    next: '把 until_time 改到第一次以后，或改写 times；还没有提出。',
+  'agreement:how-many-times': {
+    message: '写了隔几天一次，没写一共几次；没有提出。',
+    next: '补上 times；只办一次就去掉 every_days。',
   },
   'agreement:date-passed': ({ at }, say) => ({
     message: `${say.time(at)} 已经过了，不能约在那时候。`,
@@ -319,10 +311,6 @@ const WORDS: Dictionary = {
   'agreement:repeat-shape': {
     message: '次数要是 2 到 366 之间的整数。',
     next: '改 times 后重试；还没有提出。',
-  },
-  'agreement:where': {
-    message: '要写清在哪儿干活：镇上会记下干活的人到没到场，两边都看得到。',
-    next: '补上 place_id 重试；地点见 query_table(topic="places")。',
   },
   'buyer-short-of-money': ({ cents }) => ({
     message: `付钱的一方拿不出 ${cents / 100} 元，货和钱都没有动。`,
@@ -592,7 +580,7 @@ const WORDS: Dictionary = {
   }),
   'leave-town:owns-property': ({ propertyId }) => ({
     message: `你名下还有房产或土地 ${propertyId}，卖掉以后才能离开本镇。`,
-    next: '卖给镇上的人：manage_property(action="sell", property_id="<房产ID>", to_person="<买家>", amount_yuan=<价钱>)。',
+    next: `卖给镇上的人：propose_agreement(template="sell", commodity="${propertyId}", to_person="<买家>", amount_yuan=<价钱>, text="<要说的话>")。`,
   }),
   'leave-town:ward': ({ wardId }) => ({
     message: `你是 ${wardId} 的监护人，不能丢下孩子离开本镇。`,
@@ -606,7 +594,7 @@ const WORDS: Dictionary = {
   'agreement:with-yourself': { message: '不能和自己立约。' },
   'agreement:same-account': {
     message: '东西或钱进出的是同一个账户，不用立约。',
-    next: '想换一头就用 as_enterprise_id 或 their_enterprise_id 写明是哪家企业。',
+    next: '你这头是哪家店写在 as_enterprise_id，对方那头是店就在 to_person 写店名。',
   },
   'already-applied': ({ occupation }) => ({
     message: `你已经申请了「${occupation}」，还没出结果，不用再申请。`,
@@ -626,7 +614,7 @@ const WORDS: Dictionary = {
   }),
   'agreement:what-stays-yours-has-no-price': {
     message: '货还是交货一方的，就没有货款；没有提出。',
-    next: '保管、加工的货去掉 unit_price_yuan；要卖给对方就去掉 stays_mine。',
+    next: '保管、加工用 template="entrust"；要卖给对方用 template="sell"。',
   },
   'agreement:already-over': ({ id }) => ({
     message: `${id} 已经了结了，没有要停的。`,
@@ -661,18 +649,31 @@ const WORDS: Dictionary = {
   },
   'obligation:extension-must-be-later': { message: '新期限要比原来的晚。' },
   'case:against-yourself': { message: '不能起诉自己。' },
-  ...same(
-    [
-      'case:unknown-agreement',
-      'case:agreement-not-in-force',
-      'case:not-a-party',
-      'case:unknown-obligation',
-    ],
-    {
-      message: '这份约定或义务不存在、已经结束，或者你不是当事人，不能凭它起诉。',
-      next: '你的约定和义务见 query_table(topic="agreements", scope="mine")。',
-    },
-  ),
+  'case:nothing-to-judge': {
+    message: '这是对方提给你、还没签的约，用不着打官司。',
+    next: '不答应就 respond_agreement(ref_id="<编号>", answer="decline")。人身的事（上班、结婚、合伙）谁也不能判对方签。',
+  },
+  'case:not-due-yet': ({ id, dueAt }, { time }) => ({
+    message: `${id} 要到 ${time(dueAt)} 才到期，在那以前谁也不能判对方先付；没有办。`,
+    next: '到期没付再告；要告的是别的事，就在 against 写那件事的编号，没有编号就写对方的名字。',
+  }),
+  'case:answer-first': ({ answerBy }, { time }) => ({
+    message: `对方还没答辩，${time(answerBy)} 以前只能判 dismiss 驳回；没有判。`,
+    next: '等对方答辩，或到了那时再判，到时会叫醒你。',
+  }),
+  'case:paid-since': ({ id }) => ({
+    message: `立案以后 ${id} 已经还清了，不能再判付一次。`,
+    next: '没有别的要判，就判 dismiss 驳回。',
+  }),
+  'case:order-text': { message: 'order 要写清去做什么（text，400 字以内）。' },
+  'case:no-offer-to-sign': {
+    message: '这个案子告的不是一份原告提了、被告没签的约，没有可以代签的。',
+    next: '要被告去做一件事用 kind="order"；付钱用 transfer。',
+  },
+  ...same(['case:unknown-agreement', 'case:not-a-party', 'case:unknown-obligation'], {
+    message: '这份约定或义务不存在、已经结束，或者你不是当事人，不能凭它起诉。',
+    next: '你的约定和义务见 query_table(topic="agreements", scope="mine")。',
+  }),
   'case:already-open-on-this-subject': {
     message: '这件事已经有案子在审了。',
     next: '案件见 query_table(topic="gov")。',
@@ -828,7 +829,7 @@ const WORDS: Dictionary = {
   'residence-not-permitted: no title to a home here, no tenancy in force here and no registered family living here':
     {
       message: '你不能登记住在那里：没有房产、租约，也没有家人住在那儿。',
-      next: '想租就用 propose_agreement(template="rent", my_side="pay", …) 跟房主提。',
+      next: '想租就用 propose_agreement(template="rent", place_id="<地方>", …) 跟房主提。',
     },
   'trade:not-authorized': { message: '你不能用这个账户做跨镇买卖。' },
   'land-grant:grantee-cannot-pay': { message: '你的钱不够付这块地的价款。', next: MONEY },
@@ -1471,11 +1472,11 @@ const WORDS: Dictionary = {
     message: '没有这笔抵押。',
     next: '你的产业和抵押见 query_table(topic="property", scope="mine")。',
   },
-  'service:already-let': ({ until, beds }, { time }) => ({
+  'service:already-let': ({ until, beds, tenant }, { time }) => ({
     message:
       beds === 0
-        ? `这个地方已经整处租给别人了，租到 ${time(until)}。`
-        : `这里有 ${beds} 张床已经租给别人了，租到 ${time(until)}，整处租不成；只租几张床就写 quantity。`,
+        ? `这个地方已经整处租给${tenant}了，租到 ${time(until)}。`
+        : `这里有 ${beds} 张床已经租给${tenant}了，租到 ${time(until)}，整处租不成；只租几张床就写 quantity。`,
     next: '别的空房见 query_table(topic="property")。',
   }),
   'service:beds-short': ({ free, wanted }) => ({
@@ -1508,7 +1509,7 @@ const WORDS: Dictionary = {
   }),
   'agreement:no-hand-over-between-towns': {
     message: '你们不在一个镇，没法当场一手交货一手付钱；没有提出。',
-    next: '改成到时装车发过去，货款和运费自动付：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="<货>", quantity=<几份>, unit_price_yuan=<单价>, due_time="<几点装车>", text="<要说的话>")。',
+    next: '改成到时装车发过去，货款和运费自动付：propose_agreement(template="sell", to_person="<对方>", commodity="<货>", quantity=<几份>, amount_yuan=<一共多少钱>, due_time="<几点装车>", text="<要说的话>")。',
   },
   'agreement:that-offer-does-more': ({ id, what, firm }) => ({
     message: `${id} 签了要办的是「${what}」，换成这份就只剩付钱，那件事办不成了；没有提出。`,
@@ -1516,9 +1517,9 @@ const WORDS: Dictionary = {
       ? `要改条件，用 manage_enterprise 把改好的整份再提一遍（开店 action="found"，改份额 action="partners"），提了 ${id} 就作废。`
       : `单说这件事就去掉 ref_id；不要 ${id} 了：respond_agreement(ref_id="${id}", answer="decline")，自己提的填 withdraw。`,
   }),
-  'agreement:goods-not-in-hand': ({ commodity, held }) => ({
-    message: `你在这个镇手里只有 ${Math.round(held * 100) / 100} 份${commodity}，当场交不了；没有提出。`,
-    next: `说好以后交的：propose_agreement(template="supply", my_side="provide", to_person="<对方>", commodity="${commodity}", quantity=<几份>, unit_price_yuan=<单价>, due_time="<哪天几点交>", text="<要说的话>")；放在别的镇的货要到那边才用得上。`,
+  'agreement:goods-not-in-hand': ({ commodity, held, whose }) => ({
+    message: `${whose === null ? '你自己手里' : `「${whose}」库里`}在这个镇只有 ${Math.round(held * 100) / 100} 份${commodity}，当场交不了；没有提出。`,
+    next: `以后交就写上 due_time="<哪天几点交>"${whose === null ? '；货在你店里，就写 as_enterprise_id="<店>"' : ''}。`,
   }),
   'rent:ends-by-itself': {
     message: '在期内的租约不能直接换成别的约，要先退租，押金在退租里说清；没有提出。',
@@ -1535,11 +1536,19 @@ const WORDS: Dictionary = {
     message: `这个院子里有 ${homes} 套房，分属不同的房主，不能由一家整院租出去；现在空 ${free} 张床。`,
     next: '租几张床就写 quantity=<张数>，再提一次。',
   }),
-  'rent:not-theirs-to-let': ({ byYou }) => ({
-    message: byYou
-      ? '这个地方不是你的，也没有空着归你管，你租不出去。'
-      : '这个地方不是对方的，对方租不给你。',
-    next: '哪处归谁、哪处空着见 query_table(topic="property")；镇上的空房由镇长出面租。',
+  'rent:held-by': ({ holders, signs, byYou }) => ({
+    message: `这个地方是${holders.join('、')}的${signs === null ? '' : `，由${signs}代签`}，${byYou ? '你租不出去；自己租来的也不能再转租' : '你写的那一方租不给你'}。`,
+    next: byYou
+      ? '你名下能出租的见 query_table(topic="property", scope="mine")。'
+      : '去掉 to_person 再提一次，会直接问到能做主的人。',
+  }),
+  'rent:not-to-let': ({ place }) => ({
+    message: `${place}是公家办事的地方，或没有房主，谁也租不出去。`,
+    next: '能租的见 query_table(topic="property")。',
+  }),
+  'rent:by-the-bed': ({ place }) => ({
+    message: `${place}是旅馆，整处已经有店家在开，只按床租。`,
+    next: '写上 quantity=<几张床> 再提。',
   }),
   'in-transit': ON_THE_ROAD,
   'agent-in-transit': ON_THE_ROAD,

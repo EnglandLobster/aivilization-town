@@ -75,10 +75,11 @@ export class IncidentIndex {
             {
               filed: '立案',
               answered: '答辩',
+              unanswered: '过期未答辩',
               referred: '改派他人审理',
               ruled: '裁决',
               withdrawn: '撤诉',
-              passed: '跟着房子转给新房东',
+              passed: '跟着租约换了当事人',
             }[e.change] +
             (r.ruling ? ' · ' + r.ruling.text : ''),
           [r.filerId, r.respondentId, r.actingJudgeId ?? r.judgeId],

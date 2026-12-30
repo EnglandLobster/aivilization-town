@@ -403,7 +403,7 @@ export class Affairs {
     if (day >= 2 && cash > 300_000 && this.isOne(actorId, 3, 8))
       return this.ever(`lend:${actorId}`, () =>
         call('propose_agreement', {
-          template: 'loan',
+          template: 'lend',
           to_person: friend,
           text: '借你六百周转，二十天后还我六百二。',
           amount_yuan: 600,
@@ -414,7 +414,7 @@ export class Affairs {
     if (day >= 3 && this.isOne(actorId, 5, 8))
       return this.ever(`instalments:${actorId}`, () =>
         call('propose_agreement', {
-          template: 'payment',
+          template: 'pay',
           to_person: friend,
           text: '以前承你照应，我分三回还你，十天一回，每回一百五。',
           amount_yuan: 150,

@@ -789,12 +789,26 @@ export class OpenSocietyRuntime {
               : meterPriceNote(working, enterpriseId, commodity);
           return note === undefined ? [] : [note];
         });
-        const goods = Object.values(handled.policy.skus)
-          .map(
-            (sku) =>
-              `${sku.commodity}${sku.retailPriceCents === undefined ? (onCounter.has(sku.commodity) ? '' : '（没定售价：只备货，不上柜台卖）') : ` ${centsToYuan(sku.retailPriceCents)} 元`}`,
-          )
-          .join('、');
+        const listed = Object.values(handled.policy.skus);
+        // Said once for all of them: a shop keeps many goods it does not sell.
+        const keptOnly = listed.filter(
+          ({ commodity, retailPriceCents }) =>
+            retailPriceCents === undefined && !onCounter.has(commodity),
+        );
+        const goods = [
+          listed
+            .filter((sku) => !keptOnly.includes(sku))
+            .map(
+              ({ commodity, retailPriceCents }) =>
+                `${commodity}${retailPriceCents === undefined ? '' : ` ${centsToYuan(retailPriceCents)} 元`}`,
+            )
+            .join('、'),
+          keptOnly.length === 0
+            ? ''
+            : `没定售价、只备货不卖的：${keptOnly.map(({ commodity }) => commodity).join('、')}`,
+        ]
+          .filter((part) => part !== '')
+          .join('；');
         return aiOk(
           {
             enterpriseId,

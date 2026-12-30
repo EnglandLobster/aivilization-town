@@ -40,6 +40,11 @@ export type ResidentConversation = {
    * saves): found at the next wake, it was cut off.
    */
   readonly inFlight?: { readonly turnId: string; readonly keptSteps?: number };
+  /**
+   * The last wake was overtaken by the town's clock and the next one goes on with it: where in
+   * `messages` that sitting began. It is remembered as one episode, once it is over.
+   */
+  readonly sittingFrom?: number;
   /** The last wake was cut off; the next wake message says so. */
   readonly interrupted?: ConversationCutOff;
   /** memory-continuity-v1: the last memory entry (E<seq>) this conversation holds. */
@@ -416,6 +421,26 @@ export function conversationAfterCutOff(
   const kept = { ...(withSteps ?? saved ?? emptyResidentConversation(key)) };
   delete kept.inFlight;
   return { ...kept, interrupted: cutOff };
+}
+
+/** After a wake of which nothing is kept: the conversation it found, with what it was still to say. */
+export function asFound(
+  saved: ResidentConversation | undefined,
+  key: ConversationKey,
+  cutOff: ConversationCutOff | undefined,
+): ResidentConversation {
+  const found = { ...inFlightConversation(saved, key, '', cutOff) };
+  delete found.inFlight;
+  return found;
+}
+/** The conversation with the sitting it was in the middle of over. */
+export function sittingOver(
+  saved: ResidentConversation | undefined,
+): ResidentConversation | undefined {
+  if (saved === undefined) return undefined;
+  const over = { ...saved };
+  delete over.sittingFrom;
+  return over;
 }
 
 /** The messages with reasoning text left out of every assistant message. */

@@ -175,7 +175,6 @@ async function wake(
       invoke:
         options.invoke === undefined ? invoke : (r, c) => (executed.push(r), options.invoke!(r, c)),
       signal: new AbortController().signal,
-      softDeadlinePassed: undefined,
       now: () => 0,
       maxSteps: 12,
       limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),

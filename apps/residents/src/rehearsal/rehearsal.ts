@@ -22,6 +22,7 @@ import { runResidentOpportunities, type ResidentDriverFactory } from '../opportu
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
 import { createResidentDriver, residentDriverDirectory } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
+import { WakeBudget } from '../wakeBudget';
 import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
 import { withBuildings } from './builders';
@@ -84,8 +85,9 @@ export type RehearsalReport = {
     /** Refused, but the town or the resident had changed since the advice was given. */
     readonly overtaken: Readonly<Record<string, number>>;
   };
-  /** Wakes of several steps during which the town's clock moved on. */
-  readonly clockMovedWakes: number;
+  /** Wakes that went on at the next instant, and those of them whose answer came too late. */
+  readonly goneOn: number;
+  readonly tooLate: number;
   /** What the outside did with its extra help, in order. */
   readonly support: readonly string[];
   readonly simulatedMs: number;
@@ -114,7 +116,6 @@ type Resident = {
   readAt: Known;
   /** When each advice text was read. */
   readonly adviceAt: Map<string, Known>;
-  steps: number;
   wokeAt: number;
   waitTold: { readonly at: number; readonly text: string } | undefined;
   /** Since when their body has been seen idle after that. */
@@ -204,13 +205,9 @@ export function playerOf(
     runMode: 'free',
     concurrency: options.concurrency ?? 6,
   });
-  // How late the runner itself may start a wake: a resident beside a running wake waits for it (the
-  // lookahead), and the hot cohort may go first (its fairness bound).
+  // How late the runner itself may start a wake: the hot cohort may go first (its fairness bound).
   const late =
-    // Once for the wake beside them, once for the one they were passed over for.
-    2 * (policy.wakeWindow?.lookaheadMs ?? 0) +
-    (locality.mode === 'mru' ? locality.fairnessLagMs : 0) +
-    (policy.wakeGrid?.quantumMs ?? 60_000);
+    (locality.mode === 'mru' ? locality.fairnessLagMs : 0) + (policy.wakeGrid?.quantumMs ?? 60_000);
   const findings = new Findings();
   const residents = new Map<string, Resident>();
   const vocabulary = new Set(towns.flatMap((town) => [...townWords(town)]));
@@ -224,8 +221,8 @@ export function playerOf(
   let wakes = 0;
   let calls = 0;
   let refused = 0;
-  let clockMovedWakes = 0;
-  let longWakes = 0;
+  let goneOn = 0;
+  let tooLate = 0;
   let hour = -1;
   const advice = { followed: 0, worked: 0, overtaken: {} as Record<string, number> };
   const now = () => runtime.state.world.clock.now;
@@ -300,7 +297,6 @@ export function playerOf(
         move: undefined,
         readAt: { foreign: 0, acts: 0, now: 0, places },
         adviceAt: new Map(),
-        steps: 0,
         wokeAt: 0,
         waitTold: undefined,
         freeFrom: undefined,
@@ -336,6 +332,15 @@ export function playerOf(
     const one = resident(actorId);
     const before = holdingsOf(runtime.state, actorId);
     const at = now();
+    if (at !== one.wokeAt)
+      report(
+        'clock',
+        actorId,
+        '办事时镇上的钟已经走了',
+        `${townTime(one.wokeAt)} 醒的`,
+        `${townTime(at)} 才办`,
+        callText({ name: request.name, args: request.arguments }),
+      );
     const answer = runtime.invoke(actorId, request);
     options.onCall?.(actorId, request, answer);
     const after = holdingsOf(runtime.state, actorId);
@@ -585,7 +590,6 @@ export function playerOf(
       onMove: (move) => {
         one.move = move;
         if (move.because) attemptedAt.set(move.because, runtime.state.revision);
-        one.steps += 1;
         const source = move.because?.source;
         // Read so long ago that it is not kept: all may have changed since.
         told =
@@ -622,10 +626,16 @@ export function playerOf(
         if (role === 'user' && text.includes('【')) briefIsSo(actorId, text);
         else words.reads(runtime.state, actorId, text);
       },
-      think: async () => {
-        // The answer takes a while; the runner moves the town on meanwhile, as in a real run.
-        for (let left = thinking.int(0, 5); left > 0; left -= 1)
-          await new Promise<void>((resolve) => setImmediate(resolve));
+      think: async (admission) => {
+        const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+        // The answer takes a while; the others act meanwhile, as in a real run.
+        for (let left = thinking.int(0, 5); left > 0; left -= 1) await turn();
+        // One in forty takes longer than the town waits.
+        if (admission instanceof WakeBudget && thinking.int(0, 39) === 0) {
+          admission.townGoesOn();
+          for (let left = 500; left > 0 && now() === one.wokeAt; left -= 1) await turn();
+        }
+        return now() === one.wokeAt;
       },
     });
     const driver = createResidentDriver(
@@ -645,7 +655,14 @@ export function playerOf(
         invoke: (request) => Promise.resolve(ask(actorId, request)),
       },
     );
-    return driver;
+    return {
+      ...driver,
+      run: (wake) => {
+        // One step in ten is long: the resident goes on at the next instant.
+        if (wake.budget !== undefined) wake.budget.isLong = () => thinking.int(0, 9) === 0;
+        return driver.run(wake);
+      },
+    };
   };
 
   const woke = new Map<
@@ -841,7 +858,6 @@ export function playerOf(
             options.onHour?.(hour, wakes, runtime);
           }
           const one = resident(event.actorId);
-          one.steps = 0;
           onWake(event.actorId, event.turnId);
           one.wokeAt = now();
           one.waitTold = undefined;
@@ -849,12 +865,9 @@ export function playerOf(
           promisesKept();
         } else if (event.kind === 'finished') {
           const one = resident(event.actorId);
-          // They set off now, not when they were told how long it takes.
-          if (one.trip !== undefined)
-            one.trip = { ...one.trip, at: one.trip.at + now() - one.trip.toldAt };
-          if (one.steps >= 3) {
-            longWakes += 1;
-            if (now() > one.wokeAt) clockMovedWakes += 1;
+          if (event.goesOn === true) {
+            goneOn += 1;
+            if (now() !== one.wokeAt) tooLate += 1;
           }
           if (event.status !== 'completed') throw new Error(`${event.actorId}: ${event.summary}`);
         }
@@ -881,14 +894,6 @@ export function playerOf(
     }
   };
   const lookedOver = (started: number): RehearsalReport => {
-    if (longWakes > 0 && clockMovedWakes * 10 < longWakes)
-      report(
-        'clock',
-        '-',
-        '醒着办事时镇上的钟几乎不走',
-        `${longWakes} 次多步的醒来`,
-        `只有 ${clockMovedWakes} 次钟走了`,
-      );
     const seen = nothingSeen();
     noteTown(seen, runtime);
     // A shelf can be replenished before the next wake. Check the order against
@@ -927,7 +932,8 @@ export function playerOf(
       calls,
       refused,
       advice,
-      clockMovedWakes,
+      goneOn,
+      tooLate,
       support: supportMoves(runtime),
       simulatedMs: now(),
       elapsedMs: Date.now() - started,

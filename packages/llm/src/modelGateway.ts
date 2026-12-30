@@ -39,9 +39,9 @@ export type ModelAdmission = {
   giveBack?(ms: number): void;
   /**
    * A request sets out to a server that queues and retries by itself: the asker's time does not run
-   * out while it is away. Told whether it was answered: a lost one took none of their time.
+   * while it is away. Told when it is back.
    */
-  setsOut?(): (answered: boolean) => void;
+  setsOut?(): () => void;
 };
 
 export type ModelGatewayConfig = {

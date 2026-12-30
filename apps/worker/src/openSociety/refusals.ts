@@ -77,6 +77,8 @@ declare module '@aivilization/sim-core' {
     'insufficient-funds': null;
     'invalid-routine-id': null;
     'invalid-time': null;
+    /** A wait until an instant that is here or gone. */
+    'wait:time-passed': { readonly at: number };
     'land-grant:grantee-must-be-caller': null;
     'land-grant:office-holder-cannot-grant-to-self': null;
     'loan-already-repaid': null;

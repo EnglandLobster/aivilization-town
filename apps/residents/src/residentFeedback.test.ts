@@ -134,7 +134,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         },
         actorId: 'r1',
         signal: new AbortController().signal,
-        softDeadlinePassed: undefined,
         now: () => 0,
         maxSteps: 5,
         limits: () => ({ compactTokens: 100_000, hardLimitTokens: 120_000 }),

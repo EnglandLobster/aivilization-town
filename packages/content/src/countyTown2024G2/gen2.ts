@@ -315,12 +315,8 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // eight it overheard; twelve ledger lines and twelve feed items. Repository choices.
   overhearing: { version: 'overhearing-v1', maxOverhearers: 6, maxShown: 8 },
   stakesFeed: { version: 'stakes-feed-v1', maxLines: 12, maxItems: 12 },
-  // wake-window-v1: the clock runs at most 30 simulated minutes past the oldest running wake; at
-  // one place wakes keep time order; first wakes spread over the opening hour (scheduler bench,
-  // SOCIETY_STATUS §29).
-  scheduling: {
-    wakeWindow: { lookaheadMs: 30 * 60_000, holdAtPlace: true, openingSpreadMs: 60 * 60_000 },
-  },
+  // First wakes spread over the opening hour.
+  scheduling: { openingSpreadMs: 60 * 60_000 },
   // childhood-v1 (2026-12-13): a guardian feeds a child without a mind below 60 satiety, up to
   // three portions, buying six at the outside market when home has no food; below 35 the child
   // is visibly hungry. A child with a mind wakes on about 2,400 tokens and four steps. No
@@ -375,15 +371,3 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // renqing-customs-v1 is off by ROI in generation-2 defaults (snapshot bloat; plain transfers/pay
   // cover ordinary gifts). Towns that explicitly need it may mount `gen2.renqing` themselves.
 };
-
-/**
- * The 150 and 300 bands' scheduling: a 60-minute lookahead (SOCIETY_ARCHITECTURE 附录 G §3: L is
- * chosen by the town's size). Live run 4 (150 residents, 48 slots) ran 24 wakes at once under the
- * 30-minute window. Its 1,960 wakes replayed through the real scheduler with their own latencies
- * (`bench-scheduler-trace.mjs`): 30 min, 24.1 at once and 62 min for the day (as the run); 60 min,
- * 27.5 and 54 min, no wake committing more than 60 simulated minutes after it began. The fishbowl
- * (40) keeps 30 minutes: it ran 9.5 at once, far below its slots, so the window did not bind it.
- */
-export const GEN2_SCALE_SCHEDULING = {
-  wakeWindow: { lookaheadMs: 60 * 60_000, holdAtPlace: true, openingSpreadMs: 60 * 60_000 },
-} as const satisfies Gen2Terms['scheduling'];

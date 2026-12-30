@@ -45,19 +45,6 @@ const pass = (ms: number) => {
     runtime.advanceTime(until - runtime.state.world.clock.now, `pass-${++calls}`);
 };
 
-test('a bare clock time in a wait is the first one since the resident woke', async () => {
-  const owner = 'g2-r05';
-  runtime.beginTurn(owner);
-  const woke = runtime.state.world.clock.now;
-  pass(10 * MINUTE);
-  const minute = Math.round((woke + 5 * MINUTE) / MINUTE);
-  const clock = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-  expect(await say(owner, 'wait_until', { summary: '等等', until_time: clock })).toContain(
-    `第 1 天 ${clock} 已经过了`,
-  );
-  runtime.finishTurn(owner, { summary: '' });
-});
-
 const shop = () => runtime.state.world.enterprises.supermarket!;
 const goTo = async (actorId: string, destination: string) => {
   runtime.beginTurn(actorId);
@@ -111,6 +98,8 @@ test('a shop owner takes goods from their own shop and pays the shop for them', 
 test('who would go hungry in their sleep eats first, and an eating habit wakes nobody', async () => {
   const [clerk] = shop().employeeAgentIds.map(String) as [string];
   await goTo(clerk, 'county-supermarket');
+  // Everybody is full as the town opens.
+  pass(120 * MINUTE);
   runtime.beginTurn(clerk);
   expect(await say(clerk, 'market_buy', { item_or_offer_id: '面粉', quantity: 5 })).toContain(
     '购买 面粉 ×5',

@@ -20,11 +20,12 @@ import { createResidentAgentDriver, loadResidentConversation } from './residentA
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
 import { RESIDENT_TOOLS } from './residentAgentTools';
 import { holdsAnswer } from './conversationRecords';
-import { episodeOf } from './memory/memoryLog';
+import { episodeOf, loadWorkingMemory } from './memory/memoryLog';
 import { HighRiskGate } from './highRiskGate';
 import { loopReminderTag, runResidentAgentWake } from './residentAgentWake';
 import { softCompactToolResult } from './softCompaction';
 import type { TownConnection } from './townConnection';
+import { WakeBudget } from './wakeBudget';
 
 const cleanupDirs: string[] = [];
 afterEach(() => {
@@ -76,12 +77,13 @@ function scripted(
   steps: (ChatAssistantMessage | Error)[],
   promptTokens: number | ((req: ChatCompletionRequest, idx: number) => number) = 100,
 ) {
-  const requests: Omit<ChatCompletionRequest, 'signal'>[] = [];
+  const requests: Omit<ChatCompletionRequest, 'signal' | 'admission'>[] = [];
   const client: ChatCompletionClient = {
     url: 'https://llm.example.test/v1/chat/completions',
     complete: (req) => {
-      const { signal: _signal, ...rest } = req;
+      const { signal: _signal, admission: _admission, ...rest } = req;
       void _signal;
+      void _admission;
       requests.push(structuredClone(rest));
       const step = steps.shift();
       if (step === undefined) throw new Error('script exhausted');
@@ -278,7 +280,6 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       invoke: () =>
         Promise.resolve({ ok: false, error: 'bad-state', revision: 1, simulationTime: 1 }),
       signal: new AbortController().signal,
-      softDeadlinePassed: undefined,
       now: () => 0,
       maxSteps: 10,
       limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
@@ -324,7 +325,6 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       actorId: 'r1',
       invoke: () => Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 1 }),
       signal: new AbortController().signal,
-      softDeadlinePassed: undefined,
       now: () => 0,
       maxSteps: 5,
       limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
@@ -447,4 +447,91 @@ test('interrupted ai.pay retry does not double-execute transfer_pay', async () =
     (m: ChatMessage): m is Extract<ChatMessage, { role: 'tool' }> => m.role === 'tool',
   );
   expect(toolMsgs).toHaveLength(1);
+});
+
+test('a sitting the clock overtakes goes on in the same conversation: a late answer does nothing, a payment is not made twice, one episode is kept', async () => {
+  const dir = tempDir('core-goes-on-');
+  const pay = (id: string): ChatAssistantMessage => ({
+    role: 'assistant',
+    content: null,
+    toolCalls: [
+      {
+        id,
+        name: 'transfer_pay',
+        arguments: JSON.stringify({ to_account: 'r2', amount_yuan: 10 }),
+      },
+    ],
+  });
+  const wait: ChatAssistantMessage = {
+    role: 'assistant',
+    content: null,
+    toolCalls: [
+      {
+        id: 'w1',
+        name: 'wait_until',
+        arguments: JSON.stringify({ summary: '付过了', until_time: '12:00' }),
+      },
+    ],
+  };
+  const provider = scripted([pay('p0'), pay('p1'), pay('p2'), pay('p3'), wait]);
+  const calls: string[] = [];
+  const driver = createResidentAgentDriver({
+    connection: CONNECTION,
+    client: provider.client,
+    model: 'test-model',
+    directory: dir,
+    debugFeedback: false,
+    invoke: ({ name }) => {
+      calls.push(name);
+      return Promise.resolve({
+        ok: true,
+        data: { ok: true, tool: name, data: null },
+        revision: 2,
+        simulationTime: 1_000,
+      });
+    },
+  });
+  /** One wake; `inTime`: whether each answer comes while the clock still stands. */
+  const wake = (turn: number, inTime: readonly boolean[], isLong: boolean) => {
+    let asked = 0;
+    const budget = new WakeBudget({
+      timeoutMs: 10_000,
+      wakeClass: 'scheduled',
+      clock: { standsStill: () => inTime[asked++] ?? true, waits: () => {} },
+    });
+    budget.isLong = () => isLong;
+    return driver
+      .run({
+        actorId: 'r1',
+        turnId: `t${turn}`,
+        context: baseContext(turn * 300_000),
+        signal: budget.signal,
+        budget,
+        invoke: () => Promise.reject(new Error('unused')),
+      })
+      .finally(() => budget.close());
+  };
+  const messages = () => loadResidentConversation(dir)!.messages;
+  const episodes = () => loadWorkingMemory(dir).episodes;
+
+  // The very first answer comes too late: nothing was done, nothing is kept.
+  expect(await wake(1, [false], false)).toMatchObject({ status: 'completed', goesOn: 'unheard' });
+  expect([calls, messages(), episodes()]).toEqual([[], [], []]);
+  // The payment is made, and the wake is long: what follows is for the next instant.
+  expect(await wake(2, [], true)).toMatchObject({ goesOn: 'heard' });
+  expect([calls, episodes()]).toEqual([['transfer_pay'], []]);
+  // There, a late answer again; then the same payment once more, and the end.
+  const kept = messages();
+  expect(await wake(3, [false], false)).toMatchObject({ goesOn: 'unheard' });
+  expect(messages()).toEqual(kept);
+  const last = await wake(4, [], false);
+  expect([last.goesOn, last.summary]).toEqual([undefined, '付过了']);
+  expect(calls).toEqual(['transfer_pay', 'wait_until']);
+  expect(provider.requests[3]!.messages.slice(0, kept.length)).toEqual(kept);
+  // What they did over it all is one memory.
+  expect(episodes()).toHaveLength(1);
+  expect(episodes()[0]!.acts.filter((act) => act.includes('transfer_pay')).length).toBeGreaterThan(
+    0,
+  );
+  expect(loadResidentConversation(dir)!.sittingFrom).toBeUndefined();
 });

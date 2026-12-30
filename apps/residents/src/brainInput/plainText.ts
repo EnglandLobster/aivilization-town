@@ -147,6 +147,7 @@ export function wakeReasonText(
       ? '此刻空闲，没有必须完成的事'
       : '到了你给自己约定的醒来时间，或一段空闲',
     arrived: '到达了目的地',
+    'going-on': '刚才的事还没办完，接着办。镇上的时间往前走了一点，下面是现在的情形',
     'arrived-from-town': '你刚从别的镇来到这里',
     'affairs-elsewhere': '你在别的镇的事有了新消息',
     birth: '你出生了',

@@ -1126,6 +1126,10 @@ const WORDS: Dictionary = {
   'due-unreadable': TIME_UNREADABLE,
   'template-value-unreadable': TIME_UNREADABLE,
   'invalid-time': TIME_UNREADABLE,
+  'wait:time-passed': ({ at }, say) => ({
+    message: `${say.time(at)} 已经到了或过了，没有什么可等的。`,
+    next: '还有事就接着办；要等就写以后的时间。',
+  }),
   'agreement:expires-unreadable': TIME_UNREADABLE,
   'obligation:due-unreadable': TIME_UNREADABLE,
   'recipient-not-here': {

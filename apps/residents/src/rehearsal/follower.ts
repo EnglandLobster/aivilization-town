@@ -5,7 +5,7 @@
  * random, so that the town has something to answer. They know only the conversation they are sent.
  */
 import { QUERY_TOPICS } from '@aivilization/worker';
-import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
+import type { ChatCompletionClient, ChatMessage, ModelAdmission } from '@aivilization/llm';
 import { BRAIN_ACTS, drawCall, poolOf, type BrainAct } from '../brains/actionSpace';
 import { heuristic } from '../brains/heuristic';
 import { harvest, isWakeMessage, latestSelf, succeeded, wakePosition } from '../brains/perception';
@@ -97,8 +97,8 @@ export type FollowerOptions = {
   readonly onMove: (move: Move) => void;
   /** What the resident is sent, once each. */
   readonly onRead: (role: ChatMessage['role'], text: string) => void;
-  /** Resolves when the resident has thought (the town goes on meanwhile). */
-  readonly think: () => Promise<void>;
+  /** Resolves when the resident has thought: whether the town still stands where they were asked. */
+  readonly think: (admission: ModelAdmission | undefined) => Promise<boolean>;
 };
 export const newFollowerState = freshState;
 
@@ -406,8 +406,13 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
         if (message.role !== 'assistant') options.onRead(message.role, message.content);
       }
       state.seen = messages.length + 1;
-      await options.think();
+      const isInTime = await options.think(request.admission);
       requests += 1;
+      if (!isInTime) {
+        // Nothing of this is heard; they are asked again about the town as it is now.
+        state.seen = messages.length - (messages.at(-1)?.role === 'user' ? 1 : 0);
+        return text('');
+      }
       if (wakePosition(messages).kind === 'closing')
         return text(options.living === undefined ? '照镇上说的办，办到这里' : diaryOf(state.did));
       const rng = brainRng(`${seed}|${actorId}|${state.acts}|${messages.length}|${opening}`);

@@ -3,21 +3,17 @@ import { isResidentPresent, outworkPhaseEtaAt, readOutworkByAgent } from '@aivil
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { isOwnPaceWake, residentBusyUntil } from './attention';
-import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
 import { hasMindToWake } from './lifeCourse/legalCapacity';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, a civilization's towns): who
- * acts next, or how far the clock moves first. A runner may plan while some of its own turns are
- * still running (a rolling pool) by naming them as `inFlight`: they are not due again. Without a
- * wake window the clock does not move until they have finished (`busy`): everyone who acts at an
- * instant decides on the world at that instant, and the clock moves only when nobody is running
- * and nobody is due (the barrier schedule).
- *
- * With `wake-window-v1` (`scheduling/wakeWindow.ts`) the clock may move while wakes run, to an
- * instant at most the lookahead past the start of the oldest running wake, and with `holdAtPlace`
- * a resident due at a place where an earlier wake still runs waits for it. Residents due at one instant are ordered
- * longest-waiting first, ties by id.
+ * acts next, or how far the clock moves first. Everyone who acts at an instant sees, decides and acts
+ * in the world of that instant, so the clock stands still while somebody it waits for is awake. A
+ * runner names whom it is running (`awake`: they are not due again) and for whom of them the clock
+ * waits (`waitedFor`: all of them, unless it says otherwise). How long it waits for one resident is
+ * the runner's to bound (`wakeBudget.ts`): whoever it no longer waits for is asked again at the
+ * instant the town has come to. Residents due at one instant are ordered longest-waiting first,
+ * ties by id.
  *
  * With `resident-wake-grid-v1`, opportunities start only at multiples of the quantum. A resident
  * whose wake falls between grid instants is due at the next one, and when nobody is due the clock
@@ -34,8 +30,8 @@ export type ResidentRoundPlan =
   | { readonly kind: 'round'; readonly actorIds: readonly string[]; readonly due: number }
   | { readonly kind: 'advance'; readonly deltaMs: number }
   /**
-   * Nobody else may start and turns named in flight are still running: wait for one to finish
-   * (without a wake window, or when the next instant is beyond its horizon).
+   * Nobody else may start and the clock waits for somebody who is awake, or nothing is ahead but
+   * what they will do.
    */
   | { readonly kind: 'busy' }
   /** Nothing will ever wake anyone: no resident in the world, reminder or activity ahead. */
@@ -179,12 +175,16 @@ function isSuppressedWorkingOutworkResident(
 /**
  * Whether the resident already had their opportunity at the current instant. A turn still marked
  * running that the caller does not name in flight was interrupted and stays due, because beginTurn
- * resumes it; a turn handed back after a provider failure does not count.
+ * resumes it; a turn handed back after a provider failure does not count, one the clock overtook does.
  */
 function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeState): boolean {
   // beginTurn names turns `turn-${ordinal}-${actorId}` with the ordinal it records here.
   const last = state.turns[`turn-${resident.lastTurnOrdinal}-${resident.actorId}`];
-  return last?.startedAt === state.world.clock.now && last.status !== 'running' && !last.requeued;
+  return (
+    last?.startedAt === state.world.clock.now &&
+    last.status !== 'running' &&
+    !(last.requeued === true && last.status === 'provider-error')
+  );
 }
 
 /**
@@ -201,13 +201,12 @@ function wakeAtOf(state: OpenSocietyState, resident: ResidentRuntimeState): numb
 
 /**
  * Residents who may start an opportunity now, in the town's same-instant order (longest-waiting
- * first unless the town was founded with `schedule-order-v1`). `inFlight`: residents whose turns
- * the caller is running right now; they are never due.
+ * first). `awake`: residents whose turns the caller is running right now; they are never due.
  */
 export function dueResidents(
   state: OpenSocietyState,
   policy: OpenAgentPolicy,
-  inFlight: ReadonlySet<string> = NONE,
+  awake: ReadonlySet<string> = NONE,
 ): string[] {
   const now = state.world.clock.now;
   const grid = policy.wakeGrid;
@@ -215,7 +214,7 @@ export function dueResidents(
   const due = Object.values(state.residents).filter(
     (resident) =>
       wakeAtOf(state, resident) <= now &&
-      !inFlight.has(resident.actorId) &&
+      !awake.has(resident.actorId) &&
       state.world.agents[resident.actorId] !== undefined &&
       // W5 S5: a resident away from or departed from this town is never due here.
       isResidentPresent(state.world, resident.actorId) &&
@@ -234,17 +233,12 @@ export function planResidentRound(
   state: OpenSocietyState,
   policy: OpenAgentPolicy,
   limit: number,
-  inFlight: ReadonlySet<string> = NONE,
+  awake: ReadonlySet<string> = NONE,
+  waitedFor: ReadonlySet<string> = awake,
 ): ResidentRoundPlan {
-  const window = policy.wakeWindow;
-  let due = dueResidents(state, policy, inFlight);
-  if (window?.holdAtPlace === true && inFlight.size > 0 && due.length > 0) {
-    const held = placesHeld(state, inFlight);
-    if (held.size > 0) due = due.filter((actorId) => !heldAtPlace(state, actorId, held));
-  }
+  const due = dueResidents(state, policy, awake);
   if (due.length > 0) return { kind: 'round', actorIds: due.slice(0, limit), due: due.length };
-  // The clock barrier: without a window, time never moves under a running turn.
-  if (inFlight.size > 0 && window === undefined) return { kind: 'busy' };
+  if (waitedFor.size > 0) return { kind: 'busy' };
   const now = state.world.clock.now;
   const quantum = policy.wakeGrid?.quantumMs;
   const align = (at: number) => (quantum === undefined ? at : Math.ceil(at / quantum) * quantum);
@@ -285,15 +279,8 @@ export function planResidentRound(
     if (!reminder.done) consider(align(reminder.at));
   for (const activity of Object.values(state.world.activityTimeByAgent))
     consider(align(activity.availableAt));
-  if (window !== undefined && inFlight.size > 0) {
-    // Running wakes keep the town from going idle, and the clock moves only within the window.
-    const horizon = windowHorizon(state, window, inFlight)!;
-    return next === Infinity || next > horizon
-      ? { kind: 'busy' }
-      : { kind: 'advance', deltaMs: next - now };
-  }
   return next === Infinity
-    ? { kind: 'idle' }
+    ? { kind: awake.size > 0 ? 'busy' : 'idle' }
     : { kind: 'advance', deltaMs: Math.min(MAX_ADVANCE_MS, next - now) };
 }
 
@@ -304,5 +291,5 @@ export function postRoundAdvanceMs(policy: OpenAgentPolicy): number | undefined 
     : undefined;
 }
 
-// The scheduling context's runner side: how the gateway ranks a wake and the window's horizon.
-export { wakeClassOf, windowHorizon } from './scheduling/wakeWindow';
+// The runner's side of it: how the gateway ranks a wake.
+export { wakeClassOf } from './scheduling/wakes';

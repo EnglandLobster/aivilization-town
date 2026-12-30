@@ -31,6 +31,11 @@ export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
   readonly abortReason?: string;
   /** The last non-empty assistant text of the wake, kept separate from the error reason. */
   readonly lastModelText?: string;
+  /**
+   * With `completed`: the town's clock could not wait for the rest, and the resident goes on with it
+   * at the next instant. `unheard`: nothing of this wake was done or kept.
+   */
+  readonly goesOn?: 'heard' | 'unheard';
   /** The repeat guardrail stopped this wake (`end: 'loop-stopped'`); carried to the next brief. */
   readonly loopStopped?: {
     readonly tool: string;
@@ -39,9 +44,10 @@ export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
   };
 };
 /**
- * An open-agent driver whose result may carry `requestRejected`. `budget` is the wake's time
- * budget and gateway admission (its `signal` is the run's `signal`): a driver that asks the model
- * gateway passes it with each request and closes the wake with a handoff once `softPassed()`.
+ * An open-agent driver whose result may carry `requestRejected`. `budget` is the wake's time and
+ * gateway admission (its `signal` is the run's `signal`), and its hold on the town's clock: a driver
+ * tells it when it asks the model, passes it with the request, and does nothing in the town with an
+ * answer that is not `isInTime()`.
  */
 export type ResidentDriver = Omit<OpenAgentDriver, 'run'> & {
   run(

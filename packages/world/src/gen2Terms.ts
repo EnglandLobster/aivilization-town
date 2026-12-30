@@ -33,12 +33,8 @@ import { assertTownRulesTerms, type TownRulesTerms } from '@aivilization/governa
  *   awake at the place; a whisper only by the named. Inert in a town without face-to-face talk.
  * - `stakesFeed` (`stakes-feed-v1`, track ②): the public facts about one's stake parties since one's
  *   last wake reach one's context, newest first and capped; parties by objective relation only.
- * - `scheduling` (`wake-window-v1`, the scheduling context): the clock may move while wakes run,
- *   at most `lookaheadMs` past the start of the oldest one still running; with `holdAtPlace` a
- *   resident due at a place where an earlier wake still runs waits for it; the first wakes are
- *   spread over `openingSpreadMs` after the opening by the town's seed; the same-instant order
- *   is `schedule-order-v1`'s. Spans are whole multiples of the town's wake grid (checked at
- *   founding). Without the clause the town keeps the barrier schedule.
+ * - `scheduling`: the first wakes are spread over `openingSpreadMs` after the opening by the town's
+ *   seed, a whole multiple of the town's wake grid (checked at founding).
  * - Track ④ (the experiment substrate):
  *   - `opening` (`county-opening-v1`): which opening transcript founds the town (the county opening
  *     or the 40-resident fishbowl), with its size and seed: the id stays, so a reader of the
@@ -306,14 +302,8 @@ export type HabitTerms = {
   readonly maxNearbyWalkMinutes: number;
 };
 
-/** `wake-window-v1` founding terms (see the module comment). */
-export type Gen2SchedulingTerms = {
-  readonly wakeWindow: {
-    readonly lookaheadMs: number;
-    readonly holdAtPlace: boolean;
-    readonly openingSpreadMs: number;
-  };
-};
+/** How a town's wakes are spread (see the module comment). */
+export type Gen2SchedulingTerms = { readonly openingSpreadMs: number };
 
 /** The money name residents read is the definition's `currencyUnit`; this clause adds the port. */
 export type HumanUnitsTerms = {
@@ -929,16 +919,11 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   }
   const sc = terms.scheduling;
   if (sc !== undefined) {
-    const window = sc.wakeWindow;
-    if (!isRecord(sc) || !isRecord(window)) throw new Error('scheduling:wake-window');
-    const DAY_MS = 86_400_000;
-    if (!positiveInteger(window.lookaheadMs) || window.lookaheadMs > DAY_MS)
-      throw new Error('scheduling:lookahead');
-    if (typeof window.holdAtPlace !== 'boolean') throw new Error('scheduling:hold-at-place');
     if (
-      !Number.isSafeInteger(window.openingSpreadMs) ||
-      window.openingSpreadMs < 0 ||
-      window.openingSpreadMs > DAY_MS
+      !isRecord(sc) ||
+      !Number.isSafeInteger(sc.openingSpreadMs) ||
+      sc.openingSpreadMs < 0 ||
+      sc.openingSpreadMs > 86_400_000
     )
       throw new Error('scheduling:opening-spread');
   }

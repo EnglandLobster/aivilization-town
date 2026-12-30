@@ -25,11 +25,10 @@ export type OpenAgentPolicy = {
   /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
   /**
-   * wake-window-v1 (gen2): the clock may move while wakes run, at most `lookaheadMs` past the start
-   * of the oldest one still running, and the first wakes are spread over the opening. Requires the
-   * wake grid. Absent: the clock moves only when nobody is running (the barrier schedule).
+   * Each resident's first wake falls on a grid instant within this long after the opening, by the
+   * town's seed. Requires the wake grid. Absent: everybody wakes as the town opens.
    */
-  readonly wakeWindow?: OpenAgentWakeWindowPolicy;
+  readonly openingSpreadMs?: number;
   /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
   readonly memory?: OpenAgentMemoryPolicy;
   /** Absent: residents have no body executor; every action needs a live opportunity. */
@@ -490,23 +489,6 @@ export const RESIDENT_WAKE_GRID_POLICY: OpenAgentWakeGridPolicy = {
   quantumMs: 300_000,
 };
 /**
- * `wake-window-v1`: conservative asynchronous time with a lookahead window. Every commit is
- * stamped with the world clock when it is made and checked against the world as it is then; the
- * clock may move on while wakes run, but never more than `lookaheadMs` past the start of the
- * oldest wake still running, so a decision takes effect at most that long after the resident woke.
- * `holdAtPlace`: no lookahead at one place either (talk face to face has no delay): a resident due
- * there waits while a wake that started there earlier is still running. `openingSpreadMs`: each
- * resident's first wake falls on a grid instant within this long after the opening, by the
- * town's seed.
- */
-export const WAKE_WINDOW_POLICY_VERSION = 'wake-window-v1' as const;
-export type OpenAgentWakeWindowPolicy = {
-  readonly version: typeof WAKE_WINDOW_POLICY_VERSION;
-  readonly lookaheadMs: number;
-  readonly holdAtPlace: boolean;
-  readonly openingSpreadMs: number;
-};
-/**
  * Attention pacing for direct messages. People notice messages when they finish what they are
  * doing and do not answer every message the instant it arrives; residents can still choose a
  * nearer `schedule wait` themselves when they want a reply sooner.
@@ -593,14 +575,10 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
         policy.wakeGrid.quantumMs < 1000 ||
         86_400_000 % policy.wakeGrid.quantumMs !== 0)) ||
-    (policy.wakeWindow !== undefined &&
-      (policy.wakeWindow.version !== WAKE_WINDOW_POLICY_VERSION ||
-        policy.wakeGrid === undefined ||
-        !isIntegerIn(policy.wakeWindow.lookaheadMs, policy.wakeGrid.quantumMs, 86_400_000) ||
-        policy.wakeWindow.lookaheadMs % policy.wakeGrid.quantumMs !== 0 ||
-        typeof policy.wakeWindow.holdAtPlace !== 'boolean' ||
-        !isIntegerIn(policy.wakeWindow.openingSpreadMs, 0, 86_400_000) ||
-        policy.wakeWindow.openingSpreadMs % policy.wakeGrid.quantumMs !== 0)) ||
+    (policy.openingSpreadMs !== undefined &&
+      (policy.wakeGrid === undefined ||
+        !isIntegerIn(policy.openingSpreadMs, 0, 86_400_000) ||
+        policy.openingSpreadMs % policy.wakeGrid.quantumMs !== 0)) ||
     (policy.memory !== undefined &&
       (policy.memory.version !== 'resident-memory-v1' ||
         [

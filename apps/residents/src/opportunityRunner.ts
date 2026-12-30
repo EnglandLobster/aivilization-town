@@ -4,7 +4,6 @@ import {
   postRoundAdvanceMs,
   residentSessionId,
   wakeClassOf,
-  windowHorizon,
 } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 import { isResidentPresent } from '@aivilization/world';
@@ -18,7 +17,7 @@ import {
 } from './residentFailures';
 import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './residentWakeResult';
 import type { TownConnection } from './townConnection';
-import { WakeBudget, type WakeClass } from './wakeBudget';
+import { WakeBudget, type TownClock, type WakeClass, type WakePace } from './wakeBudget';
 import {
   CalmHabitAutopilotTracker,
   executeCalmHabitAutopilot,
@@ -53,11 +52,10 @@ export function residentDriverFactory(config: ResidentDriverConfig): ResidentDri
 }
 
 /**
- * One wake: the driver runs until it hands off, its time budget is used up or `signal` aborts.
- * The budget (`WakeBudget`) counts from when the wake first holds a model slot, never time spent
- * waiting for one, and asks the driver to close with a handoff at
- * `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of it; it is also the wake's admission at the model gateway
- * (`wakeClass` for the first request, `continuation` after). A driver that throws is a provider
+ * One wake: the driver runs until it hands off, the town's clock can wait for it no longer, its time
+ * is used up or `signal` aborts. The time (`WakeBudget`) counts from when the wake first holds a
+ * model slot, never time spent waiting for one; it is also the wake's admission at the model
+ * gateway (`wakeClass` for the first request, `continuation` after). A driver that throws is a provider
  * failure, except a local fault (`isLocalFault`: a full disk, an I/O error), which is thrown on;
  * `recover` may add what the caller observed of the session.
  */
@@ -69,12 +67,16 @@ export async function runResidentWake(input: {
   readonly invoke: (request: OpenToolRequest) => Promise<OpenToolResult>;
   readonly timeoutMs: number;
   readonly wakeClass: WakeClass;
+  readonly clock?: TownClock;
+  readonly pace?: WakePace;
   readonly signal?: AbortSignal;
   readonly recover?: () => { readonly sessionId?: string };
 }): Promise<ResidentWakeResult> {
   const budget = new WakeBudget({
     timeoutMs: input.timeoutMs,
     wakeClass: input.wakeClass,
+    ...(input.clock === undefined ? {} : { clock: input.clock }),
+    ...(input.pace === undefined ? {} : { pace: input.pace }),
     ...(input.signal === undefined ? {} : { parent: input.signal }),
   });
   try {
@@ -113,7 +115,7 @@ export async function runResidentWake(input: {
 export function finishResidentWake(
   runtime: OpenSocietyRuntime,
   actorId: string,
-  result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId' | 'loopStopped'>,
+  result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId' | 'loopStopped' | 'goesOn'>,
   handBack: boolean,
   notAsked = false,
 ): ResidentTurn {
@@ -124,6 +126,7 @@ export function finishResidentWake(
     ...(result.loopStopped === undefined ? {} : { loopStopped: result.loopStopped }),
     ...(handBack && result.status === 'provider-error' ? { requeue: true as const } : {}),
     ...(notAsked ? { notAsked: true as const } : {}),
+    ...(result.goesOn === undefined ? {} : { goesOn: result.goesOn }),
   });
 }
 
@@ -196,6 +199,8 @@ export type OpportunityEvent =
       /** What the driver reported. */
       readonly status: ResidentWakeResult['status'];
       readonly requeued: boolean;
+      /** The town's clock went on before they were done: they go on at the next instant. */
+      readonly goesOn?: true;
       readonly summary: string;
       /** The provider refused what this resident sent; their conversation was closed. */
       readonly requestRejected?: RequestRejection;
@@ -255,6 +260,8 @@ export type OpportunityRunnerOptions = {
   /** Wakes running at once (at least 1). */
   readonly concurrency: number;
   readonly timeoutMs: number;
+  /** How long the town's clock waits for one resident (default `WAKE_PACE`). */
+  readonly pace?: WakePace;
   readonly failure: OpportunityFailurePolicy;
   /** A task given to the resident's driver for this wake (verification modes only). */
   readonly task?: (actorId: string) => string | undefined;
@@ -323,10 +330,9 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
  * A rolling pool: up to `concurrency` wakes run at once and when one finishes the next due
  * resident starts at once, in the town's same-instant order. The planner is told who is running,
  * so a running resident is never started twice and on the wake grid nobody gets a second
- * opportunity at one instant. Without a wake window the clock moves only when nobody is running
- * and nobody is due; with `wake-window-v1` it moves while wakes run, never past the window's
- * horizon, and new wakes start as their instants come. Every capability call commits through the
- * runtime, in arrival order.
+ * opportunity at one instant. The clock stands still while it waits for anybody awake, for each as
+ * long as `WakePace` says; whoever it could not wait for is asked again where it has come to. Every
+ * capability call commits through the runtime, in arrival order.
  *
  * A town without the wake grid (historical) is run in rounds as before: up to `concurrency`
  * residents start together, the next round starts when all have finished, and the policy's
@@ -357,8 +363,8 @@ export async function runResidentOpportunities({
 
 /**
  * The same pool, lived in stretches: `run` takes the clock to `untilMs` and, with `keepRunning`,
- * returns there while wakes still run; they go on, bounded by the wake window as ever, and the next
- * stretch counts them. Whoever left the town is waited for: their files travel after them. Who ends
+ * returns there while the town waits for nobody, though requests may still be out; the next stretch
+ * counts them. Whoever left the town is waited for: their files travel after them. Who ends
  * after such a stretch waits for the rest with `settled`.
  */
 export function residentOpportunities(options: OpportunityRunnerOptions) {
@@ -380,6 +386,11 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
   const wakeSignal =
     signal === undefined ? failed.signal : AbortSignal.any([signal, failed.signal]);
   const inFlight = new Map<string, Promise<void>>();
+  /** Those of them the town's clock waits for. */
+  const waitedFor = new Set<string>();
+  /** The clock waits for one fewer since the town was last planned; `rings` wakes who waits for that. */
+  let released = false;
+  let rings = () => {};
   /** Where the wakes in flight think. */
   const thinksAt = new Map<string, string>();
   const locality =
@@ -454,13 +465,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
   const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
   let lastDay = dayOf(runtime.state.world.clock.now);
   const untilReached = () => untilMs !== undefined && runtime.state.world.clock.now >= untilMs;
-  /** Whether the wake window lets the clock go to `at` over the wakes that are running. */
-  const mayMoveTo = (at: number) => {
-    const { wakeWindow } = runtime.manifest.policy;
-    const horizon =
-      wakeWindow && windowHorizon(runtime.state, wakeWindow, new Set(inFlight.keys()));
-    return horizon !== undefined && at <= horizon;
-  };
   const advance = async (deltaMs: number) => {
     const bounded =
       untilMs === undefined ? deltaMs : Math.min(deltaMs, untilMs - runtime.state.world.clock.now);
@@ -540,6 +544,17 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
           context,
           timeoutMs: options.timeoutMs,
           wakeClass: wakeClassOf(turn),
+          clock: {
+            standsStill: () => runtime.state.world.clock.now === turn.startedAt,
+            waits: (waits) => {
+              if (waits) waitedFor.add(actorId);
+              else if (waitedFor.delete(actorId)) {
+                released = true;
+                rings();
+              }
+            },
+          },
+          ...(options.pace === undefined ? {} : { pace: options.pace }),
           signal: wakeSignal,
           invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
         });
@@ -557,9 +572,11 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
         !ranAutopilot && outage !== undefined && isolated === undefined,
         ranAutopilot,
       );
-      const requeued = finished.requeued === true;
+      const goesOn = outcome.goesOn !== undefined;
+      // Handed back because the provider failed; what the clock overtook is no failure.
+      const requeued = finished.requeued === true && !goesOn;
       finishedSinceDrain = true;
-      if (!requeued) {
+      if (!requeued && outcome.goesOn !== 'unheard') {
         acted++;
         if (autopilot !== undefined) {
           if (ranAutopilot) autopilot.recordAutopilotTurn(actorId);
@@ -583,6 +600,7 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
         calls: finished.calls,
         status: outcome.status,
         requeued,
+        ...(goesOn ? { goesOn: true as const } : {}),
         summary: outcome.summary,
         ...(ranAutopilot ? { autopilot: true as const } : {}),
         ...(outcome.requestRejected === undefined
@@ -630,9 +648,11 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
       .finally(() => {
         locality?.finished(actorId);
         inFlight.delete(actorId);
+        waitedFor.delete(actorId);
         thinksAt.delete(actorId);
       });
     inFlight.set(actorId, wake);
+    waitedFor.add(actorId);
   };
 
   /** The clock is where the stretch ends and nobody who left the town is still awake in it. */
@@ -645,6 +665,7 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
 
   const live = async (keepRunning: boolean): Promise<OpportunityRunResult> => {
     for (;;) {
+      released = false;
       if (fatal !== undefined) throw fatal.error;
       if (keepRunning && mayLeaveRunning()) return result('until-reached');
       if (inFlight.size === 0) {
@@ -693,6 +714,7 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
             runtime.manifest.policy,
             Number.MAX_SAFE_INTEGER,
             new Set(inFlight.keys()),
+            waitedFor,
           );
           if (plan.kind === 'round') {
             const actorIds = starting(plan.actorIds, free);
@@ -710,14 +732,19 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
           } else if (plan.kind === 'idle') {
             emit({ kind: 'idle', simulationTime: runtime.state.world.clock.now });
             return result('idle');
-          } else if (untilMs !== undefined && mayMoveTo(untilMs)) {
-            // Nobody is due before the end of the stretch, and the window reaches it.
+          } else if (untilMs !== undefined && waitedFor.size === 0) {
+            // Nobody is due before the end of the stretch, and the clock waits for nobody.
             await advance(untilMs - runtime.state.world.clock.now);
             continue;
           }
         }
       }
-      if (inFlight.size > 0) await Promise.race(inFlight.values());
+      if (inFlight.size > 0 && !released) {
+        const release = new Promise<void>((resolve) => {
+          rings = resolve;
+        });
+        await Promise.race([...inFlight.values(), release]);
+      }
     }
   };
   const settled = async () => {

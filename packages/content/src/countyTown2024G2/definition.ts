@@ -59,7 +59,7 @@ import {
   G2_PORT_EXPORT_DISCOUNTS,
   G2_RECIPE_INPUTS,
 } from './labour';
-import { GEN2_CLAUSES, GEN2_SCALE_SCHEDULING } from './gen2';
+import { GEN2_CLAUSES } from './gen2';
 import { G2_INDUSTRY_TERMS } from './industry';
 import { withoutFakeServiceGoods } from './fakeServices';
 import { withG2Commons } from './commons';
@@ -625,7 +625,6 @@ function streetOf(seed: string) {
       posts: openingPublicPosts(opening, FISHBOWL_PUBLIC_OPENINGS),
     }),
     passersBy: FISHBOWL_PASSERS_BY,
-    gen2: {},
   };
 }
 
@@ -638,14 +637,13 @@ function endowedOf(terms: CountyOpeningTerms) {
     employment: (base: TownDefinition) => publicEmploymentAtSize(base, opening),
     // The season's visitors eat and sleep in every town; a hot spring brings others.
     passersBy: g2PassersBy(townEndowment(terms.endowment).guests ?? { noon: 0, dusk: 0 }),
-    gen2: { scheduling: GEN2_SCALE_SCHEDULING },
   };
 }
 
 /** The g2 definition of a town: v3 plus the generation-2 part, on the opening its terms describe. */
 export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDefinition {
   const street = terms.endowment === COUNTY_STREET_ENDOWMENT_ID;
-  const { opening, vacancies, employment, passersBy, gen2 } = street
+  const { opening, vacancies, employment, passersBy } = street
     ? streetOf(terms.seed)
     : endowedOf(terms);
   const town: TownId = street ? STREET_TOWN : terms;
@@ -718,7 +716,6 @@ export function g2TownDefinition(id: string, terms: CountyOpeningTerms): TownDef
           outwork: COUNTY_G2_OUTWORK,
           onlineTrade: COUNTY_G2_ONLINE_TRADE,
           circumstances,
-          ...gen2,
           ...SUBSTRATE_CLAUSES,
         },
       }),

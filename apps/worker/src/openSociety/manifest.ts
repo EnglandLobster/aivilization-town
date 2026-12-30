@@ -113,16 +113,10 @@ import {
   RESIDENT_TEMPERAMENT_POLICY_VERSION,
   RESIDENT_INTENTIONS_POLICY_VERSION,
   type SCALE_ENGINE_V3_POLICY_VERSION,
-  WAKE_WINDOW_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
 import { DEFAULT_INFORMATION_POLICY, DOCUMENT_METADATA_POLICY } from '@aivilization/information';
 import { CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
-import type {
-  Gen2SchedulingTerms,
-  TownDefinition,
-  WorldCommandPolicies,
-  WorldProjection,
-} from '@aivilization/world';
+import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
@@ -907,8 +901,6 @@ export function createOpenSocietyManifest(input: {
           enabledW5Features,
         )
       : world;
-  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only.
-  const schedulingPolicy = gen2SchedulingPolicy(definition.gen2?.scheduling, true);
   const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
   const routinesPolicy =
@@ -997,7 +989,7 @@ export function createOpenSocietyManifest(input: {
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook: the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...w5Policy,
-      ...schedulingPolicy,
+      ...definition.gen2?.scheduling,
     },
     rhythm,
     informationPolicy: DEFAULT_INFORMATION_POLICY,
@@ -1147,36 +1139,6 @@ const TOWN_SAFEGUARDS: TownSafeguardsPolicy = {
   enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY },
   liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY },
 };
-
-/**
- * The founding policy of gen2 scheduling (`wake-window-v1`) from the
- * definition's `gen2.scheduling` terms; nothing without them, so a gen1 town keeps the barrier
- * schedule. The window needs the wake grid; `assertOpenAgentPolicy` checks the spans against it.
- */
-function gen2SchedulingPolicy(
-  terms: Gen2SchedulingTerms | undefined,
-  wakeGrid: boolean,
-): Pick<OpenAgentPolicy, 'wakeWindow'> {
-  if (terms === undefined) return {};
-  if (!wakeGrid) throw new Error('wake-window-requires-wake-grid');
-  const lookaheadMs = terms.wakeWindow.lookaheadMs;
-  const { quantumMs } = RESIDENT_WAKE_GRID_POLICY;
-  if (
-    !Number.isSafeInteger(lookaheadMs) ||
-    lookaheadMs < quantumMs ||
-    lookaheadMs > 86_400_000 ||
-    lookaheadMs % quantumMs !== 0
-  )
-    throw new Error('invalid-wake-lookahead');
-  return {
-    wakeWindow: {
-      version: WAKE_WINDOW_POLICY_VERSION,
-      lookaheadMs,
-      holdAtPlace: terms.wakeWindow.holdAtPlace,
-      openingSpreadMs: terms.wakeWindow.openingSpreadMs,
-    },
-  };
-}
 
 /** The opening's registered families, when it lists any (a generation-2 opening). */
 function openingHouseholdsOf(

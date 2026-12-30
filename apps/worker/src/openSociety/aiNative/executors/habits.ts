@@ -288,19 +288,12 @@ export function execWaitUntil(input: ToolInput<'wait_until'>, call: AiNativeCall
   const result = call('schedule.wait', { summary, untilTime: untilTime ?? '1 天后' });
   const dayMs = dayLengthOf(input);
   if (!result.ok) return wrapResult(result);
-  const { until, passedAt } = result.data as { readonly until: number; readonly passedAt?: number };
-  return aiOk(null, [
-    `这次到此为止，${wakesWhen(input, until, passedAt, dayMs)}。交接：${summary}`,
-  ]);
+  const { until } = result.data as { readonly until: number };
+  return aiOk(null, [`这次到此为止，${wakesWhen(input, until, dayMs)}。交接：${summary}`]);
 }
 
 /** When a wait ends: on arrival for someone under way, else at the end of what they are doing. */
-function wakesWhen(
-  input: ToolContext,
-  until: number,
-  passedAt: number | undefined,
-  dayMs: number,
-): string {
+function wakesWhen(input: ToolContext, until: number, dayMs: number): string {
   const { world, residents } = input.state;
   const { now } = world.clock;
   const intent = residents[input.actorId]?.body?.intent;
@@ -319,7 +312,5 @@ function wakesWhen(
   }
   const busyUntil = world.activityTimeByAgent[input.actorId]?.availableAt ?? 0;
   if (busyUntil > now) return `手头的事 ${endTimeText(busyUntil, dayMs)} 结束就叫醒你`;
-  return passedAt === undefined
-    ? `最晚 ${formatTownTime(until, dayMs)} 醒来`
-    : `${formatTownTime(passedAt, dayMs)} 已经过了（现在 ${formatTownTime(now, dayMs)}），马上叫醒你`;
+  return `最晚 ${formatTownTime(until, dayMs)} 醒来`;
 }

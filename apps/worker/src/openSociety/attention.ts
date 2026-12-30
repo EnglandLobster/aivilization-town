@@ -65,6 +65,12 @@ export function residentBusyUntil(state: OpenSocietyState, actorId: string): num
 }
 
 /**
+ * Why a resident is awake whom the town's clock overtook in the middle of something: they go on with
+ * it at the next instant (`finishTurn`, `goesOn`).
+ */
+export const GOING_ON = 'going-on';
+
+/**
  * A wake still owed to something addressed to the resident: a direct message (`message:ID`) or,
  * with `resident-addressed-wake-v1`, another addressed request (`addressed-KIND:ID`).
  */

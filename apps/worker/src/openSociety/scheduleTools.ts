@@ -1,14 +1,14 @@
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
 import { type HistoryReader } from './residentHistory';
-import { isAttentionWake, isEventWake, residentBusyUntil } from './attention';
+import { isAttentionWake, isEventWake } from './attention';
 import { stringArg, ToolRefusal } from './arguments';
 import { parseTownClock } from '@aivilization/society';
 import { readableRefusalData } from './readableTime';
 
-const timeRefusal = (reason: string, at: number, dayLength: number | undefined) =>
+const timeRefusal = (reason: RefusalReason, at: number, dayLength: number | undefined) =>
   dayLength === undefined
     ? new ToolRefusal(reason)
     : new ToolRefusal(reason, readableRefusalData(at, dayLength));
@@ -47,11 +47,8 @@ export function executeScheduleTool(
   const at = state.world.clock.now;
   if (name === 'schedule.wait') {
     const dayLength = state.readableTime === undefined ? undefined : manifest.rhythm?.dayLengthMs;
-    const asked = scheduleTime(args, 'until', 'untilTime', at, dayLength);
-    // The town moves on while a resident thinks, so the time they name may have come already. They
-    // meant "wake me then": that is now, or as soon as what they are doing ends.
-    const passed = asked <= at;
-    const until = passed ? Math.max(at, residentBusyUntil(state, actorId)) : asked;
+    const until = scheduleTime(args, 'until', 'untilTime', at, dayLength);
+    if (until <= at) throw timeRefusal(refusal('wait:time-passed', { at: until }), at, dayLength);
     const turn =
       resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
     if (turn === undefined) throw new ToolRefusal('no-active-turn');
@@ -61,7 +58,7 @@ export function executeScheduleTool(
       isEventWake(resident.wakeReason) &&
       resident.nextWakeAt <= until;
     return {
-      data: { status: 'waiting', until, ...(passed ? { passedAt: asked } : {}) },
+      data: { status: 'waiting', until },
       effects: {
         residents: [
           {

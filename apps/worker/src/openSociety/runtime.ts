@@ -13,7 +13,13 @@ import {
   planOpenFirmBankruptcy,
   planVoteFirmBankruptcyPlan,
 } from './enterprise/bankruptcy';
-import { isAttentionWake, isEventWake, messageWakeAt, residentBusyUntil } from './attention';
+import {
+  GOING_ON,
+  isAttentionWake,
+  isEventWake,
+  messageWakeAt,
+  residentBusyUntil,
+} from './attention';
 import { executeBodyTool } from './body/bodyTools';
 import {
   enabledFeatureOperations,
@@ -1692,6 +1698,11 @@ export class OpenSocietyRuntime {
       loopStopped?: ResidentTurn['loopStopped'];
       requeue?: true;
       notAsked?: true;
+      /**
+       * The town's clock could not wait for the rest: they go on at the next instant. `unheard`:
+       * nothing came of this turn, their answer was too late for the instant it was about.
+       */
+      goesOn?: 'heard' | 'unheard';
     },
   ): ResidentTurn {
     const resident = this.state.residents[actorId];
@@ -1700,10 +1711,13 @@ export class OpenSocietyRuntime {
     if (resident === undefined || turn === undefined) throw new ToolRefusal('no-active-turn');
     // The death ended the opportunity; a driver that finishes it afterwards changes nothing.
     if (resident.gone) return turn;
-    if (input.requeue && input.status === 'provider-error' && turn.calls === 0) {
+    if (
+      input.goesOn === 'unheard' ||
+      (input.requeue && input.status === 'provider-error' && turn.calls === 0)
+    ) {
       const failed: ResidentTurn = {
         ...turn,
-        status: 'provider-error',
+        status: input.goesOn === undefined ? 'provider-error' : 'completed',
         summary: input.summary.slice(0, 4000),
         nextWakeAt: resident.nextWakeAt,
         requeued: true,
@@ -1764,6 +1778,10 @@ export class OpenSocietyRuntime {
         ? Math.min(plannedWakeAt, attentionAt)
         : attentionAt;
     let wakeReason = pending ? resident.wakeReason : 'free-activity';
+    if (input.goesOn !== undefined) {
+      nextWakeAt = this.state.world.clock.now;
+      wakeReason = resident.wakeReason === 'turn-active' ? GOING_ON : resident.wakeReason;
+    }
     // A body step/activity/reminder wake that fell due while this opportunity was still running
     // is still owed: the resident's own wait must not swallow it.
     if (!pending && isEventWake(resident.wakeReason) && resident.nextWakeAt <= nextWakeAt) {
@@ -1798,6 +1816,7 @@ export class OpenSocietyRuntime {
         ? { providerSummary: input.summary.slice(0, 4000) }
         : {}),
       nextWakeAt,
+      ...(input.goesOn === undefined ? {} : { requeued: true as const }),
       ...(input.notAsked === true
         ? { unreadSince: unreadSince(lastFinishedTurn(this.state, actorId)) }
         : {}),
@@ -1913,21 +1932,12 @@ export class OpenSocietyRuntime {
     // gen2: say-to-someone-here is face to face.
     request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
-    // The town moves on while a resident thinks: "16:20" in a wait is the first one since they
-    // woke, not tomorrow's because it has just gone by.
-    const now = this.state.world.clock.now;
-    const turnId = this.state.residents[actorId]?.activeTurnId;
-    const wokeAt =
-      request.name === 'schedule.wait' && turnId !== undefined
-        ? this.state.turns[turnId]?.startedAt
-        : undefined;
     request = {
       ...request,
       arguments: readableInputs(
         request.arguments,
-        now,
+        this.state.world.clock.now,
         dayLengthOf(this.policies()),
-        wokeAt === undefined ? now : Math.min(now, wokeAt + 1),
       ),
     };
     return { request };

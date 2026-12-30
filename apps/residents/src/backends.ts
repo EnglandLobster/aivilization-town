@@ -434,11 +434,11 @@ export function openBackends(input: {
           const isBack = isRouted ? admission?.setsOut?.() : undefined;
           try {
             const result = await at.config.client.complete({ ...request, model: at.config.model });
-            isBack?.(true);
+            isBack?.();
             answered(result.usage && result.usage.promptTokens + result.usage.completionTokens);
             return result;
           } catch (error) {
-            isBack?.(false);
+            isBack?.();
             // (Too long is too long, whatever the status: that one is folded, not waited for.)
             if (
               isRouted &&

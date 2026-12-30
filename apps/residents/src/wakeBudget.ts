@@ -1,47 +1,74 @@
 import type { GatewayPriority, ModelAdmission } from '@aivilization/llm';
 
 /**
- * Share of a wake's time budget after which the driver is asked to close the wake with a handoff.
- * At 80% of the default 180 s, 36 s remain for the step in progress and the closing completion:
- * in the 2026-12-01 run a completion took 3.7 s at the median and 24 s at p99 (38 s at most), and
- * a closing completion at most 12 s. The budget's end stays the hard abort.
+ * How long one resident may keep the town's clock, in seconds of the model's work.
+ *
+ * What a resident is shown, decides and does is of one instant: while they are awake the clock
+ * stands still. A town cannot stand still for its slowest model, so a wake is bounded:
+ * - `goesOnMs`: a step that ends after it is the wake's last. They go on at the next instant, with
+ *   what is around them then before their eyes. Nothing is lost by it.
+ * - `townWaitsMs`: the town waits no longer for a request that is out. If the clock has gone on when
+ *   the answer comes, the answer is about an instant that is gone: nothing of it is done, and they
+ *   are asked again at the instant the town has come to.
+ *
+ * Measured on the 11,519 wakes of the month-1 run (SOCIETY_STATUS §29): four of five wakes end
+ * within the first bound, and on a day whose backends answer, one request in fifty outlasts the
+ * second.
  */
-export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
+export type WakePace = { readonly goesOnMs: number; readonly townWaitsMs: number };
+export const WAKE_PACE: WakePace = { goesOnMs: 20_000, townWaitsMs: 45_000 };
+/** Waiting for a free slot is the pool's doing, not the resident's; for that too there is an end. */
+const LONGEST_WAIT_SHARE = 2;
 
 /** Why a wake was opened, as the model gateway ranks its first request. */
-export type WakeClass = Extract<GatewayPriority, 'reply' | 'scheduled'>;
+export type WakeClass = Extract<GatewayPriority, 'continuation' | 'reply' | 'scheduled'>;
+
+/** The town's clock, as one wake holds on to it. */
+export type TownClock = {
+  /** Whether the clock still stands where this wake began. */
+  readonly standsStill: () => boolean;
+  /** The town waits for this resident no longer (`false`), or again while they act (`true`). */
+  readonly waits: (waits: boolean) => void;
+};
 
 /**
- * One wake's time budget, counted from when it first holds a model slot (`model-gateway-v1`):
- * time its requests spend waiting for a slot does not count, at the first request or any later
- * one, so a busy pool never cuts a wake short. It is also the wake's admission at the gateway:
- * its first request ranks by `wakeClass`, every later one as a `continuation`.
+ * One wake's time, counted from when it first holds a model slot (`model-gateway-v1`): time its
+ * requests spend waiting for a slot does not count, at the first request or any later one, so a
+ * busy pool never cuts a wake short. It is also the wake's admission at the gateway: its first
+ * request ranks by `wakeClass`, every later one as a `continuation`.
  *
- * `signal` aborts when the budget is used up or `parent` aborts; `softPassed()` turns true at
- * `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of it. A driver that never asks the gateway (OpenCode) is
- * simply never paused: its budget is wall-clock time from the start.
+ * `signal` aborts when `timeoutMs` is used up (a request that hangs) or `parent` aborts. How long
+ * the town's clock waits for it is `WakePace`.
  */
 export class WakeBudget implements ModelAdmission {
   readonly signal: AbortSignal;
   private readonly controller = new AbortController();
   private readonly startedAt: number;
-  private pausedTotal = 0;
-  private pausedSince: number | undefined;
-  private pauses = 0;
+  /** Time spent waiting for a slot. */
+  private waited = 0;
+  private waitsSince: number | undefined;
+  private waits = 0;
+  /** Time with a slot that was not the wake's to spend. */
+  private givenBack = 0;
   private away = 0;
   private requests = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private timeout: ReturnType<typeof setTimeout> | undefined;
+  private release: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
+  private readonly pace: WakePace;
 
   constructor(
     private readonly input: {
       readonly timeoutMs: number;
       readonly wakeClass: WakeClass;
+      readonly clock?: TownClock;
+      readonly pace?: WakePace;
       readonly parent?: AbortSignal;
       readonly now?: () => number;
     },
   ) {
     this.now = input.now ?? Date.now;
+    this.pace = input.pace ?? WAKE_PACE;
     this.startedAt = this.now();
     this.signal =
       input.parent === undefined
@@ -55,69 +82,101 @@ export class WakeBudget implements ModelAdmission {
   }
   waiting(waiting: boolean): void {
     if (waiting) {
-      if (this.pauses++ === 0) {
-        this.pausedSince = this.now();
-        clearTimeout(this.timer);
+      if (this.waits++ === 0) {
+        this.waitsSince = this.now();
+        clearTimeout(this.timeout);
       }
       return;
     }
     this.requests++;
-    if (--this.pauses === 0 && this.pausedSince !== undefined) {
-      this.pausedTotal += this.now() - this.pausedSince;
-      this.pausedSince = undefined;
+    if (--this.waits === 0 && this.waitsSince !== undefined) {
+      this.waited += this.now() - this.waitsSince;
+      this.waitsSince = undefined;
       this.arm();
     }
   }
   /** Time spent on a request that was lost: the wake has it again. */
   giveBack(ms: number): void {
-    this.pausedTotal += ms;
-    if (this.pausedSince !== undefined) return;
-    clearTimeout(this.timer);
+    this.givenBack += ms;
     this.arm();
   }
   /**
-   * A request nobody here can hurry: the budget cannot end while it is away, since that would lose
-   * an answer that is being waited for elsewhere. Answered, its time counts, but at most to the soft
-   * deadline: the answer is acted on, and the wake then closes. Lost, none of it counts.
+   * A request nobody here can hurry: the wake cannot time out while it is away, since that would
+   * lose an answer that is being waited for elsewhere, and what it took is not counted. The town's
+   * clock is another matter: it does not wait longer for it than for any other.
    */
-  setsOut(): (answered: boolean) => void {
+  setsOut(): () => void {
     const before = this.usedMs();
     this.away++;
-    clearTimeout(this.timer);
-    return (answered) => {
+    clearTimeout(this.timeout);
+    return () => {
       this.away--;
-      const most = answered ? Math.max(before, this.softMs()) : before;
-      this.giveBack(Math.max(0, this.usedMs() - most));
+      this.giveBack(Math.max(0, this.usedMs() - before));
     };
   }
-  /** Milliseconds of the budget used so far. */
+  /** Milliseconds of `timeoutMs` used so far. */
   usedMs(): number {
-    const paused = this.pausedSince === undefined ? 0 : this.now() - this.pausedSince;
-    return this.now() - this.startedAt - this.pausedTotal - paused;
+    return this.workedMs() - this.givenBack;
   }
-  softPassed(): boolean {
-    return this.usedMs() >= this.softMs();
+
+  /** The resident is asked for their next step. The town waits, for as long as it does. */
+  asks(): void {
+    this.watch();
   }
-  /** The wall-clock instant the soft deadline falls at if nothing more waits for a slot. */
-  softDeadlineAt(): number {
-    return this.now() + this.softMs() - this.usedMs();
+  /** The town waits no longer for the request that is out. */
+  townGoesOn(): void {
+    this.input.clock?.waits(false);
   }
-  /** Stops the timer once the wake has ended. */
+  /**
+   * The answer is there: whether it is still of the instant they were shown. If so the clock stands
+   * until its calls are done, however late it came.
+   */
+  isInTime(): boolean {
+    clearTimeout(this.release);
+    if (this.input.clock?.standsStill() === false) return false;
+    this.input.clock?.waits(true);
+    return true;
+  }
+  /** Whether what is left goes on at the next instant. */
+  isLong(): boolean {
+    return this.input.clock !== undefined && this.workedMs() >= this.pace.goesOnMs;
+  }
+
+  /** Stops the timers once the wake has ended. */
   close(): void {
-    clearTimeout(this.timer);
+    clearTimeout(this.timeout);
+    clearTimeout(this.release);
   }
-  private softMs(): number {
-    return Math.floor(this.input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE);
+
+  /** Time since the wake began that no request spent waiting for a slot. */
+  private workedMs(): number {
+    const waiting = this.waitsSince === undefined ? 0 : this.now() - this.waitsSince;
+    return this.now() - this.startedAt - this.waited - waiting;
+  }
+  private watch() {
+    clearTimeout(this.release);
+    if (this.input.clock === undefined) return;
+    const left = Math.min(
+      this.pace.townWaitsMs - this.workedMs(),
+      this.pace.townWaitsMs * LONGEST_WAIT_SHARE - (this.now() - this.startedAt),
+    );
+    if (left <= 0) {
+      this.townGoesOn();
+      return;
+    }
+    this.release = setTimeout(() => this.watch(), left);
+    this.release.unref?.();
   }
   private arm() {
-    if (this.controller.signal.aborted || this.away > 0) return;
+    clearTimeout(this.timeout);
+    if (this.controller.signal.aborted || this.away > 0 || this.waits > 0) return;
     const left = this.input.timeoutMs - this.usedMs();
     if (left <= 0) {
       this.controller.abort(new DOMException('wake budget used up', 'TimeoutError'));
       return;
     }
-    this.timer = setTimeout(() => this.arm(), left);
+    this.timeout = setTimeout(() => this.arm(), left);
     // A budget never keeps the process alive on its own.
-    this.timer.unref?.();
+    this.timeout.unref?.();
   }
 }

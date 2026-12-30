@@ -15,6 +15,7 @@ import {
   auditTown,
   legalCapacityOf,
   OpenSocietyRuntime,
+  residentIdentity,
   resultText,
   withStandingBuildings,
   type OpenSocietyManifest,
@@ -2686,7 +2687,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
     id: 'household-property-bank',
     domain: 'household-property-bank',
     description:
-      'Propose/accept loan and paid job, confirm and pay it, bank deposit, mortgage collateral guard, property query',
+      'Propose/accept loan and paid job, confirm and pay it, bank deposit, mortgage collateral guard, property query; a couple fits out its home once and pays one upkeep',
     async run(ctx) {
       // An offer is said to somebody's face: two who are in one place.
       const placeOf = (id: string) => String(ctx.runtime.state.world.agents[id]!.locationId);
@@ -2776,6 +2777,58 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         throw new Error(`missing property TSV footer`);
       }
       ctx.assertNoMoneyFromOutside(before, 'household-property-bank');
+
+      // Two who live together have one home: one has it fitted out, it is the other's as well, and
+      // its upkeep is charged once.
+      const { runtime } = ctx;
+      const world = () => runtime.state.world;
+      const agent = (id: string) => world().agents[id]!;
+      const [keeper, other] = mustHave(
+        Object.values(runtime.state.households!.partnerships)
+          .filter(
+            ({ status, memberIds: [a, b] }) =>
+              status === 'active' &&
+              agent(a!).residenceLocationId === agent(b!).residenceLocationId &&
+              [a!, b!].every((id) => agent(id).residentialTier === 1),
+          )
+          .map(({ memberIds: [a, b] }) =>
+            ctx.balanceOf(a!) >= ctx.balanceOf(b!) ? ([a!, b!] as const) : ([b!, a!] as const),
+          )
+          .sort(([a], [b]) => ctx.balanceOf(b) - ctx.balanceOf(a))[0],
+        'no couple with a home to fit out',
+      );
+      const purse = { keeper: ctx.balanceOf(keeper), other: ctx.balanceOf(other) };
+      const supply = ctx.totalDomesticMoneyCents();
+      await ctx.mustOk(keeper, 'manage_property', { action: 'home_upgrade' });
+      const cost = purse.keeper - ctx.balanceOf(keeper);
+      if (
+        cost <= 0 ||
+        ctx.totalDomesticMoneyCents() !== supply - cost ||
+        ctx.balanceOf(other) !== purse.other ||
+        agent(other).residentialTier !== 2
+      )
+        throw new Error('a home fitted out by one is not the home of both, paid for once');
+      const table = (await ctx.mustOk(other, 'query_table', { topic: 'property' })).content;
+      if (
+        !table.includes(
+          `upkeep_paid_by=${residentIdentity(runtime.state, runtime.manifest, keeper)!.displayName}`,
+        )
+      )
+        throw new Error(`who pays the upkeep is not said: ${table.slice(0, 600)}`);
+      const since = runtime.journal.commits.length;
+      ctx.advance(DAY_MS);
+      const day = runtime.journal.commits
+        .slice(since)
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .flatMap((e) => (e.type === 'ResidentTimeSettled' ? [e.payload.upkeep] : []));
+      const charged = (id: string) => day.reduce((sum, upkeep) => sum + (upkeep[id] ?? 0), 0);
+      // One day of what the table says a month of it costs.
+      const monthly = /benefits=[^|]*?monthly_upkeep_yuan=([\d.]+)/u.exec(table)?.[1];
+      if (!(Number(monthly) > 0)) throw new Error('what the upkeep costs is not said');
+      if (charged(keeper) !== (Number(monthly) * 100) / 30 || charged(other) !== 0)
+        throw new Error(
+          `the upkeep of one home is not charged once: ${charged(keeper)} and ${charged(other)}`,
+        );
     },
   },
   {

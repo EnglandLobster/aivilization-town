@@ -327,6 +327,10 @@ export const G2_INDUSTRY_TERMS: IndustryTerms = deepFreeze({
   policy: {
     version: 'transformation-policy-v1',
     maxDepth: 8,
-    home: { trade: 'catering', equipment: { 'cap.heat': 0.2, 'cap.cut': 0.4 }, mains: '电' },
+    home: {
+      trade: 'catering',
+      equipment: { 'cap.heat': 0.2, 'cap.cut': 0.4 },
+      mains: ['电', '水'],
+    },
   },
 });

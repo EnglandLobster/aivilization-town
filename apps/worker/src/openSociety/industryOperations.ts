@@ -6,7 +6,7 @@
 import {
   composeRecipe,
   methodParameterDefaults,
-  type MethodSpec,
+  type ComposedRecipe,
   type RecipeIngredient,
 } from '@aivilization/industry';
 import {
@@ -56,6 +56,7 @@ const committed = (
   context: FeatureOperationContext,
   capability: string,
   handled: IndustryHandlerResult,
+  told: Readonly<Record<string, unknown>> = {},
 ): FeatureOperationOutcome =>
   handled.status === 'rejected'
     ? refuse(handled.reason)
@@ -63,16 +64,14 @@ const committed = (
         kind: 'commit',
         capability,
         effects: { worldEvents: sequenced(context, handled.events) },
-        data: handled.data,
+        data: { ...handled.data, ...told },
       };
 
 /** The method the payload asks for with its ingredients put in, or why it cannot be. */
 function composed(
   context: FeatureOperationContext,
   terms: NonNullable<FeatureOperationContext['definition']['industry']>,
-):
-  | { readonly ok: true; readonly method: MethodSpec }
-  | { readonly ok: false; readonly reason: RefusalReason } {
+): ComposedRecipe {
   const { method: wanted, ingredients, enterpriseId } = context.payload;
   const method = terms.methods.find((one) => one.methodId === wanted || one.family === wanted);
   if (method === undefined)
@@ -95,20 +94,20 @@ function composed(
     chosen.push({ commodity, quantity: Math.round(quantity * 1e6) / 1e6, coordinates });
   }
   // Nobody is asked what to burn: a home has its mains, a firm what is in its store.
-  const mains = terms.policy.home?.mains;
+  const mains = enterpriseId === undefined ? (terms.policy.home?.mains ?? []) : [];
   const store = isName(enterpriseId)
     ? Object.keys(context.state.world.enterprises[enterpriseId]?.inventory ?? {})
     : Object.keys(context.state.world.agents[context.actorId]?.inventory ?? {});
   const burning = (one: { readonly coordinates: Readonly<Record<string, number>> }) =>
     one.coordinates['energy'] ?? 0;
-  const fuels = (enterpriseId === undefined && mains !== undefined ? [mains, ...store] : store)
+  const fuels = [...mains, ...store]
     .flatMap((commodity) => {
       const coordinates = known(commodity);
       return coordinates === undefined ? [] : [{ commodity, coordinates }];
     })
     .sort(
       (a, b) =>
-        Number(b.commodity === mains) - Number(a.commodity === mains) ||
+        Number(mains.includes(b.commodity)) - Number(mains.includes(a.commodity)) ||
         burning(b) - burning(a) ||
         a.commodity.localeCompare(b.commodity, 'en'),
     );
@@ -117,6 +116,7 @@ function composed(
     ingredients: chosen,
     dimensions: terms.useSpace.dimensions,
     fuels,
+    goIntoFood: terms.useSpacePolicy?.notEatenAlone ?? [],
   });
 }
 
@@ -138,6 +138,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
   const times = payload['times'] ?? 1;
   if (!isAmount(times) || !Number.isSafeInteger(times)) return refuse('industry:times');
   let what: Parameters<typeof handleRecipeMaking>[0]['command']['payload']['what'];
+  let leftOut: readonly string[] = [];
   if (recipeId !== undefined) {
     if (!isName(recipeId)) return refuse(refusal('recipe:unknown'));
     what = { recipeId };
@@ -145,6 +146,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
     if (!isName(label)) return refuse(refusal('recipe:name'));
     const recipe = composed(context, terms);
     if (!recipe.ok) return refuse(recipe.reason);
+    leftOut = recipe.leftOut;
     what = { label, method: recipe.method, parameters: methodParameterDefaults(recipe.method) };
   }
   // The firm's trade; at home, the trade the town counts household cooking and the like under.
@@ -180,7 +182,8 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
       nextSequence: context.state.worldSequence + 1,
     });
   let handled = making(world);
-  if (enterpriseId !== undefined) return committed(context, 'feature.recipe-make', handled);
+  if (enterpriseId !== undefined)
+    return committed(context, 'feature.recipe-make', handled, { leftOut });
   // At one's own stove the family's goods at home are at hand: what is short is taken from them.
   const taken: WorldEvent[] = [];
   let state = context.state;
@@ -208,6 +211,7 @@ function make(context: FeatureOperationContext): FeatureOperationOutcome {
     context,
     'feature.recipe-make',
     handled.status === 'rejected' ? handled : { ...handled, events: [...taken, ...handled.events] },
+    { leftOut },
   );
 }
 

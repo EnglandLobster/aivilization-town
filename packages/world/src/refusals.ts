@@ -188,6 +188,8 @@ declare module '@aivilization/sim-core' {
     'recipe:too-long': { readonly mostTimes: number };
     'recipe:too-many-steps': { readonly most: number };
     'recipe:name': null;
+    /** The town knows another thing by that name, and trades it as that. */
+    'recipe:name-taken': { readonly label: string };
     'recipe:not-tried': null;
     'recipe:unknown': null;
     'recipe:not-yours': { readonly registrantId: string };

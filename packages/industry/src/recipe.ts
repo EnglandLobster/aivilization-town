@@ -9,7 +9,9 @@
  *   much of a portion. What a portion holds of an extensive dimension (kilograms, energy, satiety)
  *   is its share of the total, so dividing the same food into fewer or more portions neither makes
  *   nor loses any.
- * - Food takes only food: one inedible ingredient among edible ones refuses the whole.
+ * - What is no material of the method (its power, a wrapper, a cart) does not go into it: it is left
+ *   out, and said so.
+ * - Food takes only food and what goes into food, like water: anything else among it refuses the whole.
  */
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import type { DimensionRule, MethodInputSlot, MethodPrimitive, MethodSpec } from './transformation';
@@ -22,7 +24,12 @@ export type RecipeIngredient = {
 };
 
 export type ComposedRecipe =
-  | { readonly ok: true; readonly method: MethodSpec }
+  | {
+      readonly ok: true;
+      readonly method: MethodSpec;
+      /** Named among the ingredients, and no part of what is made. */
+      readonly leftOut: readonly string[];
+    }
   | { readonly ok: false; readonly reason: RefusalReason };
 
 const round = (value: number): number => Math.round(value * 1e9) / 1e9;
@@ -45,28 +52,31 @@ export function composeRecipe(input: {
   /** What there is to burn, the preferred first; used only by a method that burns something. */
   readonly fuels: readonly Omit<RecipeIngredient, 'quantity'>[];
   readonly dimensions: readonly UseDimension[];
+  /** Goods that go into food and are no meal by themselves (`UseSpacePolicy.notEatenAlone`). */
+  readonly goIntoFood: readonly string[];
 }): ComposedRecipe {
   const { method } = input;
   const no = (reason: RefusalReason): ComposedRecipe => ({ ok: false, reason });
   const bulk = materialSlotOf(method);
   if (bulk === undefined)
     return no(refusal('recipe:method-takes-no-mixture', { method: method.family }));
-  const ingredients = [...input.ingredients].sort((a, b) =>
+  const named = [...input.ingredients].sort((a, b) =>
     a.commodity < b.commodity ? -1 : a.commodity > b.commodity ? 1 : 0,
   );
-  const twice = ingredients.find((one, at) => ingredients[at - 1]?.commodity === one.commodity);
+  const twice = named.find((one, at) => named[at - 1]?.commodity === one.commodity);
   if (twice !== undefined)
     return no(refusal('recipe:ingredient-twice', { commodity: twice.commodity }));
-  const inedible = ingredients.filter((one) => !isEdible(one.coordinates));
-  if (inedible.length > 0 && inedible.length < ingredients.length)
-    return no(refusal('recipe:inedible', { commodities: inedible.map((one) => one.commodity) }));
   const constraints = bulk.requirement.constraints;
-  const unfit = ingredients.find(
-    (one) =>
-      !coordinatesMeetRequirement({ quantity: 1, constraints }, one.commodity, one.coordinates),
+  const isMaterial = ({ commodity, coordinates }: RecipeIngredient) =>
+    coordinatesMeetRequirement({ quantity: 1, constraints }, commodity, coordinates);
+  const ingredients = named.filter(isMaterial);
+  if (ingredients.length === 0)
+    return no(refusal('recipe:ingredient-unfit', { commodity: named[0]?.commodity ?? '' }));
+  const spoiling = ingredients.filter(
+    (one) => !isEdible(one.coordinates) && !input.goIntoFood.includes(one.commodity),
   );
-  if (unfit !== undefined)
-    return no(refusal('recipe:ingredient-unfit', { commodity: unfit.commodity }));
+  if (spoiling.length > 0 && ingredients.some((one) => isEdible(one.coordinates)))
+    return no(refusal('recipe:inedible', { commodities: spoiling.map((one) => one.commodity) }));
   const units = round(ingredients.reduce((sum, one) => sum + one.quantity, 0));
 
   const fuelSlot = method.inputs.find((slot) => slot.role === 'fuel');
@@ -115,6 +125,7 @@ export function composeRecipe(input: {
     }));
   return {
     ok: true,
+    leftOut: named.filter((one) => !isMaterial(one)).map((one) => one.commodity),
     method: {
       ...method,
       inputs: [

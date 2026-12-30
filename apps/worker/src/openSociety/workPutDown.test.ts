@@ -139,6 +139,7 @@ const cooking = (cook: string, enterpriseId?: string) => {
     })),
     fuels: [],
     dimensions: industry.useSpace.dimensions,
+    goIntoFood: [],
   });
   if (!recipe.ok) throw new Error('no recipe');
   const inventory = { [GRAIN]: 10, [GREENS]: 10 };

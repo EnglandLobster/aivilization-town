@@ -40,7 +40,13 @@ import {
   type IndustryEventPayloadByType,
 } from '../industryEvents';
 import { allocateMethodInputs } from '../industryFactory';
-import { goodCoordinates, industryStateOf, mayMakeRecipe, triedBy } from '../industryProjection';
+import {
+  goodCoordinates,
+  industryStateOf,
+  isTownsOwnGood,
+  mayMakeRecipe,
+  triedBy,
+} from '../industryProjection';
 import { homeSupplies, stockProfiles, stockTools } from '../industryStock';
 import { makingEndedEvent, makingOf, makingOutcome } from '../making';
 import { goodsUsed } from '../partialWork';
@@ -91,6 +97,17 @@ function industryEvent<TType extends (typeof INDUSTRY_EVENT_TYPES)[number]>(
 function hiddenParameterOf(seed: string, trialId: string): number {
   return createSeededRandom(`${seed}:${trialId}:hidden-parameter`).nextFloat() * 2 - 1;
 }
+
+/**
+ * Why somebody's making cannot be called so. The port, the shops and the trades take the town's own
+ * goods by name alone, so no other thing goes by one of those names.
+ */
+const labelRefusal = (projection: WorldProjection, label: string): RefusalReason | undefined =>
+  !isGoodLabel(label)
+    ? refusal('recipe:name')
+    : isTownsOwnGood(projection, label)
+      ? refusal('recipe:name-taken', { label })
+      : undefined;
 
 /** Why the maker cannot do it where they are: at home for themselves, at the firm for the firm. */
 function placeRefusal(
@@ -188,7 +205,8 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
     record === undefined
       ? (what as Exclude<typeof what, { readonly recipeId: string }>)
       : { label: record.displayName, method: record.method, parameters: record.parameters };
-  if (!isGoodLabel(label)) return rejected(refusal('recipe:name'));
+  const misnamed = repeated ? undefined : labelRefusal(projection, label);
+  if (misnamed !== undefined) return rejected(misnamed);
 
   const place = placeRefusal(projection, actorId, firm);
   if (place !== undefined) return rejected(place);
@@ -347,8 +365,9 @@ export function handleRecipeRegistration(input: RecipeRegistrationInput): Indust
   const { command, projection } = input;
   const { actorId, issuedAt, payload } = command;
   if (projection.agents[actorId] === undefined) return rejected('industry:unknown-actor');
-  if (payload.label !== undefined && !isGoodLabel(payload.label))
-    return rejected(refusal('recipe:name'));
+  const misnamed =
+    payload.label === undefined ? undefined : labelRefusal(projection, payload.label);
+  if (misnamed !== undefined) return rejected(misnamed);
   const state = industryStateOf(projection);
   const existing = state.products.definitions[payload.recipeId];
   const told = (label: string, isPublic: boolean) => ({

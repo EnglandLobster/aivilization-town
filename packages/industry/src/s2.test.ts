@@ -293,7 +293,13 @@ describe('transformation-law-v1 seven families', () => {
       coordinates: space.points.find((point) => point.definitionId === commodity)!.coordinates,
     });
     const compose = (...ingredients: ReturnType<typeof of>[]) =>
-      composeRecipe({ method: mix, ingredients, fuels: [], dimensions: space.dimensions });
+      composeRecipe({
+        method: mix,
+        ingredients,
+        fuels: [],
+        dimensions: space.dimensions,
+        goIntoFood: ['水'],
+      });
     const foodIn = (ingredients: readonly ReturnType<typeof of>[]) =>
       ingredients.reduce((sum, one) => sum + one.quantity * one.coordinates['nutrition']!, 0);
     for (const amounts of [

@@ -17,6 +17,8 @@ type RecipeCall = ToolInput<'cook_or_craft'>;
 type Making = {
   readonly recipeId: string;
   readonly used: Readonly<Record<string, number>>;
+  /** What they named that is no part of it. */
+  readonly leftOut: readonly string[];
 };
 
 /** The recipe a resident means: its ID, or its name when only one they know is called so. */
@@ -66,10 +68,13 @@ function make(
     ...(firm === undefined ? {} : { enterpriseId: firm.id }),
   });
   if (!result.ok) return wrapResult(result);
-  const { recipeId, used } = result.data as Making;
+  const { recipeId, used, leftOut } = result.data as Making;
   const [from, to] = firm === undefined ? ['', '你手里'] : ['店仓的 ', '店仓'];
   return aiOk({ recipeId, used }, [
     `${act}：用了${from}${goodsText(used)}，做完才进${to}${'label' in what ? '，成不成到时才知道' : ''}；中途 work_shift(action="stop") 能停，没做完的料退回`,
+    ...(leftOut.length === 0
+      ? []
+      : [`${leftOut.join('、')} 不是料，没有放进去，也没有扣；烧火用的电会自己接上`]),
   ]);
 }
 

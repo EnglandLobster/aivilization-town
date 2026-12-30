@@ -73,21 +73,22 @@ export function homeSupplies(
   home: HomeKitchen,
   placeId: string,
 ): { readonly stock: readonly BatchProfile[]; readonly tools: readonly FactoryToolFact[] } {
-  const coordinates = goodCoordinates(holder.projection, holder.space, home.mains);
   return {
-    stock:
-      coordinates === undefined
+    stock: home.mains.flatMap((good) => {
+      const coordinates = goodCoordinates(holder.projection, holder.space, good);
+      return coordinates === undefined
         ? []
         : [
             {
-              batchId: `mains:${placeId}:${home.mains}`,
-              definitionId: home.mains,
+              batchId: `mains:${placeId}:${good}`,
+              definitionId: good,
               ownerId: holder.ownerId,
               quantity: MAINS_UNITS,
               coordinates,
               provenanceDepth: 1,
             },
-          ],
+          ];
+    }),
     tools: [
       {
         batchId: `home:${placeId}`,

@@ -33,10 +33,11 @@ export type HomeKitchen = {
   /** What its stove and knives can do (`cap.heat`, `cap.cut`); they do not wear out. */
   readonly equipment: Readonly<Record<string, number>>;
   /**
-   * The network good a home draws from its wiring instead of holding it. It is paid by the month
-   * with the household's usage (`householdUsage`), which counts what its people cook with.
+   * The network goods a home draws from its wiring and its pipes instead of holding them. They are
+   * paid by the month with the household's usage (`householdUsage`), which counts what its people
+   * cook with.
    */
-  readonly mains: string;
+  readonly mains: readonly string[];
 };
 
 export type IndustryTerms = {
@@ -104,7 +105,8 @@ export function assertIndustryTerms(terms: IndustryTerms): void {
   const abilities = new Set(terms.useSpace.dimensions.map((one) => one.id));
   if (!Object.keys(home.equipment).every((id) => id.startsWith('cap.') && abilities.has(id)))
     throw new Error('invalid-industry-terms:policy:home-equipment');
-  if (!terms.useSpace.points.some((one) => one.definitionId === home.mains))
+  const known = new Set(terms.useSpace.points.map((one) => one.definitionId));
+  if (!home.mains.every((good) => known.has(good)))
     throw new Error('invalid-industry-terms:policy:home-mains');
 }
 

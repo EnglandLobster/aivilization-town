@@ -1,7 +1,17 @@
 /** Executor of `cook_or_craft`: recipes of a resident's own, tried out, registered, made again. */
 import { kitchenOf } from '../../household/family';
 import { goodsText, recipesKnownTo } from '../../industry/ownRecipes';
-import { aiErr, aiOk, type AiToolErr, type AiToolResult, resolveEnterprise } from '../selfHeal';
+import { restockHint } from '../restockHint';
+import {
+  aiErr,
+  aiOk,
+  type AiToolErr,
+  type AiToolResult,
+  enrichRefusal,
+  refusedFor,
+  resolveEnterprise,
+} from '../selfHeal';
+import { outsideAskCents } from '../sourcing';
 import {
   type AiNativeCallFn,
   featureCall,
@@ -52,6 +62,23 @@ function recipeMeant(
   };
 }
 
+/** Where whoever makes something gets what is missing: for the firm, or into their own hands. */
+function howToGet(
+  input: ToolContext,
+  firmId: string | undefined,
+  commodity: string,
+  lacking: number,
+): string {
+  const { enterprises, agents } = input.state.world;
+  if (firmId !== undefined)
+    return restockHint(input, enterprises[firmId]!, commodity, Math.ceil(lacking));
+  const ask = outsideAskCents(input, commodity);
+  const units = Math.max(1, Math.ceil(lacking));
+  return ask === undefined || (agents[input.actorId]?.balance ?? 0) < (ask + 0.5) * units
+    ? `谁在卖见 query_table(topic="market", filter="${commodity.split('#')[0]!}")`
+    : `port_trade(action="import", commodity="${commodity}", quantity=${units})`;
+}
+
 function make(
   input: RecipeCall,
   call: AiNativeCallFn,
@@ -67,6 +94,11 @@ function make(
     ...what,
     ...(firm === undefined ? {} : { enterpriseId: firm.id }),
   });
+  const short = refusedFor(result, 'goods-short');
+  if (short !== undefined)
+    return enrichRefusal(result, {
+      nextHint: `${howToGet(input, firm?.id, short.commodity, short.required - short.available)}，有了再做。`,
+    });
   if (!result.ok) return wrapResult(result);
   const { recipeId, used, leftOut } = result.data as Making;
   const [from, to] = firm === undefined ? ['', '你手里'] : ['店仓的 ', '店仓'];

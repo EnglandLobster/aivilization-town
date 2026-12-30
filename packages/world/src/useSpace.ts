@@ -26,6 +26,8 @@ export function useSpaceSatietyRecovery(
   useSpace: UseSpaceConfig,
   definitionId: string,
 ): number | undefined {
+  // Nobody lives on it, however much is in it: it is not to be fetched as a meal either.
+  if (useSpace.policy.notEatenAlone?.includes(definitionId) === true) return undefined;
   return satietyRecoveryFromProfile(useSpace, definitionId);
 }
 

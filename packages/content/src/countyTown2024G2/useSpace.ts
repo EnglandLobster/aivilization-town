@@ -56,7 +56,7 @@ export const COUNTY_G2_FACTORY_WORKPLACE = deepFreeze({
 export const COUNTY_G2_USE_SPACE_POLICY: UseSpacePolicy = deepFreeze({
   version: 'use-space-policy-v1',
   nutritionToSatiety: 1,
-  notEatenAlone: ['食用油', '大豆', '水'],
+  notEatenAlone: ['食用油', '水'],
   utilityPointsPerUnit: UTILITY_POINTS_SCALE,
   maxServiceLifeSeconds: DAYS_PER_LIFETIME * 86_400,
 });
@@ -85,7 +85,7 @@ const PROFILES: Readonly<Record<string, ProfileRow>> = deepFreeze({
   稻谷: { mass: 1, energy: 0.4, purity: 0.45 },
   小麦: { mass: 1, energy: 0.4, purity: 0.45 },
   蔬菜: { mass: 1, energy: 0.1, nutrition: 10, purity: 0.5 },
-  大豆: { mass: 1, energy: 0.5, nutrition: 45, purity: 0.5 },
+  大豆: { mass: 1, energy: 0.5, purity: 0.5 },
   生猪: { mass: 1, energy: 0.3, purity: 0.3 },
   鸡蛋: { mass: 1, energy: 0.2, nutrition: 15, purity: 0.5 },
   大米: { mass: 1, energy: 0.4, nutrition: 40, purity: 0.55 },

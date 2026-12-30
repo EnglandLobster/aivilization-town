@@ -182,6 +182,8 @@ const world = {
   },
 } as unknown as WorldProjection;
 
+const UPKEEP = 'day-0:residential-upkeep:agent/agent:alice|external/external:housing-maintenance';
+
 const goodsEntries = (ledger: LedgerState) =>
   ledger.goodsPages.flatMap((page) => Object.values(page));
 
@@ -191,7 +193,7 @@ describe('generic ledger-v2 fold and views', () => {
     const money = Object.fromEntries(ledgerMoneyEntries(ledger).map((entry) => [entry.id, entry]));
     const goods = Object.fromEntries(goodsEntries(ledger).map((entry) => [entry.id, entry]));
     expect(Object.keys(money).sort()).toEqual(
-      ['tx-gift', 'tx-goods', 'tx-wages', 'tx-agreement', 'tx-debt', 'upkeep-1'].sort(),
+      ['tx-gift', 'tx-goods', 'tx-wages', 'tx-agreement', 'tx-debt', UPKEEP].sort(),
     );
     expect(money['tx-gift']).toMatchObject({
       reason: 'payments.transfer',
@@ -204,9 +206,10 @@ describe('generic ledger-v2 fold and views', () => {
         { accountId: 'agent:bob', sector: 'agent', amount: 20_000 },
       ],
     });
-    expect(money['upkeep-1']).toMatchObject({
+    expect(money[UPKEEP]).toMatchObject({
       eventType: 'ResidentialUpkeepCharged',
-      purpose: 'rent',
+      purpose: 'fee',
+      note: '住处的维护费',
       entries: [
         { accountId: 'agent:alice', sector: 'agent', amount: -3_000 },
         {
@@ -241,8 +244,14 @@ describe('generic ledger-v2 fold and views', () => {
       commodity: '酒',
       quantity: 3,
     });
-    // Folding the same events again is idempotent.
-    expect(foldLedgerWorldEvents(ledger, fixtureEvents())).toEqual(ledger);
+    // What somebody did is in the book once; what the clock pays comes to a day's sum.
+    const isUpkeep = ({ type }: WorldEvent) => type === 'ResidentialUpkeepCharged';
+    const upkeep = fixtureEvents().filter(isUpkeep);
+    const did = fixtureEvents().filter((event) => !isUpkeep(event));
+    expect(foldLedgerWorldEvents(ledger, did)).toEqual(ledger);
+    const later = ledgerMoneyEntries(foldLedgerWorldEvents(ledger, upkeep));
+    expect(later).toHaveLength(6);
+    expect(later.find(({ id }) => id === UPKEEP)?.entries[0]?.amount).toBe(-6_000);
   });
 
   test('a resident reads personal and owned-enterprise money movements, filtered by party or purpose', () => {
@@ -284,12 +293,12 @@ describe('generic ledger-v2 fold and views', () => {
           purpose: 'debt',
         }),
         expect.objectContaining({
-          id: 'upkeep-1:agent:alice',
+          id: `${UPKEEP}:agent:alice`,
           direction: 'out',
           amountCents: 3_000,
           counterparty: { kind: 'other', id: 'external:housing-maintenance' },
-          purpose: 'rent',
-          purposeLabel: '房租',
+          purpose: 'fee',
+          purposeLabel: '费用',
         }),
       ]),
     );

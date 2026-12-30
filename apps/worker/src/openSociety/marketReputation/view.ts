@@ -96,21 +96,9 @@ export type HotPromosAndMovers = {
   readonly topMovers: readonly TopMoverEntry[];
 };
 
-export type MerchantHighlight = {
-  readonly sellerId: string;
-  readonly sellerName: string;
-  readonly recentSalesCount: number;
-  readonly reviewCount: number;
-  readonly starCounts: StarLevelCounts;
-  readonly starRange: { readonly min: number; readonly max: number } | null;
-  readonly latestReviews: readonly ReviewExcerpt[];
-  readonly latestPromo: PromoDigest | null;
-};
-
 export type SellerReputationIndex = {
   readonly bySellerKey: ReadonlyMap<string, SellerReputationFacts>;
   readonly hotPromosAndMovers: HotPromosAndMovers;
-  readonly merchantHighlights: readonly MerchantHighlight[];
 };
 
 function excerptOf(raw: string, maxChars: number): string {
@@ -512,37 +500,9 @@ export function buildSellerReputationIndex(
       };
     });
 
-  // 6. Merchant highlights for `query(board)`: sellers with at least one sales/review/promo fact.
-  const merchantHighlights: MerchantHighlight[] = sellers
-    .map((s) => {
-      const facts = bySellerKey.get(s.key);
-      if (facts === undefined) return undefined;
-      if (facts.recentSalesCount === 0 && facts.reviewCount === 0 && facts.latestPromo === null) {
-        return undefined;
-      }
-      return {
-        sellerId: s.sellerId,
-        sellerName: s.sellerName,
-        recentSalesCount: facts.recentSalesCount,
-        reviewCount: facts.reviewCount,
-        starCounts: facts.starCounts,
-        starRange: facts.starRange,
-        latestReviews: facts.latestReviews,
-        latestPromo: facts.latestPromo,
-      };
-    })
-    .filter((entry): entry is MerchantHighlight => entry !== undefined)
-    .sort(
-      (a, b) =>
-        b.recentSalesCount - a.recentSalesCount ||
-        b.reviewCount - a.reviewCount ||
-        a.sellerId.localeCompare(b.sellerId, 'en'),
-    );
-
   return {
     bySellerKey,
     hotPromosAndMovers: { recentPromos, topMovers },
-    merchantHighlights,
   };
 }
 

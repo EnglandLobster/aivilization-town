@@ -1,7 +1,7 @@
 import { entrustedLines } from '../../agreements/entrusted';
 import { regularPayments } from '../../agreements/regularCharges';
 import { computeActorCreditFacts } from '../../justiceCredit';
-import { dailySums, ledgerMoneyViewsFor } from '../../ledger/ledger';
+import { ledgerMoneyViewsFor } from '../../ledger/ledger';
 import { ledgerPartyName } from '../../ledger/partyName';
 import {
   firmIdOfBorrower,
@@ -233,7 +233,7 @@ export function queryBank(input: AiQueryInput, args: AiQueryArgs) {
   };
 }
 
-export function queryLedger(input: AiQueryInput) {
+export function queryLedger(input: AiQueryInput, { filter }: AiQueryArgs) {
   const { state, actorId } = input;
   const w = state.world;
   const dayMs = dayMsOf(input.policies);
@@ -246,8 +246,7 @@ export function queryLedger(input: AiQueryInput) {
       cashYuan: centsToYuan(e.balance),
     }));
   // What others pay each other is theirs: these are the resident's own payments and their firms'.
-  const entries = dailySums(ledgerMoneyViewsFor(state, actorId), dayMs)
-    .slice(-100)
+  const entries = ledgerMoneyViewsFor(state, actorId)
     .map((one) => ({
       at: formatTownTime(one.at, dayMs),
       account: one.accountId.startsWith('enterprise:')
@@ -258,7 +257,15 @@ export function queryLedger(input: AiQueryInput) {
       purpose: one.purposeLabel,
       ref: one.ref,
       note: one.note ?? utilityOf(one.reason),
-    }));
+    }))
+    .filter(
+      ({ account, with: other, purpose, ref, note }) =>
+        filter === undefined ||
+        [account, w.enterprises[account]?.name, other, purpose, ref, note].some(
+          (text) => text !== undefined && matchesText(text, filter),
+        ),
+    )
+    .slice(-100);
   const entrusted = entrustedLines(state, input.manifest, actorId);
   const household = buildHouseholdLedgerSection({
     state,

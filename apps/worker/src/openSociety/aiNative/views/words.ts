@@ -3,7 +3,6 @@
  */
 import { canReadSpace, sayings } from '@aivilization/information';
 import { civTownText, readInterTownTradeState } from '@aivilization/world';
-import { buildSellerReputationIndex } from '../../marketReputation/view';
 import { formatTownTime, residentNameOf } from '../selfHeal';
 import { type AiQueryArgs, type AiQueryInput, dayMsOf, matchesText } from './shared';
 
@@ -65,41 +64,49 @@ export function queryMessages(input: AiQueryInput, args: AiQueryArgs) {
   };
 }
 
+/** How a board says a thing it was not asked for by name: its beginning. */
+const HEAD_CHARS = 60;
+const GUIDES: ReadonlySet<string> = new Set(['README.md', 'TEMPLATE.md', 'index.md']);
+
 export function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
   const { state, manifest, actorId } = input;
   const dayMs = dayMsOf(input.policies);
   const info = state.information;
-  const reputationIndex = buildSellerReputationIndex(state, manifest, actorId, input.policies);
+  const { filter } = args;
   const spaces = Object.values(info.spaces)
     .filter((s) => canReadSpace(s, actorId))
-    .filter(
-      (s) => args.filter === undefined || s.id === args.filter || matchesText(s.title, args.filter),
-    )
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
-    .map((s) => ({
-      spaceId: s.id,
-      title: s.title,
-      visibility: s.visibility,
-    }));
-  const spaceIds = new Set(spaces.map((s) => s.spaceId));
+    .map((s) => ({ spaceId: s.id, title: s.title, visibility: s.visibility }));
+  const readable = new Set(spaces.map(({ spaceId }) => spaceId));
+  // A look at the boards names what is there; what is asked for is given whole.
+  const isWhole = filter !== undefined;
+  const asked = (exact: readonly string[], texts: readonly (string | undefined)[]): boolean =>
+    filter === undefined ||
+    exact.includes(filter) ||
+    texts.some((text) => text !== undefined && matchesText(text, filter));
+  const told = (content: string) =>
+    isWhole || content.length <= HEAD_CHARS ? content : `${content.slice(0, HEAD_CHARS)}…`;
   const posts = Object.values(info.documents)
-    .filter((d) => !d.deleted && spaceIds.has(d.spaceId))
-    .filter(
-      (d) =>
-        args.filter === undefined ||
-        d.spaceId === args.filter ||
-        d.id === args.filter ||
-        matchesText(d.title, args.filter) ||
-        matchesText(d.content, args.filter),
+    .filter((d) => !d.deleted && readable.has(d.spaceId))
+    // What the boards themselves say of how they work is read by asking for it.
+    .filter((d) => !GUIDES.has(d.path) || filter === d.spaceId)
+    .filter((d) => args.scope !== 'mine' || d.authorId === actorId)
+    .map((d) => ({ ...d, author: residentNameOf(state, d.authorId, manifest) }))
+    .filter((d) =>
+      asked(
+        [d.id, d.spaceId, d.authorId, ...(d.relatedTo === undefined ? [] : [d.relatedTo])],
+        [d.author, info.spaces[d.spaceId]?.title, d.title, d.content],
+      ),
     )
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((d) => ({
       id: d.id,
       spaceId: d.spaceId,
       title: d.title ?? null,
+      ...(d.relatedTo === undefined ? {} : { replyTo: d.relatedTo }),
       authorId: d.authorId,
-      authorName: residentNameOf(state, d.authorId, input.manifest),
-      content: d.content,
+      authorName: d.author,
+      content: told(d.content),
       updatedAt: formatTownTime(d.updatedAt, dayMs),
     }));
   // The boards are online: what people in the other towns post is read here too.
@@ -109,27 +116,31 @@ export function queryBoard(input: AiQueryInput, args: AiQueryArgs) {
     )
     .filter(
       (post) =>
-        spaceIds.has(post.boardId) ||
-        (args.filter !== undefined &&
-          (matchesText(post.title, args.filter) ||
-            matchesText(post.text, args.filter) ||
-            matchesText(post.town, args.filter))),
+        args.scope !== 'mine' &&
+        readable.has(post.boardId) &&
+        asked(
+          [post.postId, post.boardId, post.authorId],
+          [post.authorName, post.town, post.title, post.text],
+        ),
     )
     .sort((a, b) => b.postedAt - a.postedAt)
     .map((post) => ({
+      id: post.postId,
       town: post.town,
       board: info.spaces[post.boardId]?.title ?? null,
       title: post.title,
+      authorId: post.authorId,
       authorName: post.authorName,
-      content: post.text,
+      content: told(post.text),
       updatedAt: formatTownTime(post.postedAt, dayMs),
     }));
   return {
     topic: 'board',
     asOf: formatTownTime(state.world.clock.now, dayMs),
-    recentPromos: reputationIndex.hotPromosAndMovers.recentPromos,
-    merchantHighlights: reputationIndex.merchantHighlights,
-    spaces,
+    ...(isWhole
+      ? {}
+      : { note: '这里只列每帖开头；看全文或找人、找货：filter 填帖子 ID、人名、商品或板块。' }),
+    ...(isWhole ? {} : { spaces }),
     posts,
     ...(otherTownsPosts.length === 0 ? {} : { otherTownsPosts }),
   };

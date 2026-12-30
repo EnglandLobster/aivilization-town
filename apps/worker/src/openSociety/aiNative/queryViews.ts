@@ -71,6 +71,6 @@ function queryTopic(input: AiQueryInput, args: AiQueryArgs): unknown {
     case 'calendar':
       return queryCalendar(input);
     case 'ledger':
-      return queryLedger(input);
+      return queryLedger(input, args);
   }
 }

@@ -18,7 +18,7 @@ import {
 import { habitText } from '../agreements/agreementViews';
 import { isBillOfTheirHome } from '../agreements/debtsPaid';
 import { residentIdentity } from '../residentIdentity';
-import { dailySums, ledgerMoneyViewsFor } from '../ledger/ledger';
+import { ledgerMoneyViewsFor } from '../ledger/ledger';
 import { ledgerPartyName, partyNameOf } from '../ledger/partyName';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { earningsWithin } from './earnings';
@@ -291,17 +291,16 @@ export function settledMoneyLines(
   if (state.ledger !== undefined) {
     // Generic ledger receipts: every payment path with an accounting transaction appears for both
     // sides, from the transaction entry itself, not from a hand-written event per payment kind.
-    return dailySums(
-      ledgerMoneyViewsFor(state, actorId).filter((entry) => entry.at > now - dayLengthMs),
-      dayLengthMs,
-    ).map((entry) => {
-      const other = ledgerPartyName(state, manifest, entry.counterparty);
-      const amount = yuan(entry.amountCents);
-      const what = entry.direction === 'out' ? `你付给${other}` : `${other}付给你`;
-      const why = entry.note === undefined || entry.note === '' ? '' : `，备注：${entry.note}`;
-      const ref = entry.ref === undefined ? '' : `，关联 ${entry.ref}`;
-      return `${entry.id}：${what} ${amount}（${entry.purposeLabel}，${when(entry.at)}${why}${ref}）`;
-    });
+    return ledgerMoneyViewsFor(state, actorId)
+      .filter((entry) => entry.at > now - dayLengthMs)
+      .map((entry) => {
+        const other = ledgerPartyName(state, manifest, entry.counterparty);
+        const amount = yuan(entry.amountCents);
+        const what = entry.direction === 'out' ? `你付给${other}` : `${other}付给你`;
+        const why = entry.note === undefined || entry.note === '' ? '' : `，备注：${entry.note}`;
+        const ref = entry.ref === undefined ? '' : `，关联 ${entry.ref}`;
+        return `${entry.id}：${what} ${amount}（${entry.purposeLabel}，${when(entry.at)}${why}${ref}）`;
+      });
   }
   const entries: { readonly at: number; readonly id: string; readonly text: string }[] = [];
   for (const o of Object.values(obligations ?? {})) {

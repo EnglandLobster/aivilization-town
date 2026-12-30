@@ -2,7 +2,7 @@
  * Generic read-side ledger (`ledger-v2`): folds every committed event's accounting transactions
  * (via the same extractor the balance-of-payments report uses) and real goods transfers into one
  * read model. It is not a second book: nothing here moves money or goods, and every entry names the
- * committed event and transaction it came from. A resident reads their own side (personal account
+ * committed event it came from (what the clock pays all day, the last one). A resident reads their own side (personal account
  * plus enterprises they own), by counterparty or by purpose.
  *
  * Storage is chunked into fixed pages keyed by a deterministic hash of the entry id. A commit that
@@ -22,6 +22,19 @@ import type { TracedTransaction } from '../moneyTrace';
 export const LEDGER_VERSION = 'ledger-v2' as const;
 export const LEGACY_LEDGER_VERSION = 'ledger-v1' as const;
 export const LEDGER_PAGE_COUNT = 512;
+
+const DAY_MS = 86_400_000;
+/**
+ * What the clock settles a few cents at a time while people work, study and live somewhere: a day
+ * of it between the same accounts is one entry, not a thousand. Whatever somebody does is its own.
+ */
+const BY_THE_CLOCK: ReadonlySet<string> = new Set([
+  'ResidentTimeSettled',
+  'ResidentLaborCommitted',
+  'PublicLaborCommitted',
+  'ResidentStudyCommitted',
+  'ResidentialUpkeepCharged',
+]);
 
 export type LedgerAccountEntry = {
   readonly accountId: string;
@@ -259,7 +272,7 @@ export function paymentWords(reason: string, event: WorldEvent): string | undefi
 
 /** What a payment was for, from what its transaction says of itself. */
 export function purposeOfReason(reason: string, eventType: string): PaymentPurpose {
-  if (eventType === 'ResidentialUpkeepCharged') return 'rent';
+  if (/upkeep/iu.test(`${eventType} ${reason}`)) return 'fee';
   if (eventType === 'EnterprisePieceBonusPaid') return 'wages';
   const r = reason.toLowerCase();
   if (r.includes('payments.transfer')) return 'other';
@@ -267,7 +280,7 @@ export function purposeOfReason(reason: string, eventType: string): PaymentPurpo
   if (r.includes('care') || r.includes('family')) return 'family';
   if (/wage|labor|salary/u.test(r)) return 'wages';
   if (r.includes('tax') || r.includes('filing') || r.includes('fee')) return 'fee';
-  if (r.includes('rent') || r.includes('upkeep')) return 'rent';
+  if (r.includes('rent')) return 'rent';
   if (r.includes('medical') || r.includes('clinic')) return 'medical';
   if (r.includes('study')) return 'tuition';
   if (r.includes('obligation') || r.includes('case') || r.includes('loan') || r.includes('claim'))
@@ -333,8 +346,7 @@ export function foldLedgerWorldEvents(
     const page = moneyPages[index];
     return page !== undefined && Object.hasOwn(page, id);
   };
-  const addMoney = (entry: LedgerMoneyEntry) => {
-    if (moneyHas(entry.id)) return;
+  const putMoney = (entry: LedgerMoneyEntry) => {
     const index = pageIndexOf(entry.id);
     let page = touchedMoney.get(index);
     if (page === undefined) {
@@ -361,11 +373,34 @@ export function foldLedgerWorldEvents(
     page[entry.id] = entry;
   };
 
+  /** One more part of what the clock pays all day: the day's entry comes to that much more. */
+  const addToDay = (part: LedgerMoneyEntry) => {
+    // Midnight settles the day that is over.
+    const day = Math.ceil(part.at / DAY_MS) - 1;
+    const keyOf = ({ sector, accountId }: LedgerAccountEntry) => `${sector}/${accountId}`;
+    const accounts = part.entries.map(keyOf).sort().join('|');
+    const id = `day-${day}:${part.reason}:${accounts}`;
+    const index = pageIndexOf(id);
+    const before = (touchedMoney.get(index) ?? moneyPages[index])?.[id];
+    putMoney({
+      ...part,
+      id,
+      entries: part.entries.map((one) => ({
+        ...one,
+        amount:
+          one.amount + (before?.entries.find((other) => keyOf(other) === keyOf(one))?.amount ?? 0),
+      })),
+    });
+  };
+  const paidByClock = new Set<string>();
+
   for (const event of events) {
     const at = typeof event.occurredAt === 'number' ? event.occurredAt : 0;
     const { receipts, transactions } = extractEventFacts(event.payload);
+    const isByClock = BY_THE_CLOCK.has(event.type);
     for (const tx of transactions) {
-      if (moneyHas(tx.transactionId)) continue;
+      if (moneyHas(tx.transactionId) || paidByClock.has(tx.transactionId)) continue;
+      if (isByClock) paidByClock.add(tx.transactionId);
       const receipt = receipts.find((r) => r.id === `${tx.transactionId}:receipt`);
       const purpose: PaymentPurpose =
         receipt?.purpose !== undefined &&
@@ -376,14 +411,14 @@ export function foldLedgerWorldEvents(
       const note =
         receipt?.note ??
         (event.type === 'ResidentAgreementSettled' ? event.payload.note : undefined) ??
-        (purpose === 'other' || purpose === 'remittance'
+        (purpose === 'other' || purpose === 'remittance' || purpose === 'fee'
           ? paymentWords(tx.reason, event)
           : undefined);
       // What an agreement, an obligation or a case moved says which one it was.
       const ref =
         receipt?.ref ??
         (event.type === 'ResidentAgreementSettled' ? str(event.payload.ref) : undefined);
-      addMoney({
+      (isByClock ? addToDay : putMoney)({
         id: tx.transactionId,
         at,
         eventId: event.id,
@@ -746,32 +781,6 @@ function moneyViews(
   }
   perLedger.set(cacheKey, out);
   return out;
-}
-
-/** The same payment made over and over in a day (wages by the minute) as the one sum it comes to. */
-export function dailySums(
-  views: readonly LedgerMoneyView[],
-  dayMs: number,
-): readonly LedgerMoneyView[] {
-  const sums = new Map<string, LedgerMoneyView>();
-  for (const one of views) {
-    const key = JSON.stringify([
-      Math.floor(one.at / dayMs),
-      one.accountId,
-      one.direction,
-      one.counterparty,
-      one.purpose,
-      one.ref,
-      // Two gifts, two orders stay two: only what the clock pays is added up.
-      one.purpose === 'wages' ? '' : one.id,
-    ]);
-    const before = sums.get(key);
-    sums.set(
-      key,
-      before === undefined ? one : { ...one, amountCents: before.amountCents + one.amountCents },
-    );
-  }
-  return [...sums.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
 }
 
 function counterPartyMatchesOther(counterparty: LedgerParty, wanted: string): boolean {

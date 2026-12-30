@@ -47,7 +47,7 @@ been killed for memory. CI runs everything, side by side; here you run what your
    rest is CI's.
 3. `git fetch && git rebase origin/main`. Others push to main too: never force-push, never overwrite
    their changes.
-4. `git push origin HEAD:main HEAD:scale-foundation`, then `gh run watch` until CI is green. If it is
+4. `git push origin HEAD:main`, then `gh run watch` until CI is green. If it is
    red, fix it at once: a short red costs less than a full check here.
 
 Before a real-model run, on new seeds: `verify:chaos --seed s` (a few minutes), then

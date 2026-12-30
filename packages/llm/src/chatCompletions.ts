@@ -145,6 +145,8 @@ export class ChatCompletionError extends Error {
      * request-size limit. Never retryable: the same request cannot succeed, a shorter one can.
      */
     readonly contextOverflow = false,
+    /** The delay the provider stated with this answer, where it stated one. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'ChatCompletionError';
@@ -464,6 +466,7 @@ export function createChatCompletionClient(
             failure.status,
             attempt,
             failure.contextOverflow,
+            retryAfterMs,
           );
         // Jitter spreads clients that failed together: the backoff is drawn from its upper half;
         // a delay the provider stated is kept as the earliest time and stretched by up to 25%.

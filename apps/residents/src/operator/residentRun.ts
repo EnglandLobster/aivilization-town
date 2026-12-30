@@ -172,6 +172,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
         ...(one.tokensPerMinute === undefined ? {} : { tokensPerMinute: one.tokensPerMinute }),
         servedModel: one.machines ?? one.model,
         ...(one.sessionHeader === undefined ? {} : { sessionHeader: one.sessionHeader }),
+        ...(one.routesItself === undefined ? {} : { routesItself: one.routesItself }),
         configure: configure({}, backendEnvironment(one)),
       }))
     : [
@@ -198,6 +199,7 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     onRefusal: (backend, refusal) => print({ backend, status: 'backend-refused', refusal }),
     onAway: (backend, isAway) =>
       print({ backend, status: isAway ? 'backend-away' : 'backend-back' }),
+    onRequestWaits: (backend, wait) => print({ backend, status: 'request-waits', ...wait }),
     onLowered: (backend, tokensPerMinute) =>
       print({ backend, status: 'backend-lowered', tokensPerMinute }),
   });

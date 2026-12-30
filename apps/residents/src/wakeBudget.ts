@@ -28,6 +28,7 @@ export class WakeBudget implements ModelAdmission {
   private pausedTotal = 0;
   private pausedSince: number | undefined;
   private pauses = 0;
+  private away = 0;
   private requests = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
@@ -74,28 +75,42 @@ export class WakeBudget implements ModelAdmission {
     clearTimeout(this.timer);
     this.arm();
   }
+  /**
+   * A request nobody here can hurry: the budget cannot end while it is away, since that would lose
+   * an answer that is being waited for elsewhere. Answered, its time counts, but at most to the soft
+   * deadline: the answer is acted on, and the wake then closes. Lost, none of it counts.
+   */
+  setsOut(): (answered: boolean) => void {
+    const before = this.usedMs();
+    this.away++;
+    clearTimeout(this.timer);
+    return (answered) => {
+      this.away--;
+      const most = answered ? Math.max(before, this.softMs()) : before;
+      this.giveBack(Math.max(0, this.usedMs() - most));
+    };
+  }
   /** Milliseconds of the budget used so far. */
   usedMs(): number {
     const paused = this.pausedSince === undefined ? 0 : this.now() - this.pausedSince;
     return this.now() - this.startedAt - this.pausedTotal - paused;
   }
   softPassed(): boolean {
-    return this.usedMs() >= Math.floor(this.input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE);
+    return this.usedMs() >= this.softMs();
   }
   /** The wall-clock instant the soft deadline falls at if nothing more waits for a slot. */
   softDeadlineAt(): number {
-    return (
-      this.now() +
-      Math.floor(this.input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE) -
-      this.usedMs()
-    );
+    return this.now() + this.softMs() - this.usedMs();
   }
   /** Stops the timer once the wake has ended. */
   close(): void {
     clearTimeout(this.timer);
   }
+  private softMs(): number {
+    return Math.floor(this.input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE);
+  }
   private arm() {
-    if (this.controller.signal.aborted) return;
+    if (this.controller.signal.aborted || this.away > 0) return;
     const left = this.input.timeoutMs - this.usedMs();
     if (left <= 0) {
       this.controller.abort(new DOMException('wake budget used up', 'TimeoutError'));

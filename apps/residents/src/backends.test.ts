@@ -2,17 +2,26 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   createChatCompletionClient,
   type ChatCompletionClient,
   type OpenAiCompatibleFetch,
 } from '@aivilization/llm';
-import { BACKENDS_FILE, openBackends, parseBackends } from './backends';
-import type { ResidentDriverConfig } from './residentDriver';
+import {
+  ANSWERS_FILE,
+  backendEnvironment,
+  BACKENDS_FILE,
+  openBackends,
+  parseBackends,
+  type BackendSettings,
+} from './backends';
+import { resolveResidentDriver, type ResidentDriverConfig } from './residentDriver';
+import { WakeBudget } from './wakeBudget';
 
 const roots: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const people = Array.from({ length: 21 }, (_, i) => `r${String(i).padStart(2, '0')}`);
@@ -226,6 +235,183 @@ test('a limited one is waited for where one is; only one that ended its use is l
   expect(both.of('a').name).toBe('own');
 });
 
+test('behind a gateway only the request it could not answer waits, off its wake; everybody else goes on', async () => {
+  let at = 1_000_000;
+  const from = at;
+  let timers: { at: number; ring: () => void }[] = [];
+  const ringAt = (ms: number, ring: () => void) => void timers.push({ at: at + ms, ring });
+  const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    ringAt(ms, () => controller.abort(new DOMException('timed out', 'TimeoutError')));
+    return controller.signal;
+  });
+  const root = mkdtempSync(join(tmpdir(), 'backends-'));
+  roots.push(root);
+  const keyFile = join(root, 'key');
+  writeFileSync(keyFile, 'a-key-of-the-test');
+  const [settings] = parseBackends([
+    {
+      name: 'town',
+      endpoint: 'http://gateway.test/v1',
+      keyFile,
+      model: 'town',
+      concurrency: 5,
+      share: 1,
+      contextWindowTokens: 131_072,
+      compactTokens: 48_000,
+      hardLimitTokens: 64_000,
+      maxTotalTokens: 10_000_000,
+      sessionHeader: 'X-Session-Id',
+      machines: { header: 'x-strata-backend', models: { one: 'model-1', two: 'model-2' } },
+      routesItself: true,
+    },
+  ]) as [BackendSettings];
+  type Answer = (signal: AbortSignal) => Response | Promise<Response>;
+  const by =
+    (machine: string, model: string): Answer =>
+    () =>
+      new Response(
+        JSON.stringify({
+          model,
+          choices: [{ finish_reason: 'stop', message: { content: 'ok' } }],
+          usage: { prompt_tokens: 9, completion_tokens: 1 },
+        }),
+        {
+          headers: {
+            'x-strata-backend': machine,
+            'x-strata-attempts': '2',
+            'x-strata-origin': 'upstream',
+          },
+        },
+      );
+  const refuses =
+    (status: number, after?: string): Answer =>
+    () =>
+      new Response('quota exhausted there', {
+        status,
+        headers: after === undefined ? {} : { 'retry-after': after },
+      });
+  const hangs: Answer = (signal) =>
+    new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason as Error));
+    });
+  const says: Record<string, Answer[]> = {
+    told: [refuses(429, '20')],
+    untold: [refuses(429), refuses(429), by('two', 'model-2')],
+    down: [refuses(503, '7')],
+    cut: [() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }))],
+    slow: [hangs],
+  };
+  const asked: Record<string, number[]> = {};
+  const told: string[] = [];
+  const opened = openBackends({
+    root,
+    plans: [
+      {
+        name: settings.name,
+        concurrency: settings.concurrency,
+        share: 1,
+        maxTotalTokens: settings.maxTotalTokens,
+        servedModel: settings.machines!,
+        sessionHeader: settings.sessionHeader!,
+        routesItself: true,
+        configure: (fetch) =>
+          resolveResidentDriver(
+            { fetch },
+            { AIVILIZATION_LLM_TIMEOUT_MS: '240000', ...backendEnvironment(settings) },
+          ),
+      },
+    ],
+    drain: (reason) => told.push(`drain ${reason}`),
+    stop: (reason) => told.push(`stop ${reason}`),
+    onAway: () => told.push('away'),
+    now: () => at,
+    sleep: (ms) => new Promise((resolve) => ringAt(ms, resolve)),
+    fetch: async (_url, init) => {
+      const session = new Headers(init!.headers).get('x-session-id') ?? 'nobody';
+      (asked[session] ??= []).push(at - from);
+      return (says[session]?.shift() ?? by('one', 'model-1'))(init!.signal!);
+    },
+  });
+  const say = (sessionId: string, admission?: WakeBudget) =>
+    opened.configOf(sessionId).client.complete({
+      model: 'town',
+      sessionId,
+      messages: [{ role: 'user', content: 'x' }],
+      tools: [],
+      ...(admission === undefined ? {} : { admission }),
+    });
+  const blocked = Object.keys(says);
+  const budgets = blocked.map(
+    () => new WakeBudget({ timeoutMs: 100_000, wakeClass: 'reply', now: () => at }),
+  );
+  const answered: string[] = [];
+  const all = blocked.map((session, i) =>
+    say(session, budgets[i]).then(({ model }) => {
+      // None of the wait was the wake's.
+      expect([session, budgets[i]!.usedMs()]).toEqual([session, 0]);
+      answered.push(`${session} ${model}`);
+    }),
+  );
+  await settled();
+  // Five were lost at once. As many as ever go on, all at the same time, and nobody waited for them.
+  for (const _ of Array(4)) await say('well');
+  expect([at, asked.well, answered]).toEqual([from, [0, 0, 0, 0], []]);
+  expect(opened.backends[0]!.config.gateway?.adaptive?.minConcurrent).toBe(5);
+  // A question the town's clock would wait for is given up instead, and not asked before its time.
+  says.nobody = [refuses(429, '30')];
+  const question = () => opened.any().client.complete({ model: 'town', messages: [], tools: [] });
+  await expect(question()).rejects.toThrow('429');
+  await expect(question()).rejects.toThrow('asked for time');
+  expect(asked.nobody).toEqual([0]);
+
+  while (answered.length < blocked.length) {
+    timers.sort((a, b) => a.at - b.at);
+    const next = timers.shift()!;
+    at = Math.max(at, next.at);
+    next.ring();
+    await settled();
+  }
+  await Promise.all(all);
+  expect(asked).toMatchObject({
+    told: [0, 20_000],
+    untold: [0, 5_000, 15_000],
+    down: [0, 7_000],
+    cut: [0, 5_000],
+    slow: [0, 275_000],
+  });
+  expect(answered).toContain('untold model-2');
+  for (const budget of budgets) budget.close();
+  expect(told).toEqual([]);
+  const answers = readFileSync(join(root, ANSWERS_FILE), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as object);
+  expect(answers).toHaveLength(9);
+  expect(answers).toContainEqual(
+    expect.objectContaining({
+      session: 'untold',
+      machine: 'two',
+      model: 'model-2',
+      attempts: '2',
+      origin: 'upstream',
+    }),
+  );
+
+  // What is too long is told so, to be folded, and never waited for.
+  says.well = [
+    () => new Response("exceeds model's maximum context length (131072).", { status: 500 }),
+  ];
+  await expect(say('well')).rejects.toMatchObject({ contextOverflow: true });
+
+  // Another model's words are no answer, and access refused is not waited out.
+  says.well = [by('one', 'model-2')];
+  await expect(say('well')).rejects.toThrow('model-mismatch:one:model-2');
+  expect(told).toEqual(['stop model-mismatch:one:model-2']);
+  timers = [];
+});
+
 test('a file that leaves something out is refused', () => {
   const one = {
     name: 'own',
@@ -242,11 +428,14 @@ test('a file that leaves something out is refused', () => {
   expect(parseBackends([one])).toEqual([one]);
   const paced = { ...one, tokensPerMinute: 2_600_000 };
   expect(parseBackends([paced])).toEqual([paced]);
+  const routed = { ...one, routesItself: true };
+  expect(parseBackends([routed])).toEqual([routed]);
   for (const wrong of [
     [],
     [{ ...one, concurrency: 0 }],
     [{ ...one, share: 0 }],
     [{ ...one, tokensPerMinute: 0 }],
+    [{ ...one, routesItself: 'yes' }],
     [{ ...one, key: 'x' }],
     [one, one],
   ])

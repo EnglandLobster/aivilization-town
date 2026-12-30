@@ -37,6 +37,11 @@ export type ModelAdmission = {
   usedMs?(): number;
   /** So much of it was not the asker's to spend: a request that was lost on its way. */
   giveBack?(ms: number): void;
+  /**
+   * A request sets out to a server that queues and retries by itself: the asker's time does not run
+   * out while it is away. Told whether it was answered: a lost one took none of their time.
+   */
+  setsOut?(): (answered: boolean) => void;
 };
 
 export type ModelGatewayConfig = {

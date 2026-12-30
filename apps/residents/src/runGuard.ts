@@ -22,6 +22,9 @@ import { estimateTokens } from './brainInput/tokens';
  *   time it is refused again soon after. The first refusal of such a spell sets the line to what was
  *   really used in the minutes before; a tenth comes back each half hour without another. What a
  *   server allows changes with the hour: the line follows it both ways.
+ * - One that shares requests out to providers by itself (`routesItself`) queues, limits and retries
+ *   for all of them: what it cannot answer now (`mayPass`, or no answer at all) says nothing about
+ *   the next request. It never rests here; the one request is handed back, to be asked again.
  */
 /** What a request may answer when it states no `max_tokens`. */
 const UNSTATED_OUTPUT_TOKENS = 8_192;
@@ -38,6 +41,12 @@ const SPELL_MS = 600_000;
 const AWAY_MS = 5_000;
 const AWAY = new Set([502, 503, 504]);
 const OVERLOADED = /overload/iu;
+/** Of one that routes requests itself: this one was not answered now, and may be later. */
+export const mayPass = (status: number | undefined): boolean =>
+  status !== undefined && (status === 408 || status === 429 || status >= 500);
+/** What it says of the way a request went, beside the machine that answered. */
+const ATTEMPTS_HEADER = 'x-strata-attempts';
+const ORIGIN_HEADER = 'x-strata-origin';
 /** What was used is measured over this long, or since it was first asked. */
 const MEASURED_MS = 300_000;
 /** Spaced as they are, requests tell their pace after this long. */
@@ -77,6 +86,10 @@ export type MachineModels = {
 export type ServedAnswer = {
   readonly at: string;
   readonly machine?: string;
+  /** Of one that routes requests itself: the model that answered, and what it says of the way. */
+  readonly model?: string;
+  readonly attempts?: string;
+  readonly origin?: string;
   readonly session?: string;
   readonly elapsedMs: number;
   readonly promptTokens: number;
@@ -161,6 +174,15 @@ const withoutKey = (text: string, headers: Headers): string => {
     .replace(/\bsk-[\w-]{6,}/gu, '[KEY]')
     .slice(0, 500);
 };
+const wayOf = (headers: Headers, model: unknown) => {
+  const attempts = headers.get(ATTEMPTS_HEADER);
+  const origin = headers.get(ORIGIN_HEADER);
+  return {
+    model: String(model),
+    ...(attempts === null ? {} : { attempts }),
+    ...(origin === null ? {} : { origin }),
+  };
+};
 /** The server was never reached, so nothing was used. */
 const NOT_REACHED = new Set([
   'ECONNREFUSED',
@@ -180,6 +202,8 @@ export function createRunGuard(input: {
   readonly maxTotalTokens?: number;
   readonly tokensPerMinute?: number;
   readonly servedModel?: string | MachineModels;
+  /** It shares requests out to providers by itself. */
+  readonly routesItself?: boolean;
   /** What ended its use in an earlier run: nothing is sent. */
   readonly halted?: string;
   readonly limits?: RateLimits;
@@ -293,6 +317,17 @@ export function createRunGuard(input: {
   /** Not to be asked again by whoever asked before the rest has ended. */
   const resting = (text: string) =>
     new Response(text, { status: 429, headers: { 'x-should-retry': 'false' } });
+  /** One request that went unanswered, handed back with how long it was told to wait. */
+  const handedBack = (status: number, text: string, headers?: Headers) => {
+    const stated = headers && statedRestMs(headers, now());
+    return new Response(text, {
+      status,
+      headers: {
+        'x-should-retry': 'false',
+        ...(stated === undefined ? {} : { 'retry-after-ms': String(Math.ceil(stated)) }),
+      },
+    });
+  };
   const notThere = (sentAt: number): Response => {
     // Those sent before it was first missed are one with it.
     if (sentAt >= away.at) {
@@ -410,6 +445,12 @@ export function createRunGuard(input: {
       const code = (cause as NodeJS.ErrnoException | undefined)?.code;
       if (code !== undefined && NOT_REACHED.has(code)) settle({});
       else unanswered();
+      if (input.routesItself === true) {
+        // Whoever asked gave up, unless it was the time a request has.
+        const { aborted = false, reason } = init?.signal ?? {};
+        if (aborted && (reason as Error | undefined)?.name !== 'TimeoutError') throw error;
+        return handedBack(503, `no answer: ${code ?? name}`);
+      }
       // A wake that was cut off, or a long answer, says nothing of the way there; what lost it
       // says why (`cause`).
       if (init?.signal?.aborted === true || name === 'TimeoutError' || cause === undefined)
@@ -418,6 +459,17 @@ export function createRunGuard(input: {
     }
     if (status < 200 || status > 299) {
       settle({});
+      if (input.routesItself === true && mayPass(status)) {
+        const words = withoutKey(text, new Headers(init?.headers));
+        if (status === 429)
+          input.onRefusal?.({
+            at: new Date(now()).toISOString(),
+            status,
+            kind: 'rate',
+            text: words,
+          });
+        return handedBack(status, words, headers);
+      }
       if (AWAY.has(status) || (status === 429 && OVERLOADED.test(text))) return notThere(sentAt);
       const kind = refusalKind(status, text);
       if (kind !== undefined) {
@@ -440,6 +492,10 @@ export function createRunGuard(input: {
       answer = undefined;
     }
     const used = answer?.usage;
+    if (answer === undefined && input.routesItself === true) {
+      unanswered();
+      return handedBack(502, 'unreadable answer');
+    }
     if (used === undefined) unanswered();
     else {
       const details = used.prompt_tokens_details as Record<string, unknown> | undefined;
@@ -460,6 +516,7 @@ export function createRunGuard(input: {
       input.onAnswer?.({
         at: new Date().toISOString(),
         ...by,
+        ...(input.routesItself === true ? wayOf(headers, answer.model) : {}),
         ...(session === null ? {} : { session }),
         elapsedMs: now() - sentAt,
         promptTokens: numberOf(used?.prompt_tokens),

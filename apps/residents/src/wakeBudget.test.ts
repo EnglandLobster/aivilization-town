@@ -22,6 +22,20 @@ test('time waiting for a model slot does not count against a wake; its first req
     expect(budget.usedMs()).toBe(300);
     expect(budget.softPassed()).toBe(false);
     expect(budget.signal.aborted).toBe(false);
+    // Off to a gateway for longer than the wake has: lost, it cost nothing; answered, the wake may
+    // still act on it and then closes.
+    const lost = budget.setsOut();
+    now += 5000;
+    lost(false);
+    expect(budget.usedMs()).toBe(300);
+    const late = budget.setsOut();
+    now += 5000;
+    late(true);
+    expect([budget.usedMs(), budget.softPassed(), budget.signal.aborted]).toEqual([
+      800,
+      true,
+      false,
+    ]);
   } finally {
     budget.close();
   }

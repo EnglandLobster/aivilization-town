@@ -13,6 +13,7 @@ import { DEFAULT_COMPACT_TOKENS, DEFAULT_HARD_LIMIT_TOKENS } from './residentAge
 import { estimateRequestTokens } from './softCompaction';
 import {
   createRunGuard,
+  mayPass,
   NO_LIMITS,
   NO_USAGE,
   tokensOf,
@@ -39,6 +40,10 @@ import {
  *   meanwhile, and are home again when it opens.
  * - One that cannot be reached is waited for in the same way: its residents stay with it, the others
  *   go on, and the town waits where its clock needs them.
+ * - One that shares requests out to providers by itself (`routesItself`) is asked once at a time for
+ *   a request and never rests: only the request it could not answer waits, for as long as it says or
+ *   longer each time, off the wake's time, and is then asked again. Everybody else goes on; the
+ *   town's clock waits for that wake at its window, as for any other.
  * - What refused or answered as another model stays stopped in later runs too, until `stopped` is
  *   taken out of the file (`live-town.mjs release`).
  */
@@ -48,6 +53,11 @@ export const ANSWERS_FILE = 'llm-answers.jsonl';
 /** Refusals kept in the file, the last ones. */
 const REFUSALS_KEPT = 20;
 const COUNT_EVERY_MS = 1000;
+/** Asked again after this long where nothing is said, then twice as long, up to a minute. */
+const AGAIN_MS = 5_000;
+const LONGEST_AGAIN_MS = 60_000;
+/** One that routes requests itself gives up on one after 240 s; its answer to that is waited for. */
+const ROUTED_TIMEOUT_MS = 270_000;
 /** These are of the moment, or follow from the count: a later run finds out for itself. */
 const PASSING = /^token-limit/u;
 
@@ -72,13 +82,18 @@ export type BackendSettings = {
    * exact model name each answers with. Without it the answer's name is `model` itself.
    */
   readonly machines?: MachineModels;
+  /**
+   * It is a gateway that chooses the provider, queues, limits and retries by itself: a request it
+   * cannot answer now waits alone, and nothing here slows down for it.
+   */
+  readonly routesItself?: boolean;
   /** The header its server keeps a conversation together by; absent: none is sent. */
   readonly sessionHeader?: string;
   /** Merged into every request to this backend: what only its own server understands. */
   readonly extraBody?: Readonly<Record<string, unknown>>;
 };
 const FIELDS: Readonly<
-  Record<keyof BackendSettings, 'text' | 'text?' | 'count' | 'count?' | 'object?'>
+  Record<keyof BackendSettings, 'text' | 'text?' | 'count' | 'count?' | 'object?' | 'flag?'>
 > = {
   name: 'text',
   endpoint: 'text',
@@ -94,6 +109,7 @@ const FIELDS: Readonly<
   sessionHeader: 'text?',
   extraBody: 'object?',
   machines: 'object?',
+  routesItself: 'flag?',
 };
 
 export function parseBackends(value: unknown): readonly BackendSettings[] {
@@ -115,7 +131,9 @@ export function parseBackends(value: unknown): readonly BackendSettings[] {
             ? typeof given === 'string' && given !== ''
             : kind === 'object?'
               ? given !== null && typeof given === 'object' && !Array.isArray(given)
-              : Number.isSafeInteger(given) && (given as number) > 0;
+              : kind === 'flag?'
+                ? typeof given === 'boolean'
+                : Number.isSafeInteger(given) && (given as number) > 0;
       if (!right) fail(`${String(one.name)}: ${key}`);
     }
     if (one.machines !== undefined) {
@@ -145,6 +163,15 @@ export const backendEnvironment = (one: BackendSettings) => ({
   AIVILIZATION_RESIDENT_CONTEXT_WINDOW_TOKENS: String(one.contextWindowTokens),
   AIVILIZATION_RESIDENT_COMPACT_TOKENS: String(one.compactTokens),
   AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: String(one.hardLimitTokens),
+  // Sent once, waited for longer than the gateway itself tries, from a pool that stays as wide.
+  ...(one.routesItself === true
+    ? {
+        AIVILIZATION_LLM_MIN_CONCURRENCY: String(one.concurrency),
+        AIVILIZATION_LLM_TIMEOUT_MS: String(ROUTED_TIMEOUT_MS),
+        AIVILIZATION_LLM_MAX_ATTEMPTS: '1',
+        AIVILIZATION_LLM_HEDGE_QUANTILE: '',
+      }
+    : {}),
 });
 
 export type BackendPlan = {
@@ -155,6 +182,7 @@ export type BackendPlan = {
   readonly tokensPerMinute?: number;
   readonly servedModel?: string | MachineModels;
   readonly sessionHeader?: string;
+  readonly routesItself?: boolean;
   /** The driver's settings, its requests sent through `fetch`. */
   readonly configure: (fetch: OpenAiCompatibleFetch | undefined) => ResidentDriverConfig;
 };
@@ -163,6 +191,13 @@ export type Backend = {
   readonly concurrency: number;
   readonly share: number;
   readonly config: ResidentDriverConfig;
+};
+/** A request that waits by itself for a gateway: what it was answered, and for how long. */
+export type RequestWait = {
+  readonly session?: string;
+  readonly times: number;
+  readonly waitMs: number;
+  readonly error: string;
 };
 type Kept = {
   readonly homes: Readonly<Record<string, string>>;
@@ -191,6 +226,7 @@ export function openBackends(input: {
   readonly onRefusal?: (name: string, refusal: ProviderRefusal) => void;
   readonly onLowered?: (name: string, to: number) => void;
   readonly onAway?: (name: string, isAway: boolean) => void;
+  readonly onRequestWaits?: (name: string, wait: RequestWait) => void;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly fetch?: OpenAiCompatibleFetch;
@@ -226,7 +262,7 @@ export function openBackends(input: {
   const rests = (name: string) => guards.get(name)?.restsUntil();
   const backends = plans.map((plan): Backend => {
     const { name, concurrency, share, maxTotalTokens, tokensPerMinute, servedModel } = plan;
-    const { sessionHeader } = plan;
+    const { sessionHeader, routesItself = false } = plan;
     if (maxTotalTokens === undefined && servedModel === undefined)
       return { name, concurrency, share, config: plan.configure(input.fetch) };
     const { [name]: before } = kept.backends;
@@ -252,7 +288,8 @@ export function openBackends(input: {
       keep: count,
       concurrency,
       ...(stopped.has(name) ? { halted: before!.stopped!.why } : {}),
-      limits: before?.limits ?? NO_LIMITS,
+      limits: (routesItself ? undefined : before?.limits) ?? NO_LIMITS,
+      routesItself,
       keepLimits: (limits) => record({ limits }),
       onLowered: (to) => input.onLowered?.(name, to),
       onRefusal: (refusal) => {
@@ -321,13 +358,20 @@ export function openBackends(input: {
     guests.set(residentId, next.name);
     return next;
   };
+  const routed = new Set(plans.filter((one) => one.routesItself === true).map(({ name }) => name));
+  /** Until when a gateway is asked no question that the town's clock would wait for. */
+  let questionsRest = 0;
   /**
    * The client of one wake, and the limits of the backend it is on: it stays where it began, waits
    * there for a rest to end, off the wake's time, and goes elsewhere only from a backend that was
    * stopped, with the very request it would not answer. What is too long for the others is answered
    * once as too long, so that the wake folds its conversation to their size and asks again.
    */
-  const wakeOn = (began: Backend): Pick<ResidentDriverConfig, 'client' | 'limitsNow'> => {
+  const wakeOn = (
+    began: Backend,
+    /** The clock waits for the answer: rather none now than a wait. It is asked again later. */
+    holdsClock = false,
+  ): Pick<ResidentDriverConfig, 'client' | 'limitsNow'> => {
     let at = began;
     let folded = false;
     const limitsOf = ({ config }: Backend) => ({
@@ -356,7 +400,7 @@ export function openBackends(input: {
     const client: ChatCompletionClient = {
       url: began.config.client.url,
       complete: async (request) => {
-        for (;;) {
+        for (let times = 1; ; ) {
           if (stopped.has(at.name) || isClosed(at.name)) at = instead(request) ?? at;
           const wait = async (until: number | Promise<void>) => {
             request.admission?.waiting?.(true);
@@ -381,12 +425,45 @@ export function openBackends(input: {
             continue;
           }
           const { admission } = request;
+          const isRouted = routed.has(at.name);
+          if (isRouted && holdsClock && questionsRest > now()) {
+            answered(0);
+            throw new Error('the gateway asked for time');
+          }
           const usedMs = admission?.usedMs?.();
+          const isBack = isRouted ? admission?.setsOut?.() : undefined;
           try {
             const result = await at.config.client.complete({ ...request, model: at.config.model });
+            isBack?.(true);
             answered(result.usage && result.usage.promptTokens + result.usage.completionTokens);
             return result;
           } catch (error) {
+            isBack?.(false);
+            // (Too long is too long, whatever the status: that one is folded, not waited for.)
+            if (
+              isRouted &&
+              error instanceof ChatCompletionError &&
+              !error.contextOverflow &&
+              mayPass(error.status)
+            ) {
+              answered(error.status === 429 ? 0 : undefined);
+              request.signal?.throwIfAborted();
+              const waitMs =
+                error.retryAfterMs ?? Math.min(AGAIN_MS * 2 ** (times - 1), LONGEST_AGAIN_MS);
+              input.onRequestWaits?.(at.name, {
+                ...(request.sessionId === undefined ? {} : { session: request.sessionId }),
+                times,
+                waitMs,
+                error: error.message,
+              });
+              if (holdsClock) {
+                questionsRest = now() + waitMs;
+                throw error;
+              }
+              times += 1;
+              await wait(waitMs);
+              continue;
+            }
             const refused = error instanceof ChatCompletionError && error.status === 429;
             answered(refused ? 0 : undefined);
             if (request.signal?.aborted) throw error;
@@ -437,7 +514,7 @@ export function openBackends(input: {
     any: (): ResidentDriverConfig => {
       const able = backends.filter((one) => open(one.name));
       const one = least(able.length === 0 ? backends : able, []);
-      return guards.size === 0 ? one.config : { ...one.config, ...wakeOn(one) };
+      return guards.size === 0 ? one.config : { ...one.config, ...wakeOn(one, true) };
     },
     usage: () =>
       Object.fromEntries(

@@ -31,6 +31,9 @@
 // A rented model with a large window: "compactTokens": 100000, "hardLimitTokens": 130000.
 // An address with several machines behind it names them: "machines": { "header": "x-backend",
 //   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
+// A gateway that chooses the provider, queues, limits and retries by itself says so: "routesItself":
+// true. A request goes to it once, for 270 s; one it cannot answer now waits alone, as long as it says,
+// and is asked again, while everybody else goes on. The others rest as a whole, as told below.
 // `tokensPerMinute` (may be left out) is what it is asked for in any minute, cached tokens included:
 // requests wait to stay under it. One that limits the rate all the same rests, its residents wait, and
 // the line goes down a little, and slowly back; one that refuses the key or says its quota is spent is stopped and its residents

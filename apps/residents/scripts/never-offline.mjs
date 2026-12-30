@@ -1,7 +1,8 @@
 // What the code declares and the offline towns do not do, each with why (`verify-orphans.mjs`).
 // Two reasons are good ones: it was written at the founding; a resident can come to it, but not
 // surely in the days and by the hands of the offline checks (`sometimes`: it is no fault when one
-// does).
+// does). What a loop or a rehearsal comes to only by who happens to do what belongs here, or is
+// given its own steps there; what a loop has steps for does not.
 export const NEVER_OFFLINE = [
   {
     why: '开镇时一次写进初始世界，日志从那以后才开始',
@@ -47,7 +48,6 @@ export const NEVER_OFFLINE = [
       'EstateCashSettled',
       'LoanAssumed',
       'DefaultedDebtSetOff',
-      'DefaultedLoanRecovered',
       'DefaultedLoanWrittenOff',
       'DepositForfeited',
       'EarnedWageLeftOwing',
@@ -61,7 +61,6 @@ export const NEVER_OFFLINE = [
     why: '随机试的人凑不齐这一串：开网店、上架、有人买、骑手接单送到；外出的人住满几天再请假回家',
     sometimes: true,
     what: [
-      'EnterpriseEmployeeLaidOff',
       'OnlineCourierDismissed',
       'OnlineCourierJoined',
       'OnlineDeliveryCompleted',
@@ -88,7 +87,6 @@ export const NEVER_OFFLINE = [
     sometimes: true,
     what: [
       'CharterGrantIssued',
-      'PublicDecisionExecuted',
       'PublicDecisionInvalidated',
       'PublicBudgetSpent',
       'PublicOfficeActInvalidated',
@@ -104,7 +102,7 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
-    why: '卖房、还清抵押、拆改房子、开通或断供水电：排练里没有人走到',
+    why: '拆改房子、开通或断供水电：排练里没有人走到',
     sometimes: true,
     what: [
       'BuiltStockDemolished',
@@ -112,7 +110,6 @@ export const NEVER_OFFLINE = [
       'NetworkConnectionOpened',
       'NetworkOutsidePurchased',
       'NetworkRationed',
-      'PropertyTransferred',
     ],
   },
   {
@@ -122,7 +119,6 @@ export const NEVER_OFFLINE = [
       'WorldAgentState.deathCause',
       'PrepaidCardExpired',
       'DistrictSeriesPublished',
-      'LossRecorded',
       'ResidentLifeStageChanged',
       'ResidentReachedBrainThreshold',
       'StatisticsPublished',
@@ -142,9 +138,6 @@ export const NEVER_OFFLINE = [
     why: '排练里的人随手试，有时碰上有时碰不上',
     sometimes: true,
     what: [
-      'WorldProjection.socialRelations',
-      'SocialInteractionCompleted',
-      'ResourceTransferred',
       'CommodityConsumed',
       'ConstructionStarted',
       'CustomVenueOpened',
@@ -154,20 +147,9 @@ export const NEVER_OFFLINE = [
       'DevelopmentPermitDecided',
       'EducationChanged',
       'LandGranted',
-      'LoanInstallmentCollected',
-      'LoanIssued',
-      'LoanRepaid',
-      'PropertyLienRegistered',
-      'PropertyLienReleased',
-      'PublicBallotClosed',
-      'PublicInfraOrdered',
-      'PublicInfraUpgraded',
-      'PublicJobLeft',
       'PublicObjectionRecorded',
-      'ResidentialTierUpgraded',
       'ResidentialUpkeepArrearsUpdated',
       'ResidentialUpkeepCharged',
-      'TimeWeightedDepositInterestPaid',
       'TimedWithdrawalMade',
       'WellbeingChanged',
       'WorldAgentState.upkeepArrears',
@@ -190,19 +172,14 @@ export const NEVER_OFFLINE = [
     what: ['OpenSocietyState.balanceOfPayments'],
   },
   {
-    why: '镇库空了上级才垫钱：镇长一天最多花一成，离线这些天花不空；superiorAdvance.test.ts 走过垫和还',
-    sometimes: true,
-    what: ['SuperiorAdvanceSettled'],
-  },
-  {
     why: '要有人买了自办的课先留着，店主又把课停掉：排练里没人这样做；marketReputation.test.ts 走过买票、停课和退票',
     sometimes: true,
     what: ['CustomVenueTicketSold', 'CustomVenueClosed'],
   },
   {
-    why: '排练里没人撤回报名、给自办的课和套餐改价；verify:loops 的 public-post 走过撤回，marketReputation.test.ts 走过改价',
+    why: '排练里没人给自办的课和套餐改价；marketReputation.test.ts 走过',
     sometimes: true,
-    what: ['JobApplicationWithdrawn', 'ShopOfferingChanged'],
+    what: ['ShopOfferingChanged'],
   },
   {
     why: '排着队的公款到了日子，当天的钱又先开了工程，才再往后排；publicLife.test.ts 走过',

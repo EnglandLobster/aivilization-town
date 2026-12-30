@@ -63,7 +63,7 @@ import { townManifest } from './operator/init';
 import { createResidentMemorySession } from './memory/memorySession';
 import { loadWorkingMemory } from './memory/memoryLog';
 import { prepareResidentMemoryGraph } from './memory/shadowRecall';
-import { noteTown, nothingSeen, type Seen } from './offlineSeen';
+import { noteHeld, noteTown, nothingSeen, type Seen } from './offlineSeen';
 import {
   executeResidentAgentTool,
   MEMORY_TOOLS,
@@ -128,6 +128,7 @@ class LoopContext {
     root: string,
     runtime: OpenSocietyRuntime,
     wakeableIds: readonly string[],
+    private readonly seen: Seen,
     private readonly onCall?: (tool: string, args: unknown, receipt: string) => void,
   ) {
     this.root = root;
@@ -166,6 +167,7 @@ class LoopContext {
       const dt = Math.min(ms >= DAY_MS ? DAY_MS : 30 * 60_000, until - now());
       const res = this.runtime.advanceTime(dt, `vl-adv-${++this.reqSeq}`);
       if (!res.ok) throw new Error(`advanceTime(${dt}) failed: ${res.error ?? 'unknown'}`);
+      noteHeld(this.seen, this.runtime);
     }
   }
 
@@ -6665,7 +6667,13 @@ export async function runVerifyLoops(
     const manifest = loop.town?.(founded) ?? founded;
     const runtime = new OpenSocietyRuntime(root, manifest);
     let moneyDeltaCents = 0;
-    const ctx = new LoopContext(root, runtime, findWakeableAdults(runtime, 12), options.onCall);
+    const ctx = new LoopContext(
+      root,
+      runtime,
+      findWakeableAdults(runtime, 12),
+      seen,
+      options.onCall,
+    );
     try {
       const before = ctx.totalDomesticMoneyCents();
       await loop.run(ctx);

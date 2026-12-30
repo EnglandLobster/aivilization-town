@@ -146,6 +146,8 @@ export class Livelihood {
       if (doctor !== undefined) return doctor;
     }
     if (legalCapacityOf(state, actorId) !== 'full') return this.affairs.pupil(asked);
+    const move = this.affairs.moves(asked);
+    if (move !== undefined) return move;
     const home = this.affairs.home(asked);
     if (home !== undefined) return home;
     if (holderOf(state, 'mayor') === actorId) {

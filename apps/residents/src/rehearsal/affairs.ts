@@ -51,6 +51,8 @@ export class Affairs {
   private readonly places: ReadonlyMap<string, number>;
   /** Things done once in a life here. */
   private readonly past = new Set<string>();
+  /** Who moves to another town, and the moving day it was settled on. */
+  private mover: { readonly id: string; readonly day: number } | undefined;
   constructor(private readonly runtime: OpenSocietyRuntime) {
     const { state, manifest } = runtime;
     this.places = new Map(
@@ -426,7 +428,39 @@ export class Affairs {
     return undefined;
   }
 
-  /** Letters and money to family elsewhere, a word with a friend, a visit, a move. */
+  /**
+   * On a moving day the first who can go does, and leaves the day's work for it: who has a job, a
+   * house or a shop is another in every run, that somebody moves is not.
+   */
+  moves({ actorId, day, at }: Asked): Call | undefined {
+    const { world } = this.state;
+    const federation = readCivMigration(world)?.federation;
+    const near = this.neighbour();
+    if (federation === undefined || near === undefined) return undefined;
+    if (MOVING_DAYS.includes(day) && this.mover?.day !== day) {
+      const id = [...this.places.keys()].find(
+        (one) =>
+          isResidentPresent(world, one) &&
+          this.grownFamily(one).length > 0 &&
+          settlingElsewhereBlocker({ projection: world, residentId: one }) === undefined,
+      );
+      if (id !== undefined) this.mover = { id, day };
+    }
+    return this.mover?.id === actorId
+      ? at(federation.passengerStationId, 'move', () =>
+          call('leave_town', { action: 'migrate', to_town_id: near, with_children: true }),
+        )
+      : undefined;
+  }
+  /** The nearest town one can go to by bus. */
+  private neighbour(): string | undefined {
+    const federation = readCivMigration(this.state.world)?.federation;
+    return federation?.routes
+      .flatMap(({ towns }) => towns)
+      .find((one) => one !== federation.townId);
+  }
+
+  /** Letters and money to family elsewhere, a word with a friend, a visit. */
   others(asked: Asked, free: boolean): Call | undefined {
     const { actorId, day, hour, once } = asked;
     const { world } = this.state;
@@ -457,29 +491,8 @@ export class Affairs {
             );
       if (said !== undefined) return said;
     }
-    const federation = readCivMigration(world)?.federation;
-    if (!free || federation === undefined || hour < 8 || hour >= 15) return undefined;
-    const [near] = federation.routes.flatMap(({ towns }) =>
-      towns.filter((one) => one !== federation.townId),
-    );
-    if (near === undefined) return undefined;
-    if (MOVING_DAYS.includes(day) || this.past.has(`station:${actorId}`)) {
-      const moves =
-        this.past.has(`station:${actorId}`) ||
-        (![...this.past].includes(`moved:${day}`) &&
-          settlingElsewhereBlocker({ projection: world, residentId: actorId }) === undefined &&
-          this.grownFamily(actorId).length > 0 &&
-          this.isOne(actorId, MOVING_DAYS.indexOf(day), MOVING_DAYS.length));
-      if (moves) {
-        const { passengerStationId: station } = federation;
-        this.past.add(`moved:${day}`).add(`station:${actorId}`);
-        return isAt(this.state, actorId, station)
-          ? this.ever(`moves:${actorId}`, () =>
-              call('leave_town', { action: 'migrate', to_town_id: near, with_children: true }),
-            )
-          : once(`station:${hour}`, () => call('go_to', { destination: station }));
-      }
-    }
+    const near = this.neighbour();
+    if (!free || near === undefined || hour < 8 || hour >= 15) return undefined;
     if (day < 1 || cash < 40_000 || !this.isOne(actorId, day % 12, 12)) return undefined;
     return once('visit', () =>
       call('go_to', {

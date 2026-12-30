@@ -33,14 +33,20 @@ const noteSlots = (slots: Set<string>, of: string, value: object): void => {
     if (holds(content)) slots.add(`${of}.${slot}`);
 };
 
-export function noteTown(seen: Seen, { journal, state }: OpenSocietyRuntime): void {
-  for (const { result: _receipt, ...commit } of journal.commits) noteEvents(seen.events, commit);
+/** What is held for a while and let go (who is on the road) is only there while it lasts. */
+export function noteHeld(seen: Seen, { state }: OpenSocietyRuntime): void {
   noteSlots(seen.slots, 'OpenSocietyState', state);
   noteSlots(seen.slots, 'WorldProjection', state.world);
   for (const agent of Object.values(state.world.agents))
     noteSlots(seen.slots, 'WorldAgentState', agent);
   for (const firm of Object.values(state.world.enterprises))
     noteSlots(seen.slots, 'WorldEnterpriseState', firm);
+}
+
+export function noteTown(seen: Seen, runtime: OpenSocietyRuntime): void {
+  for (const { result: _receipt, ...commit } of runtime.journal.commits)
+    noteEvents(seen.events, commit);
+  noteHeld(seen, runtime);
 }
 
 export const seenJson = ({ events, slots }: Seen): string =>

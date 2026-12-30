@@ -58,6 +58,38 @@ function withCommerce(projection: WorldProjection, state: CommerceFreedomState):
   return { ...projection, w2bCommerce: state } as WithCommerce;
 }
 
+/** The town once a firm is closed: what it had to offer over its counter goes with it. */
+export function withoutServicesOf(projection: WorldProjection, firmId: string): WorldProjection {
+  const state = commerceFreedomStateOf(projection);
+  if (state === undefined) return projection;
+  const isTheirs = (party: BundleParty | undefined) =>
+    party?.kind === 'enterprise' && party.id === firmId;
+  const venues = Object.values(state.venues.venues).filter(
+    ({ active, venueId }) => active && isTheirs(state.venuePayees[venueId]),
+  );
+  const bundles = Object.values(state.bundles.bundles).filter(
+    ({ active, sellerAccount }) => active && isTheirs(sellerAccount),
+  );
+  if (venues.length + bundles.length === 0) return projection;
+  return withCommerce(projection, {
+    ...state,
+    venues: {
+      ...state.venues,
+      venues: {
+        ...state.venues.venues,
+        ...Object.fromEntries(venues.map((one) => [one.venueId, { ...one, active: false }])),
+      },
+    },
+    bundles: {
+      ...state.bundles,
+      bundles: {
+        ...state.bundles.bundles,
+        ...Object.fromEntries(bundles.map((one) => [one.bundleId, { ...one, active: false }])),
+      },
+    },
+  });
+}
+
 /** A party's inventory, read for a decision; an unknown holder holds nothing. */
 export function partyInventory(
   projection: WorldProjection,

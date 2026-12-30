@@ -92,8 +92,8 @@ declare module '@aivilization/sim-core' {
     'property:seller-not-a-co-owner': null;
     'property:unknown-buyer': null;
     'public-labor-enterprise-owner': null;
-    /** Whoever holds a public post opens no firm of their own. */
-    'public-post-or-firm': { readonly job: string };
+    /** Whoever holds a public post runs no firm of their own; `personId` is null for whoever asks. */
+    'public-post-or-firm': { readonly personId: string | null; readonly job: string };
     'no-application-waiting': null;
     /** Too little energy or health left for a public post's shift. */
     'public-worker-physically-unavailable': null;
@@ -161,6 +161,8 @@ declare module '@aivilization/sim-core' {
       readonly commodity: string;
     };
     'state-owned-enterprise-no-private-dividend': null;
+    /** Whoever runs a firm of the town's leaves it to its staff or to the mayor. */
+    'town-firm-needs-somebody': null;
     'pay-earned-wages-first': { readonly owedCents: number; readonly cashCents: number };
     'partner-short-of-money': { readonly personId: string };
     'enterprise-has-open-commerce': {

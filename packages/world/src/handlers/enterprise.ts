@@ -29,7 +29,7 @@ import {
 import { enterpriseWorkRoom, resolveEnterpriseTradingPlaceId } from '../townFacilities';
 import { planPlace, type EnterprisePlacedPayload, type PlacePlan } from '../shopfronts';
 import type { ShopfrontTerms } from '@aivilization/premises';
-import { readStateOwnedState } from '../stateOwned';
+import { readStateOwnedState, stateOwnedPassedOn } from '../stateOwned';
 import { cowSet } from '../projectionDraft';
 import {
   applyEnterpriseDomainEvent,
@@ -79,6 +79,7 @@ import {
 } from '../enterprise';
 import type { EnterprisePartnersChangedPayload, WorldEvent } from '../events';
 import { industryStateOf, mayMakeRecipe } from '../industryProjection';
+import { publicPostOf, runsFirmRefusal } from '../publicLabor';
 import { applyWorldEvent, type WorldAgentState, type WorldProjection } from '../projection';
 import {
   makeEvent,
@@ -105,17 +106,7 @@ export function hasActiveFormalEmployment(projection: WorldProjection, agentId: 
   ) {
     return true;
   }
-  const hasPublicPost =
-    projection.publicLabor !== undefined
-      ? Object.hasOwn(projection.publicLabor.configuration.occupationWages, agent.job)
-      : (projection.publicEmployment?.revisions.at(-1)?.terms.occupations ?? []).some(
-          (o) => o.occupationName === agent.job,
-        ) &&
-        !Object.values(projection.enterprises).some(
-          (e) =>
-            e.status !== 'closed' && e.ownerAgentId === agentId && e.occupationName === agent.job,
-        );
-  return hasPublicPost;
+  return publicPostOf(projection, agentId) !== undefined;
 }
 
 const holdsOf = (w: WorldProjection, enterprise: EnterpriseState) => {
@@ -327,6 +318,11 @@ export function enterprisePartnersEvent<E>(
     return { accepted: false, reason: refusal('partner-short-of-money', { personId: short.id }) };
   const gone = change.rows.find(({ id }) => projection.agents[id] === undefined);
   if (gone !== undefined) return { accepted: false, reason: refusal('a-holder-is-not-in-town') };
+  const held =
+    change.managerId === String(enterprise.ownerAgentId)
+      ? undefined
+      : runsFirmRefusal(projection, change.managerId);
+  if (held !== undefined) return { accepted: false, reason: held };
   const decision = decideChangePartners({ enterprise, ...change });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
   const { type: _type, ...payload } = decision.event;
@@ -335,20 +331,6 @@ export function enterprisePartnersEvent<E>(
     accepted: true,
     event: eventAt({ enterpriseId, ...payload, signedBy: change.signedBy }),
   };
-}
-
-/** The public post somebody holds, where whoever holds one may own no firm. */
-export function postInTheWay(
-  projection: WorldProjection,
-  { agentId, job }: Pick<WorldAgentState, 'agentId' | 'job'>,
-): string | undefined {
-  const terms = projection.publicLabor?.configuration;
-  return job !== null &&
-    terms?.enterpriseOwnersExcluded === true &&
-    Object.hasOwn(terms.occupationWages, job) &&
-    hasActiveFormalEmployment(projection, agentId)
-    ? job
-    : undefined;
 }
 
 export function handleAgentFoundEnterpriseCommand(input: {
@@ -367,13 +349,10 @@ export function handleAgentFoundEnterpriseCommand(input: {
   }
   const payload = payloadResult.payload;
   const { partners } = payload;
-  const post = postInTheWay(input.projection, owner);
-  if (post !== undefined)
-    return rejectCommand(
-      input,
-      'AgentFoundEnterprise',
-      refusal('public-post-or-firm', { job: post }),
-    );
+  // Several who open one together say who runs it.
+  const runs = partners?.managerId ?? owner.agentId;
+  const held = runsFirmRefusal(input.projection, runs, owner.agentId);
+  if (held !== undefined) return rejectCommand(input, 'AgentFoundEnterprise', held);
   const partnersCapital = (partners?.rows ?? []).reduce(
     (sum, row) => (row.id === String(owner.agentId) ? sum : sum + row.paysInCents),
     0,
@@ -706,8 +685,16 @@ export function handleAgentLeaveEnterpriseCommand(input: {
   if (enterprise === undefined) {
     return rejectCommand(input, 'AgentLeaveEnterprise', 'enterprise is missing');
   }
+  const runsTownFirm =
+    isStateOwnedEnterprise(enterprise) && enterprise.ownerAgentId === agent.agentId;
+  const passedOn = runsTownFirm
+    ? stateOwnedPassedOn(input.projection, enterprise.enterpriseId)
+    : undefined;
+  if (runsTownFirm && passedOn === undefined)
+    return rejectCommand(input, 'AgentLeaveEnterprise', refusal('town-firm-needs-somebody'));
   const decision = decideLeaveEnterprise({ enterprise, agentId: agent.agentId });
   if (decision.status === 'rejected') {
+    if (passedOn !== undefined) return [makeEvent(input, 0, 'EnterprisePartnersChanged', passedOn)];
     if (
       agent.job !== null &&
       !hasActiveFormalEmployment(input.projection, agent.agentId) &&
@@ -753,6 +740,7 @@ export function handleAgentLeaveEnterpriseCommand(input: {
       tags: ['enterprise', 'left', enterprise.enterpriseId],
       sourceEventOffsets: [0],
     }),
+    ...(passedOn === undefined ? [] : [makeEvent(input, 2, 'EnterprisePartnersChanged', passedOn)]),
   ];
 }
 

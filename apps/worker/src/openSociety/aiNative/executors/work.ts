@@ -6,7 +6,6 @@ import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   firmStockOf,
   goodsMissing,
-  sitesOfFirm,
   keptOf,
   makingOf,
   maxAvailableLaborSeconds,
@@ -14,8 +13,10 @@ import {
   outworkFareShort,
   outworkPhaseEtaAt,
   ownsFirmWithoutPayroll,
+  publicPostOf,
   readOutworkByAgent,
   resolveFactoryLine,
+  sitesOfFirm,
   unplacedStartupFallbackPlace,
   batchesToKept,
 } from '@aivilization/world';
@@ -150,11 +151,12 @@ function toMake(
     ...(recipeId === undefined ? {} : { recipeId }),
   });
   if (line?.kind !== 'recipe') return '';
+  const paid = firm.employeeAgentIds.some((id) => id === input.actorId) ? '，工钱照算' : '';
   return Object.keys(line.recipe.outputs)
     .map((good) => {
       const { spokenFor } = firmStockOf(world, firm, good);
       const short = batchesToKept(world, firm, { [good]: 1 });
-      return `；${good}店里要常备 ${keptOf(firm, good)}${spokenFor === 0 ? '' : `，外镇订的另要 ${spokenFor}`}，${short === 0 ? '现在够了，先不做' : `还差 ${short}`}；够了就停手，卖掉再接着做，工钱照算`;
+      return `；${good}店里要常备 ${keptOf(firm, good)}${spokenFor === 0 ? '' : `，外镇订的另要 ${spokenFor}`}，${short === 0 ? '现在够了，先不做' : `还差 ${short}`}；够了就停手，卖掉再接着做${paid}`;
     })
     .join('');
 }
@@ -195,18 +197,6 @@ function awayRefusal(input: ToolContext): AiToolErr | undefined {
   );
 }
 
-/** The public post a resident holds, unless a firm employs them. */
-function postOf(input: ToolContext, employers: readonly Firm[]): string | undefined {
-  const { agents, publicLabor } = input.state.world;
-  const job = agents[input.actorId]?.job;
-  return job != null &&
-    employers.length === 0 &&
-    publicLabor !== undefined &&
-    Object.hasOwn(publicLabor.configuration.occupationWages, job)
-    ? job
-    : undefined;
-}
-
 /** Which of their work a resident means; with one, or none named, nobody asks. */
 function workMeant(input: ToolInput<'work_shift'>): Found<{ readonly work: Work }> {
   const { firm_id: named, recipe_id: recipe } = input.args;
@@ -220,7 +210,7 @@ function workMeant(input: ToolInput<'work_shift'>): Found<{ readonly work: Work 
     (one) => state.world.enterprises[one.enterpriseId]!,
   );
   const theirs = [...employers, ...own];
-  const post = postOf(input, employers);
+  const post = publicPostOf(state.world, actorId);
   const firm = named === undefined ? undefined : firmNamed(input, named, theirs);
   if (firm === undefined && post !== undefined)
     return { ok: true, work: { kind: 'post', occupation: post } };

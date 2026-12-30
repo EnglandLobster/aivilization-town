@@ -19,6 +19,7 @@ import {
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { dayWageText } from '../../dayWage';
 import { wagesOwedCents } from '../../enterprise/firmDues';
 import { contractOf, jobOverText } from '../../toldResults';
 import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
@@ -50,11 +51,13 @@ import {
 import type { Person } from './talk';
 
 /** What an advertisement says besides the job and its wage. */
-const postingText = ({ workFrom, workUntil, words }: JobPostingWords = {}): string =>
+const postingText = (
+  { world }: ToolContext['state'],
+  wageCents: number,
+  { workFrom, workUntil, words }: JobPostingWords = {},
+): string =>
   [
-    ...(workFrom === undefined && workUntil === undefined
-      ? []
-      : [`招工牌上写的钟点：${workFrom ?? '08:00'} 到 ${workUntil ?? '16:00'}`]),
+    `日薪是${dayWageText(world, wageCents, { from: workFrom, until: workUntil })}`,
     ...(words === undefined ? [] : [`招工牌上写着「${words}」`]),
   ]
     .map((one) => `；${one}`)
@@ -100,7 +103,7 @@ function postJob(
   const summary =
     headcount === 0
       ? '停止招聘'
-      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）${postingText(says)}`;
+      : `招聘${job === undefined ? '' : `「${job}」`} ${open} 人，日薪 ${wage} 元（现有 ${staff} 人${open < vacancies ? `；地方最多装得下 ${holds} 人，所以没有招满 ${vacancies} 人` : ''}）${postingText(input.state, Math.round(wage * 100), says)}`;
   if (result.ok && isDelegatedManager(firm, input.actorId))
     input.hooks.onRecordDelegatedAction({
       actorId: input.actorId,
@@ -356,7 +359,7 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
     const holds = hasActiveFormalEmployment(input.state.world, input.actorId);
     return wrapResult(
       call('world.apply_job', { occupationName: post }),
-      `申请了公职「${post}」${holds ? `（没录上，现在的「${job}」照干；录上了当时就从「${job}」转过去）` : ''}${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}；报了几个的，先报的先录`}`,
+      `申请了公职「${post}」${holds ? `（出结果前现在的「${job}」照干，录上了当时就转过去）` : ''}${decision === undefined ? '' : `，${decision.at} 出结果：${decision.how}；报了几个的，先报的先录`}`,
     );
   }
   const match = resolveEnterprise(input.state, firmRef!);
@@ -395,7 +398,10 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
   if (owner.ok && (letGo || netOpenJobSlots(firm) <= 0 || ownTerms(input)))
     return offerJob(input, call, firm, owner, 'provide');
   const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  return wrapResult(result, `加入「${firm.name}」${postingText(firm.jobPosting?.says)}`);
+  return wrapResult(
+    result,
+    `加入「${firm.name}」，日薪 ${centsToYuan(firm.jobPosting?.wageOffer ?? 0)} 元${postingText(input.state, firm.jobPosting?.wageOffer ?? 0, firm.jobPosting?.says)}`,
+  );
 }
 
 /** Whether an applicant asks for anything but the job as it is advertised. */

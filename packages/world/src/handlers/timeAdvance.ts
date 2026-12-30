@@ -7,6 +7,7 @@ import {
   stopUnavailablePublicLabor,
   assertPublicLaborTimePolicy,
   publicPostVacancies,
+  runsOwnFirm,
 } from '../publicLabor';
 import { advanceClock, createSeededRandom } from '@aivilization/sim-core';
 import { progressResidentStudyEvents, residentStudyPromotionEvents } from '../residentStudy';
@@ -18,7 +19,6 @@ import {
 import type { WorkProficiencyTerms } from '../gen2Terms';
 import { factoryBatchesDoneEvents, factoryCompletionEvents } from '../industryFactory';
 import { hasActiveFormalEmployment } from './enterprise';
-import { ownsActiveEnterpriseOffPayroll } from '../publicLabor';
 import { makingEndsAt, makingsUnderWay, settledMakingEvents } from '../making';
 import {
   assertResidentRestTimeCompatibility,
@@ -30,7 +30,8 @@ import {
   type ExternalMarketLiquidityPolicy,
 } from '@aivilization/economy';
 import type { AgentId, CommandEnvelope } from '@aivilization/sim-core';
-import { type EnterprisePolicy } from '@aivilization/enterprise';
+import { type EnterprisePolicy, isStateOwnedEnterprise } from '@aivilization/enterprise';
+import { stateOwnedPassedOn } from '../stateOwned';
 import type { CreditPolicy } from '@aivilization/credit';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import {
@@ -1221,7 +1222,7 @@ function appendRecruitmentCycleEvents(input: {
     const barred = new Set(
       applications
         .map((application) => application.agentId)
-        .filter((id) => ownsActiveEnterpriseOffPayroll(input.projection, id)),
+        .filter((id) => runsOwnFirm(input.projection, id)),
     );
     const decision = resolveRecruitmentCycle({ applications, policy, barred });
     const acceptedByApplicationId = new Map(
@@ -1320,19 +1321,28 @@ function leavesForPost(
   const firm = Object.values(w.enterprises).find((one) =>
     one.employeeAgentIds.some((id) => String(id) === agentId),
   );
+  if (firm === undefined)
+    return [
+      makeEvent(eventInput, offset, 'PublicJobLeft', {
+        agentId: agent.agentId,
+        occupationName: agent.job,
+      }),
+    ];
+  const passedOn =
+    isStateOwnedEnterprise(firm) && String(firm.ownerAgentId) === agentId
+      ? stateOwnedPassedOn(w, firm.enterpriseId)
+      : undefined;
   return [
-    firm === undefined
-      ? makeEvent(eventInput, offset, 'PublicJobLeft', {
-          agentId: agent.agentId,
-          occupationName: agent.job,
-        })
-      : makeEvent(eventInput, offset, 'EnterpriseEmployeeLeft', {
-          enterpriseId: firm.enterpriseId,
-          agentId: agent.agentId,
-          occupationName: agent.job,
-          previousJob: agent.job,
-          words: `录上了公职「${occupationName}」`,
-        }),
+    makeEvent(eventInput, offset, 'EnterpriseEmployeeLeft', {
+      enterpriseId: firm.enterpriseId,
+      agentId: agent.agentId,
+      occupationName: agent.job,
+      previousJob: agent.job,
+      words: `录上了公职「${occupationName}」`,
+    }),
+    ...(passedOn === undefined
+      ? []
+      : [makeEvent(eventInput, offset + 1, 'EnterprisePartnersChanged', passedOn)]),
   ];
 }
 

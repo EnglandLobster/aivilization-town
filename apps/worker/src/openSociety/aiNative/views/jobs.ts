@@ -5,6 +5,7 @@ import { endTimeText } from '../../units/humanUnits';
 import { hiredAs, netOpenJobSlots } from '@aivilization/enterprise';
 import {
   enterpriseWorkRoom,
+  firmInTheWay,
   isDayWork,
   maxAvailableLaborSeconds,
   outworkFareShort,
@@ -16,6 +17,7 @@ import {
 } from '@aivilization/world';
 import { ageDaysOf, legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildDeliveryGigs } from '../../logistics/view';
+import { fullDayHours } from '../../dayWage';
 import { publicPostDecision, recruitmentCycleNow } from '../../publicPostDecision';
 import { tradesText } from '../../workPractice';
 import { centsToYuan, formatTownTime, placeNameOf } from '../selfHeal';
@@ -69,8 +71,10 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       const open = publicPostVacancies(w, occ);
       // Full posts are left out while browsing, so nobody applies in vain.
       if (args.filter === undefined && open !== undefined && open <= 0) continue;
-      const eligibility = eligibilityForOccupation(occ);
-      // So are posts this resident may not hold (heavy work for minors).
+      const eligibility = firmInTheWay(w, actorId, occ)
+        ? { eligible: false as const, reason: 'runs-a-firm' as const }
+        : eligibilityForOccupation(occ);
+      // So are posts this resident may not hold (heavy work for minors, any for who runs a firm).
       if (args.scope === 'open' && args.filter === undefined && !eligibility.eligible) continue;
       publicPosts.push({
         publicPost: occ,
@@ -141,6 +145,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
         openSlots,
         job: hiredAs(firm),
         wageOfferYuan: centsToYuan(posting?.wageOffer ?? 0),
+        forHours: fullDayHours(w),
         ...posting?.says,
         employeeCount: firm.employeeAgentIds.length,
         workplaceHolds: enterpriseWorkRoom(w, firm) ?? null,
@@ -151,6 +156,14 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       });
     }
   }
+
+  const myApplications = w.jobApplications
+    .filter((one) => one.agentId === actorId && one.status === 'pending')
+    .map((one) => ({
+      publicPost: one.occupationName,
+      appliedAt: formatTownTime(one.submittedAt, dayMs),
+      decidedAt: publicPostDecision(w, one.cycleNumber, dayMs)?.at ?? null,
+    }));
 
   const outworkTerms = input.manifest.townDefinition?.gen2?.outwork;
   const canOutwork = actorCapacity === 'full';
@@ -238,6 +251,7 @@ export function queryJobs(input: AiQueryInput, args: AiQueryArgs) {
       )?.enterpriseId ?? null,
     ...(myOutwork === undefined ? {} : { myOutwork }),
     ...(myLaborBudget === undefined ? {} : { myLaborBudget }),
+    ...(myApplications.length === 0 ? {} : { myApplications }),
     publicPosts,
     enterpriseJobs,
     outworkJobs,

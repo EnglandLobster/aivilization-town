@@ -22,6 +22,7 @@ import { houseLine, housesFor } from '../../property/houseOffers';
 import { houseTypeNamed } from '../../property/houseTypes';
 import { publishedParcel } from '../../property/parcels';
 import { readTime, yuanText } from '../../units/humanUnits';
+import { officeDeciding } from '../../property/context';
 import {
   type AiCandidate,
   aiErr,
@@ -59,8 +60,13 @@ function buildBlockedHint(input: ToolInput<'build_on_land'>, res: TownResult): s
   )
     return `地块「${parcelId}」不在你名下，要先有使用权才能开工。你名下的地和能申请的公地见 query_table(topic="property")。`;
   if (refusedFor(res, 'construction:permit-required') === undefined) return undefined;
+  const decides = officeDeciding(
+    input.state.world,
+    input.manifest.townDefinition?.w3?.permits?.authorityOfficeIds,
+    input.actorId,
+  );
   return permits.some((one) => one.status === 'applied')
-    ? '许可已经申请了，在等镇长批；批下来会写在你的简报里，那时再开工。'
+    ? `许可已经申请了，在等${decides === undefined ? '有人上任来批' : `${residentNameOf(input.state, decides, input.manifest)}（${decides}）批`}；批下来会写在你的简报里，那时再开工。`
     : `先调用 build_on_land(action="permit_apply", parcel_id="${parcelId}", house_type="<房型ID>") 申请开发许可，获批后再开工。房型见 build_on_land(action="house_types", people=<住几个人>, budget_yuan=<花多少钱>, parcel_id="${parcelId}")。`;
 }
 
@@ -370,6 +376,7 @@ function landGrant(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiT
   const offerYuan = input.args.price_yuan ?? autoOfferYuan;
   const grantRes = featureCall(call, 'land.grant', {
     parcelId: resolved.parcelId,
+    granteeId: input.actorId,
     ...(offerYuan === undefined ? {} : { offer: offerYuan }),
     ...(parcel?.method === 'homestead-allocation' ? { homestead: true } : {}),
   });

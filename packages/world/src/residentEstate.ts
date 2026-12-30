@@ -44,10 +44,12 @@ import {
   createEventEnvelope,
   refusal,
 } from '@aivilization/sim-core';
+import { withoutServicesOf } from './w2bCommerceApplier';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { isAlive } from './civPresence';
-import { readStateOwnedState } from './stateOwned';
+import { readStateOwnedState, stateOwnedPassedOn } from './stateOwned';
+import { runsFirmRefusal } from './publicLabor';
 import { residentLaborCommit } from './residentLabor';
 import {
   planHouseholdEstateCash,
@@ -265,13 +267,32 @@ export function prepareResidentEstateSettlement(
   for (const firm of Object.values(w.enterprises).sort((a, b) =>
     cmp(a.enterpriseId, b.enterpriseId),
   )) {
-    if (firm.status === 'closed' || firm.ownerAgentId !== id || isStateOwnedEnterprise(firm))
+    if (firm.status === 'closed' || firm.ownerAgentId !== id) continue;
+    if (isStateOwnedEnterprise(firm)) {
+      const passedOn = stateOwnedPassedOn(w, firm.enterpriseId);
+      if (passedOn !== undefined)
+        append(
+          createEventEnvelope({
+            id: `${input.requestId}:firm:${firm.enterpriseId}`,
+            simulationId: input.simulationId,
+            sequence: input.nextSequence + events.length,
+            occurredAt: w.clock.now,
+            type: 'EnterprisePartnersChanged',
+            payload: passedOn,
+          }),
+        );
       continue;
+    }
     if (enterpriseClosureBlocker(w, firm, input.firmReserves) === undefined) continue;
     // With no family to take it, whoever works there keeps it open.
     const heirs =
       firmHeirIds.length > 0
-        ? firmHeirIds
+        ? // The first of them runs it: whoever has no post of the town's to give up for that.
+          [...firmHeirIds].sort(
+            (a, b) =>
+              Number(runsFirmRefusal(w, a) !== undefined) -
+              Number(runsFirmRefusal(w, b) !== undefined),
+          )
         : firm.employeeAgentIds.map(String).filter(mayRunFirm).slice(0, 1);
     if (heirs.length === 0) continue;
     const { type, ...change } = firmInherited(heirs);
@@ -1067,6 +1088,7 @@ export function applyResidentEstateProjection(
         [enterpriseId]: applyEnterpriseDomainEvent(e, { type: 'EnterpriseClosed', closedAt: at }),
       },
     };
+    next = withoutServicesOf(next, enterpriseId);
   }
   // Holders this event owns: living residents (receive only), the treasury (receives only) and
   // the settling estate, which ends empty.

@@ -25,6 +25,7 @@ import {
 import {
   applyEnterpriseDomainEvent,
   DEFAULT_KEPT_UNITS,
+  firmInherited,
   ENTERPRISE_OPERATING_POLICY_VERSION,
   isStateOwnedEnterprise,
   normalizeEnterpriseOperatingPolicy,
@@ -47,7 +48,7 @@ import {
   refusal,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import type { WorldEvent } from './events';
+import type { EnterprisePartnersChangedPayload, WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { cowSet } from './projectionDraft';
 
@@ -326,6 +327,28 @@ export function stateOwnedPriceRefusal(
     });
   }
   return undefined;
+}
+
+/**
+ * Who runs a firm of the town's once whoever did has left it: one of its staff, else the mayor, who
+ * answers for what the town owns. Undefined: there is nobody to leave it to.
+ */
+export function stateOwnedPassedOn(
+  w: WorldProjection,
+  enterpriseId: string,
+): EnterprisePartnersChangedPayload | undefined {
+  const { ownerAgentId, employeeAgentIds } = w.enterprises[enterpriseId]!;
+  const mayor = w.publicGovernance?.authority.offices?.seats['mayor']?.holder?.residentId;
+  const next = [...employeeAgentIds.map(String), ...(mayor === undefined ? [] : [mayor])].find(
+    (id) =>
+      id !== String(ownerAgentId) &&
+      w.agents[id] !== undefined &&
+      !['child', 'teen'].includes(w.agents[id].lifeStage ?? 'adult'),
+  );
+  if (next === undefined) return undefined;
+  const { type: _type, ...change } = firmInherited([next]);
+  void _type;
+  return { enterpriseId, ...change };
 }
 
 /**

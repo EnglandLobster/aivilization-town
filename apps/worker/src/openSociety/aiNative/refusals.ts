@@ -87,6 +87,10 @@ const BUSY: Partial<Record<RefusalCatalog['agent-busy']['activity'], (until: str
   }),
 };
 const SHOPS = 'query_table(topic="property")';
+const CLOSED_FOR_GOOD = {
+  message: '这家店已经注销，不能再办事。',
+  next: `想再开就重新注册一家：manage_enterprise(action="found", firm_name="<店名>", amount_yuan=<本钱>, place_id="<地点ID>")，原名、还租着的原址都能用。`,
+};
 const DECLINE = '用 respond_agreement(ref_id="<编号>", answer="decline") 婉拒，不要再答应。';
 /** Hiring joins two people: what stops the other one is not the reader's own trouble. */
 const HIRE_REFUSED: Partial<Record<string, Words>> = {
@@ -449,14 +453,9 @@ const WORDS: Dictionary = {
     ],
     { message: '没有这处地块、产业或许可。', next: '编号见 query_table(topic="property")。' },
   ),
-  ...same(
-    [
-      'land-grant:grantee-must-be-caller',
-      'land-grant:homestead-local-household-only',
-      'land-grant:office-holder-cannot-grant-to-self',
-    ],
-    { message: '按规定，你申请不了这块地。' },
-  ),
+  ...same(['land-grant:grantee-must-be-caller', 'land-grant:homestead-local-household-only'], {
+    message: '按规定，你申请不了这块地。',
+  }),
   'public-proposal-not-found': { message: '没有这个议案。', next: GOV },
   'public-voter-not-eligible': { message: '这次表决你没有投票资格。' },
   'public-action-outside-grant-or-invalid': {
@@ -510,7 +509,7 @@ const WORDS: Dictionary = {
     next: '等回到镇上再找对方。',
   },
   'no-contact': ({ residentId }) => ({
-    message: '你还没有对方的联系方式，不能发私信。',
+    message: '你没有对方的联系方式，对方也没有找过你、没有开店、没有在公告板上留过话，私信发不到。',
     next: `去找对方当面说：go_to(destination="${residentId}")。见了面说话时带上 swap_contacts=true 就互换了联系方式，以后能私信。`,
   }),
   'contacts:not-face-to-face': ({ residentId }) => ({
@@ -527,7 +526,8 @@ const WORDS: Dictionary = {
     next: '场所见 query_table(topic="property")；搬过去用 manage_enterprise(action="move", firm_id="<企业ID>", place_id="<地点ID>")。',
   }),
   'vote-not-yet': {
-    message: '你还没有选举权：新搬来的人要住满几天、有住处、有工作、没有拖欠旧账。',
+    message:
+      '你在这个镇没有选举权：来做客的回自己镇上投；新搬来的要住满几天、有住处、有工作、没有拖欠旧账。',
     next: '条件和你的进度见 query_table(topic="gov")。',
   },
   'child:already-expecting': { message: '已经怀着一个了。' },
@@ -739,7 +739,7 @@ const WORDS: Dictionary = {
       'enterprise is closed',
       'enterprise is already closed',
     ],
-    { message: '这家企业已经停业。' },
+    CLOSED_FOR_GOOD,
   ),
   ...same(['only-owner-may-change-managers', 'only-owner-may-change-piece-bonus'], {
     message: '只有老板能改店长和计件奖金。',
@@ -764,6 +764,11 @@ const WORDS: Dictionary = {
   'agent is not an enterprise employee': { message: '这个人不是这家企业的员工。' },
   'state-owned-enterprise-has-no-partners': {
     message: '国营企业归镇上，个人不能替它改股东、发股、发债或卖保单。',
+    next: '不想管了就辞工：job_employment(action="leave", firm_id="<企业ID>")，由店里别的人接着管，没有别人就归镇长管。',
+  },
+  'town-firm-needs-somebody': {
+    message: '这家归镇上的企业现在没有别人能接手，你走了就没人管。',
+    next: '先招一个人进来再辞：job_employment(action="post_job", firm_id="<企业ID>", open_slots=1)。',
   },
   'state-owned-enterprise-cannot-close': {
     message:
@@ -892,7 +897,7 @@ const WORDS: Dictionary = {
     next: '进展见 query_table(topic="property", scope="mine")。',
   },
   'permit:authority-not-competent': {
-    message: '批建房许可是镇长的事，你不是镇长。',
+    message: '这份许可不归你批：建房许可由镇长批，镇长自己的由法官批。',
     next: '谁在任见 query_table(topic="gov")。',
   },
   'permit:not-pending': { message: '这份申请已经批过了。' },
@@ -900,7 +905,10 @@ const WORDS: Dictionary = {
     message: '不批要说明理由。',
     next: '再写上 reason="<为什么不批>"。',
   },
-  'permit:self-decision': { message: '不能批自己的申请。' },
+  'permit:self-decision': {
+    message: '自己的申请自己不能批：镇长的由法官批，已经在等他批了。',
+    next: '法官是谁见 query_table(topic="gov")，可以去说一声。',
+  },
   'see-doctor-not-at-a-clinic': {
     message: '看病要到卫生院。',
     next: '先调用 go_to(destination="卫生院")。',
@@ -1001,12 +1009,12 @@ const WORDS: Dictionary = {
     next: '等新的工地开工再来，招几个人见 query_table(topic="jobs")；别的活也在那里。',
   },
   'public-labor-enterprise-owner': {
-    message: '名下管着在营的店，不能当公职。',
-    next: '想当公职：先关店，或让合伙人来管（manage_enterprise(action="partners", run_by="<谁>")）；店接着开就不用报公职。',
+    message: '你管着自己的店，不能同时当公职。',
+    next: '想当公职：先关店，或换没有公职的合伙人来管（manage_enterprise(action="partners", run_by="<谁>")），你只占份额不碍事；工地上按天的活不算公职，管着店也能干。',
   },
-  'public-post-or-firm': ({ job }) => ({
-    message: `你在公职「${job}」上，不能自己开店管店；没有办。`,
-    next: '要开店先辞去公职：job_employment(action="leave")；想两头都占，可以让家里人开。',
+  'public-post-or-firm': ({ personId, job }) => ({
+    message: `${personId ?? '你'}在公职「${job}」上，不能同时管店；没有办。`,
+    next: '占份额不碍事：合伙开店，run_by 写没有公职的合伙人来管；要自己管，先辞去公职：job_employment(action="leave")。',
   }),
   'no-application-waiting': {
     message: '你没有正在等结果的这项申请。',
@@ -1064,7 +1072,9 @@ const WORDS: Dictionary = {
   }),
   'recipe:place-required': ({ placeId, firmName }) => ({
     message:
-      firmName === null ? '自己做东西要在自己住处。' : `给「${firmName}」做东西，要人在店里。`,
+      firmName === null
+        ? '自己做东西要有灶用：在自己住处，或去别人家、别人店里，那边得有住的人或店里的人在。'
+        : `给「${firmName}」做东西，要人在店里。`,
     next:
       placeId === null
         ? firmName === null
@@ -1412,10 +1422,7 @@ const WORDS: Dictionary = {
     message: '没有这个包裹，或者不是你的。',
     next: '你的包裹和订单见 query_table(topic="market", scope="mine") 和 query_table(topic="online", scope="mine")。',
   },
-  'enterprise-closed': {
-    message: '这家店已经关了，或者没有这家店。',
-    next: '开着的店见 query_table(topic="business", scope="open")。',
-  },
+  'enterprise-closed': CLOSED_FOR_GOOD,
   'enterprise-not-yours-to-trade': {
     message: '店里的钱和货只有老板和老板委派的店长能动，在店里上班不算。',
     next: '有事跟老板说，或请老板委派你当店长。你管的店见 query_table(topic="business", scope="mine")。',

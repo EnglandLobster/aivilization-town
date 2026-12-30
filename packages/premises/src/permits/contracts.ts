@@ -61,8 +61,8 @@ export type DevelopmentPermitTerms = {
   readonly maximumHeightM: number;
   readonly changeOfUseFee: number;
   /**
-   * The public offices whose holder decides an application (block Ⅱ, additive). Absent: no office
-   * is competent and an application lapses undecided.
+   * The public offices whose holder decides an application: the first that is held, and on what
+   * its own holder asks for the next. Absent: no office is competent.
    */
   readonly authorityOfficeIds?: readonly string[];
   /** How long a granted permit may wait for its construction to complete (additive). */

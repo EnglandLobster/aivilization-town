@@ -151,8 +151,8 @@ export function decidePermitDecision(input: {
   const { permit } = input;
   if (permit === undefined) return refuse(refusal('permit:unknown-permit'));
   if (permit.status !== 'applied') return refuse(refusal('permit:not-pending'));
-  if (!input.competent) return refuse(refusal('permit:authority-not-competent'));
   if (input.authorityId === permit.applicantId) return refuse(refusal('permit:self-decision'));
+  if (!input.competent) return refuse(refusal('permit:authority-not-competent'));
   if (input.decision === 'refuse') {
     if (!isName(input.reason)) return refuse(refusal('permit:refusal-needs-reason'));
     return {

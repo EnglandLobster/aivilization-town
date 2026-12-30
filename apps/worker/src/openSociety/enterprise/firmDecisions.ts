@@ -26,6 +26,7 @@ import {
   agreementSettlementEvent,
   enterprisePartnersEvent,
   enterprisePartyId,
+  runsFirmRefusal,
   type WorldEvent,
   shopRentCents,
   mayUseBuilding,
@@ -61,6 +62,15 @@ export function signersFor(
 ): readonly string[] | { readonly refused: RefusalReason } {
   const named = 'rows' in decision ? decision.rows.map(({ id }) => id) : [];
   const others = (ids: readonly string[]) => [...new Set(ids)].filter((id) => id !== actorId);
+  // Whoever is to run it is asked about before anybody signs.
+  const runsNow =
+    decision.act === 'partners'
+      ? String(state.world.enterprises[decision.enterpriseId]?.ownerAgentId)
+      : undefined;
+  if ('managerId' in decision && decision.managerId !== runsNow) {
+    const held = runsFirmRefusal(state.world, decision.managerId, actorId);
+    if (held !== undefined) return { refused: held };
+  }
   if (decision.act === 'found') return others(named);
   const enterprise = state.world.enterprises[decision.enterpriseId];
   if (enterprise === undefined) return { refused: refusal('enterprise-closed') };

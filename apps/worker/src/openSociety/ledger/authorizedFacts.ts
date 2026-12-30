@@ -20,6 +20,7 @@ import { publicLaborQuotedWage } from '@aivilization/world';
 import { agreementStatusText } from '../agreements/agreementStatus';
 import { isQuietPayday } from '../enterprise/firmDues';
 import { residentIdentity } from '../residentIdentity';
+import { dayWageText } from '../dayWage';
 import { holdsOffice } from '../property/context';
 import { timeText, yuanText } from '../units/humanUnits';
 import type {
@@ -647,7 +648,7 @@ function addEmploymentWageFacts(
             },
             occurredAt,
             defaultLearnedAt: occurredAt,
-            summary: `工作与工资条款：${roleLabel}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}`,
+            summary: `工作与工资条款：${roleLabel}，${firmName}（${enterpriseId}），日薪 ${yuanText(wageCents)}（${dayWageText(state.world, wageCents)}）`,
           });
         }
       }
@@ -777,7 +778,7 @@ function addSupplementalFacts(
     });
   }
   for (const firm of Object.values(state.world.enterprises)) {
-    if (firm.ownerAgentId !== viewerId) continue;
+    if (firm.ownerAgentId !== viewerId || firm.status === 'closed') continue;
     const participantIds = uniqueIds([
       viewerId,
       String(firm.ownerAgentId),

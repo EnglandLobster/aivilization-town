@@ -17,6 +17,7 @@
 import { sitsHere } from '../agreements/agreementPolicy';
 import { createHash } from 'node:crypto';
 import { publicReliefOn } from '@aivilization/society';
+import { mayVote } from '@aivilization/world';
 import type { PublicProposal } from '@aivilization/governance';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { householdResolver, openPetitionGroups } from './petitions';
@@ -47,20 +48,21 @@ export function householdVoting(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
 ): {
-  /** The household's ballot-holder for an adult resident; undefined for a child or the dead. */
+  /** Who casts for the household of somebody who has the vote; undefined for whoever has not. */
   readonly voterOf: (residentId: string) => string | undefined;
-  /** One living adult per household, ascending: the electorate of a proposal opened now. */
+  /** One of each household's voters, ascending: the electorate of a proposal opened now. */
   readonly voters: () => readonly string[];
 } {
   const homeOf = householdResolver(manifest);
   const first = new Map<string, string>();
+  const hasVote = (id: string) => isAdult(state, id) && mayVote(state.world, id);
   for (const id of Object.keys(state.world.agents).sort())
-    if (isAdult(state, id)) {
+    if (hasVote(id)) {
       const home = homeOf(id);
       if (!first.has(home)) first.set(home, id);
     }
   return {
-    voterOf: (id) => (isAdult(state, id) ? first.get(homeOf(id)) : undefined),
+    voterOf: (id) => (hasVote(id) ? first.get(homeOf(id)) : undefined),
     voters: () => [...first.values()].sort(),
   };
 }

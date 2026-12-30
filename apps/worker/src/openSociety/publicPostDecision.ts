@@ -19,7 +19,7 @@ export function publicPostDecision(
   if (rules === undefined || terms === undefined) return undefined;
   return {
     at: formatTownClock((cycle + 1) * rules.cycleDurationMs, dayLengthMs).label,
-    how: `镇上按规矩自动录取，不归哪个人定：${terms.ranking.map((by) => BY[by]).join('，相同再看')}，录满空位为止`,
+    how: `镇上按规矩自动录取，不归哪个人定：${terms.ranking.map((by) => BY[by]).join('，相同再看')}，录满空位为止${world.publicLabor?.configuration.enterpriseOwnersExcluded === true ? '；到时候自己管着店的不录' : ''}`,
   };
 }
 

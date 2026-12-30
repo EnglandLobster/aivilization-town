@@ -36,12 +36,11 @@ import {
 import {
   actsFor,
   factsCommit,
-  holdsOffice,
   idFrom,
   isName,
   isPositive,
   nowOf,
-  officeHolder,
+  officeDeciding,
   partyExists,
   refuse,
 } from './context';
@@ -101,7 +100,9 @@ export function permitDecide(context: FeatureOperationContext): FeatureOperation
     parcel: permitParcelFacts(context.state.world, parcel),
     permitId: p['permitId'],
     authorityId: context.actorId,
-    competent: holdsOffice(context.state.world, context.actorId, terms.authorityOfficeIds),
+    competent:
+      officeDeciding(context.state.world, terms.authorityOfficeIds, permit.applicantId) ===
+      context.actorId,
     decision,
     ...(typeof reason === 'string' && reason.trim() === reason && reason.length > 0
       ? { reason }
@@ -115,8 +116,8 @@ export function permitDecide(context: FeatureOperationContext): FeatureOperation
 // --- public land grants ----------------------------------------------------------------------
 
 /**
- * One grant. Auction and listed parcels need only the grantee's call; a negotiated lease and a
- * homestead allocation need the grantee and the holder of a competent office to consent (the
+ * One grant, asked for by whoever gets the land. Auction and listed parcels need only their call; a
+ * negotiated lease and a homestead allocation need the consent of a competent office too (the
  * homestead fee is the published small fee, not a negotiated market price).
  */
 export function landGrant(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -136,10 +137,10 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
         : undefined;
   if (offer === undefined) return refuse('land-grant:offer');
   const world = context.state.world;
+  const granteeId = p['granteeId'];
+  if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));
+  if (!actsFor(context, granteeId)) return refuse(refusal('land-grant:grantee-must-be-caller'));
   if (parcel.method !== 'negotiated-lease' && parcel.method !== 'homestead-allocation') {
-    const granteeId = p['granteeId'] ?? context.actorId;
-    if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));
-    if (!actsFor(context, granteeId)) return refuse(refusal('land-grant:grantee-must-be-caller'));
     const handled = handleLandGrant({
       projection: world,
       terms,
@@ -152,19 +153,13 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
     if (!handled.accepted) return refuse(handled.reason);
     return factsCommit(context, 'feature.land-grant', handled.facts, handled.data);
   }
-  // Negotiated lease / homestead allocation: the office holder names the grantee, the grantee
-  // names the office holder; acceptance carries the grant.
-  const office = officeHolder(world, terms.grantOfficeIds);
+  // The office's acceptance carries the grant.
+  const office = officeDeciding(world, terms.grantOfficeIds, context.actorId);
   if (office === undefined) return refuse(refusal('land-grant:no-competent-office'));
-  const asOffice = holdsOffice(world, context.actorId, terms.grantOfficeIds);
-  const granteeId = asOffice ? p['granteeId'] : context.actorId;
-  if (!partyExists(world, granteeId)) return refuse(refusal('land-grant:unknown-grantee'));
   if (parcel.method === 'homestead-allocation' && world.agents[granteeId] === undefined)
     return refuse(refusal('land-grant:homestead-local-household-only'));
-  if (granteeId === office) return refuse(refusal('land-grant:office-holder-cannot-grant-to-self'));
-  const counterpartyId = asOffice ? granteeId : office;
   const grantId = isName(p['grantId']) ? p['grantId'] : `land-grant:${parcel.parcelId}`;
-  const gate = consentGate(context, 'land.grant', counterpartyId, {
+  const gate = consentGate(context, 'land.grant', office, {
     grantId,
     parcelId: parcel.parcelId,
     granteeId,

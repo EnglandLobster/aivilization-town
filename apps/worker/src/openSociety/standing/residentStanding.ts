@@ -86,7 +86,7 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
 /** Static `town` groups each role works through, before this town's mechanism groups. */
 const STATIC_ENTRIES: Readonly<Record<RoleKind, readonly string[]>> = {
   'bank-officer': [],
-  judge: ['courts', 'governance'],
+  judge: ['courts'],
   office: ['governance'],
   'district-office': [],
   administrator: [],

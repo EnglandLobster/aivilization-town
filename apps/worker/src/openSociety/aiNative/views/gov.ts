@@ -304,6 +304,7 @@ export function queryGov(input: AiQueryInput, args: AiQueryArgs) {
             hasHome: votingFacts.hasHome,
             daysInArrears: votingFacts.arrearsDays,
             daysInArrearsAllowed: votingTerms.maximumArrearsDays,
+            countedAt: '每天 00:00 算一次，够了从那时起能投',
           },
         }),
     offices,

@@ -179,7 +179,6 @@ export {
 export {
   applyEnterprisePolicyEvent,
   closeEnterpriseRefusal,
-  postInTheWay,
   enterprisePartnersEvent,
   enterpriseRestockAlertKey,
   fundEnterpriseRefusal,

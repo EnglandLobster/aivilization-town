@@ -162,7 +162,13 @@ export type ToldResult = { readonly id: string; readonly at: number } & (
       readonly note?: string;
     }
   /** A firm of somebody who died is theirs, or theirs and others', and goes on as it stood. */
-  | { readonly kind: 'firm-inherited'; readonly firmName: string; readonly runs: boolean }
+  | {
+      readonly kind: 'firm-inherited';
+      readonly firmName: string;
+      readonly runs: boolean;
+      /** A firm of the town's: whoever ran it left it to them to run. */
+      readonly ofTheTown?: true;
+    }
   | { readonly kind: 'credit'; readonly text: string }
   /** A dealing with a neighbour town came through, or came back. */
   | {
@@ -710,6 +716,9 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
               kind: 'firm-inherited',
               firmName,
               runs: residentId === String(managerAgentId),
+              ...(state.world.enterprises[enterpriseId]?.ownership === 'state-owned'
+                ? { ofTheTown: true as const }
+                : {}),
             },
           }));
         return event.payload.moves
@@ -1271,6 +1280,8 @@ export function resultText(
       return `${when} 「${result.firmName}」${why[result.why]}${said}，${got === '' ? '你没有分到东西' : `你收到 ${got}`}`;
     }
     case 'firm-inherited':
+      if (result.ofTheTown)
+        return `${when} 原来管「${result.firmName}」的人不管了，这家镇上的企业现在归你管，雇的人和账都照旧；你不想管就辞工，由别人接着管`;
       return `${when} 「${result.firmName}」的老板去世，店传给了你${result.runs ? '，由你来管' : '一份'}，雇的人和账都照旧`;
     case 'purse-elsewhere': {
       const money = `${yuanForDisplay(result.cents).toLocaleString('en-US')} 元`;

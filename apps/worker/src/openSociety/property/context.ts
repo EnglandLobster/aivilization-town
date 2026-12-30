@@ -71,16 +71,9 @@ export function partyExists(world: WorldProjection, partyId: unknown): partyId i
   );
 }
 
-/**
- * The current holder of one named office: the base town's elected seat, else (W3.F) the seated
- * holder of the constitution's office component of that id while its term runs. The definition
- * names both forms (`mayor` and `office-mayor`), so a county-v3 town without base offices still has
- * a competent office once the constitution's procedure seats one.
- */
-function holderOfOffice(world: WorldProjection, officeId: string): string | undefined {
-  const seat = world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
-  return seat;
-}
+/** The current holder of one named office. */
+const holderOfOffice = (world: WorldProjection, officeId: string): string | undefined =>
+  world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
 
 /** True when the actor holds one of the named public offices right now. */
 export function holdsOffice(
@@ -92,17 +85,18 @@ export function holdsOffice(
   return officeIds.some((officeId) => holderOfOffice(world, officeId) === actorId);
 }
 
-/** The holder of the first named office that has one, if any. */
-export function officeHolder(
+/**
+ * Who decides on what this person asks of the town: whoever holds the first of these offices, but
+ * nobody on a matter of their own, which goes to the next one named.
+ */
+export function officeDeciding(
   world: WorldProjection,
   officeIds: readonly string[] | undefined,
+  applicantId: string,
 ): string | undefined {
-  if (officeIds === undefined) return undefined;
-  for (const officeId of officeIds) {
-    const holder = holderOfOffice(world, officeId);
-    if (holder !== undefined) return holder;
-  }
-  return undefined;
+  return officeIds
+    ?.map((officeId) => holderOfOffice(world, officeId))
+    .find((holder) => holder !== undefined && holder !== applicantId);
 }
 
 /** Wraps handler facts into one commit's envelopes, numbered after the committed sequence. */

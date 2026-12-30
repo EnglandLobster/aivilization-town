@@ -1,3 +1,4 @@
+import { dayWageText } from '../dayWage';
 import { homeToAskFor, propertyName } from '../housing/homeNames';
 import { type EndLeaseRequest, type RentRequest } from '../housing/renting';
 import { END_A_LEASE, RENT_A_PLACE } from '../housing/rentingCatalog';
@@ -45,7 +46,7 @@ import type { WorldCommandPolicies } from '@aivilization/world';
 import { bondsBetween } from './bonds';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import { buildCalls, buildingLines } from '../property/buildingLines';
-import { holdsOffice } from '../property/context';
+import { officeDeciding } from '../property/context';
 import { houseTypesOf } from '../property/houseTypes';
 import { ToolRefusal } from '../arguments';
 import { residentIdentity } from '../residentIdentity';
@@ -357,14 +358,25 @@ export function legTexts(
   viewer: string,
 ): readonly string[] {
   const name = namesOf(state, manifest, viewer);
+  const shift = legs.find((leg) => leg.kind === 'habit' && leg.spec.kind === 'commute-work');
+  const { leaveAt, workUntil } = (shift?.kind === 'habit' ? shift.spec : {}) as {
+    readonly leaveAt?: string;
+    readonly workUntil?: string;
+  };
   return legs.map((leg) => {
     const line = legLine(leg, name, dayLengthOf(policies), placeNames(state, manifest));
     if (leg.kind === 'deliver') return `${line}${byLorryText({ state, manifest }, leg, name)}`;
-    const trade =
-      leg.kind === 'employ' ? state.world.enterprises[leg.enterpriseId]?.industryTag : undefined;
-    return leg.kind !== 'employ' || trade === undefined
-      ? line
-      : `${line}（${name(leg.to)}在 ${trade} 这一行干过 ${practiceText(state.world, manifest.townDefinition, leg.to, trade)}）`;
+    if (leg.kind === 'act' && leg.operation === RENT_A_PLACE) {
+      const { asset } = leg.payload as unknown as RentRequest;
+      const isWorkplace = state.world.locations[asset.id]?.activityAffinities.includes('work');
+      return isWorkplace === true ? line : `${line}。这里只能住人，不能登记开店`;
+    }
+    if (leg.kind !== 'employ') return line;
+    const trade = state.world.enterprises[leg.enterpriseId]?.industryTag;
+    const paid = `${line}。日薪是${dayWageText(state.world, leg.dailyCents, { from: leaveAt, until: workUntil })}`;
+    return trade === undefined
+      ? paid
+      : `${paid}（${name(leg.to)}在 ${trade} 这一行干过 ${practiceText(state.world, manifest.townDefinition, leg.to, trade)}）`;
   });
 }
 
@@ -887,7 +899,6 @@ function permitLines(
   const terms = manifest.townDefinition?.w3?.permits;
   if (terms === undefined) return [];
   const w = state.world;
-  const decides = holdsOffice(w, actorId, terms.authorityOfficeIds);
   const used = w3PropertyStateOf(w).construction?.usedPermits ?? {};
   const houseName = ({ houseTypeId }: { readonly houseTypeId?: string }) =>
     houseTypesOf(manifest.townDefinition).find((one) => one.houseTypeId === houseTypeId)?.name ??
@@ -896,7 +907,10 @@ function permitLines(
   for (const permit of Object.values(permitsOf(w)).sort((a, b) =>
     a.permitId.localeCompare(b.permitId, 'en'),
   )) {
-    if (permit.status === 'applied' && decides && permit.applicantId !== actorId)
+    if (
+      permit.status === 'applied' &&
+      officeDeciding(w, terms.authorityOfficeIds, permit.applicantId) === actorId
+    )
       lines.push(
         `[${permit.permitId}] ${name(permit.applicantId)}申请在 ${permit.parcelId} 盖「${houseName(permit)}」（${permit.floorAreaSqm}㎡），等你批：build_on_land(action="permit_decide", permit_id="${permit.permitId}", decision="grant")，不批就写 decision="refuse"，并用 reason 说明理由`,
       );

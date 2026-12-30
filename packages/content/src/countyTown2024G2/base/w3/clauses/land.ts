@@ -28,7 +28,7 @@ export const COUNTY_PERMITS = deepFreeze({
   maximumFloorAreaRatio: 6,
   maximumHeightM: 40,
   changeOfUseFee: 5000,
-  authorityOfficeIds: ['mayor', 'office-mayor'],
+  authorityOfficeIds: ['mayor', 'judge'],
   permitValidityMs: 180 * DAY,
 } satisfies NonNullable<W3Terms['permits']>);
 
@@ -117,7 +117,7 @@ export const COUNTY_LAND_GRANT = deepFreeze({
     })),
     ...COUNTY_LAND_RESERVE.map((parcel, index) => ({ ...parcel, reserve: index + 1 })),
   ],
-  grantOfficeIds: ['mayor', 'office-mayor'],
+  grantOfficeIds: ['mayor', 'judge'],
   auctionStepBps: 1_000,
   listingWindowMs: 7 * DAY,
 } satisfies NonNullable<W3Terms['landGrant']>);

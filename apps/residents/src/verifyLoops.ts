@@ -450,8 +450,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const tryOut = (args: Readonly<Record<string, unknown>>) =>
         ctx.call(cook, 'cook_or_craft', { action: 'try', method: 'mix', ...args });
 
-      // Away from home there is nowhere to do it.
-      await ctx.goToAndArrive(cook, 'county-market');
+      // Where nobody has them in there is nowhere to do it.
+      await ctx.goToAndArrive(cook, 'county-gate');
       const away = await tryOut({ recipe_name: '甲', materials });
       need(!away.ok && away.content.includes(home), `cooking away from home: ${away.content}`);
       await ctx.goToAndArrive(cook, home);
@@ -730,6 +730,28 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(eater, 'cook_or_craft', { action: 'make', recipe_id: recipeId });
       ctx.advance(2 * HOUR_MS);
 
+      // At somebody's home they use the stove while there is somebody in, as a pupil or a guest does.
+      if (theirs !== home) {
+        await ctx.fromPort(cook, { [GRAIN]: 2, [GREENS]: 2 });
+        await ctx.goToAndArrive(cook, theirs);
+        await ctx.mustOk(cook, 'cook_or_craft', { action: 'make', recipe_id: recipeId });
+        rest();
+        for (const [id, { locationId, residenceLocationId }] of Object.entries(world().agents))
+          if (
+            residenceLocationId === theirs &&
+            locationId === theirs &&
+            ctx.wakeableIds.includes(id)
+          )
+            await ctx.goToAndArrive(id, 'county-gate');
+        const nobodyIn = Object.values(world().agents).every(
+          (one) => one.residenceLocationId !== theirs || one.locationId !== theirs,
+        );
+        const alone = await ctx.call(cook, 'cook_or_craft', {
+          action: 'make',
+          recipe_id: recipeId,
+        });
+        need(!nobodyIn || !alone.ok, 'they cook in a house with nobody in');
+      }
       // Opened to all, anybody may read it and make it.
       await ctx.mustOk(cook, 'cook_or_craft', {
         action: 'register',

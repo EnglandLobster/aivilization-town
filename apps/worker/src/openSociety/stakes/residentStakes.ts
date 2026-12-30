@@ -377,6 +377,8 @@ export function residentStakes(
   )) {
     if (proposal.status !== 'voting' || proposal.closesAt <= now) continue;
     if (ballotHolder === undefined || proposal.votes[ballotHolder] !== undefined) continue;
+    // Whoever got the vote after it was put to the town has none on it.
+    if (!proposal.procedure.electorate.includes(ballotHolder)) continue;
     if (townVoice && !proposalProgress(state, manifest, proposal).ballotOpen) continue;
     const action = proposal.action;
     if (townVoice) {

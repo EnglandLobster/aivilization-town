@@ -47,7 +47,7 @@ import { goingAt, goingAtPlace } from '../../property/landWords';
 import { goingDailyWageCents, materialOffers } from '../../property/buildCost';
 import { houseTypeRows } from '../../property/houseOffers';
 import { houseTypesOf } from '../../property/houseTypes';
-import { officeHolder } from '../../property/context';
+import { officeDeciding } from '../../property/context';
 import { standsText } from '../../property/buildingLines';
 import { publishedParcel } from '../../property/parcels';
 import { buildInfrastructureProjectsView } from '../../publicInfra';
@@ -322,7 +322,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
   const myBalance = w.agents[actorId]?.balance ?? 0;
   const c = input;
   const approverId =
-    landTerms === undefined ? undefined : officeHolder(w, landTerms.grantOfficeIds);
+    landTerms === undefined ? undefined : officeDeciding(w, landTerms.grantOfficeIds, actorId);
   const auctionCfg = landTerms === undefined ? undefined : landAuctionSettings(landTerms);
   const availableParcels =
     landTerms === undefined || auctionCfg === undefined
@@ -536,6 +536,7 @@ export function queryProperty(input: AiQueryInput, args: AiQueryArgs) {
       ? {}
       : {
           ordinaryHomesToRent: {
+            use: '住宅，只能住人，不能登记开店',
             free: ordinary.free,
             sleeps: ordinary.beds,
             someOfThem: ordinary.homes.map(({ houseId, name, monthlyCents, walkMin, why }) => ({

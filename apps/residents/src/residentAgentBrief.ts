@@ -70,8 +70,8 @@ function roleEntry(entry: string): string {
   if (/(?:bank|deposit|credit|loan)/u.test(lower)) return 'bank_account';
   if (/(?:enterprise|business|firm|shop|market|labor|production|commerce)/u.test(lower))
     return 'manage_enterprise';
-  if (/(?:gov|court|case|civic|fiscal|tax|budget|elect|justice|rules)/u.test(lower))
-    return 'civic_governance';
+  if (/(?:court|case|justice)/u.test(lower)) return 'court_case';
+  if (/(?:gov|civic|fiscal|tax|budget|elect|rules)/u.test(lower)) return 'civic_governance';
   return 'query_table(topic="gov")';
 }
 
@@ -131,9 +131,9 @@ export const sinceText = ({ visiting, inTownSince }: ResidentStanding): string =
 
 export const noRolesText = ({ visiting }: ResidentStanding): string =>
   visiting === undefined
-    ? '没有公职、银行席位、章程授权，名下也没有企业。'
+    ? '没有镇长、法官这类职务，也没有银行席位、章程授权，名下没有企业。'
     : visiting.roles.length === 0
-      ? '没有公职，名下也没有企业。'
+      ? '没有镇长、法官这类职务，名下也没有企业。'
       : `在${visiting.homeTown}照旧是：${visiting.roles.join('；')}。`;
 
 /** The hours they have really worked, by trade. */

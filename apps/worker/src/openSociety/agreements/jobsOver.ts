@@ -80,7 +80,11 @@ export function withJobsOver(
   const leftPosts = (effects.worldEvents ?? []).flatMap((event) =>
     event.type === 'PublicJobLeft' ? [event.payload] : [],
   );
-  if (over.length === 0 && leftPosts.length === 0) return effects;
+  // Whoever ran a firm that is closed goes to work there no more either.
+  const closed = (effects.worldEvents ?? []).flatMap((event) =>
+    event.type === 'EnterpriseClosed' ? [event.payload] : [],
+  );
+  if (over.length === 0 && leftPosts.length === 0 && closed.length === 0) return effects;
   let running = applyOpenSocietyEffects(before, effects);
   const at = running.world.clock.now;
   const agreementEvents: AgreementEvent[] = [];
@@ -105,12 +109,21 @@ export function withJobsOver(
       residents.set(workerId, running.residents[workerId]!);
     }
   };
+  const placeOf = (enterpriseId: string) =>
+    running.world.enterprises[enterpriseId]?.placeId ??
+    before.world.enterprises[enterpriseId]?.placeId;
+  const worksAt =
+    (enterpriseId: string) =>
+    (spec: { readonly enterpriseId?: string; readonly placeId: string }): boolean =>
+      spec.enterpriseId === undefined
+        ? spec.placeId === placeOf(enterpriseId)
+        : spec.enterpriseId === enterpriseId;
   for (const { enterpriseId, workerId, why } of over) {
     const firm = running.world.enterprises[enterpriseId];
     // Taken on again in the same breath: nothing ended.
     if (firm?.employeeAgentIds.some((id) => String(id) === workerId) === true) continue;
     const { agreements } = running;
-    const placeId = firm?.placeId ?? before.world.enterprises[enterpriseId]?.placeId;
+    const placeId = placeOf(enterpriseId);
     if (agreements !== undefined) {
       const ended = { at, why };
       const { graceMs } = agreementRulesOf(townDefinitionOf(manifest), {});
@@ -137,12 +150,10 @@ export function withJobsOver(
       agreementEvents.push(...events);
       running = applyOpenSocietyEffects(running, { agreementEvents: events });
     }
-    dropHabits(workerId, (spec) =>
-      spec.enterpriseId === undefined
-        ? spec.placeId === placeId
-        : spec.enterpriseId === enterpriseId,
-    );
+    dropHabits(workerId, worksAt(enterpriseId));
   }
+  for (const { enterpriseId, ownerAgentId } of closed)
+    dropHabits(String(ownerAgentId), worksAt(enterpriseId));
   for (const { agentId, occupationName } of leftPosts)
     dropHabits(agentId, (spec) => spec.enterpriseId === undefined, occupationName);
   return {

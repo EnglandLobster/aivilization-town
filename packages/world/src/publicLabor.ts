@@ -19,6 +19,7 @@ import {
   refusal,
   type RefusalReason,
 } from '@aivilization/sim-core';
+import { isStateOwnedEnterprise } from '@aivilization/enterprise';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
@@ -268,18 +269,8 @@ export function handleAgentLeavePublicJobCommand(input: {
           }),
         ];
   }
-  const job = a.job;
-  const publicJob =
-    job !== null &&
-    !hasPrivateEmployment(w, a.agentId) &&
-    (Object.hasOwn(w.publicLabor?.configuration.occupationWages ?? {}, job) ||
-      (w.publicEmployment?.revisions.at(-1)?.terms.occupations ?? []).some(
-        (o) => o.occupationName === job,
-      )) &&
-    !Object.values(w.enterprises).some(
-      (e) => e.status !== 'closed' && e.ownerAgentId === a.agentId && e.occupationName === job,
-    );
-  if (!publicJob || job === null) return reject(refusal('no-public-job-to-leave'));
+  const job = publicPostOf(w, a.agentId);
+  if (job === undefined) return reject(refusal('no-public-job-to-leave'));
   if (w.publicLabor?.process.activeByActor[a.agentId])
     return reject(refusal('stop-public-work-first'));
   return [
@@ -301,14 +292,50 @@ export function handleAgentLeavePublicJobCommand(input: {
 export function hasPrivateEmployment(w: WorldProjection, actorId: string): boolean {
   return Object.values(w.enterprises).some((e) => e.employeeAgentIds.some((id) => id === actorId));
 }
+/** Whether an occupation is one the town pays for, not only a trade of that name. */
+const isTownPost = (w: WorldProjection, occupation: string): boolean =>
+  w.publicLabor !== undefined
+    ? Object.hasOwn(w.publicLabor.configuration.occupationWages, occupation)
+    : (w.publicEmployment?.revisions.at(-1)?.terms.occupations ?? []).some(
+        (one) => one.occupationName === occupation,
+      );
+
 /**
- * W4.F (P2-3): the actor owns an active private enterprise and the town's configuration keeps
- * owners off the initial public payroll. Always false in a town founded without the flag.
+ * The post on the town's payroll a resident holds. A job of the same name at a firm is that firm's,
+ * and so is the title of whoever runs one.
  */
-export function ownsActiveEnterpriseOffPayroll(w: WorldProjection, actorId: string): boolean {
+export function publicPostOf(w: WorldProjection, id: string): string | undefined {
+  const job = w.agents[id]?.job;
+  if (job == null || !isTownPost(w, job) || hasPrivateEmployment(w, id)) return undefined;
+  const isTheirTrade = Object.values(w.enterprises).some(
+    (e) => e.status !== 'closed' && e.ownerAgentId === id && e.occupationName === job,
+  );
+  return isTheirTrade ? undefined : job;
+}
+
+/** Whether a firm of somebody's own is in the way of a post; work by the day is no such post. */
+export const firmInTheWay = (w: WorldProjection, id: string, occupation: string): boolean =>
+  !isDayWork(w, occupation) && runsOwnFirm(w, id);
+
+/** Why somebody may not run a firm of their own: they hold a post of the town's. */
+export function runsFirmRefusal(
+  w: WorldProjection,
+  id: string,
+  askedBy?: string,
+): RefusalReason | undefined {
+  if (w.publicLabor?.configuration.enterpriseOwnersExcluded !== true) return undefined;
+  const job = publicPostOf(w, id);
+  return job === undefined || isDayWork(w, job)
+    ? undefined
+    : refusal('public-post-or-firm', { personId: id === askedBy ? null : id, job });
+}
+
+/** Whether somebody runs a firm where that keeps them off the town's payroll. The town's own do not. */
+export function runsOwnFirm(w: WorldProjection, actorId: string): boolean {
   if (w.publicLabor?.configuration.enterpriseOwnersExcluded !== true) return false;
   return Object.values(w.enterprises).some(
-    (e) => e.status === 'active' && String(e.ownerAgentId) === actorId,
+    (e) =>
+      e.status === 'active' && String(e.ownerAgentId) === actorId && !isStateOwnedEnterprise(e),
   );
 }
 export function publicLaborAvailability(w: WorldProjection, id: string, through: number) {
@@ -321,7 +348,7 @@ export function publicLaborAvailability(w: WorldProjection, id: string, through:
     !a ||
     a.job !== s.terms.occupation ||
     hasPrivateEmployment(w, s.actorId) ||
-    ownsActiveEnterpriseOffPayroll(w, s.actorId)
+    firmInTheWay(w, s.actorId, s.terms.occupation)
   )
     return 'employment-ended' as const;
   const at = { ...w, clock: { ...w.clock, now: through } };
@@ -385,7 +412,7 @@ export function handlePublicLabor(input: {
         !Object.hasOwn(c.occupationWages, p.occupationName)
       )
         throw Error(refusal('current-public-employment-required'));
-      if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
+      if (firmInTheWay(w, a.agentId, p.occupationName))
         throw Error(refusal('public-labor-enterprise-owner'));
       const workplaceIds = c.occupationPlaces?.[p.occupationName] ?? c.locationIds;
       if (!a.locationId || !workplaceIds.includes(a.locationId) || w.transitByAgent?.[a.agentId])
@@ -585,7 +612,7 @@ export function stopUnavailablePublicLabor(input: Context & { at: number }): Wor
 
 /**
  * The vacant seats of a public post that names its establishment: its seats less the residents
- * who hold that public job now (a firm's owner or hand in a trade of the same name is not one).
+ * who hold that public job now.
  * Undefined: the post names no seats (recruitment is not capped by them).
  */
 export function publicPostVacancies(w: WorldProjection, occupation: string): number | undefined {
@@ -597,15 +624,7 @@ export function publicPostVacancies(w: WorldProjection, occupation: string): num
     configuration?.occupationFunds?.[occupation] === undefined
       ? seated
       : Math.min(seated, buildersHands(w));
-  // A firm's people (its hands and its owner) hold a trade, never a public seat.
-  const employed = new Set(
-    Object.values(w.enterprises)
-      .filter((e) => e.status !== 'closed')
-      .flatMap((e) => [String(e.ownerAgentId), ...e.employeeAgentIds.map(String)]),
-  );
-  const holders = Object.values(w.agents).filter(
-    (a) => a.job === occupation && !employed.has(String(a.agentId)),
-  ).length;
+  const holders = Object.keys(w.agents).filter((id) => publicPostOf(w, id) === occupation).length;
   return Math.max(0, seats - holders);
 }
 

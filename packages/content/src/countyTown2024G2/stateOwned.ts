@@ -124,6 +124,8 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
     void _dieselLine;
     return {
       ...rest,
+      // Whoever runs a firm of the town's is on its staff, paid like the rest of it.
+      employeeIds: [...enterprise.employeeIds, enterprise.ownerId],
       ownership: 'state-owned',
       note: '国营镇变电所（归镇所有，默认购外地电网降压转供，也可启用备用柴油发电；管事人不得注销，亏空由镇财政按规兜底）',
     };
@@ -175,7 +177,7 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
     工具: 6,
   };
   const waterInventoryValue = countyV2InventoryValue(waterInventory);
-  const waterEmployeeIds = waterWorker === undefined ? [] : [waterWorker.id];
+  const waterEmployeeIds = [waterManager, waterWorker].flatMap((one) => one?.id ?? []);
   const waterEnterprise: CountyV2Enterprise = {
     id: COUNTY_G2_WATER_ENTERPRISE_ID,
     name: '镇供水站',
@@ -200,7 +202,7 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
         ...resident,
         job: '五金工',
         employerId: COUNTY_G2_WATER_ENTERPRISE_ID,
-        employerKind: 'self' as const,
+        employerKind: 'private' as const,
         locationId: resident.residenceLocationId,
       };
     }

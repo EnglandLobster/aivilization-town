@@ -322,7 +322,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'cook_or_craft',
-    description: '在家或店里做配方，店内产线用 work_shift。',
+    description: '在家、店里或主人在场的别处做配方，产线用 work_shift。',
     parameters: {
       type: 'object',
       properties: {
@@ -347,7 +347,10 @@ export const TOWN_TOOLS = [
         recipe_id: { type: 'string', description: 'The recipe_id you were told (register/make)' },
         times: { ...COUNT, description: 'How many times over (make; default 1)' },
         is_public: { type: 'boolean', description: 'Everybody may read and make it (register)' },
-        firm_id: { ...FIRM, description: 'Your firm, to use its warehouse (default: at home)' },
+        firm_id: {
+          ...FIRM,
+          description: 'Your firm, to use its warehouse (default: your own goods)',
+        },
       },
       required: ['action'],
       additionalProperties: false,
@@ -635,7 +638,7 @@ export const TOWN_TOOLS = [
         employee_id: { ...PERSON, description: 'Whom to hire or lay off' },
         occupation_name: { type: 'string', description: "The job (default: the firm's own)" },
         open_slots: { type: 'integer', minimum: 0, description: 'Vacancies; 0 = none (post_job)' },
-        daily_wage_yuan: { ...YUAN, description: 'Daily wage' },
+        daily_wage_yuan: { ...YUAN, description: 'Wage for 8 hours; paid by the hour' },
         work_from: { type: 'string', description: 'Day starts HH:MM (default 08:00)' },
         work_until: { type: 'string', description: 'Day ends HH:MM (default 16:00)' },
         payday_days: { ...COUNT, description: 'Wages settled every N days (default 30)' },

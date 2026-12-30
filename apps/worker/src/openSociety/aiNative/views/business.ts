@@ -11,6 +11,7 @@ import {
   heldBySeveral,
   insidersOf,
   isDelegatedManager,
+  isStateOwnedEnterprise,
   maxDividendCashCents,
   netOpenJobSlots,
   nobodyActsAlone,
@@ -137,9 +138,12 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
       const earnedPayrollArrearsCents =
         firm.earnedPayroll === undefined ? 0 : earnedPayrollArrears(firm.earnedPayroll);
       const activePayrollReserve = activePayrollReserveCents(firm);
-      const maxDividendYuan = centsToYuan(
-        Math.max(0, maxDividendCashCents(firm) - firmDuesCents(state, firm.enterpriseId)),
-      );
+      // What a firm of the town's earns is the town's: nobody pays it out.
+      const maxDividendYuan = isStateOwnedEnterprise(firm)
+        ? null
+        : centsToYuan(
+            Math.max(0, maxDividendCashCents(firm) - firmDuesCents(state, firm.enterpriseId)),
+          );
       const unpaidEarnedWorkers =
         firm.earnedPayroll === undefined
           ? []

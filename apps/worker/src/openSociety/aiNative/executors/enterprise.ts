@@ -11,7 +11,7 @@ import {
   nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
-import { CONSTRUCTION_TRADE, postInTheWay, sitesOfFirm, tenancyAt } from '@aivilization/world';
+import { CONSTRUCTION_TRADE, sitesOfFirm, tenancyAt } from '@aivilization/world';
 import { shopRentNow } from '../../housing/townLeases';
 import { firmCreditorIdsOf } from '../../enterprise/bankruptcy';
 import { recipesKnownTo } from '../../industry/ownRecipes';
@@ -189,7 +189,7 @@ export function execManageEnterprise(
         { act: 'close', enterpriseId: firm.enterpriseId },
         closingTerms(input, firm),
         ({ wagesPaidFirstCents }) =>
-          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}，剩余钱和货按份额分回；店欠的债已在关店前清掉`,
+          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}，剩余钱和货按份额分回；店欠的债已在关店前清掉。这家店就此注销；以后想再开，用 action="found" 重新注册，原名原址都行`,
       );
     case 'partners':
       return changePartners(input, call, input.args, firm);
@@ -269,9 +269,6 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
 function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const name = args.firm_name!;
-  const post = postInTheWay(input.state.world, input.state.world.agents[input.actorId]!);
-  if (post !== undefined)
-    return explained(refusal('public-post-or-firm', { job: post }), dayLengthOfState(input.state));
   const minimumYuan = centsToYuan(input.policies.enterprise?.minimumInitialCapital ?? 10_000);
   const together = (args.partners ?? []).reduce(
     (sum, row) => sum + (row.amount_yuan ?? 0),

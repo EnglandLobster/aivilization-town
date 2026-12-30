@@ -6,6 +6,7 @@ import {
   type PublicAction,
 } from '@aivilization/governance';
 import {
+  mayVote,
   publicTermsCatalogsOf,
   residentPublicGovernanceCommand,
   type ResidentPublicGovernanceCommand,
@@ -48,7 +49,10 @@ export function executePublicGovernanceTool(
         throw new ToolRefusal(refusal('public-office-hard-condition', { why }));
     } else if (name !== 'governance.act' && name !== 'governance.withdraw-candidacy') {
       const voter = voice.voterOf(actorId);
-      if (voter === undefined) throw new ToolRefusal(refusal('public-voter-not-eligible'));
+      if (voter === undefined)
+        throw new ToolRefusal(
+          refusal(mayVote(s.world, actorId) ? 'public-voter-not-eligible' : 'vote-not-yet'),
+        );
       if (name !== 'governance.propose' && name !== 'governance.object') actor = voter;
     }
   }

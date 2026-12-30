@@ -109,7 +109,29 @@ const labelRefusal = (projection: WorldProjection, label: string): RefusalReason
       ? refusal('recipe:name-taken', { label })
       : undefined;
 
-/** Why the maker cannot do it where they are: at home for themselves, at the firm for the firm. */
+/** Whether somebody belongs to this place: they live there, or work at the firm that has it. */
+const belongsAt = (w: WorldProjection, id: string, placeId: string): boolean =>
+  w.agents[id]?.residenceLocationId === placeId ||
+  Object.values(w.enterprises).some(
+    (firm) =>
+      isEnterpriseOperational(firm) &&
+      isEnterpriseWorkplace(w, firm.enterpriseId, placeId) &&
+      [firm.ownerAgentId, ...firm.employeeAgentIds].some((one) => String(one) === id),
+  );
+
+/** Whether one may use the stove of a place: with somebody there who belongs to it, oneself or a host. */
+const mayUseStove = (w: WorldProjection, placeId: string): boolean =>
+  Object.values(w.agents).some(
+    ({ agentId, locationId }) =>
+      locationId === placeId &&
+      w.transitByAgent?.[agentId] === undefined &&
+      belongsAt(w, agentId, placeId),
+  );
+
+/**
+ * Why the maker cannot do it where they are: for the firm at the firm, for themselves at home or
+ * where somebody has them in.
+ */
 function placeRefusal(
   projection: WorldProjection,
   actorId: string,
@@ -119,7 +141,7 @@ function placeRefusal(
   const here = maker.locationId;
   const travelling = projection.transitByAgent?.[actorId] !== undefined;
   if (firm === undefined)
-    return !travelling && here !== null && here === maker.residenceLocationId
+    return !travelling && here !== null && mayUseStove(projection, here)
       ? undefined
       : refusal('recipe:place-required', {
           placeId: maker.residenceLocationId ?? null,
@@ -153,7 +175,7 @@ export type RecipeMakingInput = {
   readonly maxDepth: number;
   readonly seed: string;
   readonly trade?: string;
-  /** What a home has for whoever makes something there for themselves. */
+  /** What a place has for whoever makes something there for themselves. */
   readonly home?: HomeKitchen;
   /** Who else lives there: what one of a family has got right, any of them makes again at home. */
   readonly family?: readonly string[];
@@ -218,8 +240,8 @@ export function handleRecipeMaking(input: RecipeMakingInput): IndustryHandlerRes
     space,
   };
   const home =
-    firm === undefined && input.home !== undefined && maker.residenceLocationId != null
-      ? homeSupplies(holder, input.home, maker.residenceLocationId)
+    firm === undefined && input.home !== undefined && maker.locationId !== null
+      ? homeSupplies(holder, input.home, maker.locationId)
       : undefined;
   const stock = [...(home?.stock ?? []), ...stockProfiles(holder)];
   const inputs = allocateMethodInputs(method, stock, payload.times);

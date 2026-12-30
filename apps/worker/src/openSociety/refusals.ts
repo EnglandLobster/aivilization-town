@@ -80,7 +80,6 @@ declare module '@aivilization/sim-core' {
     /** A wait until an instant that is here or gone. */
     'wait:time-passed': { readonly at: number };
     'land-grant:grantee-must-be-caller': null;
-    'land-grant:office-holder-cannot-grant-to-self': null;
     'loan-already-repaid': null;
     'leave-town:debt-due': { readonly obligationId: string };
     'recipient-gone': null;

@@ -208,6 +208,7 @@ function begin(
       hours: workLeftMs(site) / 3_600_000,
       coveredPercent: materialsReach(supplied.world, site),
       ...spendCents(supplied.events),
+      cashCents: supplied.world.enterprises[site.enterpriseId]!.balance,
       ...(site.stall === undefined ? {} : { stall: site.stall }),
     } satisfies BuildingBegun,
   };
@@ -224,6 +225,10 @@ export type BuildingBegun = {
   readonly coveredPercent: number;
   readonly townCents: number;
   readonly portCents: number;
+  /** Ordered in the other towns, with the freight. */
+  readonly nextDoorCents: number;
+  /** What the crew has left of the money it was given. */
+  readonly cashCents: number;
   readonly stall?: ConstructionStall;
 };
 
@@ -231,12 +236,15 @@ export type BuildingBegun = {
 function spendCents(events: readonly WorldEvent[]) {
   let townCents = 0;
   let portCents = 0;
+  let nextDoorCents = 0;
   for (const event of events)
     if (event.type === 'ResidentCommerceCommitted')
       for (const one of event.payload.transactions)
         townCents += one.entries.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
     else if (event.type === 'PortTradeSettled') portCents += event.payload.total;
-  return { townCents, portCents };
+    else if (event.type === 'InterTownOrderPlaced')
+      nextDoorCents += event.payload.order.goodsCents + event.payload.order.freightCents;
+  return { townCents, portCents, nextDoorCents };
 }
 
 /** A crew of the holder's own: their money, their wage, their hands, and whom they buy from. */

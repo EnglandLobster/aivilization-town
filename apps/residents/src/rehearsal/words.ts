@@ -22,6 +22,9 @@ const withoutDescriptions = (text: string) =>
 /** Quoted words are somebody's own (a post, a wish); they are repeated as they were written. */
 const withoutQuotes = (text: string) => text.replace(/「[^」]*」|“[^”]*”/gu, '「」');
 
+/** The mark after a made good's name tells two of one name apart (`goodNames.ts`): it is part of it. */
+const withoutMarks = (text: string) => text.replace(/(?<=\S)#[0-9a-f]{8}(?![\w-])/gu, '');
+
 export function unreadable(
   text: string,
   records: TownRecords,
@@ -62,7 +65,7 @@ export function unreadable(
     for (const sentence of line
       .replace(/^Error \[[^\]]*\]:/u, '')
       .split(/\t| \| |(?<![\w(,])[a-z]\w*=/u)) {
-      const plain = withoutQuotes(sentence);
+      const plain = withoutMarks(withoutQuotes(sentence));
       for (const word of unknownWords(plain, KNOWN)) if (!known(word)) add('内部代码', word);
       if (/[\u4e00-\u9fff]/u.test(plain))
         for (const [piece] of plain.matchAll(/(?<![\w./:"=-])[a-z]+(?:-[a-z]+)+(?::[\w-]+)+/gu))

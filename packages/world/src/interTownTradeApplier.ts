@@ -5,7 +5,13 @@
  * somebody from outside (`soldToOutsiders`). Every receipt advances the sender's watermark, so a
  * repeated envelope throws (CA3).
  */
-import { assertInterTownTransition, type InterTownOrderStatus } from '@aivilization/commerce';
+import {
+  assertInterTownTransition,
+  interTownOrderLess,
+  interTownShareOf,
+  type InterTownOrder,
+  type InterTownOrderStatus,
+} from '@aivilization/commerce';
 import {
   createAccountingTransaction,
   normalizeInventoryQuantity,
@@ -148,6 +154,18 @@ function closed(
   return withOrder(state, { ...order, status });
 }
 
+/** So much of an order comes to nothing: all of it closes the order, a part is no longer in it. */
+function given(
+  state: InterTownTradeState,
+  orderId: string,
+  part: Pick<InterTownOrder, 'quantity' | 'goodsCents' | 'freightCents'>,
+): InterTownTradeState {
+  const order = state.orders[orderId] ?? fail(`unknown-order:${orderId}`);
+  if (part.quantity === order.quantity) return closed(state, orderId, 'refunded');
+  if (!(part.quantity > 0 && part.quantity < order.quantity)) fail('part-of-order');
+  return withOrder(state, interTownOrderLess(order, part));
+}
+
 function received(state: InterTownTradeState, envelopeId: string | undefined): InterTownTradeState {
   if (envelopeId === undefined) fail('receipt-without-envelope');
   return { ...state, received: withInterTownReceipt(state.received, envelopeId!) };
@@ -229,11 +247,29 @@ export function applyInterTownTradeEvent(
         next,
       );
     }
+    case 'InterTownOrderTaken': {
+      const { order, weightKg, capacityKey, envelopeId, at } =
+        raw as Payload<'InterTownOrderTaken'>;
+      const heard = received(state, envelopeId);
+      if (heard.orders[order.orderId] !== undefined) fail(`duplicate-order:${order.orderId}`);
+      return writeInterTownTradeState(projection, {
+        ...withOrder(heard, {
+          ...order,
+          status: 'ordered',
+          side: 'seller',
+          takenAt: at,
+          weightKg,
+          capacityKey,
+        }),
+        freightUsedKg: addQty(heard.freightUsedKg, capacityKey, weightKg),
+      });
+    }
     case 'InterTownOrderSent': {
       const p = raw as Payload<'InterTownOrderSent'>;
       const { order } = p;
-      const heard = received(state, p.envelopeId);
-      if (heard.orders[order.orderId] !== undefined) fail(`duplicate-order:${order.orderId}`);
+      const taken = state.orders[order.orderId];
+      if (taken?.quantity !== order.quantity || taken.goodsCents !== order.goodsCents)
+        fail(`order-not-taken:${order.orderId}`);
       const [serving] = p.servings;
       if (p.settled !== undefined) {
         const [goods] = p.settled.goods ?? [];
@@ -247,11 +283,15 @@ export function applyInterTownTradeEvent(
         serving!.amount !== order.goodsCents
       )
         fail('serving-mismatch');
+      const sent = closed(state, order.orderId, 'sent');
+      const { sellerId, sellerEnterpriseId } = order;
       const next = withFlows(
-        {
-          ...withOrder(heard, { ...order, status: 'sent', side: 'seller', sentAt: p.at }),
-          freightUsedKg: addQty(heard.freightUsedKg, p.capacityKey, p.weightKg),
-        },
+        withOrder(sent, {
+          ...sent.orders[order.orderId]!,
+          sellerId,
+          ...(sellerEnterpriseId === undefined ? {} : { sellerEnterpriseId }),
+          sentAt: p.at,
+        }),
         order.buyerTown,
         (flows) => ({
           ...flows,
@@ -274,11 +314,16 @@ export function applyInterTownTradeEvent(
       );
     }
     case 'InterTownOrderRefused': {
-      const p = raw as Payload<'InterTownOrderRefused'>;
-      const next = received(state, p.envelopeId);
+      const { orderId, quantity, envelopeId } = raw as Payload<'InterTownOrderRefused'>;
+      if (envelopeId !== undefined)
+        return writeInterTownTradeState(projection, received(state, envelopeId));
+      const order = state.orders[orderId] ?? fail(`unknown-order:${orderId}`);
+      const { weightKg = 0, capacityKey = '' } = order;
+      const emptyKg = (weightKg * quantity) / order.quantity;
+      const next = given(state, orderId, interTownShareOf(order, quantity));
       return writeInterTownTradeState(projection, {
-        ...next,
-        refused: { ...next.refused, [p.orderId]: p.reason },
+        ...withOrder(next, { ...next.orders[orderId]!, weightKg: weightKg - emptyKg }),
+        freightUsedKg: addQty(next.freightUsedKg, capacityKey, -emptyKg),
       });
     }
     case 'InterTownOrderArrived': {
@@ -314,12 +359,18 @@ export function applyInterTownTradeEvent(
       const p = raw as Payload<'InterTownOrderRefunded'>;
       const heard = received(state, p.envelopeId);
       const order = heard.orders[p.orderId] ?? fail(`unknown-order:${p.orderId}`);
-      const { goodsCents, buyerWorksId, commodity, quantity } = order;
-      const next = withFlows(closed(heard, p.orderId, 'refunded'), p.fromTown, (flows) => ({
-        ...flows,
-        refundsCents: flows.refundsCents + goodsCents,
-      }));
-      const refunded = ordered(moveMoney(projection, p.transactions, type), order, -1);
+      const { buyerWorksId, commodity } = order;
+      const { quantity, goodsCents, freightCents, why, at } = p;
+      const left = given(heard, p.orderId, p);
+      const next = withFlows(
+        withOrder(left, {
+          ...left.orders[p.orderId]!,
+          paidBack: { quantity, cents: goodsCents + freightCents, why, at },
+        }),
+        p.fromTown,
+        (flows) => ({ ...flows, refundsCents: flows.refundsCents + goodsCents }),
+      );
+      const refunded = ordered(moveMoney(projection, p.transactions, type), { ...order, ...p }, -1);
       return writeInterTownTradeState(
         buyerWorksId === undefined
           ? refunded

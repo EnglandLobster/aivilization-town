@@ -10,6 +10,7 @@ import {
   movedInPayload,
   outsidersToAsk,
   type OutsiderAnsweredPayload,
+  goodsOnSaleHere,
 } from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { placeNameOf, residentNameOf } from '../aiNative/selfHeal';
@@ -54,7 +55,7 @@ export function outsiderBrief(town: Town, candidate: OutsideCandidate): string {
       `${placeNameOf(state, home.placeId)}还能住 ${home.beds} 人，房主${home.holderIds.map(name).join('、')}，${lastRentText(home)}`,
   );
   const offers = Object.values(world.residentCommerce?.offers ?? {}).filter(
-    (offer) => offer.active && (offer.shelf ?? 0) > 0,
+    (offer) => offer.counter === true && goodsOnSaleHere(world, offer) > 0,
   );
   const inns = Object.values(world.enterprises)
     .filter(

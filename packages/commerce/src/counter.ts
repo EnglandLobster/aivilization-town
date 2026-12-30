@@ -84,6 +84,10 @@ export function decideCounterRestock(
   };
 }
 
+/** What of a shelf is still for sale: the rest is paid for and waits to be fetched. */
+const freeOnShelf = (offer: Offer, ports: CommercePorts): number =>
+  Math.max(0, (offer.shelf ?? 0) - (ports.spokenFor?.(offer.id) ?? 0));
+
 /** The shelf a firm sells a good from, and what one unit costs there (else by its shop policy). */
 export function ownGoodsTerms(
   s: CommerceState,
@@ -137,7 +141,8 @@ export function decideTakeOwnGoods(
   if (unitPrice === undefined) return no(refusal('own-goods-without-price'));
   const stored = Math.floor(firm.stock(c.enterpriseId, c.commodity));
   const shelf = counter?.shelf ?? 0;
-  if (stored + shelf < c.quantity) return no(refusal('own-goods-short', { held: stored + shelf }));
+  const held = stored + (counter === undefined ? 0 : freeOnShelf(counter, ports));
+  if (held < c.quantity) return no(refusal('own-goods-short', { held }));
   const total = roundCents(unitPrice * c.quantity);
   if (!Number.isFinite(total) || total > s.policy.maxAmount)
     return no(refusal('order-total-limit'));
@@ -215,12 +220,13 @@ export function decideCounterBuyNow(
   if (offer.sellerId === actorId) return no(refusal('cannot-buy-own-offer'));
   if (Object.hasOwn(s.orders, c.id)) return no('invalid-order-quantity-or-id');
   const shelf = offer.shelf ?? 0;
-  if (shelf < 1) return no(refusal('counter-shelf-empty', { left: shelf }));
+  const left = freeOnShelf(offer, ports);
+  if (left < 1) return no(refusal('counter-shelf-empty', { left }));
   if (!Number.isSafeInteger(c.quantity) || c.quantity < 1)
     return no('invalid-order-quantity-or-id');
   // Counter stock is the live shelf: old restock facts may still carry a smaller opening-stock
-  // maxQuantity, but the buyer may take any whole quantity the shelf actually holds.
-  if (c.quantity > shelf) return no(refusal('counter-shelf-empty', { left: shelf }));
+  // maxQuantity, but the buyer may take any whole quantity the shelf has for them.
+  if (c.quantity > left) return no(refusal('counter-shelf-empty', { left }));
   if (offer.placeId === undefined || ports.isAt?.(actorId, offer.placeId) !== true)
     return no(refusal('counter-buyer-must-be-at', { placeId: offer.placeId ?? '' }));
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);

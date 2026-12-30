@@ -5,7 +5,7 @@
  * town's journal); an inbound fact names the envelope it received and carries every fact a replay
  * needs, so a town replays without any other town's files. Money is integer cents.
  */
-import type { CivEnvelope } from '@aivilization/sim-core';
+import type { CivEnvelope, RefusalReason } from '@aivilization/sim-core';
 import type { CounterElsewhere, InterTownOrder } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { MadeGood } from './industryProjection';
@@ -62,27 +62,35 @@ export type InterTownOrderPlacedPayload = {
   readonly envelope: CivEnvelope;
   readonly at: number;
 };
-/** Seller's town: served like anybody from outside, and sent with the next lorry that has room. */
+/**
+ * Seller's town: the order is here and has its place on a lorry. What the counter has not got yet is
+ * kept for it as it comes onto the shelf, until that lorry leaves.
+ */
+export type InterTownOrderTakenPayload = {
+  /** With the lorry's times. */
+  readonly order: InterTownOrder;
+  readonly weightKg: number;
+  /** The road it uses, `<routeId>:<service day of the departure>`. */
+  readonly capacityKey: string;
+  readonly envelopeId: string;
+  readonly at: number;
+};
+/** Seller's town: served like anybody from outside, and off to the buyer's. */
 export type InterTownOrderSentPayload = {
   readonly order: InterTownOrder;
   /** Over a counter; for a deal, out of the seller's stock (`settled`). */
   readonly servings: PassersByServedPayload['servings'];
   readonly settled?: AgreementSettlementPayload;
-  readonly weightKg: number;
-  readonly routeId: string;
-  readonly departsAt: number;
-  readonly arrivesAt: number;
-  /** The road it uses, `<routeId>:<service day of the departure>`. */
-  readonly capacityKey: string;
-  readonly envelopeId: string;
   readonly envelope: CivEnvelope;
   readonly at: number;
 };
-/** Seller's town: the counter could not serve it; the money goes back. */
+/** Seller's town: so much of it could not be served; the money for that goes back. */
 export type InterTownOrderRefusedPayload = {
   readonly orderId: string;
-  readonly reason: string;
-  readonly envelopeId: string;
+  readonly quantity: number;
+  readonly reason: RefusalReason;
+  /** The letter it answers at once; absent for an order that had been taken. */
+  readonly envelopeId?: string;
   readonly envelope: CivEnvelope;
   readonly at: number;
 };
@@ -99,7 +107,11 @@ export type InterTownOrderRefundedPayload = {
   readonly envelopeId: string;
   readonly orderId: string;
   readonly fromTown: string;
-  /** Why the counter could not serve it (a refusal code). */
+  /** What of the order is paid back, and what that is. */
+  readonly quantity: number;
+  readonly goodsCents: number;
+  readonly freightCents: number;
+  /** Why it could not be served (a refusal code). */
   readonly why: string;
   readonly transactions: readonly AccountingTransaction[];
   readonly at: number;
@@ -109,6 +121,7 @@ export type InterTownTradeEventPayloadByType = {
   readonly TownPublicSent: TownPublicSentPayload;
   readonly TownPublicCame: TownPublicCamePayload;
   readonly InterTownOrderPlaced: InterTownOrderPlacedPayload;
+  readonly InterTownOrderTaken: InterTownOrderTakenPayload;
   readonly InterTownOrderSent: InterTownOrderSentPayload;
   readonly InterTownOrderRefused: InterTownOrderRefusedPayload;
   readonly InterTownOrderArrived: InterTownOrderArrivedPayload;
@@ -118,6 +131,7 @@ export const INTER_TOWN_TRADE_EVENT_TYPES = [
   'TownPublicSent',
   'TownPublicCame',
   'InterTownOrderPlaced',
+  'InterTownOrderTaken',
   'InterTownOrderSent',
   'InterTownOrderRefused',
   'InterTownOrderArrived',

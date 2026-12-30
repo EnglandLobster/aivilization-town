@@ -143,11 +143,18 @@ export async function bricksOnTheCounter(
   expect(counter).toMatchObject({ unitPriceCents: 1_000, left: SHELF });
   return { county, counterId: `${SELLER}/${counter!.offerId}` };
 }
-export const buys = (county: County, town: string, counterId: string, quantity: number) => {
+export const buys = (
+  county: County,
+  town: string,
+  counterId: string,
+  quantity: number,
+  also: Readonly<Record<string, unknown>> = {},
+) => {
   const bought = county.call(town, boss(county.town(town), 'grocery'), 'market_buy', {
     item_or_offer_id: counterId,
     quantity,
     as_enterprise_id: 'grocery',
+    ...also,
   });
   expect(bought, JSON.stringify(bought)).toMatchObject({ ok: true });
 };

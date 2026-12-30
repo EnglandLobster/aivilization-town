@@ -8,7 +8,14 @@ import {
 import { afterEach, describe, expect, test } from 'vitest';
 import { layoutResidentBrief } from '../../../../residents/src/brainInput/residentBrief';
 import { legalCapacityOf } from '../lifeCourse/legalCapacity';
-import { adultsOf, bootTown, callTool, closeTowns, moveTo } from '../testFixtures/townForTools';
+import {
+  adultsOf,
+  bootTown,
+  callTool,
+  closeTowns,
+  giveFirmGoods,
+  moveTo,
+} from '../testFixtures/townForTools';
 import type { AiToolErr, AiToolOk } from './selfHeal';
 
 afterEach(closeTowns);
@@ -171,6 +178,42 @@ describe('body needs', () => {
     expect(brief.text).toContain('黄永强（ctv2-r089）当面对你说了话（已离开，另发有私信）');
     expect(brief.text).toContain('对方已离开，此刻不在你身边');
     expect(brief.text).toContain('私信：黄永强');
+  });
+
+  test('the body keeps to the price they set, in their own shop as anywhere', () => {
+    const { runtime } = bootTown({ count: 40, withLife: true });
+    const NOODLES = '一碗面';
+    const firm = () => runtime.state.world.enterprises['noodle-shop']!;
+    const owner = String(firm().ownerAgentId);
+    moveTo(runtime, owner, firm().placeId!);
+    giveFirmGoods(runtime, 'noodle-shop', NOODLES, 10);
+    const priced = callTool(runtime, owner, 'set_shop_policy', {
+      firm_id: 'noodle-shop',
+      skus: [{ commodity: NOODLES, retail_price_yuan: 18, target_shelf: 0 }],
+    });
+    expect(priced.ok, JSON.stringify(priced)).toBe(true);
+    /** Hungry, with nothing at hand: what their shop has less of afterwards. */
+    const eats = (maxPriceYuan: number) => {
+      const habit = callTool(runtime, owner, 'manage_habit', {
+        action: 'set',
+        kind: 'eat',
+        item: NOODLES,
+        below_threshold: 40,
+        max_price_yuan: maxPriceYuan,
+      });
+      expect(habit.ok, JSON.stringify(habit)).toBe(true);
+      const agents = runtime.state.world.agents;
+      for (const person of Object.values(agents))
+        if (person.residenceLocationId === agents[owner]!.residenceLocationId)
+          (person as { inventory: Record<string, number> }).inventory = {};
+      (agents[owner]!.physiology as { satiety: number }).satiety = 30;
+      const before = firm().inventory[NOODLES] ?? 0;
+      runtime.finishTurn(owner, { summary: '吃饭' });
+      runtime.advanceTime(15 * 60_000, `meal-${maxPriceYuan}`);
+      return before - (firm().inventory[NOODLES] ?? 0);
+    };
+    expect(eats(12)).toBe(0);
+    expect(eats(20)).toBeGreaterThan(0);
   });
 
   test('the last crumbs can be eaten', () => {

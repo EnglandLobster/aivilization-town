@@ -268,6 +268,22 @@ test('a founding draft never runs; confirming it makes the next window fire', ()
   expect(fired.legs[1]).toMatchObject({ until: at(4, 6) });
 });
 
+test('the hours a contract sets at a workplace are the draft of the opening, begun', () => {
+  const t = town();
+  const [draft] = foundingRoutineDrafts(t.a, [commute()]);
+  t.setRoutines(t.a, [draft!]);
+  t.tool(t.a, 'routines.set', {
+    kind: 'commute-work',
+    placeId: 'county-workshop-1',
+    leaveAt: '08:00',
+    workUntil: '15:00',
+    occupationName: '农民',
+  });
+  expect(t.state().residents[t.a]!.routines).toMatchObject([
+    { id: draft!.id, status: 'active', spec: { workUntil: '15:00' } },
+  ]);
+});
+
 test('only the owner may write a routine; a foreign ID is not-found without leaking it', () => {
   const t = town();
   const created = t.tool(t.a, 'routines.set', {

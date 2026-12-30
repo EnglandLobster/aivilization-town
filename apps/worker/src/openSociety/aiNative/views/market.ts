@@ -29,7 +29,7 @@ import { liveOfferAvailable } from '../executors/shared';
 import { onTheWayRows } from '../onTheWay';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
 import { outsidePoolForCommodity, portQuote } from '../sourcing';
-import { openOrderRowsFor } from './orders';
+import { openOrderRowsFor, orderedByOtherTowns, orderedInOtherTowns } from './orders';
 import {
   type AiQueryArgs,
   type AiQueryInput,
@@ -299,31 +299,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
   });
   // Whose the order is: the resident's, or a firm's they run.
   const coming = [
-    ...Object.values(elsewhere?.orders ?? {}).flatMap((order) =>
-      order.side === 'buyer' &&
-      isUnderWay(order) &&
-      order.buyerWorksId === undefined &&
-      (order.buyerId === actorId ||
-        (order.buyerEnterpriseId !== undefined &&
-          w.enterprises[order.buyerEnterpriseId] !== undefined &&
-          isEnterpriseOwnerOrManager(w.enterprises[order.buyerEnterpriseId]!, actorId)))
-        ? [
-            {
-              orderId: order.orderId,
-              fromTown: civTownText(w, order.sellerTown),
-              commodity: order.commodity,
-              quantity: order.quantity,
-              paidYuan: centsToYuan(order.goodsCents + order.freightCents),
-              stands:
-                order.status === 'sent' ? '已经装车' : '单子送过去了，等那边装车；办不了就全数退',
-              arrivesAbout: formatTownTime(order.arrivesAt, dayMs),
-              ...(order.buyerEnterpriseId === undefined
-                ? {}
-                : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),
-            },
-          ]
-        : [],
-    ),
+    ...orderedInOtherTowns(input),
     ...onTheWayRows(w, { kind: 'agent', id: actorId }, dayMs),
     ...Object.values(w.enterprises)
       .filter((firm) => firm.status === 'active' && isEnterpriseOwnerOrManager(firm, actorId))
@@ -334,24 +310,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
         })),
       ),
   ];
-  // What was sold to other towns and is on its way there: paid for, nothing more to do.
-  const going = Object.values(elsewhere?.orders ?? {}).flatMap((order) => {
-    const firm = w.enterprises[order.sellerEnterpriseId ?? ''];
-    const isTheirs =
-      firm === undefined ? order.sellerId === actorId : isEnterpriseOwnerOrManager(firm, actorId);
-    return order.side === 'seller' && isTheirs && order.arrivesAt > now
-      ? [
-          {
-            orderId: order.orderId,
-            toTown: civTownText(w, order.buyerTown),
-            commodity: order.commodity,
-            quantity: order.quantity,
-            receivedYuan: centsToYuan(order.goodsCents),
-            arrivesAbout: formatTownTime(order.arrivesAt, dayMs),
-          },
-        ]
-      : [];
-  });
+  const going = orderedByOtherTowns(input);
 
   const openOrders = openOrderRowsFor(input, {
     ...(args.filter === undefined ? {} : { target: args.filter }),

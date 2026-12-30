@@ -32,6 +32,7 @@ export * from './townPulse';
 export * from './accountingFacts';
 export * from './residentCommerce';
 export * from './goodsOnSale';
+export * from './interTownWaiting';
 export { soldToOutsiders } from './projectionReducers/residentCommerce';
 export * from './residentRestTime';
 export * from './residentRest';

@@ -4,7 +4,13 @@
  * next door and at the port, before they set out for it. A name none of them mentions is answered
  * with all the kinds: the asker knows best what their thing is like.
  */
-import { countersNextDoor, civTownText, goodExists, industryStateOf } from '@aivilization/world';
+import {
+  countersNextDoor,
+  civTownText,
+  goodExists,
+  industryStateOf,
+  goodsOnSaleHere,
+} from '@aivilization/world';
 import type { QueryContext } from './queryContext';
 import { centsToYuan, placeNameOf } from './selfHeal';
 import { outsideAskCents } from './sourcing';
@@ -14,7 +20,7 @@ function whereItIs(c: QueryContext, good: string): string {
   const { world } = c.state;
   const [counter] = Object.values(world.residentCommerce?.offers ?? {})
     .filter((one) => one.active && one.counter === true && one.commodity === good)
-    .filter((one) => (one.shelf ?? 0) >= 1)
+    .filter((one) => goodsOnSaleHere(world, one) >= 1)
     .sort((a, b) => a.unitPrice - b.unitPrice);
   const definition = c.manifest.townDefinition;
   const [next] =

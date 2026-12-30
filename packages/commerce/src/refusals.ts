@@ -39,7 +39,6 @@ declare module '@aivilization/sim-core' {
     /** Fewer are on the counter than asked for. */
     'trade:counter-short': { readonly left: number };
     'trade:over-capacity': null;
-    'trade:price-went-up': null;
     'trade:route-unknown': null;
     'venue-full': null;
     'wait-for-seller-delivery': null;

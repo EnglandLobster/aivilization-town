@@ -709,7 +709,6 @@ const WORDS: Dictionary = {
   'trade:commodity-unweighable': { message: '这种商品走不了跨镇货运。' },
   'trade:route-unknown': { message: '还没有通往那个镇的货运线路。' },
   'trade:counter-empty': { message: '邻镇那个柜台现在没有货。', next: MARKET },
-  'trade:price-went-up': { message: '邻镇那个柜台涨价了。', next: MARKET },
   'trade:over-capacity': { message: '这几天的货车都装满了，过些天再订，或少订一些。' },
   'trade:seller-has-none': { message: '对方手里没有这么多货。' },
   'trade:deal-over': { message: '这份约定已经不在办了。' },
@@ -924,7 +923,7 @@ const WORDS: Dictionary = {
   }),
   'market:stall-already-open': {
     message: '你的摊子已经支起来了，今天不用再交摊位费。',
-    next: '往摊上添货：market_sell(action="list", commodity="<商品名>", quantity=<份数>, unit_price_yuan=<单价>)，人在摊上时不填 place_id 就挂在这里。',
+    next: '往摊上添货：market_sell(action="stall", commodity="<商品名>", quantity=<份数>, unit_price_yuan=<单价>)，不再收摊位费。',
   },
   'market:stall-window': { message: '现在不是摆摊的时段。' },
   ...same(

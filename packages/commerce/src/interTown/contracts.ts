@@ -1,7 +1,8 @@
 /**
  * An order from one town at a counter of another, or for goods two people agreed on. The buyer's
- * town: ordered → sent, once it hears which lorry has it → arrived; or refunded when it could not be
- * served. The seller's town knows an order only once it has sent it.
+ * town: ordered → sent, once it hears which lorry has it → arrived; or refunded when none of it could
+ * be served. The seller's town: ordered, while it waits at the counter for its lorry → sent, or
+ * refunded. What part of it could not be served is paid back and is no longer part of it.
  */
 export const INTER_TOWN_ORDER_STATUSES = ['ordered', 'sent', 'arrived', 'refunded'] as const;
 export type InterTownOrderStatus = (typeof INTER_TOWN_ORDER_STATUSES)[number];
@@ -41,7 +42,7 @@ export type InterTownOrder = {
   readonly buyerWorksId?: string;
   readonly commodity: string;
   readonly quantity: number;
-  /** The price on the counter when they ordered; the goods cost `quantity × unitPriceCents`. */
+  /** The price they were told, and pay; the goods cost `quantity × unitPriceCents`. */
   readonly unitPriceCents: number;
   readonly goodsCents: number;
   readonly freightCents: number;
@@ -55,3 +56,30 @@ export type InterTownOrder = {
 
 // The state machine lives beside this contract.
 export * from './order';
+
+/** What `quantity` of an order costs, its share of the freight with it: the whole order, or a part. */
+export function interTownShareOf(
+  order: Pick<InterTownOrder, 'quantity' | 'unitPriceCents' | 'goodsCents' | 'freightCents'>,
+  quantity: number,
+): Pick<InterTownOrder, 'quantity' | 'goodsCents' | 'freightCents'> {
+  return quantity === order.quantity
+    ? { quantity, goodsCents: order.goodsCents, freightCents: order.freightCents }
+    : {
+        quantity,
+        goodsCents: order.unitPriceCents * quantity,
+        freightCents: Math.round((order.freightCents * quantity) / order.quantity),
+      };
+}
+
+/** The order without so much of it. */
+export function interTownOrderLess<T extends InterTownOrder>(
+  order: T,
+  part: Pick<InterTownOrder, 'quantity' | 'goodsCents' | 'freightCents'>,
+): T {
+  return {
+    ...order,
+    quantity: order.quantity - part.quantity,
+    goodsCents: order.goodsCents - part.goodsCents,
+    freightCents: order.freightCents - part.freightCents,
+  };
+}

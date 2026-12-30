@@ -445,6 +445,8 @@ export type CommercePorts = {
   ) => 'unknown-place' | 'may-not-sell-here' | undefined;
   /** The person is at this place, not travelling. */
   isAt?: (id: string, placeId: string) => boolean;
+  /** Of a counter's shelf, what is paid for already by orders that wait there. */
+  spokenFor?: (offerId: string) => number;
   /** Eating one unit restores satiety. */
   edible?: (commodity: string) => boolean;
   /** town-logistics-v1 ports; absent, shipped delivery is refused. Is this a pickup point? */

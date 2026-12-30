@@ -17,6 +17,7 @@ import {
   readOutworkByAgent,
   resolveFactoryLine,
   unplacedStartupFallbackPlace,
+  batchesToKept,
 } from '@aivilization/world';
 import { ageDaysOf, workedTodaySeconds } from '../../lifeCourse/legalCapacity';
 import type { OpenSocietyState } from '../../types';
@@ -151,10 +152,9 @@ function toMake(
   if (line?.kind !== 'recipe') return '';
   return Object.keys(line.recipe.outputs)
     .map((good) => {
-      const { warehouse, counter, underWay } = firmStockOf(world, firm, good);
-      const kept = keptOf(firm, good);
-      const short = Math.max(0, Math.ceil(kept - warehouse - counter - underWay));
-      return `；${good}店里要常备 ${kept}，${short === 0 ? '现在够了，先不做' : `还差 ${short}`}；够了就停手，卖掉再接着做，工钱照算`;
+      const { spokenFor } = firmStockOf(world, firm, good);
+      const short = batchesToKept(world, firm, { [good]: 1 });
+      return `；${good}店里要常备 ${keptOf(firm, good)}${spokenFor === 0 ? '' : `，外镇订的另要 ${spokenFor}`}，${short === 0 ? '现在够了，先不做' : `还差 ${short}`}；够了就停手，卖掉再接着做，工钱照算`;
     })
     .join('');
 }

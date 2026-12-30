@@ -17,6 +17,7 @@ import {
 import { enterpriseInsider, isEnterpriseOperational, type BuyFrom } from '@aivilization/enterprise';
 import type { Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
+import { goodsOnSaleHere } from './goodsOnSale';
 import {
   countersNextDoor,
   handleOrderNextDoorCommand,
@@ -127,7 +128,7 @@ export type PlanMarketProcurementInput = {
 
 function isOpenCounter(offer: Offer, commodity: string, projection: WorldProjection): boolean {
   if (!offer.active || offer.counter !== true || offer.kind !== 'goods') return false;
-  if (offer.commodity !== commodity || (offer.shelf ?? 0) < 1) return false;
+  if (offer.commodity !== commodity || goodsOnSaleHere(projection, offer) < 1) return false;
   if (offer.placeId === undefined) return false;
   if (offer.sellerAccount?.kind !== 'enterprise') return true;
   const seller = projection.enterprises[offer.sellerAccount.id];
@@ -263,7 +264,7 @@ export function planMarketProcurement(input: PlanMarketProcurementInput): Procur
             one.source === 'local-counter' && one.offerId === offer.id ? sum + one.quantity : sum,
           0,
         );
-        const shelfInt = Math.floor((offer.shelf ?? 0) - taken + EPSILON);
+        const shelfInt = Math.floor(goodsOnSaleHere(projection, offer) - taken + EPSILON);
         if (shelfInt < 1) continue;
         // Local counters settle in whole integer units (`decideCounterBuyNow`).
         // Keep a fractional tail (< 1) for the port when the port has quota for this good so we

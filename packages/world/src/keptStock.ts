@@ -16,6 +16,7 @@ import {
 import { heldFor } from './entrusted';
 import { enterprisePartyId } from './goodsAccounts';
 import { goodsMadeBy, industryStateOf } from './industryProjection';
+import { spokenFor } from './interTownWaiting';
 import type { WorldProjection } from './projection';
 
 type Goods = Readonly<Record<string, number>>;
@@ -57,22 +58,21 @@ function stillToCome({ evaluation, handedOver = 0, source }: FactorySessionRecor
 export type FirmStock = {
   readonly warehouse: number;
   readonly counter: number;
+  /** What orders from other towns wait for at its counter: there or not, it is sold. */
+  readonly spokenFor: number;
   /** What its people are making now. */
   readonly underWay: number;
 };
 
 export function firmStockOf(w: WorldProjection, firm: EnterpriseState, good: string): FirmStock {
   const { enterpriseId } = firm;
-  const counter = Object.values(w.residentCommerce?.offers ?? {}).reduce(
-    (sum, offer) =>
+  const counters = Object.values(w.residentCommerce?.offers ?? {}).filter(
+    (offer) =>
       offer.active &&
       offer.counter === true &&
       offer.commodity === good &&
       offer.sellerAccount?.kind === 'enterprise' &&
-      offer.sellerAccount.id === enterpriseId
-        ? sum + (offer.shelf ?? 0)
-        : sum,
-    0,
+      offer.sellerAccount.id === enterpriseId,
   );
   const onTheLine = activeFactorySessions(factoryStateOf(w))
     .filter((session) => session.enterpriseId === enterpriseId && session.madeFor === undefined)
@@ -83,7 +83,8 @@ export function firmStockOf(w: WorldProjection, firm: EnterpriseState, good: str
     .reduce((sum, one) => (one.good.goodId === good ? sum + one.quantity : sum), 0);
   return {
     warehouse: firm.inventory[good] ?? 0,
-    counter,
+    counter: counters.reduce((sum, { shelf = 0 }) => sum + shelf, 0),
+    spokenFor: counters.reduce((sum, { id }) => sum + spokenFor(w, id), 0),
     underWay: onTheLine + byHand,
   };
 }
@@ -97,13 +98,14 @@ export function batchesToKept(
 ): number {
   return Object.entries(perBatch).reduce((most, [good, units]) => {
     if (!(units > 0)) return most;
-    const { warehouse, counter, underWay } = firmStockOf(w, firm, good);
+    const stock = firmStockOf(w, firm, good);
     const owed = orders.reduce(
       (sum, one) =>
         one.commodity === good ? sum + Math.max(0, one.quantity - madeFor(w, firm, one)) : sum,
       0,
     );
-    const short = Math.max(keptOf(firm, good), owed) - warehouse - counter - underWay;
+    const free = stock.warehouse + stock.counter - stock.spokenFor;
+    const short = Math.max(keptOf(firm, good), owed) - free - stock.underWay;
     return Math.max(most, Math.ceil(short / units - 1e-9));
   }, 0);
 }

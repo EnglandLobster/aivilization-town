@@ -40,7 +40,7 @@ const LOAN_YUAN = 200;
 export type TownsReport = {
   readonly towns: Readonly<Record<string, RehearsalReport>>;
   /** What each town dealt with its neighbours, from its own books. */
-  readonly trade: Readonly<Record<string, Pick<InterTownTradeState, 'flows' | 'refused'>>>;
+  readonly trade: Readonly<Record<string, Pick<InterTownTradeState, 'flows'>>>;
   readonly moves: readonly string[];
   /** What whoever moved away still owed where they came from. */
   readonly debts: readonly string[];
@@ -101,8 +101,8 @@ export async function rehearseTowns(
     return {
       towns: each((_runtime, town) => players[town]!.report(started)),
       trade: each(({ state }) => {
-        const { flows, refused } = readInterTownTradeState(state.world)!;
-        return { flows, refused };
+        const { flows } = readInterTownTradeState(state.world)!;
+        return { flows };
       }),
       moves: Object.values(moves).flat(),
       debts: Object.values(debts).flat(),

@@ -27,6 +27,7 @@ import {
   resolveEnterpriseTradingPlaceId,
   unplacedStartupFallbackPlace,
 } from '@aivilization/world';
+import { shelvingCall } from '../../enterprise/ownShop';
 import { kitchenOf } from '../../household/family';
 import { recipesKnownTo } from '../../industry/ownRecipes';
 import { practiceText } from '../../workPractice';
@@ -300,7 +301,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
                 !shelves.some(
                   (sh) => sh.commodity === '运输服务' && (sh.shelf > 0 || sh.maxQuantity > 0),
                 )
-                  ? `仓库有 ${firm.inventory['运输服务']} 份「运输服务」待上架；用 market_sell(action="list", commodity="运输服务", as_enterprise_id="${firm.enterpriseId}", ...) 或 set_shop_policy() 供全镇商家采购。`
+                  ? `仓库有 ${firm.inventory['运输服务']} 份「运输服务」待上架，摆上柜台镇上的商家才买得到：${shelvingCall(firm, '运输服务')}。`
                   : '货运企业产出「运输服务」（配方 haul-freight），供本镇生产、出口及跨镇贸易商家采购。',
             }
           : {}),

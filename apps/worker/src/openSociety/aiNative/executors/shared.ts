@@ -9,6 +9,7 @@ import {
   commoditySatietyRecovery,
   unplacedStartupFallbackPlace,
   type WorldCommandPolicies,
+  goodsOnSaleHere,
 } from '@aivilization/world';
 import { hasActiveEbike } from '../../body/bodyRoute';
 import { ownShopGoods, type OwnShopGoods } from '../../enterprise/ownShop';
@@ -634,7 +635,7 @@ export function liveOfferAvailable(
   offer: NonNullable<OpenSocietyState['world']['residentCommerce']>['offers'][string],
 ): number {
   if (!offer.active) return 0;
-  if (offer.counter === true) return Math.max(0, offer.shelf ?? 0);
+  if (offer.counter === true) return goodsOnSaleHere(state.world, offer);
   const sellerStock =
     offer.sellerAccount?.kind === 'enterprise'
       ? (state.world.enterprises[offer.sellerAccount.id]?.inventory[offer.commodity] ?? 0)

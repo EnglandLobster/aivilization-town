@@ -439,7 +439,7 @@ export function applyResidentCommerceProjection(
 
 /**
  * What people from outside the town bought, each serving off a counter's shelf or off a stall out of
- * the seller's stock, never under the price asked. The money comes from outside into the seller's
+ * the seller's stock, at the price they were told. The money comes from outside into the seller's
  * account (a firm's, as its sales, or the resident's), so the money supply grows by what they paid.
  */
 export function soldToOutsiders(
@@ -453,7 +453,7 @@ export function soldToOutsiders(
   const offers: Record<string, Offer> = { ...state.offers };
   const agents = cowRecord('agents', w.agents);
   const enterprises = cowRecord('enterprises', w.enterprises);
-  const onSale = goodsLeftOnSale(w);
+  const onSale = goodsLeftOnSale(w, 'anybody');
   let total = 0;
   for (const s of servings) {
     const offer = state.offers[s.offerId];
@@ -462,7 +462,7 @@ export function soldToOutsiders(
       !offer.active ||
       offer.revision !== s.offerRevision ||
       offer.commodity !== s.commodity ||
-      !(s.unitPrice >= offer.unitPrice) ||
+      !(s.unitPrice > 0) ||
       !Number.isSafeInteger(s.quantity) ||
       s.quantity < 1 ||
       onSale.left(offer) < s.quantity ||

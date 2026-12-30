@@ -462,6 +462,8 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         materials: [...materials, { commodity: BRICK, quantity: 1 }],
       });
       need(!inedible.ok && inedible.content.includes(BRICK), `inedible: ${inedible.content}`);
+      const posing = await tryOut({ recipe_name: '家电', materials });
+      need(!posing.ok && posing.content.includes('自制家电'), `a borrowed name: ${posing.content}`);
       need(
         JSON.stringify(world().agents[cook]!.inventory) === JSON.stringify(stock),
         'a refused recipe took something',
@@ -2505,12 +2507,20 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.goToAndArrive(seller, 'county-market');
       const held = () => ctx.runtime.state.world.agents[seller]!.inventory['蔬菜'] ?? 0;
       const goods = held();
-      await ctx.mustOk(seller, 'market_sell', {
-        action: 'stall',
-        commodity: '蔬菜',
-        quantity: Math.floor(goods),
-        unit_price_yuan: 1,
-      });
+      // One fee for the day: what is brought to the stall that is up goes on it.
+      const fees = () => ctx.runtime.state.world.treasury ?? 0;
+      const half = Math.floor(goods / 2);
+      const lays = (quantity: number) =>
+        ctx.mustOk(seller, 'market_sell', {
+          action: 'stall',
+          commodity: '蔬菜',
+          quantity,
+          unit_price_yuan: 1,
+        });
+      await lays(half);
+      const treasury = fees();
+      await lays(Math.floor(goods) - half);
+      if (fees() !== treasury) throw new Error('the stall was paid for twice');
       const money = ctx.balanceOf(seller);
       ctx.advance(12 * HOUR_MS);
       const sales = (ctx.runtime.state.world.residentCommerce?.passersByRecent ?? []).filter(
@@ -3000,9 +3010,13 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       const bundle = Object.keys(freedom().bundles).at(-1)!;
       const had = () => world().agents[buyer]!.inventory[good] ?? 0;
       const start = had();
-      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: `bundle:${bundle}` });
+      // Each by the ID the market table has it under.
+      const table = await ctx.mustOk(buyer, 'query_table', { topic: 'market' });
+      const cardOffer = /card:[\w-]+/u.exec(table.content)?.[0];
+      need(cardOffer !== undefined, `no card in the market: ${table.content.slice(0, 1500)}`);
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: bundle });
       need(had() === start + 1, 'the bundle did not come');
-      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: `card:${bundle}` });
+      await ctx.mustOk(buyer, 'market_buy', { item_or_offer_id: cardOffer });
       const card = Object.keys(freedom().cards).at(-1)!;
       await ctx.mustOk(buyer, 'fulfill_order', { action: 'use_card', order_id: `card:${card}` });
       need(had() === start + 2, 'the card brought nothing');

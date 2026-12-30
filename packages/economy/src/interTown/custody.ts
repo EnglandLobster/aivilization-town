@@ -1,8 +1,9 @@
 /**
  * Civilization trade custody, folded from envelopes (W5 block Ⅰ, RFC W5 D7, §4 CV1–CV3). Pure.
  *
- * Custody belongs to no town (CA1). The price of an order travels with it: it is in escrow from the
- * moment the order is sent until the seller's town has it, and again while a refusal carries it back.
+ * Custody belongs to no town (CA1). The price of an order is in escrow from the moment the order is
+ * sent: until the goods it pays for go off, and the seller has it, or until a refusal has carried it
+ * back.
  * Goods are in transit from the moment the shipment is sent until it is delivered. "Sent" and "delivered" are read against `asOf`: the
  * ledger's records are sent by construction, and an envelope counts as delivered once
  * `deliverAt <= asOf`.
@@ -57,12 +58,13 @@ export function foldInterTownCustody(
     const backward = `${envelope.toTown}>${envelope.fromTown}`;
     switch (envelope.kind) {
       case 'trade.order':
-        if (!delivered) addEscrow(forward, cents(payload['order'] as Payload, 'goodsCents'));
+        addEscrow(forward, cents(payload['order'] as Payload, 'goodsCents'));
         break;
       case 'trade.refused':
-        if (!delivered) addEscrow(backward, cents(payload, 'goodsCents'));
+        if (delivered) addEscrow(backward, -cents(payload, 'goodsCents'));
         break;
       case 'trade.shipment':
+        addEscrow(backward, -cents(payload, 'goodsCents'));
         if (!delivered)
           addTransit(forward, String(payload['commodity']), payload['quantity'] as number);
         break;

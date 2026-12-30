@@ -95,10 +95,11 @@ export function interTownPurchase(order: InterTownOrder): readonly AccountingTra
   ]);
 }
 
-/** Nothing was sent: both come back. */
+/** What was not sent: its price and its freight come back. */
 export function interTownRefund(
   projection: WorldProjection,
   order: InterTownOrder,
+  back: Pick<InterTownOrder, 'goodsCents' | 'freightCents'>,
 ): readonly AccountingTransaction[] {
   const buyer = purseOf(interTownReceiver(projection, order));
   return transfers([
@@ -107,14 +108,14 @@ export function interTownRefund(
       reason: REASON.goods,
       from: neighbour(order.sellerTown),
       to: buyer,
-      amount: order.goodsCents,
+      amount: back.goodsCents,
     },
     {
       transactionId: `${order.orderId}:freight-refund`,
       reason: REASON.freight,
       from: CARRIER,
       to: buyer,
-      amount: order.freightCents,
+      amount: back.freightCents,
     },
   ]);
 }

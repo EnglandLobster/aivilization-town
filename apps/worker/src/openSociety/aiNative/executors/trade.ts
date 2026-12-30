@@ -12,7 +12,8 @@ import { firmOwingWages } from '../../enterprise/wagesPaid';
 import { bundleOfCardOffer } from '../../marketReputation/commerceFreedomBridge';
 import { fromPortAbout } from '../onTheWay';
 import { goodByAnotherName } from '../goodsCover';
-import { keptAtShop } from '@aivilization/commerce';
+import { isUnderWay, keptAtShop } from '@aivilization/commerce';
+import { orderStands } from '../views/orders';
 import { enterpriseMayOperate, heldBySeveral } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
 import { courtSales } from '../../mortgage/courtSale';
@@ -847,13 +848,14 @@ function goneNextDoor(
   const [town, offerId] = id.split('/');
   const trade = readInterTownTradeState(state.world);
   if (offerId === undefined || trade?.elsewhere[town!] === undefined) return undefined;
+  const told = trade.elsewhere[town!]!.counters[offerId];
   const commodity =
-    trade.elsewhere[town!]!.counters[offerId]?.commodity ??
+    told?.commodity ??
     Object.values(trade.orders).find((one) => one.offerId === offerId)?.commodity;
   const others = nextDoor.filter(({ counter }) => counter.commodity === commodity).slice(0, 4);
   return aiErr(
     'trade:counter-empty',
-    `${civTownText(state.world, town!)}的这个柜台${commodity === undefined ? '' : `（${commodity}）`}已经卖完或撤下了；没有下单，没有付钱。`,
+    `${civTownText(state.world, town!)}的这个柜台${commodity === undefined ? '' : `（${commodity}）`}${told === undefined ? '已经卖完或撤下了' : '眼下订不了：货都订出去了，或这几天的货车没有空位'}；没有下单，没有付钱。`,
     others.length === 0
       ? '表每小时更新一次，再看 query_table(topic="market")。'
       : '还有别的，把 candidates 里的 id 原样填进 item_or_offer_id。',
@@ -909,7 +911,7 @@ function buyNextDoor(
       quantity,
       ...asFirm(asEnterpriseId),
     }),
-    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到那边时柜台上不够，就全数退回`,
+    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到了那边先占着柜台的货，发车时还不够的部分退钱；走到哪一步见 query_table(topic="online", scope="mine")`,
   );
 }
 
@@ -1522,13 +1524,13 @@ function betweenTowns({ state }: ToolContext, orderId: string): AiToolErr | unde
   const when = formatTownTime(order.arrivesAt, dayMs);
   const stands =
     order.side === 'seller'
-      ? `已经装车发往${civTownText(world, order.buyerTown)}，约 ${when} 到；货款收过了`
-      : {
-          ordered: `单子送去${civTownText(world, order.sellerTown)}了，等那边装车；办不了就连运费全数退回`,
-          sent: `已经装车，约 ${when} 到`,
-          arrived: '到镇上了，货运站的车正送过来，或已经送到',
-          refunded: '那边没有发货，钱已经全数退回',
-        }[order.status];
+      ? {
+          ordered: `柜台上不够，有的和补上来的先留给它；${formatTownTime(order.departsAt ?? order.arrivesAt, dayMs)} 发车，有多少发多少，发走就收到钱`,
+          sent: `已经装车发往${civTownText(world, order.buyerTown)}，约 ${when} 到；货款收过了`,
+          arrived: '已经发走',
+          refunded: '发车前没有货，钱退给买家了',
+        }[order.status]
+      : `${orderStands(order, dayMs)}${isUnderWay(order) ? `；约 ${when} 到` : ''}`;
   return aiErr(
     'order-goes-by-itself',
     `这是跨镇的货运单（${goods}）：${stands}。`,

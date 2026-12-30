@@ -2,12 +2,13 @@
  * Buying at the counters of the other towns. Each town tells its neighbours what stands on its
  * counters (`town.public`), so what a town knows of another is what has got here, no older than the
  * road for messages and the hour between two letters. Whoever orders pays at once: the price travels
- * with the order, the freight goes to the carrier. When the order reaches the seller's town the
- * counter serves it like anybody from outside (`goodsOnSale.ts`): the goods leave the shelf, the
- * money is the seller's, and the first lorry with room takes them; the buyer's town hears which one.
- * What the counter cannot serve comes back as a refund. What two people agreed on goes the same way
- * (`orderForDeal`): the buyer's town orders it when it is due, and the seller's gives it out of the
- * seller's own stock.
+ * with the order, the freight goes to the carrier, and the price they were told is the price. When
+ * the order reaches the seller's town it gets its place on the first lorry with room, and the counter
+ * serves it like anybody from outside (`goodsOnSale.ts`): the goods leave the shelf and the money is
+ * the seller's. What the shelf has not got then is kept for the order as it comes in
+ * (`interTownWaiting.ts`) until the lorry leaves with what there is, and the rest is paid back. What
+ * two people agreed on goes the same way (`orderForDeal`): the buyer's town orders it when it is due,
+ * and the seller's gives it out of the seller's own stock, at once and whole.
  *
  * A town reads only its own projection and the envelopes delivered to it; freight is counted per
  * line, per direction (this town's dispatches), per day. This file reads the projection, decides,
@@ -17,6 +18,8 @@
 import { enterpriseMayOperate, isEnterpriseOperational } from '@aivilization/enterprise';
 import { roundCents } from '@aivilization/economy';
 import {
+  interTownOrderLess,
+  interTownShareOf,
   isUnderWay,
   type CounterElsewhere,
   type DealDelivery,
@@ -24,11 +27,13 @@ import {
 } from '@aivilization/commerce';
 import {
   refusal,
+  refusalCodeOf,
   type CivEnvelope,
   type CivReceiptWatermark,
   type RefusalReason,
 } from '@aivilization/sim-core';
-import { goodsOnSaleHere, servingOf } from '../goodsOnSale';
+import { goodsOnSaleHere, isOnSaleHere, servingOf } from '../goodsOnSale';
+import { waitingAt, type WaitingOrder } from '../interTownWaiting';
 import { madeGoodsAmong, type MadeGood } from '../industryProjection';
 import { interTownBuyerAccount, interTownPurchase, interTownRefund } from '../interTownAccounting';
 import {
@@ -54,14 +59,21 @@ import {
   interTownUnitWeightKg,
 } from './federation';
 
-export const INTER_TOWN_TRADE_STATE_VERSION = 'inter-town-trade-state-v3' as const;
+export const INTER_TOWN_TRADE_STATE_VERSION = 'inter-town-trade-state-v4' as const;
 const EPSILON = 1e-9;
 
-export type InterTownOrderRecord = InterTownOrder & {
-  /** Which side of the order this town is on. */
-  readonly side: 'buyer' | 'seller';
-  /** Seller's side: when it was put on the lorry. */
+export type InterTownOrderRecord = WaitingOrder & {
+  /** Seller's side: when it was put on the lorry, and the room it has there. */
   readonly sentAt?: number;
+  readonly weightKg?: number;
+  readonly capacityKey?: string;
+  /** Buyer's side: what of it was paid back last, when and why. */
+  readonly paidBack?: {
+    readonly quantity: number;
+    readonly cents: number;
+    readonly why: string;
+    readonly at: number;
+  };
 };
 
 /** One town's cumulative trade with one neighbour (its side of CV3). */
@@ -107,8 +119,6 @@ export type InterTownTradeState = {
   /** By town: what it has open. */
   readonly elsewhere: Readonly<Record<string, TownElsewhere>>;
   readonly orders: Readonly<Record<string, InterTownOrderRecord>>;
-  /** Orders this town's counters could not serve, with the reason. */
-  readonly refused: Readonly<Record<string, string>>;
   /** Exactly-once receipt per sending town. */
   readonly received: Readonly<Record<string, CivReceiptWatermark>>;
   /** Kilograms dispatched by `<routeId>:<service day>` in this town's direction. */
@@ -144,7 +154,6 @@ export function foundInterTownTradeState(federation: CivFederationTerms): InterT
     told: { counters: {}, posts: {}, roadUsedKg: {} },
     elsewhere: {},
     orders: {},
-    refused: {},
     received: {},
     freightUsedKg: {},
     flows: {},
@@ -299,7 +308,10 @@ export type CounterNextDoor = {
   readonly id: string;
   readonly town: string;
   readonly counter: CounterElsewhere;
-  /** On the shelf by the last letter, less what has been ordered from here since; no more than the road takes in a day. */
+  /**
+   * On the shelf by the last letter, less what has been ordered from here since; no more than one of
+   * the lorries ahead has room for.
+   */
   readonly left: number;
   readonly unitWeightKg: number;
   readonly quote: (quantity: number) => LandedQuote;
@@ -326,6 +338,24 @@ export function countersNextDoor(
   for (const [town, { counters, roadUsedKg }] of Object.entries(state.elsewhere)) {
     const route = interTownRouteTo(federation, town);
     if (route === undefined) continue;
+    const at = now + route.messageLatencyMs;
+    const capacityKg = roadCapacityKg(projection, route);
+    const road = { federation, route, at, capacityKg };
+    // By what that town said its lorries carry, and what has been ordered from here since.
+    const usedKg = Object.values(state.orders)
+      .filter(
+        ({ side, status, sellerTown }) =>
+          side === 'buyer' && status === 'ordered' && sellerTown === town,
+      )
+      .reduce<Readonly<Record<string, number>>>((used, one) => {
+        const weightKg =
+          (interTownUnitWeightKg(projection, definition, one.commodity) ?? 0) * one.quantity;
+        const key = lorryWithRoom({ ...road, weightKg, usedKg: used })?.capacityKey;
+        return key === undefined ? used : { ...used, [key]: (used[key] ?? 0) + weightKg };
+      }, roadUsedKg);
+    const roomKg = Math.max(
+      ...lorriesAhead(road).map(({ capacityKey }) => capacityKg - (usedKg[capacityKey] ?? 0)),
+    );
     for (const { saidAt, ...counter } of Object.values(counters)) {
       const id = `${town}/${counter.offerId}`;
       if (only?.id !== undefined && id !== only.id) continue;
@@ -334,19 +364,13 @@ export function countersNextDoor(
       if (unitWeightKg === undefined) continue;
       const left = Math.min(
         counter.left - orderedSince(state, town, counter.offerId, route, saidAt),
-        Math.floor(roadCapacityKg(projection, route) / unitWeightKg + EPSILON),
+        Math.floor(roomKg / unitWeightKg + EPSILON),
       );
       if (left < 1) continue;
-      // By what that town said its lorries carry: a full one leaves the goods for the next.
+      // A full one leaves the goods for the next.
       const trip = (quantity: number) =>
-        lorryWithRoom({
-          federation,
-          route,
-          at: now + route.messageLatencyMs,
-          weightKg: unitWeightKg * quantity,
-          usedKg: roadUsedKg,
-          capacityKg: roadCapacityKg(projection, route),
-        }) ?? interTownFreightTimes(federation, route, now + route.messageLatencyMs);
+        lorryWithRoom({ ...road, weightKg: unitWeightKg * quantity, usedKg }) ??
+        interTownFreightTimes(federation, route, at);
       found.push({
         id,
         town,
@@ -380,29 +404,42 @@ const serviceDayOf = (federation: CivFederationTerms, at: number): number =>
 /** How many days goods wait for a lorry with room before the order is sent back. */
 const LORRY_DAYS = 3;
 
-/** The first lorry with room for so much, and whose road it uses. */
-function lorryWithRoom(input: {
+type Road = {
   readonly federation: CivFederationTerms;
   readonly route: InterTownRouteTerms;
   readonly at: number;
-  readonly weightKg: number;
-  readonly usedKg: Readonly<Record<string, number>>;
   readonly capacityKg: number;
-}):
-  | { readonly departsAt: number; readonly arrivesAt: number; readonly capacityKey: string }
-  | undefined {
-  const { federation, route, weightKg, usedKg, capacityKg } = input;
-  let from = input.at;
-  for (let tries = 0; tries < LORRY_DAYS; tries += 1) {
+};
+type Lorry = {
+  readonly departsAt: number;
+  readonly arrivesAt: number;
+  readonly capacityKey: string;
+};
+
+/** The next lorry of each day goods wait for one, and whose road it uses. */
+function lorriesAhead({ federation, route, at }: Road): readonly Lorry[] {
+  const ahead: Lorry[] = [];
+  let from = at;
+  for (let day = 0; day < LORRY_DAYS; day += 1) {
     const trip = interTownFreightTimes(federation, route, from);
-    const day = serviceDayOf(federation, trip.departsAt);
-    const capacityKey = `${route.routeId}:${day}`;
-    if ((usedKg[capacityKey] ?? 0) + weightKg <= capacityKg + EPSILON)
-      return { ...trip, capacityKey };
-    from = federation.startsAt + (day + 1) * federation.dayLengthMs;
+    const serviceDay = serviceDayOf(federation, trip.departsAt);
+    ahead.push({ ...trip, capacityKey: `${route.routeId}:${serviceDay}` });
+    from = federation.startsAt + (serviceDay + 1) * federation.dayLengthMs;
   }
-  return undefined;
+  return ahead;
 }
+
+/** The first lorry with room for so much. */
+const lorryWithRoom = (
+  input: Road & {
+    readonly weightKg: number;
+    readonly usedKg: Readonly<Record<string, number>>;
+  },
+): Lorry | undefined =>
+  lorriesAhead(input).find(
+    ({ capacityKey }) =>
+      (input.usedKg[capacityKey] ?? 0) + input.weightKg <= input.capacityKg + EPSILON,
+  );
 
 /** What the road here from a town, or from here to it, still takes today. */
 export function roadLeftTodayKg(
@@ -633,7 +670,7 @@ export function receiveTradeEnvelope(
     events: builder.events,
     data: { envelopeId },
   });
-  /** The order this town placed and still waits for. */
+  /** The order this town placed there and has not heard the end of. */
   const waitingFor = (orderId: unknown): InterTownOrder | undefined => {
     const order = isName(orderId) ? state.orders[orderId] : undefined;
     return order?.side === 'buyer' && isUnderWay(order) && order.sellerTown === fromTown
@@ -667,7 +704,7 @@ export function receiveTradeEnvelope(
       const { order } = envelope.payload as { readonly order: InterTownOrder };
       if (order.buyerTown !== fromTown || order.sellerTown !== state.federation.townId)
         return rejected('trade:payload');
-      serveOrder({ ...input, state, order, builder });
+      takeOrder({ ...input, state, order, builder });
       return done();
     }
     case 'trade.shipment': {
@@ -687,15 +724,17 @@ export function receiveTradeEnvelope(
       return done();
     }
     case 'trade.refused': {
-      const { orderId, goodsCents, reason } = envelope.payload;
+      const { orderId, quantity, goodsCents, reason } = envelope.payload as RefusedPart;
       const order = waitingFor(orderId);
-      if (order === undefined || order.goodsCents !== goodsCents) return rejected('trade:payload');
+      const back = order === undefined ? undefined : interTownShareOf(order, quantity);
+      if (order === undefined || back?.goodsCents !== goodsCents) return rejected('trade:payload');
       builder.push('InterTownOrderRefunded', {
         envelopeId,
         orderId,
         fromTown,
-        why: String(reason),
-        transactions: interTownRefund(projection, order),
+        ...back,
+        why: refusalCodeOf(reason),
+        transactions: interTownRefund(projection, order, back),
         at,
       });
       return done();
@@ -705,15 +744,87 @@ export function receiveTradeEnvelope(
   }
 }
 
-/** An order from another town: served, and put on the first lorry with room, or sent back. */
-function serveOrder(
-  input: TradeContext & {
-    readonly command: W3Command;
+/** What an answer says of an order, or of the part of it, that is not sent. */
+type RefusedPart = {
+  readonly orderId: string;
+  readonly quantity: number;
+  readonly goodsCents: number;
+  readonly reason: RefusalReason;
+};
+
+type Answering = TradeContext & {
+  readonly command: W3Command;
+  readonly state: InterTownTradeState;
+  readonly builder: ReturnType<typeof eventBuilder>;
+};
+
+/** A letter about an order back to the buyer's town, numbered by the event it goes with. */
+function answer(
+  { command, state: { federation }, builder }: Answering,
+  order: InterTownOrder,
+  letter: Pick<Parameters<typeof interTownEnvelope>[0], 'kind' | 'payload'> & {
+    readonly deliverAt?: number;
+  },
+): CivEnvelope {
+  const at = command.issuedAt;
+  // No answer is there sooner than a word takes to get there.
+  const soonest = at + interTownRouteTo(federation, order.buyerTown)!.messageLatencyMs;
+  return interTownEnvelope({
+    ...letter,
+    federation,
+    toTown: order.buyerTown,
+    channelSeq: command.nextSequence + builder.events.length,
+    sentAt: at,
+    deliverAt: Math.max(soonest, letter.deliverAt ?? soonest),
+  });
+}
+
+/** So much of an order is not to be had: its money goes back. */
+function refuseOrder(
+  input: Answering,
+  order: InterTownOrder,
+  part: { readonly quantity: number; readonly reason: RefusalReason; readonly envelopeId?: string },
+): void {
+  const { orderId } = order;
+  const { quantity, reason } = part;
+  const { goodsCents } = interTownShareOf(order, quantity);
+  const payload: RefusedPart = { orderId, quantity, goodsCents, reason };
+  input.builder.push('InterTownOrderRefused', {
+    orderId,
+    ...part,
+    envelope: answer(input, order, { kind: 'trade.refused', payload }),
+    at: input.command.issuedAt,
+  });
+}
+
+/** Out of the stock and on its way. */
+function sendOrder(
+  input: Answering,
+  order: InterTownOrder,
+  { by, ...served }: Extract<Served, { readonly servings: unknown }>,
+): void {
+  const { orderId, commodity, quantity, goodsCents, arrivesAt } = order;
+  input.builder.push('InterTownOrderSent', {
+    order: { ...order, ...by },
+    ...served,
+    envelope: answer(input, order, {
+      kind: 'trade.shipment',
+      deliverAt: arrivesAt,
+      payload: { orderId, commodity, quantity, goodsCents },
+    }),
+    at: input.command.issuedAt,
+  });
+}
+
+/**
+ * An order from another town: it gets its place on the first lorry with room, and goes with it at
+ * once where all of it is there; else it waits at the counter.
+ */
+function takeOrder(
+  input: Answering & {
     readonly envelope: CivEnvelope;
     readonly giverOf?: (order: InterTownOrder) => DealGiver;
-    readonly state: InterTownTradeState;
     readonly order: InterTownOrder;
-    readonly builder: ReturnType<typeof eventBuilder>;
   },
 ): void {
   const { projection, definition, command, state, order, builder } = input;
@@ -723,69 +834,63 @@ function serveOrder(
   const route = interTownRouteTo(federation, order.buyerTown)!;
   const unitWeightKg = interTownUnitWeightKg(projection, definition, order.commodity);
   const weightKg = Math.round((unitWeightKg ?? 0) * order.quantity * 1000) / 1000;
+  const refuse = (reason: RefusalReason) =>
+    refuseOrder(input, order, { quantity: order.quantity, reason, envelopeId });
+  if (unitWeightKg === undefined) return refuse(refusal('trade:commodity-unweighable'));
+  const served =
+    order.deal === undefined
+      ? servedAtCounter(projection, order)
+      : servedForDeal(input, input.giverOf?.(order) ?? { refused: 'trade:payload' });
+  if (
+    'refused' in served &&
+    (order.deal !== undefined || counterOf(projection, order) === undefined)
+  )
+    return refuse(served.refused);
   const lorry = lorryWithRoom({
     federation,
     route,
-    at,
+    // Whoever waits for goods goes with a later one than the one that leaves now.
+    at: 'refused' in served ? at + 1 : at,
     weightKg,
     usedKg: state.freightUsedKg,
     capacityKg: roadCapacityKg(projection, route),
   });
-  const served =
-    unitWeightKg === undefined
-      ? { refused: refusal('trade:commodity-unweighable') }
-      : lorry === undefined
-        ? { refused: refusal('trade:over-capacity') }
-        : order.deal === undefined
-          ? servedAtCounter(projection, order)
-          : servedForDeal(input, input.giverOf?.(order) ?? { refused: 'trade:payload' });
-  const sent = {
-    federation,
-    toTown: order.buyerTown,
-    channelSeq: command.nextSequence,
-    sentAt: at,
-  };
-  if ('refused' in served) {
-    const { orderId, goodsCents } = order;
-    const reason = served.refused;
-    builder.push('InterTownOrderRefused', {
-      orderId,
-      reason,
-      envelopeId,
-      envelope: interTownEnvelope({
-        ...sent,
-        kind: 'trade.refused',
-        deliverAt: at + route.messageLatencyMs,
-        payload: { orderId, goodsCents, reason },
-      }),
-      at,
+  if (lorry === undefined) return refuse(refusal('trade:over-capacity'));
+  const { departsAt, arrivesAt, capacityKey } = lorry;
+  const taken = { ...order, departsAt, arrivesAt };
+  builder.push('InterTownOrderTaken', { order: taken, weightKg, capacityKey, envelopeId, at });
+  if (!('refused' in served)) sendOrder(input, taken, served);
+}
+
+/**
+ * An order that waited at a counter and whose lorry leaves now: it takes what there is, and what
+ * there is not is paid back. One at a time: what the next finds is read after it.
+ */
+export function orderLeavingEvents(
+  input: TradeContext & { readonly command: W3Command },
+): readonly WorldEvent[] {
+  const { projection, command } = input;
+  const state = readInterTownTradeState(projection);
+  const waiting = Object.values(state?.orders ?? {}).find(
+    ({ side, status, departsAt }) =>
+      side === 'seller' && status === 'ordered' && (departsAt ?? 0) <= command.issuedAt,
+  );
+  if (state === undefined || waiting === undefined) return [];
+  const builder = eventBuilder(command);
+  const answering = { ...input, state, builder };
+  const left = keptFor(projection, waiting);
+  const quantity = Math.min(left, waiting.quantity);
+  if (quantity < waiting.quantity)
+    refuseOrder(answering, waiting, {
+      quantity: waiting.quantity - quantity,
+      reason: left < 1 ? refusal('trade:counter-empty') : refusal('trade:counter-short', { left }),
     });
-    return;
+  if (quantity >= 1) {
+    const less = interTownShareOf(waiting, waiting.quantity - quantity);
+    const rest = quantity === waiting.quantity ? waiting : interTownOrderLess(waiting, less);
+    sendOrder(answering, rest, overTheCounter(projection, rest));
   }
-  const { departsAt, arrivesAt, capacityKey } = lorry!;
-  builder.push('InterTownOrderSent', {
-    order: { ...order, ...served.by, departsAt, arrivesAt },
-    servings: served.servings,
-    ...(served.settled === undefined ? {} : { settled: served.settled }),
-    weightKg,
-    routeId: route.routeId,
-    departsAt,
-    arrivesAt,
-    capacityKey,
-    envelopeId,
-    envelope: interTownEnvelope({
-      ...sent,
-      kind: 'trade.shipment',
-      deliverAt: arrivesAt,
-      payload: {
-        orderId: order.orderId,
-        commodity: order.commodity,
-        quantity: order.quantity,
-        weightKg,
-      },
-    }),
-    at,
-  });
+  return builder.events;
 }
 
 type Served =
@@ -797,24 +902,46 @@ type Served =
       readonly by?: Pick<InterTownOrder, 'sellerId' | 'sellerEnterpriseId'>;
     };
 
-/** From the shelf, at the price they ordered at, into the till like any sale to somebody from outside. */
+/** The counter an order is for, while it still sells that. */
+const counterOf = (projection: WorldProjection, { offerId, commodity }: InterTownOrder) => {
+  const offer = projection.residentCommerce?.offers[offerId ?? ''];
+  return offer?.counter === true && offer.commodity === commodity && isOnSaleHere(offer)
+    ? offer
+    : undefined;
+};
+
+/** What is on the shelf for an order that waits there: all that those before it do not take. */
+function keptFor(projection: WorldProjection, order: InterTownOrderRecord): number {
+  const before = waitingAt(projection, order.offerId ?? '');
+  const ahead = before
+    .slice(
+      0,
+      before.findIndex(({ orderId }) => orderId === order.orderId),
+    )
+    .reduce((sum, { quantity }) => sum + quantity, 0);
+  return Math.max(0, (counterOf(projection, order)?.shelf ?? 0) - ahead);
+}
+
+/** Off the shelf, at the price they were told, into the till like any sale to somebody from outside. */
+const overTheCounter = (projection: WorldProjection, order: InterTownOrder) => ({
+  servings: [
+    servingOf(
+      { ...counterOf(projection, order)!, unitPrice: order.unitPriceCents },
+      order.quantity,
+      order.orderId,
+      { accountId: `external:town:${order.buyerTown}`, reason: 'inter-town-goods' },
+    ),
+  ],
+});
+
+/** All of it, when it is there and nobody waits for it. */
 function servedAtCounter(projection: WorldProjection, order: InterTownOrder): Served {
-  const offer = projection.residentCommerce?.offers[order.offerId ?? ''];
-  if (offer === undefined || offer.counter !== true || offer.commodity !== order.commodity)
-    return { refused: refusal('trade:counter-empty') };
+  const offer = counterOf(projection, order);
+  if (offer === undefined) return { refused: refusal('trade:counter-empty') };
   const left = goodsOnSaleHere(projection, offer);
-  if (left < 1) return { refused: refusal('trade:counter-empty') };
-  if (left < order.quantity) return { refused: refusal('trade:counter-short', { left }) };
-  if (roundCents(offer.unitPrice) > order.unitPriceCents)
-    return { refused: refusal('trade:price-went-up') };
-  return {
-    servings: [
-      servingOf({ ...offer, unitPrice: order.unitPriceCents }, order.quantity, order.orderId, {
-        accountId: `external:town:${order.buyerTown}`,
-        reason: 'inter-town-goods',
-      }),
-    ],
-  };
+  return left < order.quantity
+    ? { refused: refusal('trade:counter-short', { left }) }
+    : overTheCounter(projection, order);
 }
 
 /** Out of the seller's own stock, at the price of the deal. */

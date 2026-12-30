@@ -564,8 +564,10 @@ export class StoryIndex {
           const order = readInterTownTradeState(before.world)?.orders[event.payload.orderId];
           const row = this.placed.get(event.payload.orderId);
           if (order === undefined || row === undefined) break;
-          this.undone.set(row, sequence);
-          const { commodity, quantity } = order;
+          const { commodity } = order;
+          const { quantity } = event.payload;
+          // A part of it may still come.
+          if (quantity === order.quantity) this.undone.set(row, sequence);
           tell(
             [`trade:${order.buyerId}:${commodity}`],
             'goods',

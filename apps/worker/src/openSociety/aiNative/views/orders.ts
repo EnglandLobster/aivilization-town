@@ -2,11 +2,19 @@
  * Orders under way: those of the market, and the `online` table.
  */
 import { endTimeText } from '../../units/humanUnits';
-import { keptAtShop } from '@aivilization/commerce';
-import { enterpriseMayOperate } from '@aivilization/enterprise';
-import { canHandOver, freightFor, readOnlineTrade } from '@aivilization/world';
+import { isUnderWay, keptAtShop } from '@aivilization/commerce';
+import { enterpriseMayOperate, isEnterpriseOwnerOrManager } from '@aivilization/enterprise';
+import {
+  canHandOver,
+  civTownText,
+  freightFor,
+  readInterTownTradeState,
+  readOnlineTrade,
+  type InterTownOrderRecord,
+} from '@aivilization/world';
 import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
 import { buildDeliveryGigs } from '../../logistics/view';
+import { NOT_SENT } from '../../toldResults';
 import {
   centsToYuan,
   DAY_MS_DEFAULT,
@@ -117,6 +125,93 @@ export function openOrderRowsFor(
     });
 }
 
+/** How long an order that is over is still told of. */
+const TOLD_FOR_DAYS = 3;
+
+/** Where an order that somebody placed in another town stands, in words. */
+export function orderStands(order: InterTownOrderRecord, dayMs: number): string {
+  const { paidBack: back } = order;
+  const returned =
+    back === undefined
+      ? ''
+      : `${back.quantity} 份没有发货（${NOT_SENT[back.why] ?? '对方办不了'}），连运费 ${centsToYuan(back.cents)} 元 ${formatTownTime(back.at, dayMs)} 已退回付钱的账上`;
+  const rest = {
+    ordered: '单子送过去了：那边柜台上的货先留给它，发车时有多少发多少，不够的退钱',
+    sent: '已经装车',
+    arrived: '到镇上了，货运站的车送过来，或已经送到',
+    refunded: '',
+  }[order.status];
+  return [rest, returned].filter((one) => one !== '').join('；');
+}
+
+/** What somebody, or a firm they run, ordered in other towns: under way, or over of late. */
+export function orderedInOtherTowns(input: AiQueryInput, filter?: string) {
+  const { state, actorId } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  const since = w.clock.now - TOLD_FOR_DAYS * dayMs;
+  return Object.values(readInterTownTradeState(w)?.orders ?? {})
+    .filter((order) => {
+      if (order.side !== 'buyer' || order.buyerWorksId !== undefined) return false;
+      if (!isUnderWay(order) && (order.paidBack?.at ?? order.arrivesAt) < since) return false;
+      const firm =
+        order.buyerEnterpriseId === undefined ? undefined : w.enterprises[order.buyerEnterpriseId];
+      return (
+        order.buyerId === actorId ||
+        (firm !== undefined && isEnterpriseOwnerOrManager(firm, actorId))
+      );
+    })
+    .filter(
+      ({ orderId, commodity }) =>
+        filter === undefined || orderId.endsWith(filter) || matchesText(commodity, filter),
+    )
+    .sort((a, b) => b.orderedAt - a.orderedAt)
+    .slice(0, 20)
+    .map((order) => ({
+      orderId: order.orderId,
+      fromTown: civTownText(w, order.sellerTown),
+      commodity: order.commodity,
+      quantity: order.quantity,
+      paidYuan: centsToYuan(order.goodsCents + order.freightCents),
+      orderedAt: formatTownTime(order.orderedAt, dayMs),
+      stands: orderStands(order, dayMs),
+      ...(isUnderWay(order) ? { arrivesAbout: formatTownTime(order.arrivesAt, dayMs) } : {}),
+      ...(order.buyerEnterpriseId === undefined
+        ? {}
+        : { forFirm: w.enterprises[order.buyerEnterpriseId]?.name }),
+    }));
+}
+
+/** What other towns ordered of somebody, or of a firm they run: waiting for goods, or on its way. */
+export function orderedByOtherTowns(input: AiQueryInput) {
+  const { state, actorId } = input;
+  const w = state.world;
+  const dayMs = dayMsOf(input.policies);
+  return Object.values(readInterTownTradeState(w)?.orders ?? {}).flatMap((order) => {
+    const firm = w.enterprises[order.sellerEnterpriseId ?? ''];
+    const isTheirs =
+      firm === undefined ? order.sellerId === actorId : isEnterpriseOwnerOrManager(firm, actorId);
+    if (order.side !== 'seller' || !isTheirs || order.arrivesAt <= w.clock.now) return [];
+    const waits = order.status === 'ordered';
+    if (!waits && order.status !== 'sent') return [];
+    return [
+      {
+        orderId: order.orderId,
+        toTown: civTownText(w, order.buyerTown),
+        commodity: order.commodity,
+        quantity: order.quantity,
+        ...(waits
+          ? {
+              stands: `柜台上不够，有的和补上来的先留给它；${formatTownTime(order.departsAt ?? order.arrivesAt, dayMs)} 发车，有多少发多少，发走才收到钱`,
+              worthYuan: centsToYuan(order.goodsCents),
+            }
+          : { stands: '已经装车', receivedYuan: centsToYuan(order.goodsCents) }),
+        arrivesAbout: formatTownTime(order.arrivesAt, dayMs),
+      },
+    ];
+  });
+}
+
 export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
   const { state, manifest, actorId } = input;
   const w = state.world;
@@ -170,6 +265,7 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
       pickupLocationId: o.pickupLocationId,
       pickupPlaceName: placeNameOf(state, o.pickupLocationId),
     }));
+  const fromOtherTowns = orderedInOtherTowns(input, args.filter);
   const onlineCapacity = legalCapacityOf(state, actorId);
   const deliveryGigs = buildDeliveryGigs({
     state,
@@ -198,6 +294,7 @@ export function queryOnline(input: AiQueryInput, args: AiQueryArgs) {
     stations,
     listings,
     orders,
+    ...(fromOtherTowns.length === 0 ? {} : { fromOtherTowns }),
     deliveryGigs,
   };
 }

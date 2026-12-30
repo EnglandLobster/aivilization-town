@@ -1,6 +1,7 @@
 import type { Offer } from '@aivilization/commerce';
 import type { WorldProjection } from './projection';
 import type { PassersByServedPayload } from './events';
+import { spokenFor } from './interTownWaiting';
 import { OUTSIDER_FLOW_ACCOUNT } from './outsiderFlow';
 import {
   createMoneyTransfer,
@@ -17,12 +18,12 @@ const holderOf = (w: WorldProjection, offer: Offer) =>
 
 /**
  * How many units somebody standing at the offer's place can take home now, whether they live here or
- * not. A counter's goods are on its shelf; goods laid out on a stall are still in the seller's stock,
- * and what is not there cannot be sold.
+ * not. A counter's goods are on its shelf, less what orders from other towns wait for there; goods
+ * laid out on a stall are still in the seller's stock, and what is not there cannot be sold.
  */
 export function goodsOnSaleHere(w: WorldProjection, offer: Offer): number {
   if (!isOnSaleHere(offer)) return 0;
-  if (offer.counter === true) return offer.shelf ?? 0;
+  if (offer.counter === true) return Math.max(0, (offer.shelf ?? 0) - spokenFor(w, offer.id));
   const held = holderOf(w, offer)?.inventory[offer.commodity] ?? 0;
   return Math.max(0, Math.floor(Math.min(offer.maxQuantity, held)));
 }
@@ -74,7 +75,11 @@ export function servingOf(
  * whoever decides who gets what (`goShopping`) and for the town that carries it out
  * (`soldToOutsiders`).
  */
-export function goodsLeftOnSale(w: WorldProjection) {
+export function goodsLeftOnSale(
+  w: WorldProjection,
+  /** For whom: whoever comes by, or, for a fact that says who has it, all that stands there. */
+  whose: 'passers-by' | 'anybody' = 'passers-by',
+) {
   const sold = new Map<string, number>();
   const stocked = new Map<string, number>();
   /** Two stall offers of one seller's same good draw on one stock. */
@@ -91,7 +96,10 @@ export function goodsLeftOnSale(w: WorldProjection) {
   return {
     left: (offer: Offer): number => {
       if (!isOnSaleHere(offer)) return 0;
-      if (offer.counter === true) return Math.max(0, (offer.shelf ?? 0) - soldOf(offer.id));
+      if (offer.counter === true) {
+        const there = whose === 'anybody' ? (offer.shelf ?? 0) : goodsOnSaleHere(w, offer);
+        return Math.max(0, there - soldOf(offer.id));
+      }
       const open = Math.floor(offer.maxQuantity) - soldOf(offer.id);
       return Math.max(0, Math.min(open, Math.floor(heldAtFirst(offer) - soldOf(stock(offer)))));
     },

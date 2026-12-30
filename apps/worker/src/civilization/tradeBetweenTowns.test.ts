@@ -74,6 +74,46 @@ describe('an order at a counter in another town', () => {
     expect(audits(county)).toEqual([]);
   });
 
+  test('is kept what there is until the lorry leaves, at the price it was told, and paid back the rest', async () => {
+    const { county, counterId } = await bricksOnTheCounter();
+    // The ID says where it is sold, whatever way they say they order it.
+    for (const town of [BUYER, THIRD]) buys(county, town, counterId, BRICKS, { online: true });
+    // Fewer on the counter and dearer, while both orders are on their way there.
+    const HAS = BRICKS + 1;
+    const changed = county.call(
+      SELLER,
+      boss(county.town(SELLER), 'brickworks'),
+      'set_shop_policy',
+      {
+        firm_id: 'brickworks',
+        auto_restock: false,
+        skus: [{ commodity: '砖', retail_price_yuan: 900, target_shelf: HAS }],
+      },
+    );
+    expect(changed, JSON.stringify(changed)).toMatchObject({ ok: true });
+    const bricks = (town: string) => ordersOf(county, town).find((one) => one.commodity === '砖')!;
+    await county.until(16);
+    const orders = [BUYER, THIRD].map(bricks);
+    // One came first and has all of it; the other has the one that was left.
+    expect(orders.map(({ quantity }) => quantity).sort()).toEqual([1, BRICKS]);
+    const short = orders.find(({ quantity }) => quantity === 1)!;
+    expect(short).toMatchObject({
+      goodsCents: 1_000,
+      paidBack: { quantity: BRICKS - 1, why: 'trade:counter-short' },
+    });
+    // They read there what became of it.
+    const table = county.call(
+      short.buyerTown,
+      boss(county.town(short.buyerTown), 'grocery'),
+      'query_table',
+      { topic: 'online', scope: 'mine' },
+    );
+    expect(JSON.stringify(table)).toContain(`${BRICKS - 1} 份没有发货`);
+    await county.untilSo(() => [BUYER, THIRD].every((id) => bricks(id).status === 'arrived'), 40);
+    expect(bricks(short.buyerTown)).toMatchObject({ status: 'arrived', quantity: 1 });
+    expect(audits(county)).toEqual([]);
+  });
+
   test('sells out to whoever asked first, and fills up there by itself when that is cheaper', async () => {
     const { county } = await bricksOnTheCounter();
     const heard = Object.values(county.trade(BUYER).elsewhere[SELLER]!.counters).find(
@@ -82,11 +122,13 @@ describe('an order at a counter in another town', () => {
     const counterId = `${SELLER}/${heard.offerId}`;
     const most = heard.left;
     const purse = () => county.town(THIRD).state.world.enterprises['grocery']!.balance;
-    // Both want all of them before either town can hear of the other: one is paid back, freight and all.
+    // Both want all of them before either town can hear of the other. Who comes second waits there,
+    // has what comes onto the counter until the lorry leaves at 14, and the rest is paid back.
     buys(county, BUYER, counterId, most);
     const had = purse();
     buys(county, THIRD, counterId, most);
-    expect(purse()).toBeLessThan(had);
+    const paid = had - purse();
+    expect(paid).toBeGreaterThan(0);
 
     const HAS = 8;
     const keep = (units: number) =>
@@ -101,10 +143,14 @@ describe('an order at a counter in another town', () => {
     // An empty shelf is filled where goods are nearest: ordered at 18, here within some hours.
     expect(keep(HAS)).toMatchObject({ ok: true });
     await county.until(16);
-    const fates = [BUYER, THIRD].map(
-      (town) => ordersOf(county, town).find((one) => one.commodity === '五金件')!.status,
+    const [first, second] = [BUYER, THIRD].map(
+      (town) => ordersOf(county, town).find((one) => one.commodity === '五金件')!,
     );
-    expect(fates.filter((one) => one === 'refunded')).toHaveLength(1);
+    expect(first).toMatchObject({ quantity: most });
+    expect(first!.paidBack).toBeUndefined();
+    const { quantity: back = 0, cents = 0 } = second!.paidBack ?? {};
+    expect((second!.status === 'refunded' ? 0 : second!.quantity) + back).toBe(most);
+    expect(cents).toBeLessThanOrEqual(paid);
     await county.until(22);
     expect([stock(), orders()]).toEqual([HAS, []]);
     // What it is short of later can wait for the lorry; once ordered it is not ordered again.
@@ -142,14 +188,14 @@ test("a town's own works buy next door what lands cheaper than at the port, or d
   expect(paid).toBeGreaterThan(bricks.goodsCents + bricks.freightCents);
   expect(isBuilt(BUYER)).toBe(false);
 
-  // For the third town the price goes up before its order gets there.
+  // For the third town the counter is closed before its order gets there.
   await county.until(14);
   starts(THIRD);
-  const dearer = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'set_shop_policy', {
-    firm_id: 'brickworks',
-    skus: [{ commodity: '砖', retail_price_yuan: 900, target_shelf: 4 }],
+  const closed = county.call(SELLER, boss(county.town(SELLER), 'brickworks'), 'market_sell', {
+    action: 'withdraw',
+    offer_id: bricks.offerId,
   });
-  expect(dearer).toMatchObject({ ok: true });
+  expect(closed, JSON.stringify(closed)).toMatchObject({ ok: true });
   await county.until(18);
   expect(forWorks(THIRD).find((one) => one.commodity === '砖')).toMatchObject({
     status: 'refunded',

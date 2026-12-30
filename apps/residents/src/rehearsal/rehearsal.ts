@@ -10,7 +10,12 @@ import { join } from 'node:path';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { noteTown, nothingSeen, type Seen } from '../offlineSeen';
 import { auditTown, OpenSocietyRuntime, residentIdentity } from '@aivilization/worker';
-import { isResidentPresent, publicPostVacancies, w3PropertyStateOf } from '@aivilization/world';
+import {
+  goodCoordinates,
+  isResidentPresent,
+  publicPostVacancies,
+  w3PropertyStateOf,
+} from '@aivilization/world';
 import type { BrainAct } from '../brains/actionSpace';
 import { brainRng } from '../brains/random';
 import { UNSAID_WAKE_REASONS } from '../brainInput/plainText';
@@ -901,6 +906,12 @@ export function playerOf(
     // A shelf can be replenished before the next wake. Check the order against
     // the very state in which the body bought the meal, during the books replay.
     const foods = foodBoughtFor(runtime.state);
+    const fills = (good: string) =>
+      goodCoordinates(runtime.state.world, runtime.townDefinition?.industry?.useSpace, good)?.[
+        'nutrition'
+      ] ?? 0;
+    // Tea in their own shop is no reason not to go out for a meal.
+    const fillsLike = (bought: string) => (good: string) => fills(good) * 2 >= fills(bought);
     const faults = auditTown(runtime, root, (before, commit) => {
       for (const event of commit.worldEvents ?? []) {
         if (event.type !== 'ResidentCommerceCommitted') continue;
@@ -908,7 +919,11 @@ export function playerOf(
           if (change.type !== 'OrderChanged' || !change.order.id.startsWith('bmeal-')) continue;
           const meal = change.order;
           if (before.world.residentCommerce?.orders[meal.id]) continue;
-          const own = ownFoodPricedBy(before, meal.buyerId, foods);
+          const own = ownFoodPricedBy(
+            before,
+            meal.buyerId,
+            foods.filter(fillsLike(meal.commodity)),
+          );
           if (own !== undefined)
             report(
               'body',

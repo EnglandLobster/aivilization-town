@@ -39,6 +39,7 @@ import {
   type WorldEvent,
   type WorldProjection,
   makesInItsTrade,
+  spokenFor,
 } from '@aivilization/world';
 import { outsidePortOf } from '../outside';
 import { supplySite } from '../property/siteSupply';
@@ -186,9 +187,10 @@ export function runEnterpriseAutoRestock(
           ? 0
           : Math.max(0, Math.floor(sku.targetStock ?? sku.targetShelf ?? 0));
       // Who gave no number for the counter leaves it as it is.
+      const spoken = counterBefore === undefined ? 0 : spokenFor(working, counterBefore.id);
       const targetShelf = Math.max(
         0,
-        Math.floor(sku.targetShelf ?? sku.targetStock ?? shelfBefore),
+        Math.floor(sku.targetShelf ?? sku.targetStock ?? shelfBefore - spoken),
       );
 
       // Step 1: What it asks. A good nobody set a price for is kept, not sold; what a state-owned
@@ -403,13 +405,15 @@ export function syncEnterpriseSkuCounterShelf(input: {
   if (activeOffer !== undefined) {
     const currentShelf = activeOffer.shelf ?? 0;
     const nextPrice = retailPriceCents ?? activeOffer.unitPrice;
-    // What stands there above the owner's number goes back to the warehouse.
+    // The owner's number is for whoever comes by; what is paid for and waits there is beside it.
+    const wanted = targetShelf + spokenFor(world, activeOffer.id);
+    // What stands there above that goes back to the warehouse.
     const addShelf =
-      targetShelf < currentShelf
-        ? targetShelf - currentShelf
+      wanted < currentShelf
+        ? wanted - currentShelf
         : Math.min(
             warehouseNow,
-            targetShelf - currentShelf,
+            wanted - currentShelf,
             Math.max(0, commerce.counter.maxShelf - currentShelf),
           );
     if (addShelf === 0 && nextPrice === activeOffer.unitPrice) {

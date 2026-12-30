@@ -1,6 +1,6 @@
 import { refusal, refusalCodeOf } from '@aivilization/sim-core';
 import { effectiveController, personallyControls } from '@aivilization/authority';
-import { quoteResidentStudy } from '@aivilization/world';
+import { quoteResidentStudy, goodsOnSaleHere } from '@aivilization/world';
 import type {
   BodyLeg,
   BodyStopReason,
@@ -128,7 +128,7 @@ function toleratedCounterV3(
       priceFail = offer;
       continue;
     }
-    if (offer.shelf !== undefined && offer.shelf < leg.quantity) {
+    if (goodsOnSaleHere(state.world, offer) < leg.quantity) {
       shelfFail = offer;
       continue;
     }
@@ -154,7 +154,7 @@ function toleratedCounterV3(
         ...base,
         offerId: shelfFail.id,
         good: shelfFail.commodity,
-        available: shelfFail.shelf ?? 0,
+        available: goodsOnSaleHere(state.world, shelfFail),
         requested: leg.quantity,
         supplierId: shelfFail.sellerId,
       },

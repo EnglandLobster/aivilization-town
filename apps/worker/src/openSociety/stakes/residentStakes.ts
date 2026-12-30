@@ -1,5 +1,6 @@
 import { isQuietPayday, wagesOwedCents } from '../enterprise/firmDues';
 import { firmWhy } from '../enterprise/firmWhy';
+import { shelvingCall } from '../enterprise/ownShop';
 import { shopRentLine } from '../housing/townLeases';
 import { paymentsAfterTheNext } from '@aivilization/agreements';
 import { yuanForDisplay } from '@aivilization/economy';
@@ -8,7 +9,6 @@ import {
   insidersOf,
   isEnterpriseOwnerOrManager,
   nobodyActsAlone,
-  type EnterpriseState,
   percentOf,
   shareOf,
   sharesOf,
@@ -162,14 +162,6 @@ const calendarDayMs = (manifest: OpenSocietyManifest): number => {
   const calendar = manifest.worldPolicies.calendar as { readonly dayLengthMs?: number } | undefined;
   return calendar?.dayLengthMs ?? 86_400_000;
 };
-
-/** How goods get from a firm's back room onto its counter: the town lays out what it is told to. */
-const shelvingCall = (firm: EnterpriseState, good: string) =>
-  `set_shop_policy(firm_id="${firm.enterpriseId}", skus=[{"commodity": "${good}", "target_shelf": ${Math.floor(firm.inventory[good]!)}${
-    firm.operatingPolicy?.skus[good]?.retailPriceCents === undefined
-      ? ', "retail_price_yuan": <单价>'
-      : ''
-  }}])`;
 
 export function residentStakes(
   state: OpenSocietyState,

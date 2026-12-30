@@ -1,10 +1,11 @@
 /**
  * What a resident can take for themselves from a shop they own (`offers.take-own`): the goods in
  * its back and on its shelf, and the shop's own price for them. Used by whoever feeds or supplies
- * an owner: their own call, and the body that buys a meal for them.
+ * an owner: their own call, and the body that buys a meal for them. And how its goods get onto the shelf.
  */
 import { ownGoodsTerms } from '@aivilization/commerce';
-import { resolveEnterpriseTradingPlaceId } from '@aivilization/world';
+import type { EnterpriseState } from '@aivilization/enterprise';
+import { resolveEnterpriseTradingPlaceId, goodsOnSaleHere } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 
 /** A good of a shop the resident owns and runs: in the back or on its shelf, and what it costs. */
@@ -40,9 +41,19 @@ export function ownShopGoods(
         firm.operatingPolicy?.skus[commodity]?.retailPriceCents,
       );
       const placeId = counter?.placeId ?? resolveEnterpriseTradingPlaceId(world, firm);
-      const held = Math.floor(firm.inventory[commodity] ?? 0) + (counter?.shelf ?? 0);
+      const held =
+        Math.floor(firm.inventory[commodity] ?? 0) +
+        (counter === undefined ? 0 : goodsOnSaleHere(world, counter));
       if (placeId === undefined || held < 1) return [];
       return [{ firmId: firm.enterpriseId, firmName: firm.name, placeId, held, unitPrice }];
     })
     .sort((a, b) => b.held - a.held || a.firmId.localeCompare(b.firmId, 'en'));
 }
+
+/** How goods get from a firm's back room onto its counter: the town lays out what it is told to. */
+export const shelvingCall = (firm: EnterpriseState, good: string) =>
+  `set_shop_policy(firm_id="${firm.enterpriseId}", skus=[{"commodity": "${good}", "target_shelf": ${Math.floor(firm.inventory[good]!)}${
+    firm.operatingPolicy?.skus[good]?.retailPriceCents === undefined
+      ? ', "retail_price_yuan": <单价>'
+      : ''
+  }}])`;

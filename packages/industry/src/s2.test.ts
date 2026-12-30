@@ -346,7 +346,15 @@ describe('transformation-law-v1 seven families', () => {
         else if (hiddenParameter < 0) expect(total).toBeLessThan(foodIn(ingredients));
       }
     }
-    // Food takes only food.
+    // Water thins it and adds none; what is no ingredient stays out; nothing else goes with food.
+    const boiled = compose(of('大米', 1), of('水', 1), of('电', 0.5), of('包装耗材', 0.3));
+    expect(boiled).toMatchObject({
+      leftOut: ['包装耗材', '电'],
+      method: {
+        inputs: [{ slotId: '大米' }, { slotId: '水' }],
+        outputQuantity: { unitsPerBatch: 2 },
+      },
+    });
     expect(compose(of('大米', 1), of('砖', 1))).toMatchObject({
       reason: { code: 'recipe:inedible', facts: { commodities: ['砖'] } },
     });

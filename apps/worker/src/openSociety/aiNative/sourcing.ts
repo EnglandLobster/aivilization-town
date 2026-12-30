@@ -1,3 +1,4 @@
+import { goodsOnSaleHere } from '@aivilization/world';
 import {
   getSpotPrice,
   portQuote as portQuoteOf,
@@ -91,7 +92,7 @@ export function localLowestCounterPriceCents(
       o.active &&
       o.counter === true &&
       o.commodity === commodity &&
-      (o.shelf ?? 0) > 0 &&
+      goodsOnSaleHere(c.state.world, o) > 0 &&
       o.placeId !== undefined &&
       o.sellerId !== c.actorId &&
       !(

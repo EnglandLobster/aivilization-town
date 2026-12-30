@@ -45,13 +45,15 @@ export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenS
       giverOf: (order) => giverOf(state, order),
     });
     if (result.status === 'rejected') return { refused: result.reason };
-    const [fact] = result.events;
-    const order =
-      fact?.type === 'InterTownOrderSent'
-        ? fact.payload.order
-        : fact?.type === 'InterTownOrderArrived'
-          ? sidecar.orders[fact.payload.orderId]
-          : undefined;
+    const order = result.events
+      .map((fact) =>
+        fact.type === 'InterTownOrderSent'
+          ? fact.payload.order
+          : fact.type === 'InterTownOrderArrived'
+            ? sidecar.orders[fact.payload.orderId]
+            : undefined,
+      )
+      .find((one) => one !== undefined);
     return { worldEvents: [...result.events], ...deliveredAcrossTowns(state, order) };
   },
 };

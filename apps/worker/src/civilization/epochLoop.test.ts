@@ -168,10 +168,10 @@ function sellerTown(): CivTownHandle & {
           present: 1,
           sojourning: 0,
         },
-        // The price comes with the order.
+        // The price is the seller's when the goods go off, and nothing has.
         money: {
           townId: SELLER,
-          m0Cents: received.length * ESCROW_CENTS,
+          m0Cents: 0,
           openingM0Cents: 0,
           worldNetCents: 0,
         },
@@ -184,7 +184,7 @@ function sellerTown(): CivTownHandle & {
             arrived: {},
             escrowPaidCents: 0,
             refundsCents: 0,
-            settlementsCents: received.length * ESCROW_CENTS,
+            settlementsCents: 0,
           },
         ],
       };
@@ -221,9 +221,9 @@ describe('civilization epoch boundary deliveries', () => {
       endsAt: TO,
       delivered: 1,
       sent: 2,
-      interTownTradeVolumeCents: ESCROW_CENTS,
+      interTownTradeVolumeCents: 0,
       externalTradeVolumeCents: 0,
-      internalCirculationShare: 1,
+      internalCirculationShare: null,
     });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);
@@ -235,7 +235,7 @@ describe('civilization epoch boundary deliveries', () => {
       accept.envelopeId,
       `${CIV}:${SELLER}>${BUYER}:1`,
     ]);
-    expect(step.checkpoint.custody.escrowCents).toBe(0);
+    expect(step.checkpoint.custody.escrowCents).toBe(ESCROW_CENTS);
     expect(step.checkpoint.towns[BUYER]?.outboxCursor).toBe(1);
     expect(step.checkpoint.towns[SELLER]?.outboxCursor).toBe(1);
     expect(step.state.cursors).toEqual({ [BUYER]: 1, [SELLER]: 1 });
@@ -290,9 +290,9 @@ describe('civilization epoch boundary deliveries', () => {
       endsAt: TO,
       delivered: 1,
       sent: 2,
-      interTownTradeVolumeCents: ESCROW_CENTS,
+      interTownTradeVolumeCents: 0,
       externalTradeVolumeCents: 0,
-      internalCirculationShare: 1,
+      internalCirculationShare: null,
     });
     expect(seller.received).toHaveLength(1);
     expect(seller.received[0]!.at).toBe(TO);

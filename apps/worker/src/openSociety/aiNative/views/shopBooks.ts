@@ -54,7 +54,7 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
   const why = firmWhy(input, firm);
   const closed = lastClosedDay(book);
   const goods = goodsMade(w, firm).map((commodity) => {
-    const { warehouse, counter, underWay } = firmStockOf(w, firm, commodity);
+    const { warehouse, counter, spokenFor, underWay } = firmStockOf(w, firm, commodity);
     return {
       commodity,
       ...(closed === undefined
@@ -66,6 +66,7 @@ export function shopBooks(input: AiQueryInput, firm: Firm) {
           }),
       madeToday: round(book?.today.made[commodity] ?? 0),
       inStock: round(warehouse + counter),
+      ...(spokenFor === 0 ? {} : { orderedByOtherTowns: spokenFor }),
       beingMade: round(underWay),
       targetStock: keptOf(firm, commodity),
       stillToMake: batchesToKept(w, firm, { [commodity]: 1 }),

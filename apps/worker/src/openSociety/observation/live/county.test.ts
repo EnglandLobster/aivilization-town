@@ -90,7 +90,11 @@ test.each([0, 30])(
             : id === 'hewan'
               ? [
                   event('InterTownOrderPlaced', { order }),
-                  event('InterTownOrderArrived', { orderId: 'a', at: 10 }),
+                  event('InterTownOrderArrived', {
+                    orderId: 'a',
+                    at: 10,
+                    quantity: order.quantity,
+                  }),
                   event('ResidentLaborCommitted', {
                     actorId: 'lk:1',
                     labor: { session: { elapsedMs: 100_000 } },

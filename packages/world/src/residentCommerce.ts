@@ -29,6 +29,7 @@ import type { WorldEvent } from './events';
 import type { UseSpaceConfig } from '@aivilization/industry';
 import { commoditySatietyRecovery } from './handlers/physiology';
 import { goodExists } from './industryProjection';
+import { spokenFor } from './interTownWaiting';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 import { stateOwnedRecordOf } from './stateOwned';
 import { isAgentOnOutwork } from './outwork';
@@ -198,6 +199,7 @@ export function residentCommerceEvent(input: {
             // operator grant in, or a place without a building), or their registered home.
             placeOfSale: (actorId: string, placeId: string) =>
               !Object.hasOwn(w.locations, placeId) ? ('unknown-place' as const) : undefined,
+            spokenFor: (offerId: string) => spokenFor(w, offerId),
             isAt: (id: string, placeId: string) =>
               (allowTownWideGrid
                 ? w.agents[id]?.locationId !== null &&

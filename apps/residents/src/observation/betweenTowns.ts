@@ -55,9 +55,10 @@ export function crossingsIn(
     const tell = (kind: Crossing['kind'], people: readonly string[], text: string, told: boolean) =>
       out.push({ at, kind, people, text, told });
     /** Told by the buyer's town, which sees an order from beginning to end. */
-    const bought = (orderId: string, text: (one: Order) => string) => {
+    const bought = (orderId: string, text: (one: Order) => string, quantity?: number) => {
       const one = orders.get(orderId);
-      if (one !== undefined) tell('trade', [one.buyerId], text(one), true);
+      if (one !== undefined)
+        tell('trade', [one.buyerId], text({ ...one, quantity: quantity ?? one.quantity }), true);
     };
     switch (event.type) {
       case 'InterTownOrderPlaced': {
@@ -84,12 +85,14 @@ export function crossingsIn(
         bought(
           event.payload.orderId,
           (one) => `${buyer(one)} 从${town(one.sellerTown)}买的 ${goods(one)} 到了`,
+          event.payload.quantity,
         );
         break;
       case 'InterTownOrderRefunded':
         bought(
           event.payload.orderId,
           (one) => `${buyer(one)} 向${town(one.sellerTown)}订的 ${goods(one)} 没买成，钱退回来了`,
+          event.payload.quantity,
         );
         break;
       case 'TownMailSent': {

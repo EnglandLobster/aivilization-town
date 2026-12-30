@@ -746,8 +746,14 @@ function resultsOf(state: OpenSocietyState, commit: OpenSocietyCommit): readonly
       case 'InterTownOrderSent':
         return withTown(state, event.payload.order, 'seller', { ...of, came: 'money' });
       case 'InterTownOrderRefunded': {
-        const { orderId, why } = event.payload;
-        return withTown(state, orderOf(orderId), 'buyer', { ...of, came: 'refund', why });
+        const { orderId, why, quantity, goodsCents, freightCents } = event.payload;
+        const order = orderOf(orderId);
+        return withTown(
+          state,
+          order === undefined ? undefined : { ...order, quantity, goodsCents, freightCents },
+          'buyer',
+          { ...of, came: 'refund', why },
+        );
       }
       case 'TownMailCame': {
         if (event.payload.kind === 'people.answered') {
@@ -1205,11 +1211,10 @@ export function resultsToTell(state: OpenSocietyState, actorId: string): readonl
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
-/** Why an order to a neighbour town was not filled, as the buyer hears it. */
-const NOT_SENT: Readonly<Record<string, string>> = {
-  'trade:counter-empty': '柜台上已经没有了',
-  'trade:counter-short': '柜台上不够这么多了',
-  'trade:price-went-up': '那边涨价了',
+/** Why an order to a neighbour town, or a part of it, was not filled, as the buyer hears it. */
+export const NOT_SENT: Readonly<Record<string, string>> = {
+  'trade:counter-empty': '发车前柜台上没有货',
+  'trade:counter-short': '发车前柜台上没补够',
   'trade:over-capacity': '这几天的货车都装满了',
   'trade:seller-has-none': '对方没有备足货',
   'trade:deal-over': '这份约定已经不在办了',

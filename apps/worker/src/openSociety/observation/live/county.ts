@@ -42,10 +42,10 @@ class CountyArrivals {
         this.purchases.set(event.payload.order.orderId, event.payload.order);
         break;
       case 'InterTownOrderArrived': {
-        const { orderId, at } = event.payload;
+        const { orderId, at, quantity } = event.payload;
         const order = this.purchases.get(orderId);
         if (!order) throw new Error('county-shipment-without-order');
-        this.deliveries.push({ order, at, commit });
+        this.deliveries.push({ order: { ...order, quantity }, at, commit });
         this.purchases.delete(orderId);
         break;
       }

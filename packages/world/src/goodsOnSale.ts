@@ -21,12 +21,19 @@ const holderOf = (w: WorldProjection, offer: Offer) =>
  * and what is not there cannot be sold.
  */
 export function goodsOnSaleHere(w: WorldProjection, offer: Offer): number {
-  if (!offer.active || offer.kind !== 'goods' || offer.placeId === undefined) return 0;
+  if (!isOnSaleHere(offer)) return 0;
   if (offer.counter === true) return offer.shelf ?? 0;
-  if (offer.servedOnSite === true || (offer.deliveryMode ?? 'in-person') !== 'in-person') return 0;
   const held = holderOf(w, offer)?.inventory[offer.commodity] ?? 0;
   return Math.max(0, Math.floor(Math.min(offer.maxQuantity, held)));
 }
+
+/** Whether it is sold to whoever stands there, as long as there is any. */
+export const isOnSaleHere = (offer: Offer): boolean =>
+  offer.active &&
+  offer.kind === 'goods' &&
+  offer.placeId !== undefined &&
+  (offer.counter === true ||
+    (offer.servedOnSite !== true && (offer.deliveryMode ?? 'in-person') === 'in-person'));
 
 /** What people from outside bought of one offer, and their money for it. */
 export function servingOf(
@@ -62,41 +69,35 @@ export function servingOf(
   };
 }
 
-/** What is left on sale while several buyers are served one after another. */
+/**
+ * What is left on sale while buyers are served one after another: the one reckoning of it, for
+ * whoever decides who gets what (`goShopping`) and for the town that carries it out
+ * (`soldToOutsiders`).
+ */
 export function goodsLeftOnSale(w: WorldProjection) {
   const sold = new Map<string, number>();
+  const stocked = new Map<string, number>();
   /** Two stall offers of one seller's same good draw on one stock. */
   const stock = (offer: Offer) =>
     `${offer.sellerAccount?.id ?? offer.sellerId}\n${offer.commodity}`;
+  /** What the seller had when the first of them was looked at: a reducer writes the rest as it goes. */
+  const heldAtFirst = (offer: Offer): number => {
+    const key = stock(offer);
+    const held = stocked.get(key) ?? holderOf(w, offer)?.inventory[offer.commodity] ?? 0;
+    stocked.set(key, held);
+    return held;
+  };
   const soldOf = (key: string) => sold.get(key) ?? 0;
   return {
     left: (offer: Offer): number => {
-      const open = goodsOnSaleHere(w, offer) - soldOf(offer.id);
-      if (offer.counter === true || open <= 0) return Math.max(0, open);
-      const held = holderOf(w, offer)?.inventory[offer.commodity] ?? 0;
-      return Math.max(0, Math.min(open, Math.floor(held - soldOf(stock(offer)))));
+      if (!isOnSaleHere(offer)) return 0;
+      if (offer.counter === true) return Math.max(0, (offer.shelf ?? 0) - soldOf(offer.id));
+      const open = Math.floor(offer.maxQuantity) - soldOf(offer.id);
+      return Math.max(0, Math.min(open, Math.floor(heldAtFirst(offer) - soldOf(stock(offer)))));
     },
-    takeOne: (offer: Offer): void => {
-      sold.set(offer.id, soldOf(offer.id) + 1);
-      if (offer.counter !== true) sold.set(stock(offer), soldOf(stock(offer)) + 1);
+    take: (offer: Offer, quantity: number): void => {
+      sold.set(offer.id, soldOf(offer.id) + quantity);
+      if (offer.counter !== true) sold.set(stock(offer), soldOf(stock(offer)) + quantity);
     },
   };
-}
-
-/** The town with what was bought gone from its shelves and stalls, for whoever comes next. */
-export function withoutSold(
-  w: WorldProjection,
-  servings: readonly { readonly offerId: string; readonly quantity: number }[],
-): WorldProjection {
-  const commerce = w.residentCommerce;
-  if (commerce === undefined || servings.length === 0) return w;
-  const offers = { ...commerce.offers };
-  for (const { offerId, quantity } of servings) {
-    const offer = offers[offerId]!;
-    offers[offerId] =
-      offer.counter === true
-        ? { ...offer, shelf: (offer.shelf ?? 0) - quantity }
-        : { ...offer, maxQuantity: offer.maxQuantity - quantity };
-  }
-  return { ...w, residentCommerce: { ...commerce, offers } };
 }

@@ -42,6 +42,7 @@ import {
   spotOfHouse,
   settlementDay,
   settlementOf,
+  soldToOutsiders,
   townRuleValue,
   type House,
   type HouseSite,
@@ -50,7 +51,6 @@ import {
   type Side,
   type TownDefinition,
   type TownSettlementTerms,
-  withoutSold,
   type WorldCommandPolicies,
   type WorldEvent,
   type WorldProjection,
@@ -424,7 +424,7 @@ function materials(due: At): Make[] {
       }
     }
     if (servings.length === 0) continue;
-    world = withoutSold(world, servings);
+    world = soldToOutsiders(world, servings, BUILDERS_FUND);
     out.push(
       fact(due, 'PassersByServed', `site:${houseId}`, { at: now, forHouse: houseId, servings }),
     );

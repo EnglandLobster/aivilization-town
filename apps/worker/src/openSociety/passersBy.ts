@@ -13,11 +13,11 @@ import {
   marketCalendarScheduleOf,
   outsiderFlowVisits,
   servingOf,
+  soldToOutsiders,
   type OutsiderFlowVisit,
   type PassersByServedPayload,
   type TownDefinition,
   type WorldEvent,
-  withoutSold,
 } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
@@ -79,7 +79,7 @@ export function passersByEffects(input: {
     const dayIndex = visit.dayIndex;
     let { world } = input.state;
     for (const { payload } of worldEvents)
-      world = withoutSold(world, (payload as PassersByServedPayload).servings);
+      world = soldToOutsiders(world, (payload as PassersByServedPayload).servings);
     const { bought, pulls } = goShopping({
       world,
       random: createSeededRandom(`${input.simulationId}:${visit.id}`),

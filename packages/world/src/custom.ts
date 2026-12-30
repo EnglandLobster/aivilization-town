@@ -9,7 +9,7 @@
 import type { Offer } from '@aivilization/commerce';
 import { priceParts, type LandPriceTerms, type SpotFacts } from '@aivilization/premises';
 import { sellerOf, type OfferPull, type PullFactor } from './customBook';
-import { goodsLeftOnSale } from './goodsOnSale';
+import { goodsLeftOnSale, isOnSaleHere } from './goodsOnSale';
 import { landPricesOf, spotOfHouse, spotOfPlace, usualSpot, type LandSpot } from './landPrices';
 import type { WorldProjection } from './projection';
 import { settlementOf } from './settlement';
@@ -64,13 +64,7 @@ export function pricePull(cents: number, others: readonly number[]): number {
 }
 
 /** Laid out where somebody who comes by can take it home, whether or not any is left. */
-const isLaidOut = (offer: Offer): boolean =>
-  offer.active &&
-  offer.kind === 'goods' &&
-  offer.placeId !== undefined &&
-  offer.unitPrice > 0 &&
-  (offer.counter === true ||
-    (offer.servedOnSite !== true && (offer.deliveryMode ?? 'in-person') === 'in-person'));
+const isLaidOut = (offer: Offer): boolean => isOnSaleHere(offer) && offer.unitPrice > 0;
 
 type Counter = {
   readonly offer: Offer;
@@ -114,7 +108,7 @@ export function goShopping(input: {
   readonly random: { nextFloat(): number };
 }): ShopRound {
   const { world, random, most, places, everywhere, elsewhere = 0, share = () => 1 } = input;
-  const { left, takeOne } = goodsLeftOnSale(world);
+  const { left, take } = goodsLeftOnSale(world);
   const laidOut = Object.values(world.residentCommerce?.offers ?? {})
     .filter(
       (offer) => isLaidOut(offer) && (places === undefined || places.includes(offer.placeId!)),
@@ -159,7 +153,7 @@ export function goShopping(input: {
       if (open.length === 0) break;
       let at = random.nextFloat() * all;
       const chosen = open.find((one) => (at -= one.spot * one.price) < 0) ?? open.at(-1)!;
-      takeOne(chosen.offer);
+      take(chosen.offer, 1);
       purse -= chosen.offer.unitPrice;
       chosen.bought += 1;
     }

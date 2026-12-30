@@ -32,7 +32,7 @@ import {
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { recordMarketCrowd } from '../marketCalendar';
-import { goodsOnSaleHere } from '../goodsOnSale';
+import { goodsLeftOnSale } from '../goodsOnSale';
 export function applyResidentCommerceProjection(
   w: WorldProjection,
   e: WorldEvent,
@@ -453,9 +453,10 @@ export function soldToOutsiders(
   const offers: Record<string, Offer> = { ...state.offers };
   const agents = cowRecord('agents', w.agents);
   const enterprises = cowRecord('enterprises', w.enterprises);
+  const onSale = goodsLeftOnSale(w);
   let total = 0;
   for (const s of servings) {
-    const offer = offers[s.offerId];
+    const offer = state.offers[s.offerId];
     if (
       offer === undefined ||
       !offer.active ||
@@ -464,10 +465,11 @@ export function soldToOutsiders(
       !(s.unitPrice >= offer.unitPrice) ||
       !Number.isSafeInteger(s.quantity) ||
       s.quantity < 1 ||
-      goodsOnSaleHere({ ...w, agents, enterprises }, offer) < s.quantity ||
+      onSale.left(offer) < s.quantity ||
       s.amount !== roundCents(s.unitPrice * s.quantity)
     )
       throw new Error('passers-by-serving-mismatch');
+    onSale.take(offer, s.quantity);
     const [paidBy, paidTo] = s.transaction.entries;
     assertMoneySupplyDelta({
       transaction: s.transaction,
@@ -484,11 +486,12 @@ export function soldToOutsiders(
     )
       throw new Error('passers-by-payment-mismatch');
     const fromStall = offer.counter !== true;
-    const remaining = offer.maxQuantity - s.quantity;
+    const before = offers[s.offerId]!;
+    const remaining = before.maxQuantity - s.quantity;
     // The revision names the terms, and the terms stay: the next visit finds the same offer.
     offers[s.offerId] = fromStall
-      ? { ...offer, maxQuantity: remaining, active: remaining > 0 }
-      : { ...offer, shelf: (offer.shelf ?? 0) - s.quantity };
+      ? { ...before, maxQuantity: remaining, active: remaining > 0 }
+      : { ...before, shelf: (before.shelf ?? 0) - s.quantity };
     if (offer.sellerAccount?.kind === 'enterprise') {
       const firm = enterprises[offer.sellerAccount.id];
       if (!firm) throw new Error('passers-by-unknown-seller');

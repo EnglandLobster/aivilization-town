@@ -150,7 +150,7 @@ export type AgreementStatus =
   | 'countered'
   | 'withdrawn'
   | 'expired'
-  /** What it would change or call off is over (`offersOvertaken`). */
+  /** What it is about is gone (`offersOvertaken`). */
   | 'overtaken'
   /** Accepted, and over (`Agreement.ended` says how). */
   | 'ended';

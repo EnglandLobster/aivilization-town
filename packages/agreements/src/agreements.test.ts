@@ -548,7 +548,9 @@ describe('agreements-v1 domain', () => {
       s = fold(s, propose(s, 'later', moved, { ...byLi, replaces: 'a1.1' }));
       s = fold(s, propose(s, 'anew', moved, { ...two, replaces: 'a1' }));
       const overtaken = (state: AgreementsState) =>
-        offersOvertaken(state, 1).map((e) => e.type === 'AgreementChanged' && e.agreement.id);
+        offersOvertaken(state, 1, new Set()).map(
+          (e) => e.type === 'AgreementChanged' && e.agreement.id,
+        );
       expect(overtaken(s)).toEqual([]);
       // Paid: moving that payment would pay it twice; the deal can still be called off.
       const paid = applyAgreementEvents(s, [
@@ -560,6 +562,44 @@ describe('agreements-v1 domain', () => {
         agreementEnded(paid.agreements['a1']!, { at: 1, why: 'term' }),
       ]);
       expect(overtaken(over)).toEqual(['stop', 'later']);
+    });
+
+    test('a job offered at a firm ends when the firm closes', () => {
+      const job = {
+        kind: 'employ' as const,
+        from: 'zhang',
+        to: 'li',
+        enterpriseId: 'mill',
+        occupation: '磨坊工',
+        dailyCents: 100,
+        everyMs: DAY,
+        until: 9 * DAY,
+      };
+      const s = fold(
+        EMPTY_AGREEMENTS_STATE,
+        propose(EMPTY_AGREEMENTS_STATE, 'a1', [job], {
+          proposerId: 'zhang',
+          counterpartyIds: ['li'],
+        }),
+      );
+      expect(offersOvertaken(s, 1, new Set())).toEqual([]);
+      expect(offersOvertaken(s, 1, new Set(['mill']))).toMatchObject([{ change: 'overtaken' }]);
+    });
+
+    test('other terms answering a change are still about the deal', () => {
+      const two = { proposerId: 'zhang', counterpartyIds: ['li'] };
+      const byLi = { proposerId: 'li', counterpartyIds: ['zhang'] };
+      let s = fold(
+        EMPTY_AGREEMENTS_STATE,
+        propose(EMPTY_AGREEMENTS_STATE, 'a1', [pay('zhang', 'li', DAY)], two),
+      );
+      s = fold(s, answer(s, 'a1', 'li'));
+      const later = [pay('zhang', 'li', 2 * DAY)];
+      s = fold(s, propose(s, 'a2', later, { ...byLi, replaces: 'a1.1' }));
+      s = fold(s, propose(s, 'a3', [pay('zhang', 'li', 3 * DAY)], { ...two, replaces: 'a2' }));
+      expect(s.agreements['a2']).toMatchObject({ status: 'countered', counteredBy: 'a3' });
+      s = fold(s, answer(s, 'a3', 'li'));
+      expect(s.openObligations).toEqual(['a3.1']);
     });
 
     test('nobody owes anything until the last has signed; then every payment is owed at once', () => {

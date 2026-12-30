@@ -629,21 +629,25 @@ export function withSecurityReleases(input: {
 }
 
 /**
- * `effects` with the end of every offer they overtake: whatever closes a deal or one time of it
- * closes what was still asked about it, in the same commit.
+ * `effects` with the end of every offer they overtake: whatever closes a deal, one time of it, or a
+ * firm closes what was still asked about it, in the same commit.
  */
 export function withOffersOvertaken(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
 ): OpenSocietyEffects {
   const offers = state.agreements?.openAgreements ?? [];
-  if (
-    !effects.agreementEvents?.length ||
-    offers.every((id) => state.agreements!.agreements[id]!.replaces === undefined)
-  )
-    return effects;
+  const firmGoes = effects.worldEvents?.some(
+    ({ type }) => type === 'EnterpriseClosed' || type === 'ResidentEstateSettled',
+  );
+  if (offers.length === 0 || (!firmGoes && !effects.agreementEvents?.length)) return effects;
   const after = applyOpenSocietyEffects(state, effects);
-  const overtaken = offersOvertaken(after.agreements!, after.world.clock.now);
+  const closedFirms = new Set(
+    Object.values(after.world.enterprises).flatMap((firm) =>
+      firm.status === 'closed' ? [firm.enterpriseId] : [],
+    ),
+  );
+  const overtaken = offersOvertaken(after.agreements!, after.world.clock.now, closedFirms);
   return overtaken.length === 0
     ? effects
     : mergeStepEffects(effects, { agreementEvents: overtaken });

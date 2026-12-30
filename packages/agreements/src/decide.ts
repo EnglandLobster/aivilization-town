@@ -237,7 +237,16 @@ export function proposeAgreement(input: {
     return refuse(refusal('agreement:person-named-twice', { personId: twice }));
   if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('agreement:text');
   const forTownId = signers.find((id) => id === input.townActorId);
-  const replaced = input.replaces === undefined ? undefined : replacedBy(state, input);
+  const named = input.replaces === undefined ? undefined : replacedBy(state, input);
+  if (named !== undefined && 'refused' in named) return refuse(named.refused);
+  // Other terms answering a change or a call-off are still about what that one was about.
+  const countered = named?.kind === 'offer' ? named.offer : undefined;
+  const replaces =
+    countered !== undefined && isInForce(state, countered.replaces)
+      ? countered.replaces
+      : input.replaces;
+  const replaced =
+    replaces === input.replaces ? named : replacedBy(state, { ...input, replaces: replaces! });
   if (replaced !== undefined && 'refused' in replaced) return refuse(replaced.refused);
   // Nothing in the place of a deal in force: they agree that it is over.
   const callsOff = input.legs.length === 0 && replaced !== undefined && replaced.kind !== 'offer';
@@ -264,11 +273,11 @@ export function proposeAgreement(input: {
     return refuse(refusal('agreement:expiry'));
   const events: AgreementEvent[] = [];
   // The signatures under the old version of an offer were for that version.
-  if (replaced?.kind === 'offer')
+  if (countered !== undefined)
     events.push({
       type: 'AgreementChanged',
       change: 'countered',
-      agreement: { ...replaced.offer, status: 'countered', decidedAt: at, counteredBy: input.id },
+      agreement: { ...countered, status: 'countered', decidedAt: at, counteredBy: input.id },
     });
   const agreement: Agreement = {
     id: input.id,
@@ -278,13 +287,20 @@ export function proposeAgreement(input: {
     ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
     legs: input.legs,
     ...(input.arbitratorId === undefined ? {} : { arbitratorId: input.arbitratorId }),
-    ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
+    ...(replaces === undefined ? {} : { replaces }),
     status: 'open',
     proposedAt: at,
     expiresAt,
   };
   events.push({ type: 'AgreementChanged', change: 'proposed', agreement });
   return { ok: true, events, agreement };
+}
+
+/** Whether a deal, or one time of it, is still there to be changed or called off. */
+function isInForce(state: AgreementsState, id: string | undefined): boolean {
+  if (id === undefined) return false;
+  const time = state.obligations[id];
+  return time === undefined ? state.agreements[id]?.status === 'accepted' : !closed(time);
 }
 
 /** What an offer would take the place of, or why it cannot. */
@@ -624,21 +640,45 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
   });
 }
 
+/** The firms an offer cannot do without: where the job is, whose money or goods, whose decision. */
+const firmsNeeded = (legs: readonly AgreementLeg[]): readonly string[] =>
+  legs.flatMap((leg) => {
+    if (leg.kind === 'act') {
+      const { enterpriseId } = leg.payload;
+      return typeof enterpriseId === 'string' ? [enterpriseId] : [];
+    }
+    return [
+      ...(leg.kind === 'employ' ? [leg.enterpriseId] : []),
+      ...[leg.from, leg.to].flatMap((id) =>
+        id.startsWith('enterprise:') ? [id.slice('enterprise:'.length)] : [],
+      ),
+    ];
+  });
+
+/** Whether what an offer would change or call off is no longer as the offer found it. */
+function subjectGone(state: AgreementsState, offer: Agreement): boolean {
+  if (offer.replaces === undefined) return false;
+  const time = state.obligations[offer.replaces];
+  const deal = state.agreements[time?.source.id ?? offer.replaces];
+  // What takes the place of another offer was settled when it was made (`countered`).
+  if (deal?.status !== 'accepted' && deal?.status !== 'ended') return false;
+  // New terms for a whole deal that ran out stand by themselves.
+  if (time === undefined && offer.legs.length > 0 && deal.status === 'ended') return false;
+  return 'refused' in replacedBy(state, offer);
+}
+
 /**
- * Offers to change or call off something that was in force and no longer is as they found it: the one
- * time they were about is done or off, the deal they would stop is over, or it has passed to other
- * people. Nobody is left to answer them. New terms for a whole deal that ran out stand by themselves.
+ * Offers that nobody can answer any more: the one time they were about is done or off, the deal they
+ * would stop is over or has passed to other people, or a firm they need has closed.
  */
-export function offersOvertaken(state: AgreementsState, at: number): AgreementEvent[] {
+export function offersOvertaken(
+  state: AgreementsState,
+  at: number,
+  closedFirms: ReadonlySet<string>,
+): AgreementEvent[] {
   return state.openAgreements.flatMap((id): AgreementEvent[] => {
     const offer = state.agreements[id]!;
-    if (offer.replaces === undefined) return [];
-    const time = state.obligations[offer.replaces];
-    const deal = state.agreements[time?.source.id ?? offer.replaces];
-    // What takes the place of another offer was settled when it was made (`countered`).
-    if (deal?.status !== 'accepted' && deal?.status !== 'ended') return [];
-    if (time === undefined && offer.legs.length > 0 && deal.status === 'ended') return [];
-    return 'refused' in replacedBy(state, offer)
+    return subjectGone(state, offer) || firmsNeeded(offer.legs).some((one) => closedFirms.has(one))
       ? [
           {
             type: 'AgreementChanged',
@@ -1088,13 +1128,9 @@ export function agreementsWithoutFirm(state: AgreementsState, input: Succession)
   const names = (leg: AgreementLeg) =>
     'from' in leg && 'to' in leg && (leg.from === partyId || leg.to === partyId);
   const ended = Object.values(state.agreements)
-    .filter((one) => (one.status === 'open' || one.status === 'accepted') && one.legs.some(names))
+    .filter((one) => one.status === 'accepted' && one.legs.some(names))
     .sort((a, b) => a.id.localeCompare(b.id, 'en'))
-    .map((one): AgreementEvent => {
-      if (one.status !== 'open') return agreementEnded(one, { at, why: 'party-gone' });
-      const lapsed: Agreement = { ...one, status: 'expired', decidedAt: at };
-      return { type: 'AgreementChanged', change: 'expired', agreement: lapsed };
-    });
+    .map((one) => agreementEnded(one, { at, why: 'party-gone' }));
   const cleared = state.openObligations.flatMap((id): AgreementEvent[] => {
     const one = state.obligations[id]!;
     return one.debtorId !== partyId

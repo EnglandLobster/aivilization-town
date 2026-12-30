@@ -8,7 +8,7 @@ const STATUS: Readonly<Record<Agreement['status'], string>> = {
   countered: '已被新的一份代替',
   withdrawn: '已撤回',
   expired: '已过期',
-  overtaken: '要改要停的那件事已经了结，这份提议作废',
+  overtaken: '说的那件事已经没有了，这份提议作废',
   ended: '已结束',
 };
 

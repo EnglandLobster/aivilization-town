@@ -1260,8 +1260,10 @@ export function decidePublicOfficesSettlement(
     since: s.seats[o.id]!.elect!.seatsAt,
     until: s.seats[o.id]!.elect!.seatsAt + o.termMs,
   }));
+  // A pay day is over whether or not anybody was in office to be paid. Only at an instant that is
+  // an announced act's alone is there nothing to settle here.
   if (
-    v4 &&
+    s.nextSalaryAt > at &&
     salaries.length === 0 &&
     vacated.length === 0 &&
     elections.length === 0 &&

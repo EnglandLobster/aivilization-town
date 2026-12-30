@@ -148,10 +148,11 @@ export type NetworkBillDraft = {
   readonly amount: number;
 };
 
-/** Bills derived only from the plan's allocations and the published tariff. */
+/** Bills by the meters at the supplier's price for a unit, and at the published flat price. */
 export function networkBillsFor(
   ledger: UtilityNetworkLedger,
   plan: NetworkPeriodPlan,
+  meteredUnitPrice: number,
 ): readonly NetworkBillDraft[] {
   const tariff = networkTariffOf(ledger.law, plan.carrier);
   if (tariff === undefined) throw new Error('invalid-network-period:unknown-carrier');
@@ -169,7 +170,7 @@ export function networkBillsFor(
         carrier: connection.carrier,
         mode: connection.mode,
         quantity,
-        amount: roundCents(quantity * tariff.meteredUnitPrice),
+        amount: roundCents(quantity * meteredUnitPrice),
       });
     } else {
       drafts.push({

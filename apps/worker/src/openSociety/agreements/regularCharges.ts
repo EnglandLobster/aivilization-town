@@ -8,8 +8,11 @@
 import type { Agreement, AgreementsState, Obligation } from '@aivilization/agreements';
 import {
   enterprisePartyId,
+  isPiped,
+  meteredUnitPriceNow,
   parseEnterprisePartyId,
   sectorTaxScheduleOf,
+  stateOwnedSupplierForCarrier,
   TOWN_PARTY,
   utilityNetworkLedgerOf,
   type WorldEvent,
@@ -86,6 +89,24 @@ export function recurringOf(
 
 export const utilityPeriodMs = (w: WorldProjection): number =>
   (utilityNetworkLedgerOf(w)?.law.periodDays ?? 30) * DAY_MS;
+
+const meteredText = (w: WorldProjection, carrier: string): string => {
+  const cents = meteredUnitPriceNow(w, carrier);
+  return `按表上用了多少收${cents === undefined ? '' : `，现在每份 ${cents / 100} 元`}`;
+};
+
+/** What a station's new price means for the meters it supplies; undefined for any other good. */
+export function meterPriceNote(
+  w: WorldProjection,
+  enterpriseId: string,
+  commodity: string,
+): string | undefined {
+  if (stateOwnedSupplierForCarrier(w, commodity)?.enterpriseId !== enterpriseId) return undefined;
+  if (!isPiped(w, commodity)) return undefined;
+  const everyMs = utilityPeriodMs(w);
+  const nextAt = (Math.floor(w.clock.now / everyMs) + 1) * everyMs;
+  return `各家${commodity}表也按这个价收：下次 ${timeText(nextAt, DAY_MS)} 结账，这一期用的都按结账时的价`;
+}
 
 /** What a payment of the clock's own is one of. */
 export function recurringEvent(w: WorldProjection, event: WorldEvent): Recurring | undefined {
@@ -229,7 +250,7 @@ export function regularPayments(
         what: `${carrier}费`,
         accountId: firm === undefined ? actorId : enterprisePartyId(firm.enterpriseId),
         direction: 'out',
-        basis: '按表上用了多少收',
+        basis: meteredText(world, carrier),
         everyDays: everyMs / DAY_MS,
         nextAt: following(everyMs),
       });

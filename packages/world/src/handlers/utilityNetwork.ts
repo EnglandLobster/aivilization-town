@@ -10,6 +10,7 @@ import {
   emptyUtilityNetworkLedger,
   planNetworkPeriod,
   networkBillsFor,
+  networkTariffOf,
   networkCapacityAt,
   type NetworkBillDraft,
   type NetworkCustomerKind,
@@ -22,6 +23,7 @@ import {
 } from '@aivilization/premises';
 import type { NetworkAvailabilityPort } from '../w2aPorts';
 import type { WorldProjection } from '../projection';
+import { stateOwnedSupplierForCarrier, stateOwnedUnitPrice } from '../stateOwned';
 
 /** The ledger of a town that enabled the feature, or `undefined` when it did not. */
 export function utilityNetworkLedgerOf(
@@ -33,6 +35,14 @@ export function utilityNetworkLedgerOf(
 /** Whether a good comes through the town's pipes and wires, not on a lorry. */
 export const isPiped = (w: WorldProjection, commodity: string): boolean =>
   utilityNetworkLedgerOf(w)?.law.terms.carriers.some((one) => one.commodity === commodity) === true;
+
+/** What a metered unit of a carrier costs now: what the station that supplies it asks. */
+export function meteredUnitPriceNow(w: WorldProjection, carrier: string): number | undefined {
+  const supplier = stateOwnedSupplierForCarrier(w, carrier);
+  if (supplier !== undefined) return stateOwnedUnitPrice(w, supplier.record);
+  const law = utilityNetworkLedgerOf(w)?.law;
+  return law === undefined ? undefined : networkTariffOf(law, carrier)?.meteredUnitPrice;
+}
 
 export type UtilityPeriodOutcome = {
   readonly plan: NetworkPeriodPlan;
@@ -77,7 +87,8 @@ export function planUtilityPeriodInWorld(
   const ledger = utilityNetworkLedgerOf(projection);
   if (ledger === undefined) throw new Error('utility-network-not-enabled');
   const plan = planNetworkPeriod(ledger, input);
-  const bills = networkBillsFor(ledger, plan);
+  // The plan has refused a carrier without a tariff already.
+  const bills = networkBillsFor(ledger, plan, meteredUnitPriceNow(projection, input.carrier)!);
   const rationFacts =
     plan.mode === 'normal'
       ? []

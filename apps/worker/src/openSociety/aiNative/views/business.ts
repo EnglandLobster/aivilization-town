@@ -290,7 +290,7 @@ export function queryBusiness(input: AiQueryInput, args: AiQueryArgs) {
         recipeShortages.length > 0 &&
         (myRole === 'owner' || myRole === 'manager')
           ? {
-              restockNote: `auto_restock 仅补齐 skus 中的零售柜台商品，不自动采购产线原料；产线缺料以企业名义采购：${restockHint(c, firm, recipeShortages[0]!.commodity, 10)}。也可以用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
+              restockNote: `auto_restock 只补 skus 里列了的货，原料也列得进去（写 target_stock，不写售价就只备货不卖）；现在就要，以企业名义采购：${restockHint(c, firm, recipeShortages[0]!.commodity, 10)}。也可以用 transfer_pay(to_account="enterprise:${firm.enterpriseId}", commodity="${recipeShortages[0]!.commodity}", quantity=<N>) 将随身原料补入仓。`,
             }
           : {}),
         ...(firm.industryTag === 'logistics'

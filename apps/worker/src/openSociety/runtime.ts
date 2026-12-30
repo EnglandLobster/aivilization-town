@@ -63,6 +63,7 @@ import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G
 import { WAGES_PAID, wagesPaidByOwner } from './enterprise/wagesPaid';
 import { entrustedMove, firmOrdersOf, withGoodsBroughtHome } from './agreements/entrusted';
 import { withJobsOver } from './agreements/jobsOver';
+import { meterPriceNote } from './agreements/regularCharges';
 import { termsOverNow } from './agreements/termsOver';
 import { effectsOfDeaths } from './deaths';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
@@ -779,11 +780,19 @@ export class OpenSocietyRuntime {
         const restockNote =
           uncoveredShortInputs.length === 0
             ? undefined
-            : `自动补货只管你定了价的商品，不买生产原料；还缺 ${uncoveredShortInputs.join('、')}，给店里进货：${restockHint(this.queryContext(actorId), working.enterprises[enterpriseId]!, uncoveredShortInputs[0]!, 10)}`;
+            : `自动补货只管 skus 里列了的货（原料也列得进去：写 target_stock，不写售价就只备货）；还缺 ${uncoveredShortInputs.join('、')}，现在给店里进货：${restockHint(this.queryContext(actorId), working.enterprises[enterpriseId]!, uncoveredShortInputs[0]!, 10)}`;
+        const onCounter = new Set(activeOffers.map(({ commodity }) => commodity));
+        const meterNotes = (change.skus ?? []).flatMap(({ commodity, retailPriceCents }) => {
+          const note =
+            retailPriceCents === undefined
+              ? undefined
+              : meterPriceNote(working, enterpriseId, commodity);
+          return note === undefined ? [] : [note];
+        });
         const goods = Object.values(handled.policy.skus)
           .map(
             (sku) =>
-              `${sku.commodity}${sku.retailPriceCents === undefined ? '' : ` ${centsToYuan(sku.retailPriceCents)} 元`}`,
+              `${sku.commodity}${sku.retailPriceCents === undefined ? (onCounter.has(sku.commodity) ? '' : '（没定售价：只备货，不上柜台卖）') : ` ${centsToYuan(sku.retailPriceCents)} 元`}`,
           )
           .join('、');
         return aiOk(
@@ -809,6 +818,7 @@ export class OpenSocietyRuntime {
             ...(handled.clampedSkus.length > 0
               ? [`公用事业限价，价格已调到允许范围内：${handled.clampedSkus.join('、')}`]
               : []),
+            ...meterNotes,
             ...(restockNote === undefined ? [] : [restockNote]),
           ],
         );
@@ -1886,7 +1896,7 @@ export class OpenSocietyRuntime {
         readonly request: OpenToolRequest;
       }
     | { readonly failure: OpenToolResult } {
-    // gen2: say-to-someone-here is face to face, giving a creditor the sum owed pays it.
+    // gen2: say-to-someone-here is face to face.
     request = routeGen2Request(this.state, actorId, request);
     // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
     // The town moves on while a resident thinks: "16:20" in a wait is the first one since they

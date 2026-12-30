@@ -294,7 +294,7 @@ export function withG2StateOwnedOpening(opening: CountyOpening): CountyOpening {
   });
 }
 
-/** Attach the published tariffs and the `gen2.stateOwned` terms to county-g2. */
+/** Attach the `gen2.stateOwned` terms to county-g2. */
 export function withG2StateOwned(
   definition: TownDefinition,
   opening: CountyOpening,
@@ -306,37 +306,8 @@ export function withG2StateOwned(
   const activeEntries = COUNTY_G2_STATE_OWNED_TERMS.enterprises.filter((entry) =>
     opening.enterprises.some((firm) => firm.id === entry.enterpriseId),
   );
-  const priceByCarrier = new Map(
-    activeEntries.map((entry) => [entry.commodity, entry.defaultPrice]),
-  );
-
-  const w3 = definition.w3;
-  const nextW3 =
-    w3?.districts === undefined
-      ? w3
-      : {
-          ...w3,
-          districts: {
-            ...w3.districts,
-            ...(w3.districts.utilityLaw === undefined
-              ? {}
-              : {
-                  utilityLaw: {
-                    ...w3.districts.utilityLaw,
-                    tariffs: w3.districts.utilityLaw.tariffs.map((tariff) => {
-                      const defaultPrice = priceByCarrier.get(tariff.carrier);
-                      return defaultPrice === undefined
-                        ? tariff
-                        : { ...tariff, meteredUnitPrice: defaultPrice };
-                    }),
-                  },
-                }),
-          },
-        };
-
   return {
     ...definition,
-    ...(nextW3 === undefined ? {} : { w3: nextW3 }),
     gen2: {
       ...definition.gen2!,
       ...(activeEntries.length === 0

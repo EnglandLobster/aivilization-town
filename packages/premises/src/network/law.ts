@@ -24,7 +24,10 @@ export const NETWORK_CONDITION_SCALE = 1_000;
 
 export type NetworkTariff = {
   readonly carrier: string;
-  /** Money per metered unit; the same for a household and a firm. */
+  /**
+   * Money per metered unit, the same for a household and a firm, where the treasury supplies the
+   * carrier; a station of the town's own charges what it asks (`stateOwnedUnitPrice`).
+   */
   readonly meteredUnitPrice: number;
   /** Money per flat-rate connection for one period; the same for every account kind. */
   readonly flatMonthlyPrice: number;

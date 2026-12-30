@@ -33,6 +33,7 @@ import {
   readEnterpriseRestockAlerts,
   readStateOwnedState,
   resolveEnterpriseTradingPlaceId,
+  stateOwnedUnitPrice,
   type EnterpriseAutoRestockAlertedPayload,
   type EnterpriseAutoRestockAlertReason,
   type WorldEvent,
@@ -190,35 +191,26 @@ export function runEnterpriseAutoRestock(
         Math.floor(sku.targetShelf ?? sku.targetStock ?? shelfBefore),
       );
 
-      // Step 1: Clamp retail price for state-owned utilities.
-      let effectiveRetailPriceCents =
-        sku.retailPriceCents ?? counterBefore?.unitPrice ?? soRecord?.defaultPrice;
-      if (
-        soRecord !== undefined &&
-        soRecord.commodity === commodity &&
-        effectiveRetailPriceCents !== undefined
-      ) {
-        const clamped = Math.min(
-          soRecord.maxPrice,
-          Math.max(soRecord.minPrice, effectiveRetailPriceCents),
+      // Step 1: What it asks. A good nobody set a price for is kept, not sold; what a state-owned
+      // utility supplies goes at the station's one price, within the town's band.
+      const asked = sku.retailPriceCents ?? counterBefore?.unitPrice;
+      const effectiveRetailPriceCents =
+        soRecord?.commodity === commodity ? stateOwnedUnitPrice(working, soRecord) : asked;
+      if (asked !== undefined && asked !== effectiveRetailPriceCents) {
+        emitAlert(
+          {
+            enterpriseId: firm.enterpriseId,
+            commodity,
+            reason: 'price-band-clamped',
+            neededQty: 0,
+            observedUnitPriceCents: asked,
+            availableCashCents: Math.floor(Math.max(0, firm.balance)),
+            cashReserveCents: policy.cashReserveCents,
+            dayIndex,
+            at: boundary,
+          },
+          `${slotIndex}:${firm.enterpriseId}:${commodity}:clamped`,
         );
-        if (clamped !== effectiveRetailPriceCents) {
-          emitAlert(
-            {
-              enterpriseId: firm.enterpriseId,
-              commodity,
-              reason: 'price-band-clamped',
-              neededQty: 0,
-              observedUnitPriceCents: effectiveRetailPriceCents,
-              availableCashCents: Math.floor(Math.max(0, firm.balance)),
-              cashReserveCents: policy.cashReserveCents,
-              dayIndex,
-              at: boundary,
-            },
-            `${slotIndex}:${firm.enterpriseId}:${commodity}:clamped`,
-          );
-          effectiveRetailPriceCents = clamped;
-        }
       }
 
       // Step 2: Restock total inventory (warehouse + shelf) toward targetStock.
@@ -253,7 +245,7 @@ export function runEnterpriseAutoRestock(
             targetShelf > 0 &&
             effectiveRetailPriceCents !== undefined;
           const maxBuyPriceCents = forResale
-            ? Math.max(0, effectiveRetailPriceCents! - 1)
+            ? Math.max(0, effectiveRetailPriceCents - 1)
             : sku.maxBuyPriceCents;
           const plan = planMarketProcurement({
             projection: working,

@@ -282,6 +282,30 @@ export function stateOwnedSupplierForCarrier(
 }
 
 /**
+ * What a state-owned utility asks for a unit of what it supplies, over its counter and by the meter
+ * alike: the price its manager set (else its counter's, else the opening one), within the band the
+ * town sets.
+ */
+export function stateOwnedUnitPrice(
+  projection: WorldProjection,
+  record: StateOwnedEnterpriseRecord,
+): number {
+  const { enterpriseId, commodity, minPrice, maxPrice, defaultPrice } = record;
+  const asked =
+    projection.enterprises[enterpriseId]?.operatingPolicy?.skus[commodity]?.retailPriceCents ??
+    Object.values(projection.residentCommerce?.offers ?? {}).find(
+      (offer) =>
+        offer.active &&
+        offer.counter === true &&
+        offer.sellerAccount?.kind === 'enterprise' &&
+        offer.sellerAccount.id === enterpriseId &&
+        offer.commodity === commodity,
+    )?.unitPrice ??
+    defaultPrice;
+  return Math.min(maxPrice, Math.max(minPrice, asked));
+}
+
+/**
  * Regulated retail price enforcement for state-owned public utilities.
  * Returns a refusal reason when `unitPrice` (cents) falls outside `[minPrice, maxPrice]`.
  */
@@ -379,7 +403,6 @@ export function decideStateOwnedAction(
  * 1. Updates governed subsidy cap, cash floor, and price band on `world.stateOwned`.
  * 2. Updates the appointed manager (`EnterpriseManagerChanged`) when changed.
  * 3. Clamps any active counter of the enterprise for that commodity into `[minPrice, maxPrice]`.
- * 4. Keeps the utility-network tariff's `meteredUnitPrice` aligned within `[minPrice, maxPrice]`.
  */
 export function applyStateOwnedGovernanceTerms(
   world: WorldProjection,
@@ -453,30 +476,6 @@ export function applyStateOwnedGovernanceTerms(
         ...next,
         residentCommerce: { ...next.residentCommerce, offers: changedOffers },
       };
-    }
-  }
-  // Align utility-network metered tariff when enabled.
-  const utilityLedger = next.premises?.utilityNetwork;
-  if (utilityLedger !== undefined) {
-    const idx = utilityLedger.law.tariffs.findIndex((t) => t.carrier === terms.commodity);
-    if (idx >= 0) {
-      const current = utilityLedger.law.tariffs[idx]!;
-      const clamped = Math.min(terms.maxPrice, Math.max(terms.minPrice, current.meteredUnitPrice));
-      if (clamped !== current.meteredUnitPrice && clamped < current.outsideUnitPrice) {
-        const tariffs = utilityLedger.law.tariffs.map((t, i) =>
-          i === idx ? { ...t, meteredUnitPrice: clamped } : t,
-        );
-        next = {
-          ...next,
-          premises: {
-            ...next.premises!,
-            utilityNetwork: {
-              ...utilityLedger,
-              law: { ...utilityLedger.law, tariffs },
-            },
-          },
-        };
-      }
     }
   }
   return next;

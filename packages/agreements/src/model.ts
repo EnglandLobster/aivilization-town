@@ -453,6 +453,8 @@ export type AgreementEvent =
         | 'party-gone'
         | 'agreed'
         | 'liquidation';
+      /** fulfilled: who paid it out of their own pocket, where that was not the debtor. */
+      readonly paidById?: string;
     }
   | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
   | {

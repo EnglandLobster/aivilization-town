@@ -409,6 +409,8 @@ export function performObligation(input: {
   readonly ports: SettlementPorts;
   readonly obligation: Obligation;
   readonly by: 'auto' | 'debtor' | 'creditor';
+  /** Out of whose pocket a debt of money is paid, where that is not the debtor's. */
+  readonly paidById?: string;
   readonly graceMs: number;
   readonly requestId: string;
 }): { readonly effects: OpenSocietyEffects; readonly paid: boolean } {
@@ -428,7 +430,7 @@ export function performObligation(input: {
       counterpartyIds: [o.creditorId],
       requestId: input.requestId,
       ports: input.ports,
-      before: { agreementEvents: obligationPerformed(o, at, by, paid, graceMs) },
+      before: { agreementEvents: obligationPerformed(o, at, by, paid, graceMs, input.paidById) },
       reason: 'obligation',
     }).effects;
   const { debtorId: from, creditorId: to } = o;
@@ -463,7 +465,7 @@ export function performObligation(input: {
         [
           {
             kind: 'pay',
-            from,
+            from: input.paidById ?? from,
             to,
             amountCents: content.amountCents,
             ...(content.deposit === true ? { deposit: 'returned' } : {}),

@@ -103,6 +103,7 @@ import { mortgageAtStake } from '../mortgage/arrears';
 import { courtSaleOfCase } from '../mortgage/courtSale';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import { bondsBetween } from './bonds';
+import { isBillOfTheirHome } from './debtsPaid';
 import { FIRM_DECISION } from '../enterprise/firmDecision';
 import {
   enforcementEffects,
@@ -341,13 +342,18 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
   const actingFor = (partyId: string | undefined): string =>
     partyId === undefined ? actorId : (partyActorFor(state, actorId, partyId) ?? actorId);
   /** An obligation performed now, and what it moved, for the receipt. */
-  const performed = (obligation: Obligation, by: 'debtor' | 'creditor'): ToolExecution => {
+  const performed = (
+    obligation: Obligation,
+    by: 'debtor' | 'creditor',
+    paidById?: string,
+  ): ToolExecution => {
     const { effects, paid } = performObligation({
       state,
       manifest,
       ports,
       obligation,
       by,
+      ...(paidById === undefined ? {} : { paidById }),
       graceMs: rules.graceMs,
       requestId,
     });
@@ -355,7 +361,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
       data: {
         ref: obligation.id,
         status: 'fulfilled',
-        did: performedLine(state, manifest, obligation, paid, actorId),
+        did: performedLine(state, manifest, obligation, paid, actorId, paidById),
       },
       effects,
     };
@@ -650,14 +656,21 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
     case 'obligations.settle': {
       const settleRef = str(args, 'ref');
       const debtorObligation = agreements.obligations[settleRef];
+      // The bill of their home is theirs to pay, out of their own pocket.
+      const paysForHome =
+        debtorObligation !== undefined &&
+        debtorObligation.debtorId !== actorId &&
+        isBillOfTheirHome(state, manifest, actorId, debtorObligation);
       const settlingActor =
         debtorObligation === undefined
           ? actorId
-          : (partyActorFor(state, actorId, debtorObligation.debtorId) ?? actorId);
+          : paysForHome
+            ? debtorObligation.debtorId
+            : (partyActorFor(state, actorId, debtorObligation.debtorId) ?? actorId);
       const d = decided(
         debtorSettles({ state: agreements, obligationId: settleRef, actorId: settlingActor, at }),
       );
-      return performed(d.obligation, 'debtor');
+      return performed(d.obligation, 'debtor', paysForHome ? actorId : undefined);
     }
     case 'obligations.release': {
       const act = args.act;

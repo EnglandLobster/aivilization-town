@@ -24,7 +24,6 @@ import {
 } from '@aivilization/world';
 import { publicPostDecision } from '../publicPostDecision';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
-import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 
 type PublicSpeechItem = {
   readonly kind: 'post' | 'review' | 'reply';
@@ -70,6 +69,7 @@ function allPublicSpeech(state: OpenSocietyState): readonly PublicSpeechItem[] {
     (a, b) => b.at - a.at || a.kind.localeCompare(b.kind, 'en') || a.id.localeCompare(b.id, 'en'),
   );
 }
+import { isBillOfTheirHome } from '../agreements/debtsPaid';
 import { householdContext } from '../household/householdContext';
 import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
 import {
@@ -498,11 +498,6 @@ export function residentStakes(
   // agreements-v1 (gen2): obligations still owed (defaults included) and open cases, by record.
   const agreements = state.agreements;
   const utilityLedger = utilityNetworkLedgerOf(state.world);
-  const opening =
-    manifest.townDefinition === undefined
-      ? undefined
-      : countyOpeningOfDefinition(manifest.townDefinition);
-  const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
   const partyLabel = (id: string) => {
     const entId = parseEnterprisePartyId(id);
     if (entId !== undefined) return state.world.enterprises[entId]?.name ?? entId;
@@ -521,10 +516,7 @@ export function residentStakes(
       state.world.enterprises[parseEnterprisePartyId(o.debtorId) ?? ''];
     const firmOwes = firm && isEnterpriseOwnerOrManager(firm, actorId);
     const householdUtilityArrears =
-      o.debtorId !== actorId &&
-      o.source.kind === 'utility' &&
-      myHousehold !== undefined &&
-      utilityConn?.accountId === myHousehold.householdId;
+      o.debtorId !== actorId && isBillOfTheirHome(state, manifest, actorId, o);
     if (o.debtorId !== actorId && !householdUtilityArrears && !firmOwes && o.creditorId !== actorId)
       continue;
     const owe = o.debtorId === actorId || householdUtilityArrears || firmOwes;
@@ -562,7 +554,7 @@ export function residentStakes(
     lines.push({
       relation: owe ? 'i-owe' : 'owes-me',
       at: o.dueAt,
-      text: `${owe ? `${debtor}欠 ${partyLabel(other)}` : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${o.debtorId === actorId && o.content.kind === 'money' && o.content.amountCents <= (state.world.agents[actorId]?.balance ?? 0) ? `，提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
+      text: `${owe ? `${debtor}欠 ${partyLabel(other)}` : `${partyLabel(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，${formatTownClock(o.dueAt, calendarDayMs(manifest)).label} 到期`}（义务 ${o.id}${owe && o.content.kind === 'money' && o.content.amountCents <= ((firmOwes ? firm.balance : state.world.agents[actorId]?.balance) ?? 0) ? `，${o.dueAt <= now ? '现在还' : '提前还'}：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}${!owe && (o.status === 'defaulted' || o.dueAt <= now) ? `，可起诉：court_case(action="file", against="${o.id}", text="<发生了什么、要法官怎么判>")` : ''}${utilityNote}）`,
     });
   }
   for (const id of agreements?.openCases ?? []) {

@@ -892,7 +892,9 @@ export class StoryIndex {
         tell(
           matters,
           one.content.kind === 'goods' ? 'goods' : 'money',
-          `${name(one.debtorId)}${what.done}${paid}`,
+          event.paidById === undefined
+            ? `${name(one.debtorId)}${what.done}${paid}`
+            : `${name(event.paidById)}替${name(one.debtorId)}${what.done}`,
           both,
           {
             ...(event.by === 'auto' ? {} : { by: commit.actorId, named: [one.id] }),

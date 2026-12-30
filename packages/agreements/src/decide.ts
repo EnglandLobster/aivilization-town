@@ -1219,12 +1219,14 @@ export function obligationFulfilled(
   obligation: Obligation,
   at: number,
   by: 'auto' | 'debtor' | 'creditor',
+  paidById?: string,
 ): AgreementEvent {
   return {
     type: 'ObligationChanged',
     change: 'fulfilled',
     obligation: { ...obligation, status: 'fulfilled', closedAt: at },
     by,
+    ...(paidById === undefined ? {} : { paidById }),
   };
 }
 
@@ -1238,8 +1240,9 @@ export function obligationPerformed(
   by: 'auto' | 'debtor' | 'creditor',
   paid: boolean,
   graceMs: number,
+  paidById?: string,
 ): AgreementEvent[] {
-  const met = obligationFulfilled(obligation, at, by);
+  const met = obligationFulfilled(obligation, at, by, paidById);
   if (paid || obligation.priceCents === undefined) return [met];
   return [
     met,

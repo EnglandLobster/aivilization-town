@@ -410,9 +410,11 @@ export function performedLine(
   o: Obligation,
   paid: boolean,
   viewer: string,
+  /** Who of the home paid a bill in somebody else's name. */
+  paidById?: string,
 ): string {
   const name = namesOf(state, manifest, viewer);
-  const debtor = name(o.debtorId);
+  const debtor = name(paidById ?? o.debtorId);
   const creditor = name(o.creditorId);
   if (o.content.kind === 'money') return `${debtor}付给${creditor} ${obligationWhat(o, name)}`;
   const price = o.priceCents === undefined ? undefined : yuanText(o.priceCents);

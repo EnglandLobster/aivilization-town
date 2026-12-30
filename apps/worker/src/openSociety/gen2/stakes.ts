@@ -15,8 +15,8 @@ import {
   publicPostVacancies,
   TOWN_PARTY,
 } from '@aivilization/world';
-import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { habitText } from '../agreements/agreementViews';
+import { isBillOfTheirHome } from '../agreements/debtsPaid';
 import { residentIdentity } from '../residentIdentity';
 import { dailySums, ledgerMoneyViewsFor } from '../ledger/ledger';
 import { ledgerPartyName, partyNameOf } from '../ledger/partyName';
@@ -125,8 +125,6 @@ export function stakesFor(
       name: residentIdentity(state, manifest, id)?.displayName ?? id,
     };
   };
-  const opening = countyOpeningOfDefinition(definition);
-  const myHousehold = opening?.households.find((h) => h.memberIds.includes(actorId));
   const utilityLedger = utilityNetworkLedgerOf(state.world);
   const circumstances = definition.gen2.circumstances;
   const labels = new Map((circumstances?.obligations ?? []).map((o) => [o.contractId, o.label]));
@@ -141,11 +139,7 @@ export function stakesFor(
     const mine = o.debtorId === actorId;
     const utilityConn =
       o.source.kind === 'utility' ? utilityLedger?.connections[o.source.id] : undefined;
-    const householdUtilityArrears =
-      !mine &&
-      o.source.kind === 'utility' &&
-      myHousehold !== undefined &&
-      utilityConn?.accountId === myHousehold.householdId;
+    const householdUtilityArrears = !mine && isBillOfTheirHome(state, manifest, actorId, o);
     if (!mine && !householdUtilityArrears && o.creditorId !== actorId) continue;
     // An agreement's debt names the agreement it came from: a wage owed is the hire it pays.
     const source = o.source.kind === 'agreement' ? agreements!.agreements[o.source.id] : undefined;

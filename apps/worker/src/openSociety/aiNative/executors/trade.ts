@@ -58,6 +58,7 @@ import {
   yuanToCents,
 } from '../selfHeal';
 import { toHaveItMade } from '../../agreements/entrusted';
+import { debtsPayable, isBillOfTheirHome } from '../../agreements/debtsPaid';
 import { actingFirm, heldBy, notYours, runBy } from './enterprise';
 import { buyCertificateInMarket, sellCertificateMarket } from './certificates';
 import { payFromFirm } from './firmHolders';
@@ -204,6 +205,10 @@ export function execTransferPay(
       );
     const target = actingFirm(input, input.args.as_enterprise_id, heldBy(input.actorId));
     if (!target.ok) return target.err;
+    if (runBy(input.actorId)(target.firm)) {
+      const owed = payDebts(input, call, payee, enterprisePartyId(target.firm.enterpriseId), cents);
+      if (owed !== undefined) return owed;
+    }
     const account = payee.kind === 'enterprise' ? `enterprise:${payee.id}` : payee.id;
     return payFromFirm(
       input,
@@ -404,26 +409,10 @@ function payMoney(
         featureCall(call, 'affair.pay', { affairId: elsewhere.affair.id }),
         `把欠 ${payee.name} 的 ${amountYuan} 元汇去${civTownText(input.state.world, elsewhere.townId)}，到了这笔债就结清`,
       );
-    const owed = Object.values(input.state.agreements?.obligations ?? {}).filter(
-      (o) =>
-        o.debtorId === input.actorId &&
-        o.creditorId === payee.id &&
-        o.content.kind === 'money' &&
-        o.content.amountCents === cents,
-    );
-    const open = owed.filter((o) => o.status === 'open');
-    if (open.length === 1)
-      return tellTrade(
-        call('obligations.settle', { ref: open[0]!.id }),
-        `结清债务 ${open[0]!.id}：${amountYuan} 元 → ${payee.name}`,
-      );
-    const settledNow = owed.find(
-      (o) => o.status === 'fulfilled' && o.closedAt === input.state.world.clock.now,
-    );
-    if (settledNow !== undefined)
-      return aiOk({ alreadySettled: true, obligationId: settledNow.id, amountYuan }, [
-        `债务 ${settledNow.id}（${amountYuan} 元）此刻刚自动结清，没有再付一次。`,
-      ]);
+  }
+  const owed = payDebts(input, call, payee, input.actorId, cents);
+  if (owed !== undefined) return owed;
+  if (payee.kind === 'resident') {
     // The price of work they are to do, paid before it is confirmed, is that price and no gift.
     const works = Object.values(input.state.agreements?.obligations ?? {}).filter(
       (o) =>
@@ -452,6 +441,61 @@ function payMoney(
         ? `，汇到${civTownText(input.state.world, livesInTown(input.state.world, payee.id)!)}，路上要些时间`
         : ''
     }`,
+  );
+}
+
+/**
+ * The money pays what the payer owes the payee, where there is such a debt: one of that sum, the
+ * first due first, or all that is due at once. A firm or the town that is owed takes no other sum
+ * for it, which would leave the bill standing to be taken again. Undefined: nothing of the kind.
+ */
+function payDebts(
+  input: ToolInput<'transfer_pay'>,
+  call: AiNativeCallFn,
+  payee: Payee,
+  payerId: string,
+  cents: number,
+): AiToolResult | undefined {
+  const { state, manifest } = input;
+  const { now } = state.world.clock;
+  const creditorId = accountOfPayee(payee);
+  const debts = debtsPayable(state, manifest, payerId, creditorId);
+  const due = debts.filter((one) => one.dueAt <= now);
+  const dueCents = due.reduce((sum, one) => sum + one.content.amountCents, 0);
+  const one = debts.find(({ content }) => content.amountCents === cents);
+  const paying = one !== undefined ? [one] : dueCents === cents ? due : [];
+  if (paying.length > 0) {
+    const said: string[] = [];
+    for (const { id, debtorId, content } of paying) {
+      const paid = call('obligations.settle', { ref: id });
+      // What was paid before it stays paid, and is said.
+      if (!paid.ok)
+        return said.length === 0 ? wrapResult(paid) : aiOk({}, [...said, `${id} 没付成，还欠着`]);
+      const whose = debtorId === payerId ? '' : `（账单在${ledgerNameOf(input, debtorId)}名下）`;
+      said.push(
+        `结清债务 ${id}${whose}：${centsToYuan(content.amountCents)} 元 → ${payee.name}，不会再扣`,
+      );
+    }
+    return aiOk({}, said);
+  }
+  const settledNow = Object.values(state.agreements?.obligations ?? {}).find(
+    (o) =>
+      o.status === 'fulfilled' &&
+      o.closedAt === now &&
+      o.creditorId === creditorId &&
+      o.content.kind === 'money' &&
+      o.content.amountCents === cents &&
+      (o.debtorId === payerId || isBillOfTheirHome(state, manifest, payerId, o)),
+  );
+  if (settledNow !== undefined)
+    return aiOk({ alreadySettled: true, obligationId: settledNow.id }, [
+      `债务 ${settledNow.id}（${centsToYuan(cents)} 元）此刻刚自动结清，没有再付一次。`,
+    ]);
+  if (payee.kind === 'resident' || due.length === 0) return undefined;
+  return aiErr(
+    'not-what-is-owed',
+    `欠${payee.name}的到期账是 ${due.map(({ id, content }) => `${id} ${centsToYuan(content.amountCents)} 元`).join('、')}${due.length === 1 ? '' : `，一共 ${centsToYuan(dueCents)} 元`}；${centsToYuan(cents)} 元对不上哪一笔，没有付。`,
+    `把 amount_yuan 改成 ${centsToYuan(due[0]!.content.amountCents)} 付一笔${due.length === 1 ? '' : `，或 ${centsToYuan(dueCents)} 一次付清`}。`,
   );
 }
 

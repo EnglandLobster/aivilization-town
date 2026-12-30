@@ -42,16 +42,34 @@ function endOfShift({ state, actorId }: ToolContext, from: string): string {
   return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
 
-/** The habits of a kind somebody may mean: of what they keep buying, the one of that good. */
-function habitsMeant({ state, actorId, args }: ToolInput<'manage_habit'>) {
+/**
+ * The habits of a kind somebody may mean: of what they keep buying, the one of that good; of where
+ * they go to work, the one of that workplace.
+ */
+function habitsMeant(input: ToolInput<'manage_habit'>, placeId: string | undefined) {
+  const { state, actorId, args } = input;
   const { kind, item } = args;
-  return habitsOf(state, actorId).filter(
-    ({ spec }) =>
-      spec.kind === kind &&
-      (spec.kind !== 'buy' ||
-        item === undefined ||
-        [spec.commodity, spec.offerId, labelOfGood(state.world, spec.commodity)].includes(item)),
-  );
+  return habitsOf(state, actorId).filter(({ spec }) => {
+    if (spec.kind !== kind) return false;
+    if (spec.kind === 'commute-work') return placeId === undefined || spec.placeId === placeId;
+    return (
+      spec.kind !== 'buy' ||
+      item === undefined ||
+      [spec.commodity, spec.offerId, labelOfGood(state.world, spec.commodity)].includes(item)
+    );
+  });
+}
+
+/** The workplace they name: a place, or a firm by where it is. */
+function workplaceNamed(input: ToolInput<'manage_habit'>) {
+  const { place_id: named } = input.args;
+  if (named === undefined) return { ok: true } as const;
+  const found = resolveEnterprise(input.state, named);
+  const place = resolvePlace(input.state, named);
+  const firm = found.ok ? input.state.world.enterprises[found.id] : undefined;
+  const placeId = place.ok ? place.id : firm?.placeId;
+  if (placeId === undefined && !place.ok) return place;
+  return { ok: true, firm, placeId } as const;
 }
 
 /** What was done, and every habit they have after it. */
@@ -72,7 +90,7 @@ export function execManageHabit(
   input: ToolInput<'manage_habit'>,
   call: AiNativeCallFn,
 ): AiToolResult {
-  const { action, kind, item, place_id: workplace } = input.args;
+  const { action, kind, item } = input.args;
   const { below_threshold: below, max_price_yuan: maxPriceYuan } = input.args;
   for (const key of ['at_time', 'until_time'] as const) {
     const given = input.args[key];
@@ -85,12 +103,14 @@ export function execManageHabit(
   }
   const at = normalizeClockText(input.args.at_time);
   const until = normalizeClockText(input.args.until_time);
-  const meant = habitsMeant(input);
+  const workplace = workplaceNamed(input);
+  if (!workplace.ok) return workplace.err;
+  const meant = habitsMeant(input, workplace.placeId);
   if (action === 'set') {
     // Without the good, the only thing they keep buying; a good they keep none of is a new habit.
-    const existing = item === undefined && meant.length > 1 ? undefined : meant[0];
-    const revFields =
-      existing === undefined ? {} : { id: existing.id, expectedRevision: existing.revision };
+    let existing = item === undefined && meant.length > 1 ? undefined : meant[0];
+    const revision = (of = existing) =>
+      of === undefined ? {} : { id: of.id, expectedRevision: of.revision };
     let payload: Record<string, unknown>;
 
     switch (kind) {
@@ -103,7 +123,7 @@ export function execManageHabit(
         const wakeAt = until ?? (existing?.spec.kind === 'sleep' ? existing.spec.until : '07:00');
         payload = {
           kind: 'sleep',
-          ...revFields,
+          ...revision(),
           triggerAt,
           until: wakeAt,
           travelMode: 'auto',
@@ -118,7 +138,7 @@ export function execManageHabit(
           '大米';
         payload = {
           kind: 'eat',
-          ...revFields,
+          ...revision(),
           whenSatietyBelow:
             below ?? (existing?.spec.kind === 'eat' ? existing.spec.whenSatietyBelow : 40),
           foods: [food],
@@ -128,24 +148,15 @@ export function execManageHabit(
         break;
       }
       case 'commute-work': {
-        const ownFirms = ownEnterprisesOf(input.state, input.actorId);
         const agent = input.state.world.agents[input.actorId];
-        const targetEnt =
-          workplace === undefined
-            ? undefined
-            : (() => {
-                const e = resolveEnterprise(input.state, workplace);
-                return e.ok ? input.state.world.enterprises[e.id] : undefined;
-              })();
-        const targetPlace =
-          workplace === undefined
-            ? undefined
-            : (() => {
-                const p = resolvePlace(input.state, workplace);
-                return p.ok ? p.id : undefined;
-              })();
-        const firm = targetEnt ?? ownFirms[0];
-        const placeId = targetPlace ?? firm?.placeId ?? agent?.locationId ?? undefined;
+        const firm = workplace.firm ?? ownEnterprisesOf(input.state, input.actorId)[0];
+        const kept = habitsOf(input.state, input.actorId).flatMap((one) =>
+          one.spec.kind === 'commute-work' ? [{ ...one, spec: one.spec }] : [],
+        );
+        const placeId =
+          workplace.placeId ??
+          (kept.length === 1 ? kept[0]!.spec.placeId : (firm?.placeId ?? agent?.locationId)) ??
+          undefined;
         const occupationName = agent?.job ?? firm?.occupationName;
         if (placeId === undefined || occupationName === undefined) {
           return aiErr(
@@ -154,14 +165,25 @@ export function execManageHabit(
             '有了工作再设；在招的岗位见 query_table(topic="jobs")。没有岗位也想按时去哪里，用 place_id 写明。',
           );
         }
+        const leaveAt = at ?? '08:00';
+        const workUntil = until ?? endOfShift(input, leaveAt);
+        // One for each workplace; the hours of another they would give up to go there are that one moved.
+        existing =
+          kept.find(({ spec }) => spec.placeId === placeId) ??
+          kept.find(
+            ({ status, spec }) =>
+              status !== 'draft' && spec.leaveAt < workUntil && leaveAt < spec.workUntil,
+          );
         payload = {
           kind: 'commute-work',
-          ...revFields,
-          leaveAt: at ?? '08:00',
-          workUntil: until ?? endOfShift(input, at ?? '08:00'),
+          ...revision(),
+          leaveAt,
+          workUntil,
           occupationName,
           placeId,
-          ...(firm === undefined ? {} : { enterpriseId: firm.enterpriseId }),
+          ...(firm === undefined || (firm.placeId ?? placeId) !== placeId
+            ? {}
+            : { enterpriseId: firm.enterpriseId }),
           travelMode: 'auto',
           returnHome: true,
         };
@@ -194,7 +216,7 @@ export function execManageHabit(
         }
         payload = {
           kind: 'buy',
-          ...revFields,
+          ...revision(),
           offerId: matchedCounter.id,
           commodity: matchedCounter.commodity,
           placeId: matchedCounter.placeId,
@@ -224,8 +246,8 @@ export function execManageHabit(
       habit === undefined ? 'habit-not-found' : 'which-habit',
       habit === undefined
         ? `你没有这样的习惯。${habitsText(input, mine)}。`
-        : `你自动买的不止一样，不知道你说的是哪一样。${habitsText(input, mine)}。`,
-      habit === undefined ? '照上面括号里的 kind 和 item 填。' : '用 item 说明是哪一样。',
+        : `「${KIND_WORDS[kind]}」的习惯不止一个，不知道你说的是哪一个。${habitsText(input, mine)}。`,
+      '照上面括号里的写法填。',
     );
   const starts = action === 'resume' && habit.status === 'draft';
   return habitDone(

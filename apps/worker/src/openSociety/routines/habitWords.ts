@@ -42,7 +42,13 @@ export function habitText(
     }
   })();
   const kind = isHabitKind(spec.kind) ? KIND_WORDS[spec.kind] : spec.kind;
-  return `${kind}（kind="${spec.kind}"${spec.kind === 'buy' ? `, item="${name(spec.commodity)}"` : ''}）：${what}${
+  const which =
+    spec.kind === 'buy'
+      ? `, item="${name(spec.commodity)}"`
+      : spec.kind === 'commute-work'
+        ? `, place_id="${spec.placeId}"`
+        : '';
+  return `${kind}（kind="${spec.kind}"${which}）：${what}${
     status === 'paused' ? '【停着】' : status === 'draft' ? '【还没开始，resume 就开始】' : ''
   }`;
 }

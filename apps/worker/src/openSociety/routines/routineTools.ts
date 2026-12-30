@@ -306,6 +306,24 @@ export function executeRoutineTool(
   const at = state.world.clock.now;
   const routines = ownRoutines(resident);
   const dayLengthMs = routineDayLength(manifest);
+  /** A draft on these terms, from now on. */
+  const begun = (draft: ResidentRoutine, spec: RoutineSpec): ToolExecution => {
+    assertNoOverlap(routines, spec, draft.id);
+    const next: ResidentRoutine = {
+      ...draft,
+      revision: draft.revision + 1,
+      spec,
+      status: 'active',
+      confirmedAt: at,
+    };
+    return {
+      data: { routine: routineData(next) },
+      effects: save(
+        resident,
+        routines.map((entry) => (entry.id === next.id ? next : entry)),
+      ),
+    };
+  };
 
   if (name === 'routines.set') {
     const id = stringArg(args, 'id');
@@ -399,6 +417,15 @@ export function executeRoutineTool(
         },
         effects: {},
       };
+    // Hours written down at the opening for this workplace, and not begun: this is them begun.
+    const draft = routines.find(
+      (routine) =>
+        routine.status === 'draft' &&
+        routine.spec.kind === 'commute-work' &&
+        spec.kind === 'commute-work' &&
+        routine.spec.placeId === spec.placeId,
+    );
+    if (draft !== undefined) return begun(draft, spec);
     const live = routines.filter((routine) => routine.status !== 'cancelled').length;
     // habit-v2: the definition's cap on habits a resident keeps, when it is the tighter one.
     if (state.habitTerms !== undefined && live >= state.habitTerms.maxHabits)
@@ -461,25 +488,7 @@ export function executeRoutineTool(
         },
         effects: {},
       };
-    assertNoOverlap(routines, spec, existing.id);
-    const next: ResidentRoutine = {
-      ...existing,
-      revision: existing.revision + 1,
-      spec,
-      status: 'active',
-      confirmedAt: at,
-    };
-    return {
-      data: { routine: routineData(next) },
-      effects: {
-        residents: [
-          {
-            ...resident,
-            routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
-          },
-        ],
-      },
-    };
+    return begun(existing, spec);
   }
 
   const id = stringArg(args, 'id');

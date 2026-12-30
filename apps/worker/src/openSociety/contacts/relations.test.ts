@@ -41,10 +41,7 @@ describe('contacts that come with a relation', () => {
     const { runtime, root, manifest } = bootTown({ count: 150, withLife: true });
     const stranger = (of: string, but: readonly string[] = []) =>
       adultsOf(runtime, [of, ...but]).find(
-        (id) =>
-          runtime.state.world.agents[id]!.job === null &&
-          !canMessage(runtime.state, of, id) &&
-          !canMessage(runtime.state, id, of),
+        (id) => runtime.state.world.agents[id]!.job === null && !canMessage(runtime.state, of, id),
       )!;
     const boss = runtime.state.world.enterprises['supermarket']!.ownerAgentId;
     const clerk = stranger(boss);

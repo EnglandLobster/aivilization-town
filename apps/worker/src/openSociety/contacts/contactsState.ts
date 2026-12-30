@@ -17,7 +17,6 @@ import {
   type ContactBookState,
   type ContactEntry,
   type ContactSource,
-  type DirectMessageChannel,
   type DirectMessageDecision,
 } from '@aivilization/information';
 import type { WorldEvent } from '@aivilization/world';
@@ -50,14 +49,10 @@ export function applyContactsStateEvent(
   return undefined;
 }
 
-/** Whether the sender may send this recipient directly; a structured refusal lists the ways out. */
+/** Whether the sender may send this recipient directly. */
 export function directMessageDecision(
   state: Readonly<Record<string, unknown>>,
-  input: {
-    readonly senderId: string;
-    readonly recipientId: string;
-    readonly channel: DirectMessageChannel;
-  },
+  input: Omit<Parameters<typeof decideDirectMessage>[0], 'book'>,
 ): DirectMessageDecision {
   return decideDirectMessage({ book: bookOf(state), ...input });
 }

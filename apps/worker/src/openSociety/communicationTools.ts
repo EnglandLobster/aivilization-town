@@ -1,5 +1,6 @@
 import {
   applyGroupEvent,
+  canReadSpace,
   decideGroup,
   decideInformationCommand,
   type GroupCommand,
@@ -15,62 +16,65 @@ import { presentAtPlace } from './nearby/nearbyIndex';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 /**
- * `contact-book-v1` direct-message guard: the single call point into the contact aggregate.
- *
- * When the town carries no contact family the feature is off and this is a no-op, so a legacy
- * town's send semantics (and its bytes) are unchanged. When it is on, a direct message without a
- * contact is refused with a stable code that names the fallbacks the sender may still take.
+ * Whether one resident can write to another now, by the contact book's rule. What it goes by are
+ * records of the town, so it holds on replay. A town without contacts asks nobody for one.
  */
+function reach(state: OpenSocietyState, senderId: string, recipientId: string) {
+  const contacts = state.w2b?.families['contacts'];
+  if (contacts === undefined) return { accepted: true as const };
+  return directMessageDecision(contacts, {
+    senderId,
+    recipientId,
+    isAnswer: hasAddressed(state, recipientId, senderId),
+    isPublic: dealsWithPublic(state, recipientId, senderId),
+  });
+}
+
+/** Whether somebody has said something to another's face, or written to them. */
+const hasAddressed = (state: OpenSocietyState, from: string, to: string): boolean =>
+  Object.values(state.information.messages).some(
+    ({ senderId, recipientId }) => senderId === from && recipientId === to,
+  ) ||
+  Object.values(state.inPerson?.statements ?? {}).some(
+    ({ speakerId, recipientIds }) => speakerId === from && recipientIds.includes(to),
+  );
+
+/** Whether anybody finds this one: in an office of the town, over their shop's counter, on a board. */
+const dealsWithPublic = (state: OpenSocietyState, id: string, readerId: string): boolean =>
+  Object.values(state.world.publicGovernance?.authority.offices?.seats ?? {}).some(
+    (seat) => seat.holder?.residentId === id,
+  ) ||
+  Object.values(state.world.enterprises).some(
+    (firm) => firm.status === 'active' && String(firm.ownerAgentId) === id,
+  ) ||
+  Object.values(state.information.documents).some((post) => {
+    const board = state.information.spaces[post.spaceId];
+    return (
+      post.authorId === id && !post.deleted && board !== undefined && canReadSpace(board, readerId)
+    );
+  });
+
+/** Refuses a direct message to somebody the sender cannot write to. */
 export function assertDirectMessageReachable(
   state: OpenSocietyState,
   senderId: string,
   recipientId: string,
 ): void {
-  const contacts = state.w2b?.families['contacts'];
-  if (contacts === undefined) return;
-  // gen2: the town government's officials are publicly reachable (信访), contact or not.
-  if (
-    Object.values(state.world.publicGovernance?.authority.offices?.seats ?? {}).some(
-      (seat) => seat.holder?.residentId === recipientId,
-    )
-  )
-    return;
-  const decision = directMessageDecision(contacts, {
-    senderId,
-    recipientId,
-    channel: 'direct',
-  });
-  if (!decision.accepted && hasReplyRight(state, senderId, recipientId)) return;
+  const decision = reach(state, senderId, recipientId);
+  if (decision.accepted) return;
+  if (decision.reason === 'self') throw new ToolRefusal(refusal('cannot-speak-to-self'));
   // Whoever is out of town cannot go and see them.
-  if (!decision.accepted && decision.reason !== 'self' && isAgentOnOutwork(state.world, senderId))
-    throw new ToolRefusal(refusal('no-contact-from-away'));
-  if (!decision.accepted)
-    throw new ToolRefusal(
-      decision.reason === 'self' ? refusal('cannot-speak-to-self') : decision.reason,
-    );
-}
-/**
- * `contact-book-v1`'s reply right: a message received carries its sender's address, so the
- * recipient may write back without having exchanged contacts (the contact aggregate's own rule,
- * "a reply to an inbound message never needs a contact", which nothing applied). Live runs 5 and
- * 6: 30 of 37 refused private messages in the 40-resident town were replies to a message just
- * received ("谢谢你的消息…"). Derived from the committed messages, so it holds on replay.
- */
-export function hasReplyRight(state: OpenSocietyState, senderId: string, recipientId: string) {
-  return Object.values(state.information.messages).some(
-    (message) => message.senderId === recipientId && message.recipientId === senderId,
+  throw new ToolRefusal(
+    isAgentOnOutwork(state.world, senderId) ? refusal('no-contact-from-away') : decision.reason,
   );
 }
 
-/** Whether this resident can send that one a private message now (a contact or a reply right). */
-export function canMessage(state: OpenSocietyState, senderId: string, recipientId: string) {
-  const contacts = state.w2b?.families['contacts'];
-  if (contacts === undefined) return true;
-  return (
-    directMessageDecision(contacts, { senderId, recipientId, channel: 'direct' }).accepted ||
-    hasReplyRight(state, senderId, recipientId)
-  );
-}
+/** Whether this resident can send that one a private message now. */
+export const canMessage = (
+  state: OpenSocietyState,
+  senderId: string,
+  recipientId: string,
+): boolean => reach(state, senderId, recipientId).accepted;
 
 /**
  * Group chats: who is in one, and what is said in it. Whoever opens one or adds to it can reach

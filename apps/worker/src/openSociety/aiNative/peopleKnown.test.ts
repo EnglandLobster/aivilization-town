@@ -2,6 +2,7 @@
 import { asAgentId } from '@aivilization/sim-core';
 import { writeOutworkByAgent } from '@aivilization/world';
 import { afterEach, describe, expect, test } from 'vitest';
+import { canMessage } from '../communicationTools';
 import { wakeReasonText } from '../../../../residents/src/brainInput/plainText';
 import { householdCareInterruptSource, householdCareReasons } from '../household/householdSignals';
 import { wardCareUrgentSource } from '../household/wardUrgentSignals';
@@ -17,11 +18,8 @@ describe('people', () => {
   test('of several, whoever is here hears it, and whoever cannot be reached is named', () => {
     const { runtime } = bootTown({ count: 40, withLife: true });
     const [speaker, here] = adultsOf(runtime) as [string, string];
-    const { entries } = runtime.state.w2b!.families['contacts'] as {
-      readonly entries: Readonly<Record<string, unknown>>;
-    };
     const stranger = adultsOf(runtime, [speaker, here]).find(
-      (id) => entries[`${speaker}/${id}`] === undefined,
+      (id) => !canMessage(runtime.state, speaker, id),
     )!;
     moveTo(runtime, speaker, 'county-market');
     moveTo(runtime, here, 'county-market');

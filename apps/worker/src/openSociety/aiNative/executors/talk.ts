@@ -45,23 +45,22 @@ export function execTalk(input: Words, call: AiNativeCallFn): AiToolResult {
     return wrapResult(call('nearby.speak', { content: text }), '对在场的人说');
   const present = people.filter(({ id }) => input.state.nearby !== undefined && isHere(input, id));
   const absent = people.filter((one) => !present.includes(one));
-  if (input.args.swap_contacts === true) {
-    // Whoever is not here is named by the refusal, before a word is said.
-    for (const { id } of [...absent, ...present]) {
+  const swaps = input.args.swap_contacts === true;
+  if (swaps)
+    for (const { id } of present) {
       const swapped = featureCall(call, 'contacts.exchange', { otherId: id });
       if (!swapped.ok) return wrapResult(swapped);
     }
-  }
   const told = [
     ...(present.length === 0
       ? []
       : [
           wrapResult(
             call('nearby.speak', { content: text, recipientIds: present.map(({ id }) => id) }),
-            `当面对 ${namesOf(present)} 说${input.args.swap_contacts === true ? '，并互换了联系方式，往后能互发私信' : ''}`,
+            `当面对 ${namesOf(present)} 说${swaps ? '，并互换了联系方式，往后能互发私信' : ''}`,
           ),
         ]),
-    ...absent.map((one) => writeTo(input, call, one)),
+    ...absent.map((one) => writeTo(input, call, one, swaps)),
   ];
   const [only] = told;
   if (told.length === 1 || told.every((one) => !one.ok)) return only!;
@@ -102,7 +101,7 @@ export function peopleNamed(
   return { ok: true, people };
 }
 
-function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResult {
+function writeTo(input: Words, call: AiNativeCallFn, person: Person, swaps: boolean): AiToolResult {
   const write = () => call('messages.send', { recipientId: person.id, content: input.args.text });
   let sent = write();
   if (refusedFor(sent, 'no-contact') !== undefined) {
@@ -125,7 +124,7 @@ function writeTo(input: Words, call: AiNativeCallFn, person: Person): AiToolResu
     isAgentOnOutwork(input.state.world, input.actorId);
   return wrapResult(
     sent,
-    letterText(input, person),
+    `${letterText(input, person)}${swaps ? '；对方不在这里，联系方式没有换，见了面才能换' : ''}`,
     away ? '等你回到镇上，再去找对方当面说。' : undefined,
   );
 }

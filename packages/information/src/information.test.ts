@@ -43,15 +43,15 @@ describe('contacts', () => {
     expect(knowsContact(book, 'r1', 'r2')).toBe(true);
     expect(book.entries['r1/r2']?.source).toBe('opening-relation');
 
-    expect(
-      decideDirectMessage({ book, senderId: 'r1', recipientId: 'r2', channel: 'direct' }),
-    ).toEqual({ accepted: true });
-    expect(
-      decideDirectMessage({ book, senderId: 'r2', recipientId: 'r1', channel: 'direct' }),
-    ).toMatchObject({ accepted: false, reason: { code: 'no-contact' } });
-    expect(
-      decideDirectMessage({ book, senderId: 'r2', recipientId: 'r1', channel: 'counter' }),
-    ).toEqual({ accepted: true });
+    const send = (senderId: string, recipientId: string, how = {}) =>
+      decideDirectMessage({
+        ...{ book, senderId, recipientId, isAnswer: false, isPublic: false },
+        ...how,
+      });
+    expect(send('r1', 'r2')).toEqual({ accepted: true });
+    expect(send('r2', 'r1')).toMatchObject({ accepted: false, reason: { code: 'no-contact' } });
+    expect(send('r2', 'r1', { isAnswer: true })).toEqual({ accepted: true });
+    expect(send('r2', 'r1', { isPublic: true })).toEqual({ accepted: true });
   });
 });
 

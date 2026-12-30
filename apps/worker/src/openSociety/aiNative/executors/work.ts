@@ -135,7 +135,12 @@ function waitsFor(
             (firm.inventory[good] ?? 0) < per ? [good] : [],
           )
         : [];
-  const coming = comingText(world, firm.enterpriseId, lacking, dayLengthOf(input));
+  const coming = comingText(
+    world,
+    { kind: 'enterprise', id: firm.enterpriseId },
+    lacking,
+    dayLengthOf(input),
+  );
   return coming === undefined ? '' : `；${coming}，到了自动接着干，不用再上一次工`;
 }
 
@@ -410,7 +415,12 @@ function lacksInputs(
   const own = isSoleEnterpriseOwner(firm, input.actorId)
     ? lacking.find((good) => (pocket[good] ?? 0) > 0)
     : undefined;
-  const coming = comingText(input.state.world, firm.enterpriseId, lacking, result.dayMs);
+  const coming = comingText(
+    input.state.world,
+    { kind: 'enterprise', id: firm.enterpriseId },
+    lacking,
+    result.dayMs,
+  );
   return enrichRefusal(result, {
     nextHint:
       own === undefined

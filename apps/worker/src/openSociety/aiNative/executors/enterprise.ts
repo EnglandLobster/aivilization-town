@@ -189,7 +189,7 @@ export function execManageEnterprise(
         { act: 'close', enterpriseId: firm.enterpriseId },
         closingTerms(input, firm),
         ({ wagesPaidFirstCents }) =>
-          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}，剩余钱和货按份额分回；店欠的债已在关店前清掉。这家店就此注销；以后想再开，用 action="found" 重新注册，原名原址都行`,
+          `关闭企业「${firm.name}」${settledFirst(wagesPaidFirstCents)}，剩余钱和货按份额分回；店欠的债已在关店前清掉。这家店就此注销；以后想再开就重新注册，原名、还租着的原址都行：manage_enterprise(action="found", firm_name="${firm.name}", amount_yuan=<本钱>)`,
       );
     case 'partners':
       return changePartners(input, call, input.args, firm);

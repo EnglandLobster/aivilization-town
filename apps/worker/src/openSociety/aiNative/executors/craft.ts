@@ -1,9 +1,12 @@
 /** Executor of `cook_or_craft`: recipes of a resident's own, tried out, registered, made again. */
 import { kitchenOf } from '../../household/family';
 import { goodsText, recipesKnownTo } from '../../industry/ownRecipes';
+import { legalCapacityOf } from '../../lifeCourse/legalCapacity';
+import { comingText } from '../onTheWay';
 import { restockHint } from '../restockHint';
 import {
   aiErr,
+  dayLengthOfState,
   aiOk,
   type AiToolErr,
   type AiToolResult,
@@ -70,11 +73,23 @@ function howToGet(
   lacking: number,
 ): string {
   const { enterprises, agents } = input.state.world;
+  const coming = comingText(
+    input.state.world,
+    firmId === undefined
+      ? { kind: 'agent', id: input.actorId }
+      : { kind: 'enterprise', id: firmId },
+    [commodity],
+    dayLengthOfState(input.state),
+  );
+  if (coming !== undefined) return coming;
   if (firmId !== undefined)
     return restockHint(input, enterprises[firmId]!, commodity, Math.ceil(lacking));
   const ask = outsideAskCents(input, commodity);
   const units = Math.max(1, Math.ceil(lacking));
-  return ask === undefined || (agents[input.actorId]?.balance ?? 0) < (ask + 0.5) * units
+  return ask === undefined ||
+    // Whoever is not of age buys over a counter, not of the port.
+    legalCapacityOf(input.state, input.actorId) !== 'full' ||
+    (agents[input.actorId]?.balance ?? 0) < (ask + 0.5) * units
     ? `谁在卖见 query_table(topic="market", filter="${commodity.split('#')[0]!}")`
     : `port_trade(action="import", commodity="${commodity}", quantity=${units})`;
 }

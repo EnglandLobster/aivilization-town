@@ -19,16 +19,14 @@ export const onTheWayRows = (w: WorldProjection, whom: Whom, dayMs: number) =>
     arrivesAbout: formatTownTime(expectedAt, dayMs),
   }));
 
-/** The first of these goods on the way to a firm: `钢材在路上，约 … 到`; undefined: none is. */
+/** The first of these goods on the way to somebody: `钢材在路上，约 … 到`; undefined: none is. */
 export function comingText(
   w: WorldProjection,
-  enterpriseId: string,
+  whom: Parameters<typeof freightFor>[1],
   goods: readonly string[],
   dayMs: number,
 ): string | undefined {
-  const one = freightFor(w, { kind: 'enterprise', id: enterpriseId }).find((each) =>
-    goods.includes(each.goods),
-  );
+  const one = freightFor(w, whom).find((each) => goods.includes(each.goods));
   return one && `${one.goods}在路上，约 ${formatTownTime(one.expectedAt, dayMs)} 到`;
 }
 

@@ -98,7 +98,12 @@ function siteLine(
   }
   const { openSlots = 0, wageOffer = 0 } = firm.jobPosting ?? {};
   const reach = materialsReach(w, site);
-  const coming = comingText(w, firm.enterpriseId, Object.keys(site.materials), dayMs);
+  const coming = comingText(
+    w,
+    { kind: 'enterprise', id: firm.enterpriseId },
+    Object.keys(site.materials),
+    dayMs,
+  );
   const wages = siteWageCents(w, firm.enterpriseId, workLeftMs(site), proficiency);
   const facts = [
     `现在 ${siteHands(w, site).length} 人在干`,

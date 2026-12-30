@@ -7,7 +7,7 @@ import {
   type InformationMessage,
 } from '@aivilization/information';
 import { refusal } from '@aivilization/sim-core';
-import { isAgentOnOutwork } from '@aivilization/world';
+import { isAgentOnOutwork, readInterTownTradeState } from '@aivilization/world';
 import { stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { directMessageDecision } from './contacts/contactsState';
 import { deliveredMessages, type ToolExecution } from './informationTools';
@@ -52,7 +52,11 @@ const dealsWithPublic = (state: OpenSocietyState, id: string, readerId: string):
     return (
       post.authorId === id && !post.deleted && board !== undefined && canReadSpace(board, readerId)
     );
-  });
+  }) ||
+  // The boards are one for all the towns.
+  Object.values(readInterTownTradeState(state.world)?.elsewhere ?? {}).some(({ posts }) =>
+    Object.values(posts).some(({ authorId }) => authorId === id),
+  );
 
 /** Refuses a direct message to somebody the sender cannot write to. */
 export function assertDirectMessageReachable(

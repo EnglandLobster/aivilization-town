@@ -45,7 +45,9 @@ export function applyPublicGovernanceEvent(
       !publicText(p.text) ||
       (p.action.kind === 'town-borrow'
         ? !isServingMayor(s, p.authorId, p.createdAt)
-        : !p.procedure.electorate.includes(p.authorId)) ||
+        : // A live electorate is who holds the ballots, one of a household; anybody of it may propose.
+          p.procedure.electorateRule === undefined &&
+          !p.procedure.electorate.includes(p.authorId)) ||
       p.procedureRevision !== s.procedureRevision ||
       !procedureRecorded ||
       ![p.createdAt, p.closesAt, p.expiresAt].every(publicTime) ||

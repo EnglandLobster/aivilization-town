@@ -36,8 +36,8 @@ export function executePublicGovernanceTool(
     result = (data: unknown): ToolExecution => ({ data, effects: {} });
   const id = stringArg(args, 'id');
   let command: ResidentPublicGovernanceCommand;
-  // town-voice-v1: one ballot per household. Its first living adult represents the household
-  // in ordinary proposals and votes. Candidacy and official acts remain personal.
+  // town-voice-v1: one ballot per household, held by its first living adult, whoever of the
+  // household casts it. What somebody proposes or objects to, stands for or does in office is theirs.
   const voice =
     m.townDefinition?.gen2?.governance === undefined ? undefined : householdVoting(s, m);
   let actor = actorId;
@@ -49,7 +49,7 @@ export function executePublicGovernanceTool(
     } else if (name !== 'governance.act' && name !== 'governance.withdraw-candidacy') {
       const voter = voice.voterOf(actorId);
       if (voter === undefined) throw new ToolRefusal(refusal('public-voter-not-eligible'));
-      actor = voter;
+      if (name !== 'governance.propose' && name !== 'governance.object') actor = voter;
     }
   }
   const castBy = actor === actorId ? {} : { castBy: actorId };
@@ -88,8 +88,6 @@ export function executePublicGovernanceTool(
     } catch {
       throw new ToolRefusal(refusal('public-action-outside-grant-or-invalid'));
     }
-    // The mayor proposes in person. Household representation applies to the ballot.
-    if (action.kind === 'town-borrow') actor = actorId;
     command = {
       type: 'propose',
       id,

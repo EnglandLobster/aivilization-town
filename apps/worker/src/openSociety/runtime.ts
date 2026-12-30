@@ -76,7 +76,11 @@ import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { outsiderAnswerEffects, outsiderBrief, outsidersToday } from './newcomers/outsiders';
 import { nextVotingCount, votingStandings } from './newcomers/votingStandings';
 import { performAgreedAct } from './agreements/actPort';
-import { mergeStepEffects, type SettlementPorts } from './agreements/settlement';
+import {
+  mergeStepEffects,
+  withOffersOvertaken,
+  type SettlementPorts,
+} from './agreements/settlement';
 import { caseJudgeOf, dayLengthOf, personOfParty, sitsHere } from './agreements/agreementPolicy';
 import { routeGen2Request } from './gen2/gen2Routing';
 import { humanize, readableInputs } from './units/humanUnits';
@@ -1544,11 +1548,14 @@ export class OpenSocietyRuntime {
         ? undefined
         : soloSpendingProblem(this.state, input.effects, this.spender, input.capability);
     if (over !== undefined) throw new ToolRefusal(over);
-    const effects = withGoodsBroughtHome(
+    const effects = withOffersOvertaken(
       this.state,
-      this.manifest,
-      input.requestId,
-      withJobsOver(this.state, this.manifest, input.requestId, input.effects),
+      withGoodsBroughtHome(
+        this.state,
+        this.manifest,
+        input.requestId,
+        withJobsOver(this.state, this.manifest, input.requestId, input.effects),
+      ),
     );
     const committed = this.journal.commit({ ...input, effects });
     if (this.state.revision > revision) {

@@ -870,7 +870,7 @@ export class StoryIndex {
           change === 'expired' ? '过了日子没人答复，作罢了' : `${name(one.proposerId)}收回了`,
           people(...parties),
         );
-      else if (change === 'ended')
+      else if (change === 'ended' || change === 'overtaken')
         tell([matter], 'deal', agreementStatusText(one), people(...parties));
     } else if (event.type === 'ObligationChanged') {
       const { obligation: one, change } = event;

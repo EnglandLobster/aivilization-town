@@ -504,11 +504,6 @@ export function respondToAgreement(input: {
     status: 'accepted',
     decidedAt: input.at,
   };
-  // What it was to take the place of is over by now: there is nothing left to agree on.
-  if (agreement.legs.length === 0) {
-    const replaced = replacedBy(input.state, agreement);
-    if ('refused' in replaced) return refuse(replaced.refused);
-  }
   const events: AgreementEvent[] = [
     { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
     ...calledOff(input.state, agreement, input.at),
@@ -623,6 +618,32 @@ export function expireAgreements(state: AgreementsState, at: number): AgreementE
             type: 'AgreementChanged' as const,
             change: 'expired' as const,
             agreement: { ...agreement, status: 'expired' as const, decidedAt: at },
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * Offers to change or call off something that was in force and no longer is as they found it: the one
+ * time they were about is done or off, the deal they would stop is over, or it has passed to other
+ * people. Nobody is left to answer them. New terms for a whole deal that ran out stand by themselves.
+ */
+export function offersOvertaken(state: AgreementsState, at: number): AgreementEvent[] {
+  return state.openAgreements.flatMap((id): AgreementEvent[] => {
+    const offer = state.agreements[id]!;
+    if (offer.replaces === undefined) return [];
+    const time = state.obligations[offer.replaces];
+    const deal = state.agreements[time?.source.id ?? offer.replaces];
+    // What takes the place of another offer was settled when it was made (`countered`).
+    if (deal?.status !== 'accepted' && deal?.status !== 'ended') return [];
+    if (time === undefined && offer.legs.length > 0 && deal.status === 'ended') return [];
+    return 'refused' in replacedBy(state, offer)
+      ? [
+          {
+            type: 'AgreementChanged',
+            change: 'overtaken',
+            agreement: { ...offer, status: 'overtaken', decidedAt: at },
           },
         ]
       : [];

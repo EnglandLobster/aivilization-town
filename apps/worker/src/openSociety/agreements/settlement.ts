@@ -14,6 +14,7 @@ import {
   type AgreementLeg,
   type Obligation,
   type SecurityRight,
+  offersOvertaken,
 } from '@aivilization/agreements';
 import {
   createEventEnvelope,
@@ -625,6 +626,27 @@ export function withSecurityReleases(input: {
     running = applyOpenSocietyEffects(running, step);
   }
   return effects;
+}
+
+/**
+ * `effects` with the end of every offer they overtake: whatever closes a deal or one time of it
+ * closes what was still asked about it, in the same commit.
+ */
+export function withOffersOvertaken(
+  state: OpenSocietyState,
+  effects: OpenSocietyEffects,
+): OpenSocietyEffects {
+  const offers = state.agreements?.openAgreements ?? [];
+  if (
+    !effects.agreementEvents?.length ||
+    offers.every((id) => state.agreements!.agreements[id]!.replaces === undefined)
+  )
+    return effects;
+  const after = applyOpenSocietyEffects(state, effects);
+  const overtaken = offersOvertaken(after.agreements!, after.world.clock.now);
+  return overtaken.length === 0
+    ? effects
+    : mergeStepEffects(effects, { agreementEvents: overtaken });
 }
 
 /**

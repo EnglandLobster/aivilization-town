@@ -150,6 +150,8 @@ export type AgreementStatus =
   | 'countered'
   | 'withdrawn'
   | 'expired'
+  /** What it would change or call off is over (`offersOvertaken`). */
+  | 'overtaken'
   /** Accepted, and over (`Agreement.ended` says how). */
   | 'ended';
 
@@ -368,6 +370,7 @@ export type AgreementChange =
   | 'countered'
   | 'withdrawn'
   | 'expired'
+  | 'overtaken'
   /** Somebody took the place of one of its sides: a lease goes with the house. */
   | 'passed'
   /** Both signed that from some day on something else is in its place: it runs until then. */

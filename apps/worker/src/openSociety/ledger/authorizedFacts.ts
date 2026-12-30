@@ -887,6 +887,7 @@ function addSupplementalFacts(
       agreement.status === 'declined' ||
       agreement.status === 'withdrawn' ||
       agreement.status === 'expired' ||
+      agreement.status === 'overtaken' ||
       agreement.status === 'countered'
         ? agreement.decidedAt
         : undefined;

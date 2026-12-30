@@ -7,8 +7,11 @@ import {
   expireAgreements,
   fileCase,
   instantiateTemplate,
+  agreementEnded,
   obligationDefaulted,
+  obligationFulfilled,
   obligationsToSettle,
+  offersOvertaken,
   proposeAgreement,
   recurringNextBoundary,
   recurringObligationsToCreate,
@@ -531,6 +534,33 @@ describe('agreements-v1 domain', () => {
     const answer = (state: AgreementsState, agreementId: string, actorId: string, accept = true) =>
       respondToAgreement({ state, rules: RULES, agreementId, actorId, accept, at: 1 });
     const offered = fold(EMPTY_AGREEMENTS_STATE, propose(EMPTY_AGREEMENTS_STATE, 'a1'));
+
+    test('what is asked about a deal, or one time of it, ends when that is over', () => {
+      const two = { proposerId: 'zhang', counterpartyIds: ['li'] };
+      let s = fold(
+        EMPTY_AGREEMENTS_STATE,
+        propose(EMPTY_AGREEMENTS_STATE, 'a1', [pay('zhang', 'li', DAY)], two),
+      );
+      s = fold(s, answer(s, 'a1', 'li'));
+      const byLi = { proposerId: 'li', counterpartyIds: ['zhang'] };
+      const moved = [pay('zhang', 'li', 2 * DAY)];
+      s = fold(s, propose(s, 'stop', [], { ...byLi, replaces: 'a1' }));
+      s = fold(s, propose(s, 'later', moved, { ...byLi, replaces: 'a1.1' }));
+      s = fold(s, propose(s, 'anew', moved, { ...two, replaces: 'a1' }));
+      const overtaken = (state: AgreementsState) =>
+        offersOvertaken(state, 1).map((e) => e.type === 'AgreementChanged' && e.agreement.id);
+      expect(overtaken(s)).toEqual([]);
+      // Paid: moving that payment would pay it twice; the deal can still be called off.
+      const paid = applyAgreementEvents(s, [
+        obligationFulfilled(s.obligations['a1.1']!, 1, 'auto'),
+      ]);
+      expect(overtaken(paid)).toEqual(['later']);
+      // Run out: nothing left to call off; new terms stand by themselves.
+      const over = applyAgreementEvents(paid, [
+        agreementEnded(paid.agreements['a1']!, { at: 1, why: 'term' }),
+      ]);
+      expect(overtaken(over)).toEqual(['stop', 'later']);
+    });
 
     test('nobody owes anything until the last has signed; then every payment is owed at once', () => {
       let s = fold(offered, answer(offered, 'a1', 'li'));

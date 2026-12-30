@@ -754,6 +754,12 @@ export function planBuyBundle(input: {
   });
 }
 
+/** By what a card is bought: it is on sale beside the single bundle it is good for. */
+const CARD_OFFER = 'card:';
+export const cardOfferId = (bundleId: string): string => `${CARD_OFFER}${bundleId}`;
+export const bundleOfCardOffer = (id: string): string | undefined =>
+  id.startsWith(CARD_OFFER) ? id.slice(CARD_OFFER.length) : undefined;
+
 export function planBuyPrepaidCard(input: {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;

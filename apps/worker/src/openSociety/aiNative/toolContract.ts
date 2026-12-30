@@ -387,7 +387,7 @@ export const TOWN_TOOLS = [
         kind: {
           type: 'string',
           enum: ['sleep', 'eat', 'commute-work', 'buy'],
-          description: 'You have one of each kind; buy: one per item',
+          description: 'One of each kind; buy: one per item; commute-work: one per place',
         },
         item: { type: 'string', description: 'Food to eat or good to keep buying' },
         place_id: { ...PLACE, description: 'Workplace (commute-work; default: your job)' },
@@ -513,13 +513,16 @@ export const TOWN_TOOLS = [
       properties: {
         item_or_offer_id: {
           type: 'string',
-          description: 'Commodity, offer, certificate series or resale ask ID',
+          description: 'Commodity, or an ID from the market table',
         },
         quantity: { ...COUNT, description: 'Default 1' },
         max_price_yuan: { ...YUAN, description: 'Unit price cap; nothing is bought above it' },
         place_id: { ...PLACE, description: 'Only buy at this shop or place (not online)' },
         as_enterprise_id: AS_FIRM,
-        online: { type: 'boolean', description: 'true = order online, delivered in some days' },
+        online: {
+          type: 'boolean',
+          description: 'Order the commodity online, delivered in some days',
+        },
       },
       required: ['item_or_offer_id'],
       additionalProperties: false,
@@ -1256,9 +1259,9 @@ export const TOOL_ACTIONS: ActionTable = {
           'max_price_yuan',
         ],
       },
-      pause: { optional: ['item'] },
-      resume: { optional: ['item'] },
-      cancel: { optional: ['item'] },
+      pause: { optional: ['item', 'place_id'] },
+      resume: { optional: ['item', 'place_id'] },
+      cancel: { optional: ['item', 'place_id'] },
     },
   },
   post_public: {

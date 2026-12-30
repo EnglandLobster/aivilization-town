@@ -9,6 +9,7 @@
  * - A shipped order is delivered by sending its parcel (`parcels.send`).
  */
 import { firmOwingWages } from '../../enterprise/wagesPaid';
+import { bundleOfCardOffer } from '../../marketReputation/commerceFreedomBridge';
 import { fromPortAbout } from '../onTheWay';
 import { goodByAnotherName } from '../goodsCover';
 import { keptAtShop } from '@aivilization/commerce';
@@ -579,7 +580,16 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   if (!firm.ok) return firm.err;
   const asEnterpriseId = firm.id;
 
-  if (input.args.online === true) {
+  const nextDoor = countersOfOtherTowns(input);
+  const elsewhere = nextDoor.find(({ id }) => id === item);
+  if (elsewhere !== undefined) return buyNextDoor(input, call, elsewhere, quantity, asEnterpriseId);
+
+  const gone = goneNextDoor(input, nextDoor, item);
+  if (gone !== undefined) return gone;
+
+  // By an ID it is bought where that offer is; only a good by its name is ordered from outside.
+  const offers = input.state.world.residentCommerce?.offers ?? {};
+  if (input.args.online === true && offers[item] === undefined) {
     if (place !== undefined)
       return aiErr(
         'argument-not-used-here',
@@ -599,12 +609,6 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
     );
   }
 
-  const nextDoor = countersOfOtherTowns(input);
-  const elsewhere = nextDoor.find(({ id }) => id === item);
-  if (elsewhere !== undefined) return buyNextDoor(input, call, elsewhere, quantity, asEnterpriseId);
-
-  const gone = goneNextDoor(input, nextDoor, item);
-  if (gone !== undefined) return gone;
   const special =
     ownMoneyOnly(input, item, asEnterpriseId) ??
     buyAtCourtSale(input, item, maxPriceYuan) ??
@@ -614,7 +618,6 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
   if (placeMatch !== undefined && !placeMatch.ok) return placeMatch.err;
   const placeIdFilter = placeMatch?.id;
-  const offers = input.state.world.residentCommerce?.offers ?? {};
   const allActive = Object.values(offers)
     .filter((o) => o.active && (o.id === item || o.commodity === item))
     .sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id, 'en'));
@@ -1011,7 +1014,7 @@ function buyAtCourtSale(
 }
 
 /**
- * What a shop put together itself: a bundle, a prepaid card (`card:<bundle ID>`) or a visit to a
+ * What a shop put together itself: a bundle, a prepaid card (`cardOfferId`) or a visit to a
  * venue. Only an exact ID or name counts, so a loose word never spends money on a service.
  */
 function buyBundleCardOrVenue(
@@ -1032,7 +1035,7 @@ function buyBundleCardOrVenue(
           `接受现价就把 max_price_yuan 改成 ${centsToYuan(priceCents)}。`,
         );
   const common = { actorId: input.actorId, requestId: input.requestId };
-  const cardOf = item.startsWith('card:') ? item.slice('card:'.length) : undefined;
+  const cardOf = bundleOfCardOffer(item);
   if (cardOf !== undefined) {
     const card = freedom.cardOffers[cardOf];
     return (
@@ -1150,13 +1153,17 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
     );
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
-  const opened = tellTrade(
-    featureCall(call, 'market.stall', {
-      ...(place === undefined ? {} : { placeId: place.id }),
-      ...asFirm(firm.id),
-    }),
-    '赶集摆摊',
-  );
+  const here = place?.id ?? input.state.world.agents[input.actorId]?.locationId;
+  const list = () =>
+    listGoods({ ...input, args: { ...args, ...(here == null ? {} : { place_id: here }) } }, call);
+  const asked = featureCall(call, 'market.stall', {
+    ...(place === undefined ? {} : { placeId: place.id }),
+    ...asFirm(firm.id),
+  });
+  // One fee is for the day: whatever else they bring goes on the stall that is up.
+  if (args.commodity !== undefined && refusedFor(asked, 'market:stall-already-open') !== undefined)
+    return list();
+  const opened = tellTrade(asked, '赶集摆摊');
   if (!opened.ok) return opened;
   const feeYuan = centsToYuan(Number(readTownRule(input.state.world, 'market.stallFee') ?? 0));
   const stall = {
@@ -1167,11 +1174,7 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
     ],
   };
   if (args.commodity === undefined) return stall;
-  const here = place?.id ?? input.state.world.agents[input.actorId]?.locationId;
-  const listed = listGoods(
-    { ...input, args: { ...args, ...(here == null ? {} : { place_id: here }) } },
-    call,
-  );
+  const listed = list();
   return {
     ...stall,
     effects: [
@@ -1231,6 +1234,10 @@ function listBundle(input: ToolInput<'market_sell'>): AiToolResult {
   });
 }
 
+/** Goods on a firm's counter are sold there only, until fewer are laid out. */
+const offTheCounter = (firmId: string, commodity: string): string =>
+  `柜台上的要先收回店仓：set_shop_policy(firm_id="${firmId}", skus=[{"commodity": "${commodity}", "target_shelf": 0}])，回到仓里再办。`;
+
 function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const item = args.commodity;
@@ -1275,13 +1282,20 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       return o.sellerId === input.actorId && o.sellerAccount === undefined;
     })
     .sort((a, b) => a.id.localeCompare(b.id, 'en'));
+  const seller =
+    effectiveEnterpriseId === undefined
+      ? undefined
+      : input.state.world.enterprises[effectiveEnterpriseId];
+  const onCounter = seller === undefined ? 0 : firmStockOf(input.state.world, seller, item).counter;
   if (sellerStock + 1e-9 < maxQuantity && existingNonCounter.length === 0)
     return aiErr(
       'goods-short',
-      `${effectiveEnterpriseId === undefined ? '你在这个镇手里' : '店仓里'}只有「${item}」${Math.floor(sellerStock * 100) / 100} 份，挂不出 ${maxQuantity} 份；没有挂牌。`,
-      sellerStock >= 1
-        ? `把 quantity 改成 ${Math.floor(sellerStock)}。`
-        : '货到手了再挂；放在别的镇的货要到那边才卖得了。',
+      `${seller === undefined ? '你在这个镇手里' : '店仓里'}只有「${item}」${Math.floor(sellerStock * 100) / 100} 份${onCounter > 0 ? `，另有 ${onCounter} 份摆在柜台上` : ''}，挂不出 ${maxQuantity} 份；没有挂牌。`,
+      seller !== undefined && onCounter > 0
+        ? offTheCounter(seller.enterpriseId, item)
+        : sellerStock >= 1
+          ? `把 quantity 改成 ${Math.floor(sellerStock)}。`
+          : '货到手了再挂；放在别的镇的货要到那边才卖得了。',
     );
   if (existingNonCounter.length > 0) {
     const listedQty = existingNonCounter.reduce((sum, o) => sum + o.maxQuantity, 0);
@@ -1304,15 +1318,11 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
   }
   const place = args.place_id === undefined ? undefined : resolvePlace(input.state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
-  const sellingFirm =
-    effectiveEnterpriseId === undefined
-      ? undefined
-      : input.state.world.enterprises[effectiveEnterpriseId];
   const placeId =
     place?.id ??
-    (sellingFirm === undefined
+    (seller === undefined
       ? undefined
-      : resolveEnterpriseTradingPlaceId(input.state.world, sellingFirm)) ??
+      : resolveEnterpriseTradingPlaceId(input.state.world, seller)) ??
     input.state.world.agents[input.actorId]?.locationId ??
     undefined;
   return tellTrade(
@@ -1325,7 +1335,7 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       ...(placeId === undefined ? {} : { placeId }),
       ...asFirm(effectiveEnterpriseId),
     }),
-    `${sellingFirm === undefined ? '' : `以「${sellingFirm.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）${
+    `${seller === undefined ? '' : `以「${seller.name}」名义`}挂牌出售 ${item} ×${maxQuantity}（${priceYuan} 元/份）${
       sellerStock >= maxQuantity
         ? ''
         : `；现在只有 ${Math.floor(sellerStock)} 份现货，没有货的部分表上看不到、别人也买不到`
@@ -1437,7 +1447,7 @@ function exportToPort(
   if (!result.ok && firm !== undefined && onCounter > 0 && refusedFor(result, 'goods-short'))
     return enrichRefusal(result, {
       message: `「${firm.name}」仓里只有 ${firm.inventory[commodity] ?? 0} 份${commodity}，另有 ${onCounter} 份摆在柜台上，柜台上的不能直接出口。`,
-      nextHint: `先少摆一些：set_shop_policy(firm_id="${firm.enterpriseId}", skus=[{commodity:"${commodity}", target_shelf:0}])，货回到仓里再出口。`,
+      nextHint: offTheCounter(firm.enterpriseId, commodity),
     });
   const sellerName = seller === undefined ? undefined : input.state.world.enterprises[seller]?.name;
   return tellTrade(

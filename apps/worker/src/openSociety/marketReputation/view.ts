@@ -14,6 +14,7 @@
  */
 import { canReadSpace } from '@aivilization/information';
 import { commerceFreedomStateOf, type WorldCommandPolicies } from '@aivilization/world';
+import { cardOfferId } from './commerceFreedomBridge';
 import { remainingCardValue } from '@aivilization/commerce';
 import { reviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
 import { walkMinutesTo } from '../aiNative/travelFacts';
@@ -695,6 +696,7 @@ export function buildBundleAndCardViews(input: {
         ? {}
         : {
             cardOffer: {
+              offerId: cardOfferId(bundle.bundleId),
               totalUses: cardOffer.totalUses,
               priceYuan: centsToYuan(cardOffer.price),
               validityDays: Math.max(1, Math.round(cardOffer.validityMs / 86_400_000)),

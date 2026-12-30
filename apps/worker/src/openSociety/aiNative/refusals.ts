@@ -922,7 +922,10 @@ const WORDS: Dictionary = {
     message: '今天不是集日，不能摆摊。',
     next: `下几次集日：${next.map((day) => `第 ${day} 天`).join('、')}。`,
   }),
-  'market:stall-already-open': { message: '你的摊子已经支起来了。' },
+  'market:stall-already-open': {
+    message: '你的摊子已经支起来了，今天不用再交摊位费。',
+    next: '往摊上添货：market_sell(action="list", commodity="<商品名>", quantity=<份数>, unit_price_yuan=<单价>)，人在摊上时不填 place_id 就挂在这里。',
+  },
   'market:stall-window': { message: '现在不是摆摊的时段。' },
   ...same(
     [
@@ -1086,6 +1089,10 @@ const WORDS: Dictionary = {
     message: '名字不能用：要 1 到 24 个字，不带 #。',
     next: '换个名字再来。',
   },
+  'recipe:name-taken': ({ label }) => ({
+    message: `「${label}」是镇上通行的商品，口岸、店家和各家产线都认这个名字收货；你做的是另一样东西，不能也叫这个。没有做，料还在。`,
+    next: `起个别的名字，例如 recipe_name="自制${label}"。`,
+  }),
   'recipe:not-tried': {
     message: '你没有试成过这个配方，登记不了。',
     next: '先 cook_or_craft(action="try", ...) 试成了，再用回执里的 recipe_id 登记。',
@@ -1173,7 +1180,7 @@ const WORDS: Dictionary = {
   'stock-short': ({ commodity }) => ({ message: `${commodity} 的货不够。`, next: MARKET }),
   'port-does-not-trade': ({ commodity }) => ({
     message: `口岸不做「${commodity}」的买卖。`,
-    next: '口岸能买卖什么见 query_table(topic="market")。',
+    next: '口岸只做镇上通行的商品，买进和卖出的品类也不一样，见 query_table(topic="market")；自己配方做的东西在镇上卖。',
   }),
   'port-depth': ({ commodity, remaining }) => ({
     message:

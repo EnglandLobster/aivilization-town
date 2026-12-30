@@ -228,6 +228,7 @@ import {
   planBookCustomVenue,
   planBuyVenueTicket,
   planCloseCustomVenue,
+  cardOfferId,
   planBuyBundle,
   planBuyPrepaidCard,
   planOpenCustomVenue,
@@ -963,6 +964,7 @@ export class OpenSocietyRuntime {
               ? {}
               : {
                   cardOffer: {
+                    offerId: cardOfferId(res.bundleId),
                     totalUses: card.totalUses,
                     priceYuan: centsToYuan(card.priceCents),
                     validityDays: card.validityDays,
@@ -970,7 +972,7 @@ export class OpenSocietyRuntime {
                 }),
           },
           [
-            `已上架组合套餐「${serviceText}」（${centsToYuan(priceCents)} 元，编号 ${res.bundleId}）${card === undefined ? '' : `并开放 ${card.totalUses} 次预付卡（${centsToYuan(card.priceCents)} 元）`}`,
+            `已上架组合套餐「${serviceText}」（${centsToYuan(priceCents)} 元，编号 ${res.bundleId}）${card === undefined ? '' : `，另卖 ${card.totalUses} 次卡（${centsToYuan(card.priceCents)} 元，编号 ${cardOfferId(res.bundleId)}）`}`,
           ],
         );
       },
@@ -994,7 +996,16 @@ export class OpenSocietyRuntime {
           { worldEvents: res.events },
           { bundleId, quantity },
         );
-        return aiOk({ bundleId, quantity }, [`已购买套餐 ${bundleId} ×${quantity}`]);
+        const { bundles, cardOffers } = commerceFreedomStateOf(state.world)!;
+        const { price, serviceText } = bundles.bundles[bundleId]!;
+        const card = cardOffers[bundleId];
+        return aiOk({ bundleId, quantity }, [
+          `买了单次的「${serviceText}」×${quantity}，付了 ${centsToYuan(price * quantity)} 元${
+            card === undefined
+              ? ''
+              : `；${card.totalUses} 次卡是另一样，编号 ${cardOfferId(bundleId)}`
+          }`,
+        ]);
       },
       onBuyPrepaidCard: ({ actorId, bundleId, requestId }) => {
         const state = this.state;
@@ -1016,7 +1027,7 @@ export class OpenSocietyRuntime {
           { bundleId, cardId: res.cardId },
         );
         return aiOk({ cardId: res.cardId, bundleId }, [
-          `已购买预付次卡 ${res.cardId}（套餐 ${bundleId}）`,
+          `买了次卡 ${res.cardId}（套餐 ${bundleId}）；用一次：fulfill_order(action="use_card", order_id="${res.cardId}")`,
         ]);
       },
       onRedeemPrepaidCard: ({ actorId, cardId, uses, requestId }) => {

@@ -8,6 +8,7 @@ import {
   insidersOf,
   isEnterpriseOwnerOrManager,
   nobodyActsAlone,
+  type EnterpriseState,
   percentOf,
   shareOf,
   sharesOf,
@@ -162,8 +163,13 @@ const calendarDayMs = (manifest: OpenSocietyManifest): number => {
   return calendar?.dayLengthMs ?? 86_400_000;
 };
 
-const listingCall = (firmId: string, good: string) =>
-  `market_sell(action="list", commodity="${good}", quantity=1, unit_price_yuan=<单价>, as_enterprise_id="${firmId}")`;
+/** How goods get from a firm's back room onto its counter: the town lays out what it is told to. */
+const shelvingCall = (firm: EnterpriseState, good: string) =>
+  `set_shop_policy(firm_id="${firm.enterpriseId}", skus=[{"commodity": "${good}", "target_shelf": ${Math.floor(firm.inventory[good]!)}${
+    firm.operatingPolicy?.skus[good]?.retailPriceCents === undefined
+      ? ', "retail_price_yuan": <单价>'
+      : ''
+  }}])`;
 
 export function residentStakes(
   state: OpenSocietyState,
@@ -292,7 +298,7 @@ export function residentStakes(
             .join('、');
           lines.push({
             relation: 'firm-stock',
-            text: `「${enterprise.name}」柜台上没有 ${detail}；上架：${listingCall(enterprise.enterpriseId, withBackroom[0]!)}`,
+            text: `「${enterprise.name}」柜台上没有 ${detail}；上架：${shelvingCall(enterprise, withBackroom[0]!)}`,
           });
         }
         if (allGone.length > 0)
@@ -322,7 +328,7 @@ export function residentStakes(
             relation: 'firm-stock',
             text:
               backroom.length > 0
-                ? `「${enterprise.name}」柜台眼下没有在卖的货（库房有 ${backroom.join('、')}）；上架：${listingCall(enterprise.enterpriseId, onHand[0]!)}`
+                ? `「${enterprise.name}」柜台眼下没有在卖的货（库房有 ${backroom.join('、')}）；上架：${shelvingCall(enterprise, onHand[0]!)}`
                 : `「${enterprise.name}」库房和柜台都空了；店里现金 ${amount(enterprise.balance)} 元`,
           });
         }

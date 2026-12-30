@@ -283,15 +283,63 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     };
   }
 
+  /** Reads what came of a move and what to do about it: whether the body is taken from here on. */
+  function learn(move: Move, answer: string, rng: BrainRng): boolean {
+    if (!succeeded(answer)) {
+      // What the same advice said to do next was for after this.
+      const failed = move.because?.source;
+      if (failed !== undefined)
+        state.agenda = state.agenda.filter((one) => one.because?.source !== failed);
+      // Told the same again, they start with the first step again.
+      state.agenda = state.agenda.filter((one) => one.because?.source !== answer);
+      const code = refusalCode(answer);
+      const depth = move.because?.refusedFor === code ? 0 : 3;
+      state.agenda.unshift(...told(answer, move, rng).slice(0, depth));
+      return false;
+    }
+    const [did] = answer.split(/[\n；。]/u, 1);
+    // A receipt that opens with a field of its record says nothing a person would write down.
+    if (move.name !== 'query_table' && !/^\w+=/u.test(did!)) state.did.push(did!);
+    // The advice worked: now what it was for.
+    const before = move.because?.after;
+    if (
+      before !== undefined &&
+      move.because?.refusedFor !== undefined &&
+      move.name !== 'query_table' &&
+      // The town says so when an act only prepares the first one.
+      /先|再|到了|补齐/u.test(nextOf(move.because.source) ?? '') &&
+      move.name !== before.name &&
+      // An advice that writes the call again, corrected, has it on the agenda already.
+      !writtenCalls(nextOf(move.because.source) ?? '').some(({ name }) => name === before.name) &&
+      // A good got another way is the end the first call had.
+      !(before.name === 'market_buy' && goodsOf(before) === goodsOf(move))
+    )
+      state.agenda.unshift({
+        ...before,
+        again: { advice: move.because, answer: move.because.source },
+      });
+    // Whoever lives by their own lights takes from a receipt that it was done, no more.
+    if (options.living === undefined) state.agenda.push(...told(answer, move, rng).slice(0, 2));
+    return WAKES_LATER.test(answer) || answer.includes('到了会叫醒你');
+  }
+
   function next(messages: readonly ChatMessage[], rng: BrainRng): Move {
     const last = messages.at(-1)!;
     if (last.role === 'user' && isWakeMessage(last.content)) {
-      state.acts = 0;
+      const before = messages.at(-2);
+      const isGoingOn =
+        before?.role === 'tool' && state.last !== undefined && state.last.name !== 'wait_until';
+      if (isGoingOn) {
+        // The clock went on in the middle of it: they go on from what they did last.
+        learn(state.last!, before.content, rng);
+      } else {
+        state.acts = 0;
+        state.did = [];
+        state.planned = rng.int(2, 9);
+      }
       state.brief = last.content;
-      state.did = [];
       // Woken on the road or in the middle of something: errands wait.
       state.busy = /地点：路上|正在做：/u.test(last.content);
-      state.planned = rng.int(2, 9);
       state.last = undefined;
       // What they were told to do in the town they left is said there of what is there.
       if (state.town !== options.town) state.agenda = [];
@@ -303,54 +351,17 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
               0,
               6,
             )
-          : [];
+          : isGoingOn
+            ? state.agenda
+            : [];
       // Life goes on: what they were told last week they may be told again.
       if (options.living !== undefined) state.followed.clear();
     } else if (last.role === 'tool' && state.last !== undefined) {
-      const move = state.last;
-      const answer = last.content;
-      if (succeeded(answer)) {
-        const [did] = answer.split(/[\n；。]/u, 1);
-        // A receipt that opens with a field of its record says nothing a person would write down.
-        if (move.name !== 'query_table' && !/^\w+=/u.test(did!)) state.did.push(did!);
-        // The advice worked: now what it was for.
-        const before = move.because?.after;
-        if (
-          before !== undefined &&
-          move.because?.refusedFor !== undefined &&
-          move.name !== 'query_table' &&
-          // The town says so when an act only prepares the first one.
-          /先|再|到了|补齐/u.test(nextOf(move.because.source) ?? '') &&
-          move.name !== before.name &&
-          // An advice that writes the call again, corrected, has it on the agenda already.
-          !writtenCalls(nextOf(move.because.source) ?? '').some(
-            ({ name }) => name === before.name,
-          ) &&
-          // A good got another way is the end the first call had.
-          !(before.name === 'market_buy' && goodsOf(before) === goodsOf(move))
-        )
-          state.agenda.unshift({
-            ...before,
-            again: { advice: move.because, answer: move.because.source },
-          });
-        // Whoever lives by their own lights takes from a receipt that it was done, no more.
-        if (options.living === undefined) state.agenda.push(...told(answer, move, rng).slice(0, 2));
-        // Busy from here on: the rest of the agenda waits for the next wake.
-        // Some forget it and carry on, as a real resident did.
-        if (WAKES_LATER.test(answer) || answer.includes('到了会叫醒你')) {
-          if (!rng.chance(0.2)) return rest(messages, rng);
-          state.busy = true;
-        }
-      } else {
-        // What the same advice said to do next was for after this.
-        const failed = move.because?.source;
-        if (failed !== undefined)
-          state.agenda = state.agenda.filter((one) => one.because?.source !== failed);
-        // Told the same again, they start with the first step again.
-        state.agenda = state.agenda.filter((one) => one.because?.source !== answer);
-        const code = refusalCode(answer);
-        const depth = move.because?.refusedFor === code ? 0 : 3;
-        state.agenda.unshift(...told(answer, move, rng).slice(0, depth));
+      // Busy from here on: the rest of the agenda waits for the next wake.
+      // Some forget it and carry on, as a real resident did.
+      if (learn(state.last, last.content, rng)) {
+        if (!rng.chance(0.2)) return rest(messages, rng);
+        state.busy = true;
       }
     }
     state.acts += 1;

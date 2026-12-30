@@ -174,7 +174,7 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
     if (gen2.experienceGraph !== undefined) keys.push('resident-experience-graph');
     if (gen2.spontaneousRecall !== undefined) keys.push('resident-spontaneous-recall');
     if (gen2.perception !== undefined) keys.push('resident-perception-v1');
-    if (gen2.scheduling !== undefined) keys.push('wake-window-v1', 'life-scheduler-v1');
+    if (gen2.lifeScheduler !== undefined) keys.push('life-scheduler-v1');
     if (gen2.temperament !== undefined) keys.push('resident-temperament-v1');
     if (gen2.intentions !== undefined) keys.push('resident-intentions-v1');
     if (gen2.governance !== undefined) keys.push('town-voice-v1');

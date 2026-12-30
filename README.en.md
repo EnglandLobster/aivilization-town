@@ -148,8 +148,9 @@ flowchart LR
   W -- "context: facts, menus, stakes" --> C
 ```
 
-The scheduler moves the town clock while wakes run (`wake-window-v1`). Every resident, town and seed
-in one process shares the gateway's slot pool. Observer analysis never flows back into residents'
+The town clock stands still while a resident is awake, so that what they see, decide and do is of one
+instant; the town goes on without whoever thinks too long, and asks them again about the instant it has
+come to. Every resident, town and seed in one process shares the gateway's slot pool. Observer analysis never flows back into residents'
 context; ESLint boundaries and canary tests enforce this.
 
 ## Mechanisms

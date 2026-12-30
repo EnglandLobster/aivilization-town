@@ -11,12 +11,18 @@ import type { GatewayPriority, ModelAdmission } from '@aivilization/llm';
  *   the answer comes, the answer is about an instant that is gone: nothing of it is done, and they
  *   are asked again at the instant the town has come to.
  *
- * Measured on the 11,519 wakes of the month-1 run (SOCIETY_STATUS §29): four of five wakes end
- * within the first bound, and on a day whose backends answer, one request in fifty outlasts the
- * second.
+ * Chosen by replaying the 11,519 wakes of the month-1 run (SOCIETY_STATUS §29): half of them end at
+ * the instant they began, and on a day whose backends answer, one to three answers in a hundred come
+ * too late.
  */
 export type WakePace = { readonly goesOnMs: number; readonly townWaitsMs: number };
 export const WAKE_PACE: WakePace = { goesOnMs: 20_000, townWaitsMs: 45_000 };
+/**
+ * Whoever was too late three times in a row is waited for four times as long the next time, so that
+ * the slowest still gets to act, and a town whose every model is slow goes on, slowly.
+ */
+export const paceAfter = (pace: WakePace, tooLateInARow: number): WakePace =>
+  tooLateInARow % 4 === 3 ? { ...pace, townWaitsMs: 4 * pace.townWaitsMs } : pace;
 /** Waiting for a free slot is the pool's doing, not the resident's; for that too there is an end. */
 const LONGEST_WAIT_SHARE = 2;
 

@@ -175,16 +175,12 @@ function isSuppressedWorkingOutworkResident(
 /**
  * Whether the resident already had their opportunity at the current instant. A turn still marked
  * running that the caller does not name in flight was interrupted and stays due, because beginTurn
- * resumes it; a turn handed back after a provider failure does not count, one the clock overtook does.
+ * resumes it; a turn handed back after a provider failure does not count.
  */
 function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeState): boolean {
   // beginTurn names turns `turn-${ordinal}-${actorId}` with the ordinal it records here.
   const last = state.turns[`turn-${resident.lastTurnOrdinal}-${resident.actorId}`];
-  return (
-    last?.startedAt === state.world.clock.now &&
-    last.status !== 'running' &&
-    !(last.requeued === true && last.status === 'provider-error')
-  );
+  return last?.startedAt === state.world.clock.now && last.status !== 'running' && !last.requeued;
 }
 
 /**

@@ -114,6 +114,8 @@ type Resident = {
   acts: number;
   move: Move | undefined;
   readAt: Known;
+  /** The town as it was when the advice behind the last move was read. */
+  told: Known;
   /** When each advice text was read. */
   readonly adviceAt: Map<string, Known>;
   wokeAt: number;
@@ -296,6 +298,7 @@ export function playerOf(
         acts: 0,
         move: undefined,
         readAt: { foreign: 0, acts: 0, now: 0, places },
+        told: { foreign: 0, acts: 0, now: 0, places },
         adviceAt: new Map(),
         wokeAt: 0,
         waitTold: undefined,
@@ -574,7 +577,6 @@ export function playerOf(
   const createDriver: ResidentDriverFactory = (input) => {
     const { actorId } = input;
     const one = resident(actorId);
-    let told: Known = known(one);
     const watch = options.watch === actorId ? options.print : undefined;
     const client = createFollower({
       actorId,
@@ -592,7 +594,7 @@ export function playerOf(
         if (move.because) attemptedAt.set(move.because, runtime.state.revision);
         const source = move.because?.source;
         // Read so long ago that it is not kept: all may have changed since.
-        told =
+        one.told =
           source === undefined
             ? one.readAt
             : (one.adviceAt.get(source) ?? { ...one.readAt, now: 0, acts: 0 });
@@ -622,7 +624,7 @@ export function playerOf(
             role === 'tool' && one.move ? callText(one.move) : undefined,
           );
         if (role === 'tool' && one.move !== undefined)
-          judge(actorId, { move: one.move, told }, text);
+          judge(actorId, { move: one.move, told: one.told }, text);
         if (role === 'user' && text.includes('【')) briefIsSo(actorId, text);
         else words.reads(runtime.state, actorId, text);
       },

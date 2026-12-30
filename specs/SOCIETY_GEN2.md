@@ -38,7 +38,7 @@ pnpm residents run --root /path/to/town ...          # 续跑
 | `units`         | `human-units-v1`              | ③    | 居民边界上的人读单位端口（元、%、时长、"第 N 天 HH:MM"）                                               |
 | `overhearing`   | `overhearing-v1`              | ②    | 当面说话被同处醒着的人听到，耳语只给被点名的人（`RESIDENT_DOSSIER_V1.md`）                             |
 | `stakesFeed`    | `stakes-feed-v1`              | ②    | 利害相关方（按客观关系）自上次醒来的公开事实进路牌                                                     |
-| `scheduling`    | `wake-window-v1`              | ①    | 唤醒窗口、开局错峰、同刻排序策略                                                                       |
+| `scheduling`    | —                             | ①    | 开局错峰                                                                                               |
 | `opening`       | `county-opening-v1`           | ④    | 开局用哪份开局实录（县城 v2 开局或 40 人鱼缸）、规模、种子                                             |
 | `circumstances` | `opening-circumstances-v1`    | ④    | 开局处境：有名有姓的欠款（记成义务）与到期日、竞争、参照收入、旧账                                     |
 | `stakes`        | `stakes-v1`                   | ④    | 利害账（第一人称事实行，`context.stakes`）                                                             |

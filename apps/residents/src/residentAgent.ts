@@ -1018,7 +1018,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       );
       return {
         status,
-        summary: (summary || 'No textual handoff.').slice(-4000),
+        summary: summary.slice(-4000),
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
         ...(requestRejected === undefined ? {} : { requestRejected }),

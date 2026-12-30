@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { WakeBudget } from './wakeBudget';
+import { paceAfter, WakeBudget } from './wakeBudget';
 
 test('time waiting for a model slot does not count against a wake; its first request ranks by why it woke', () => {
   let now = 0;
@@ -63,4 +63,8 @@ test("the town's clock waits so long for a resident, whatever keeps their answer
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect([told, queued.isLong()]).toEqual([[false], false]);
   queued.close();
+  // Three times too late, and the fourth time they are waited for longer.
+  expect([0, 1, 2, 3, 4].map((late) => paceAfter(pace, late).townWaitsMs)).toEqual([
+    400, 400, 400, 1600, 400,
+  ]);
 });

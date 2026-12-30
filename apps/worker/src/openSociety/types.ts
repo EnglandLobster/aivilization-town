@@ -127,9 +127,8 @@ export type ResidentTurn = {
   readonly nextWakeAt: number;
   readonly sessionId?: string;
   /**
-   * The opportunity was handed back, and the resident's next turn goes on with it: the provider
-   * failed before any call (a `provider-error`, asked again at the same instant), or the town's
-   * clock went on before they were done (asked again at the next one).
+   * The opportunity was handed back with nothing done: the provider failed before any call, or the
+   * answer came when the town's clock had gone on (`completed`). They are asked again.
    */
   readonly requeued?: true;
   /**

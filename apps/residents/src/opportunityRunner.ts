@@ -17,7 +17,14 @@ import {
 } from './residentFailures';
 import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './residentWakeResult';
 import type { TownConnection } from './townConnection';
-import { WakeBudget, type TownClock, type WakeClass, type WakePace } from './wakeBudget';
+import {
+  paceAfter,
+  WAKE_PACE,
+  WakeBudget,
+  type TownClock,
+  type WakeClass,
+  type WakePace,
+} from './wakeBudget';
 import {
   CalmHabitAutopilotTracker,
   executeCalmHabitAutopilot,
@@ -388,6 +395,8 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
   const inFlight = new Map<string, Promise<void>>();
   /** Those of them the town's clock waits for. */
   const waitedFor = new Set<string>();
+  /** How often in a row somebody's answer came when the clock had gone on. */
+  const tooLate = new Map<string, number>();
   /** The clock waits for one fewer since the town was last planned; `rings` wakes who waits for that. */
   let released = false;
   let rings = () => {};
@@ -554,12 +563,16 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
               }
             },
           },
-          ...(options.pace === undefined ? {} : { pace: options.pace }),
+          pace: paceAfter(options.pace ?? WAKE_PACE, tooLate.get(actorId) ?? 0),
           signal: wakeSignal,
           invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
         });
       }
 
+      if (outcome.goesOn === undefined || runtime.state.world.clock.now === turnStartedAt)
+        tooLate.delete(actorId);
+      else
+        tooLate.set(actorId, 1 + (outcome.goesOn === 'unheard' ? (tooLate.get(actorId) ?? 0) : 0));
       // An access refusal stops the run below; the turn is handed back as usual.
       const isolated =
         ranAutopilot || outage === undefined || outcome.rejected !== undefined
@@ -573,10 +586,10 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
         ranAutopilot,
       );
       const goesOn = outcome.goesOn !== undefined;
-      // Handed back because the provider failed; what the clock overtook is no failure.
+      // Handed back because the provider failed; an answer that came too late is no failure.
       const requeued = finished.requeued === true && !goesOn;
       finishedSinceDrain = true;
-      if (!requeued && outcome.goesOn !== 'unheard') {
+      if (finished.requeued !== true) {
         acted++;
         if (autopilot !== undefined) {
           if (ranAutopilot) autopilot.recordAutopilotTurn(actorId);

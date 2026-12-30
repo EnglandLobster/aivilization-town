@@ -1816,7 +1816,6 @@ export class OpenSocietyRuntime {
         ? { providerSummary: input.summary.slice(0, 4000) }
         : {}),
       nextWakeAt,
-      ...(input.goesOn === undefined ? {} : { requeued: true as const }),
       ...(input.notAsked === true
         ? { unreadSince: unreadSince(lastFinishedTurn(this.state, actorId)) }
         : {}),

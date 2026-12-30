@@ -467,7 +467,8 @@ export async function runResidentAgentWake(
     answered = request.requestId;
     return result;
   };
-  // After the step guardrail or loop guardrail, one closing completion keeps the same tools prefix and asks for the handoff in its user message.
+  // After the step guardrail or loop guardrail, one closing completion keeps the same tools prefix
+  // and asks for the handoff in its user message.
   let closing: 'step-limit' | 'loop-stopped' | undefined;
   let aiSameToolFailure = before.failing;
   let aiTotalConsecutiveErrors = before.failures;

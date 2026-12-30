@@ -67,6 +67,24 @@ export function householdVoting(
   };
 }
 
+/**
+ * Whose name the count of a vote and the carrying out of its decision go by: its author's, and
+ * another ballot-holder's once nobody of the author's household holds a ballot in it any more. The
+ * vote belongs to the households asked, so it does not end with who proposed it. Undefined when
+ * none of them is left.
+ */
+export function voteCounter(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  { authorId, procedure }: PublicProposal,
+): string | undefined {
+  const { voterOf } = householdVoting(state, manifest);
+  return [authorId, ...procedure.electorate].find((id) => {
+    const voter = voterOf(id);
+    return voter !== undefined && procedure.electorate.includes(voter);
+  });
+}
+
 function defaultedDebts(state: OpenSocietyState, id: string): number {
   return Object.values(state.agreements?.obligations ?? {}).filter(
     (o) => o.debtorId === id && o.status === 'defaulted',

@@ -277,7 +277,7 @@ import { openingHomesOf, propertyName } from './housing/homeNames';
 import { homeToLet } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
-import { pickAppointee, recalledFrom } from './gen2/townVoice';
+import { pickAppointee, recalledFrom, voteCounter } from './gen2/townVoice';
 import { residentIdentity } from './residentIdentity';
 import {
   nextOrderConfirmationBoundary,
@@ -3818,8 +3818,8 @@ export class OpenSocietyRuntime {
    * gen2: counting a closed vote and carrying out an approved decision are bookkeeping, not
    * choices: the residents' ballots decide. Left to a resident to notice, a relief the town voted
    * for waited a day more for someone to press close and then execute (live run 12: voting ended on
-   * day 5 23:35, the first payment came on day 7). Each is attributed to the proposal's author; a
-   * decision that cannot execute (superseded, author gone) stays open for a resident to act on. A
+   * day 5 23:35, the first payment came on day 7). Whose name each goes by: `voteCounter`. A
+   * decision the town cannot carry out as things stand is tried again until its time is over. A
    * bill whose thing stands already by another decision is over: nobody is asked about it any more.
    */
   private settleDecisions(): void {
@@ -3858,18 +3858,20 @@ export class OpenSocietyRuntime {
         const p = this.state.world.publicGovernance?.authority.proposals[id];
         if (p === undefined) break;
         if (step === 'governance.close' ? p.status !== 'voting' : p.status !== 'approved') continue;
+        const counter = voteCounter(this.state, this.manifest, p);
+        if (counter === undefined) break;
         const requestId = `decision-${step}-${id}-${p.revision}`;
         try {
           const execution = executePublicGovernanceTool(
             this.state,
             this.manifest,
             this.policies(),
-            p.authorId,
+            counter,
             step,
             { id, expectedRevision: p.revision },
             requestId,
           );
-          this.systemCommit(p.authorId, requestId, step, execution.effects, { id, step });
+          this.systemCommit(counter, requestId, step, execution.effects, { id, step });
         } catch {
           break;
         }

@@ -64,6 +64,7 @@ test('a written call is read as written, with what it leaves open', () => {
     name: 'manage_enterprise',
     args: { action: 'found', amount_yuan: 1000 },
     holes: ['firm_name'],
+    then: true,
   });
   expect(argumentsIn('work_shift', '改传 hours=2.5，或换配方')).toEqual({ hours: 2.5 });
 });

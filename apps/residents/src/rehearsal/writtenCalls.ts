@@ -141,6 +141,8 @@ export type WrittenCall = {
   readonly holes: readonly string[];
   /** As written, for the report. */
   readonly text: string;
+  /** `go_to(…)，到了再 …`: a step of the same advice, only for whoever made the call before it. */
+  readonly then?: true;
 };
 
 const HOLE = Symbol('hole');
@@ -172,9 +174,11 @@ export const isWrittenCall = (name: string, written: string): boolean =>
 /** Every tool call written out in a text, in the order written. */
 export function writtenCalls(text: string): WrittenCall[] {
   const calls: WrittenCall[] = [];
+  let end = 0;
   for (const match of callsIn(text)) {
     const name = match[1]!;
-    const written = inside(text, match.index + match[0].length - 1);
+    const open = match.index + match[0].length;
+    const written = inside(text, open - 1);
     if (written === undefined || !isWrittenCall(name, written)) continue;
     const args: Record<string, unknown> = {};
     const holes: string[] = [];
@@ -197,7 +201,16 @@ export function writtenCalls(text: string): WrittenCall[] {
         holes.push('');
       }
     }
-    calls.push({ name, args, holes, text: `${name}(${written})` });
+    const isStep =
+      calls.length > 0 && /^[^。\n]*再(?:调用|执行|用)?\s*$/u.test(text.slice(end, match.index));
+    end = open + written.length + 1;
+    calls.push({
+      name,
+      args,
+      holes,
+      text: `${name}(${written})`,
+      ...(isStep ? { then: true } : {}),
+    });
   }
   return calls;
 }

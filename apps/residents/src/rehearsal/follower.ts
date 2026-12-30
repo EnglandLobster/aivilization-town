@@ -33,7 +33,7 @@ export type Move = Call & {
   readonly again?: { readonly advice: Because; readonly answer: string };
 };
 
-/** One advice is carried out this often per resident; the rest are the same words again. */
+/** One advice, all its steps, is carried out this often per resident; the rest are the same words again. */
 const TIMES_EACH = 2;
 const MOST_ACTS = 14;
 const shape = (text: string) => text.replace(/\d+(?:\.\d+)?/gu, '#');
@@ -172,18 +172,26 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     // What a refusal says before `Next:` names the call it refused.
     const advice = answer === undefined ? source : (/^Next: .*$/mu.exec(source)?.[0] ?? '');
     const all = [...writtenCalls(advice), ...(after === undefined ? [] : amended(advice, after))];
+    // Steps the town wrote one after the other are one advice: carried out from the first, or not.
+    const advices: WrittenCall[][] = [];
+    for (const written of all)
+      if (written.then) advices.at(-1)!.push(written);
+      else advices.push([written]);
+    const timesDone = (steps: readonly WrittenCall[]) => {
+      const key = shape(steps.map(({ text }) => text).join(' '));
+      return { key, times: state.followed.get(key) ?? 0 };
+    };
     // What a refusal names second is for whoever did the first.
-    const first = shape(all[0]?.text ?? '');
-    if (answer !== undefined && (state.followed.get(first) ?? 0) >= TIMES_EACH) return [];
-    return all.flatMap((written): Move[] => {
-      const key = shape(written.text);
-      const times = state.followed.get(key) ?? 0;
+    if (answer !== undefined && timesDone(advices[0] ?? []).times >= TIMES_EACH) return [];
+    return advices.flatMap((steps): Move[] => {
+      const { key, times } = timesDone(steps);
       if (times >= TIMES_EACH) return [];
-      const call = filled(written, source, after, rng);
-      if (call === undefined) return [];
-      state.followed.set(key, times + 1);
-      return [
-        {
+      const moves: Move[] = [];
+      for (const written of steps) {
+        const call = filled(written, source, after, rng);
+        // What comes after a step they cannot make is not for them either.
+        if (call === undefined) break;
+        moves.push({
           ...call,
           because: {
             written,
@@ -193,8 +201,10 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
             ...(after === undefined ? {} : { after: { name: after.name, args: after.args } }),
             ...(answer === undefined ? {} : { refusedFor: answer }),
           },
-        },
-      ];
+        });
+      }
+      if (moves.length > 0) state.followed.set(key, times + 1);
+      return moves;
     });
   }
 

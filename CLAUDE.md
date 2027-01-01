@@ -51,7 +51,8 @@ been killed for memory. CI runs everything, side by side; here you run what your
    red, fix it at once: a short red costs less than a full check here.
 
 Before a real-model run, on new seeds: `verify:chaos --seed s` (a few minutes), then
-`verify:rehearsal --seeds s,t --hours 72`.
+`verify:rehearsal --seeds s,t --hours 72`, and `verify:rehearsal --seeds s --month --residents 100`: only
+a town of 100 and more has its own power station and waterworks, which CI's towns do not.
 
 ## Running the town
 
@@ -109,6 +110,8 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.
 - `apps/residents`: resident agent, CLI, the loop check, the rehearsal and the chaos run (`src/chaos`).
+  People of the rehearsal take their time and get calls wrong as models do (`src/rehearsal/thinkingTime.ts`,
+  `slips.ts`); told it was done, it is held against what they meant, tried in a copy (`meant.ts`).
 - `apps/web`: the page of three towns. `apps/server`: serves it with what it reads.
 
 Easy to get wrong:

@@ -1,6 +1,7 @@
 /**
  * Executors of public life: `vote` and `civic_governance`.
  */
+import { clip } from '../../agreements/obligationWords';
 import { refusal } from '@aivilization/sim-core';
 import { officeTitle } from '../../publicOfficesView';
 import { officeRefusal } from '../../gen2/townVoice';
@@ -332,7 +333,14 @@ function billNamed(input: ToolContext, named: string) {
       voting.length > 0
         ? '从下方正在表决的议案里选一个 ID 作为 bill_id。'
         : '现在没有正在表决的议案。选人投票用 vote(candidate_id="<候选人ID>")。',
-      { candidates: voting.map((p) => ({ id: p.id, name: p.text.slice(0, 40), kind: 'bill' })) },
+      // What the bill says is its author's own wording.
+      {
+        candidates: voting.map((p) => ({
+          id: p.id,
+          name: `「${clip(p.text, 40)}」`,
+          kind: 'bill',
+        })),
+      },
     ),
   };
 }

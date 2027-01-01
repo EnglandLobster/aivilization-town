@@ -383,7 +383,7 @@ function status() {
   const last = existsSync(log)
     ? [
         ...readFileSync(log, 'utf8').matchAll(
-          /"status": "(stopped|until-reached|provider-[a-z]+)"(?:,\s*"(?:reason|error)": "([^"]*)")?/gu,
+          /"status": "(stopped|until-reached|provider-[a-z]+)"(?:,\s*"(?:reason|error)": "((?:[^"\\]|\\.)*)")?/gu,
         ),
       ].at(-1)
     : undefined;

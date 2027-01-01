@@ -802,6 +802,10 @@ function offerToEndLease(
     );
   const held = centsToYuan(lease.depositCents);
   const back = args.deposit_yuan ?? held;
+  const which =
+    lease.placeId !== undefined
+      ? `${lease.leaseId}（${placeNameOf(state, lease.placeId)}）`
+      : `${lease.leaseId}${ref === undefined ? '' : `（租约上没写是哪一处，place_id 没有用上）`}`;
   return wrapResult(
     featureCall(call, 'place.give_back', {
       counterpartyId: to.id,
@@ -811,8 +815,8 @@ function offerToEndLease(
       ...(args.already_paid === undefined ? {} : { offer: { paid: args.already_paid } }),
     }),
     to.id === BUILDERS_PARTY
-      ? `租约 ${lease.leaseId} 退掉了，开发商当场签了；以后的租金不用再付，已经付的不退${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}`
-      : `向 ${to.name} 提出提前退租：租约 ${lease.leaseId} 到此为止，以后的租金不用再付${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}；对方签了才算`,
+      ? `租约 ${which} 退掉了，开发商当场签了；以后的租金不用再付，已经付的不退${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}`
+      : `向 ${to.name} 提出提前退租：租约 ${which} 到此为止，以后的租金不用再付${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}；对方签了才算`,
   );
 }
 

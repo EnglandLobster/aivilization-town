@@ -71,6 +71,15 @@ function postJob(
   firm: Firm,
 ): AiToolResult {
   const vacancies = input.args.open_slots!;
+  const unused =
+    vacancies === 0
+      ? notUsedHere(
+          input.args,
+          ['daily_wage_yuan', 'occupation_name', 'work_from', 'work_until', 'text'],
+          'open_slots=0 是停止招聘',
+        )
+      : undefined;
+  if (unused !== undefined) return unused;
   const posted = firm.jobPosting?.wageOffer ?? 0;
   const wage = input.args.daily_wage_yuan ?? (posted > 0 ? centsToYuan(posted) : undefined);
   const job = input.args.occupation_name ?? firm.jobPosting?.occupationName;

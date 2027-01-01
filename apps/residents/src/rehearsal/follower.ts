@@ -182,7 +182,11 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     const answer = after === undefined ? undefined : refusalCode(source);
     // What a refusal says before `Next:` names the call it refused.
     const advice = answer === undefined ? source : (/^Next: .*$/mu.exec(source)?.[0] ?? '');
-    const all = [...writtenCalls(advice), ...(after === undefined ? [] : amended(advice, after))];
+    // Only a refusal says what to write otherwise; a receipt says what was done.
+    const all = [
+      ...writtenCalls(advice),
+      ...(after === undefined || answer === undefined ? [] : amended(advice, after)),
+    ];
     // Steps the town wrote one after the other are one advice: carried out from the first, or not.
     const advices: WrittenCall[][] = [];
     for (const written of all)

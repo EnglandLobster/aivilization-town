@@ -1014,7 +1014,7 @@ function buyNextDoor(
       quantity,
       ...asFirm(asEnterpriseId),
     }),
-    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到了那边先占着柜台的货，发车时还不够的部分退钱；走到哪一步见 query_table(topic="online", scope="mine")${input.args.online === true ? `。不经网购的驿站，是${name}的车送来` : ''}`,
+    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到了那边先占着柜台的货，发车时还不够的部分退钱；走到哪一步见 query_table(topic="online", scope="mine")${input.args.online === true ? `。online 没有用上：不走网购，是${name}的车送来` : ''}`,
   );
 }
 

@@ -189,10 +189,19 @@ export function withRoad(streets: Streets, road: OpenedRoad): Streets {
   };
 }
 
+type Nearest = { readonly index: number; readonly t: number; readonly distance: number };
+/** Of a network, by point and street: a town asks for the same few hundred places every hour. */
+const nearest = new WeakMap<StreetGraph, Map<string, Nearest>>();
 /** The nearest piece of street to a point of the ground, on its own street where that is known. */
 function nearestPiece(streets: Streets, p: MapPoint, street?: string) {
-  const { edges } = graphOf(streets);
-  let best: { index: number; t: number; distance: number } | undefined;
+  const graph = graphOf(streets);
+  const { edges } = graph;
+  let known = nearest.get(graph);
+  if (known === undefined) nearest.set(graph, (known = new Map()));
+  const key = `${p.x},${p.y},${street ?? ''}`;
+  const found = known.get(key);
+  if (found !== undefined) return { edge: edges[found.index]!, ...found };
+  let best: Nearest | undefined;
   edges.forEach((edge, index) => {
     const [a, b] = [streets.nodes[edge.a]!, streets.nodes[edge.b]!];
     const [dx, dy] = [b.x - a.x, b.y - a.y];
@@ -204,7 +213,8 @@ function nearestPiece(streets: Streets, p: MapPoint, street?: string) {
     if (best === undefined || distance < best.distance) best = { index, t, distance };
   });
   if (best === undefined) throw new Error('streets-none');
-  return { edge: edges[best.index]!, ...best };
+  known.set(key, best);
+  return { edge: edges[(best as Nearest).index]!, ...(best as Nearest) };
 }
 /** Where on the network a point of the ground is reached: the nearest street, and along it. */
 export function standAt(streets: Streets, p: MapPoint, street?: string): Stand {

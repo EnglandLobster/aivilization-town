@@ -672,6 +672,18 @@ export type LunarDate = {
   readonly text: string;
 };
 
+type LunarMonth = { readonly month: number; readonly days: number; readonly isLeapMonth: boolean };
+const LUNAR_YEARS: ReadonlyMap<number, readonly LunarMonth[]> = new Map(
+  Object.entries(LUNAR_MONTHS).map(([year, months]) => [
+    Number(year),
+    months.map((entry) => {
+      const isLeapMonth = entry.startsWith('L');
+      const [month, days] = (isLeapMonth ? entry.slice(1) : entry).split(':').map(Number);
+      return { month: month!, days: days!, isLeapMonth };
+    }),
+  ]),
+);
+
 /** Lunar date for a Gregorian ordinal day, or `undefined` outside the fixed 2024–2050 table. */
 export function lunarDateOfOrdinal(ordinal: number): LunarDate | undefined {
   let year: number | undefined;
@@ -687,11 +699,7 @@ export function lunarDateOfOrdinal(ordinal: number): LunarDate | undefined {
   }
   if (year === undefined) return undefined;
   let remaining = ordinal - LUNAR_NEW_YEAR.get(year)!;
-  for (const entry of LUNAR_MONTHS[year] ?? []) {
-    const leap = entry.startsWith('L');
-    const [monthText, daysText] = (leap ? entry.slice(1) : entry).split(':');
-    const month = Number(monthText);
-    const days = Number(daysText);
+  for (const { month, days, isLeapMonth } of LUNAR_YEARS.get(year) ?? []) {
     if (remaining < days) {
       const day = remaining + 1;
       const monthLabel = MONTH_LABELS[month] ?? `${month}月`;
@@ -700,10 +708,10 @@ export function lunarDateOfOrdinal(ordinal: number): LunarDate | undefined {
         year,
         month,
         day,
-        isLeapMonth: leap,
+        isLeapMonth,
         monthLabel,
         dayLabel,
-        text: `${leap ? '闰' : ''}${monthLabel}${dayLabel}`,
+        text: `${isLeapMonth ? '闰' : ''}${monthLabel}${dayLabel}`,
       };
     }
     remaining -= days;
@@ -746,16 +754,13 @@ export function isMarketDayIndex(
 function festivalOrdinalInYear(festival: MarketCalendarFestival, year: number): number | undefined {
   if (festival.lunarMonth !== undefined && festival.lunarDay !== undefined) {
     const start = LUNAR_NEW_YEAR.get(year);
-    const months = LUNAR_MONTHS[year];
+    const months = LUNAR_YEARS.get(year);
     if (start === undefined || months === undefined) return undefined;
     let offset = 0;
-    for (const entry of months) {
-      const leap = entry.startsWith('L');
-      const [monthText, daysText] = (leap ? entry.slice(1) : entry).split(':');
-      const days = Number(daysText);
+    for (const { month, days, isLeapMonth } of months) {
       // A leap month still advances the lunar year's offset, even though festivals name the
       // ordinary month rather than the leap one.
-      if (!leap && Number(monthText) === festival.lunarMonth) {
+      if (!isLeapMonth && month === festival.lunarMonth) {
         if (festival.lunarDay < 1 || festival.lunarDay > days) return undefined;
         return start + offset + festival.lunarDay - 1;
       }

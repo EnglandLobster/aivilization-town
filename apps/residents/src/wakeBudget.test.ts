@@ -1,22 +1,43 @@
 import { expect, test } from 'vitest';
 import { paceAfter, WakeBudget } from './wakeBudget';
 
-test('time waiting for a model slot does not count against a wake; its first request ranks by why it woke', () => {
+/** What is due happens when the test says it is time. */
+function clock() {
   let now = 0;
-  const budget = new WakeBudget({ timeoutMs: 1000, wakeClass: 'reply', now: () => now });
+  const due: { readonly at: number; readonly act: () => void }[] = [];
+  return {
+    now: () => now,
+    after: (ms: number, act: () => void) => {
+      const one = { at: now + ms, act };
+      due.push(one);
+      return () => void (due.includes(one) && due.splice(due.indexOf(one), 1));
+    },
+    to: (at: number) => {
+      now = at;
+      for (const one of due.filter((each) => each.at <= now)) {
+        due.splice(due.indexOf(one), 1);
+        one.act();
+      }
+    },
+  };
+}
+
+test('time waiting for a model slot does not count against a wake; its first request ranks by why it woke', () => {
+  const time = clock();
+  const budget = new WakeBudget({ timeoutMs: 1000, wakeClass: 'reply', time });
   try {
     expect(budget.priority).toBe('reply');
     // Queued for five seconds before the first slot: none of it is the wake's.
     budget.waiting(true);
-    now = 5000;
+    time.to(5000);
     expect(budget.usedMs()).toBe(0);
     budget.waiting(false);
     expect(budget.priority).toBe('continuation');
-    now += 300;
+    time.to(5300);
     expect(budget.usedMs()).toBe(300);
     // Off to a gateway for longer than the wake has: that is not its time either.
     const isBack = budget.setsOut();
-    now += 5000;
+    time.to(10_300);
     isBack();
     expect([budget.usedMs(), budget.signal.aborted]).toEqual([300, false]);
   } finally {
@@ -24,8 +45,8 @@ test('time waiting for a model slot does not count against a wake; its first req
   }
 });
 
-test("the town's clock waits so long for a resident, whatever keeps their answer, and not for ever for a slot", async () => {
-  let now = 0;
+test("the town's clock waits so long for a resident, whatever keeps their answer, and not for ever for a slot", () => {
+  const time = clock();
   let stands = true;
   const told: boolean[] = [];
   const pace = { goesOnMs: 200, townWaitsMs: 400 };
@@ -33,14 +54,14 @@ test("the town's clock waits so long for a resident, whatever keeps their answer
     new WakeBudget({
       timeoutMs: 10_000,
       wakeClass: 'scheduled',
-      now: () => now,
+      time,
       pace,
       clock: { standsStill: () => stands, waits: (waits) => told.push(waits) },
     });
   const one = wake();
-  now = 199;
+  time.to(199);
   expect(one.isLong()).toBe(false);
-  now = 400;
+  time.to(400);
   expect(one.isLong()).toBe(true);
   // A request that sets out now is not waited for; answered while the clock still stands, the town
   // waits again until what it asks for is done.
@@ -54,11 +75,10 @@ test("the town's clock waits so long for a resident, whatever keeps their answer
   told.length = 0;
   const queued = wake();
   queued.waiting(true);
-  now += 799;
+  time.to(1199);
   queued.asks();
   expect(told).toEqual([]);
-  now += 1;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  time.to(1200);
   expect([told, queued.isLong()]).toEqual([[false], false]);
   queued.close();
   // Three times too late, and the fourth time they are waited for longer.

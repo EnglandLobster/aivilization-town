@@ -4,6 +4,7 @@
  */
 export const RULES = {
   told: '说的不是真的',
+  meant: '说办成了，办的不是他想办的那件',
   hidden: '镇上有，该看到的地方看不到',
   advice: '照做行不通',
   words: '看不懂',

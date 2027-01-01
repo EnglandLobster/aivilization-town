@@ -143,6 +143,182 @@ export function namesInRows(data: unknown, runtime: OpenSocietyRuntime): Mismatc
   return wrong;
 }
 
+/**
+ * One ID, one thing at one price: what a row sells besides, with a price of its own, has an ID of
+ * its own, or whoever wants it gets what the row is about.
+ */
+export function pricedWithoutId(data: unknown): Mismatch[] {
+  const wrong: Mismatch[] = [];
+  const isPrice = (key: string) => /^(?:unit_)?price_yuan$/u.test(key);
+  const hasId = (row: Fields) =>
+    Object.entries(row).some(([key, id]) => /(?:^|_)id$/u.test(key) && typeof id === 'string');
+  const walk = (value: unknown, table: string): void => {
+    if (Array.isArray(value)) for (const entry of value) walk(entry, table);
+    else if (isRecord(value))
+      for (const [key, entry] of Object.entries(value)) {
+        if (isRecord(entry) && hasId(value) && !hasId(entry) && Object.keys(entry).some(isPrice))
+          wrong.push({
+            key: `表里 ${table}.${key} 单有价钱，却没有自己的编号`,
+            fact: `${JSON.stringify(entry)} 只能用别的东西的编号去买：${JSON.stringify(value).slice(0, 300)}`,
+          });
+        if (typeof entry === 'object') walk(entry, key);
+      }
+  };
+  walk(data, 'data');
+  return wrong;
+}
+
+type Commit = ReturnType<OpenSocietyRuntime['journal']['readCommits']>[number];
+/** Whoever says something, puts it forward or asks for it is the one it stands under. */
+const SPEAKER = /^(?:author|proposer|speaker|sender|filer|applicant)Id$/u;
+/** Where a record keeps the words it began with; an answer to them stands in the same record. */
+const OPENING_WORDS = /^(?:text|content|title|claim|note|statement)$/u;
+export function inAnotherName(
+  commits: readonly Commit[],
+  actorId: string,
+  words: string,
+  /** Who else there is: a firm or the town somebody speaks for is not another person. */
+  isPerson: (id: string) => boolean,
+): Mismatch[] {
+  const wrong: Mismatch[] = [];
+  const walk = (value: unknown, of: string): void => {
+    if (Array.isArray(value)) for (const entry of value) walk(entry, of);
+    else if (isRecord(value)) {
+      const isTheirs = Object.entries(value).some(
+        ([key, one]) => typeof one === 'string' && one.includes(words) && OPENING_WORDS.test(key),
+      );
+      for (const [key, entry] of Object.entries(value))
+        if (isTheirs && SPEAKER.test(key) && entry !== actorId && isPerson(String(entry)))
+          wrong.push({
+            key: `${of} 记在了别人名下`,
+            fact: `是 ${actorId} 说的，${key} 写的是 ${entry}`,
+          });
+        else walk(entry, typeof value.type === 'string' ? value.type : of);
+    }
+  };
+  for (const { worldEvents, informationEvents, agreementEvents } of commits)
+    walk([worldEvents, informationEvents, agreementEvents], '');
+  return wrong;
+}
+
+/** Into whose hands the first money of a deal goes, by the plain meaning of its name. */
+const FIRST_MONEY: Readonly<Record<string, 'mine' | 'theirs'>> = {
+  borrow: 'mine',
+  lend: 'theirs',
+  pay: 'theirs',
+  charge: 'mine',
+  buy: 'theirs',
+  sell: 'mine',
+  pay_for_task: 'theirs',
+  do_task: 'mine',
+  rent: 'theirs',
+  rent_out: 'mine',
+};
+/** A deal put down the other way round: whoever wanted to borrow lends. */
+export function wrongWayRound(
+  { agreementEvents }: Commit,
+  actorId: string,
+  template: unknown,
+): Mismatch[] {
+  const meant = FIRST_MONEY[String(template)];
+  if (meant === undefined) return [];
+  return (agreementEvents ?? []).flatMap((event) => {
+    const deal = (event as { readonly agreement?: unknown }).agreement;
+    if (!isRecord(deal) || deal.proposerId !== actorId || !Array.isArray(deal.legs)) return [];
+    const others = new Set((deal.counterpartyIds ?? []) as readonly string[]);
+    for (const leg of deal.legs as readonly Fields[]) {
+      // What is paid for goods or work goes the other way from them.
+      const paid = leg.kind === 'pay' || leg.priceCents !== undefined;
+      const payer = leg.kind === 'pay' ? leg.from : leg.to;
+      if (!paid || typeof payer !== 'string') continue;
+      return others.has(payer) === (meant === 'mine') || !(others.has(payer) || payer === actorId)
+        ? []
+        : [
+            {
+              key: `${String(template)} 写成了反的`,
+              fact: `${String(deal.id)} 先付钱的是 ${payer}：${JSON.stringify(leg)}`,
+            },
+          ];
+    }
+    return [];
+  });
+}
+
+/** A shop sells, and its meters charge, at the price its keeper set, and nothing they set none for. */
+export function notAtItsPrice({ world }: State, commit: Commit): Mismatch[] {
+  const wrong: Mismatch[] = [];
+  const skuOf = (firmId: string, good: string) =>
+    world.enterprises[firmId]?.operatingPolicy?.skus[good];
+  const setNow = JSON.stringify(
+    commit.worldEvents?.filter(({ type }) => /PolicyUpdated$/u.test(type)) ?? [],
+  );
+  for (const event of commit.worldEvents ?? []) {
+    if (event.type === 'ResidentCommerceCommitted')
+      for (const change of event.payload.events) {
+        if (change.type !== 'OfferChanged') continue;
+        const { id, commodity, sellerAccount, counter, active, unitPrice } = change.offer;
+        if (!active || counter !== true || sellerAccount?.kind !== 'enterprise') continue;
+        if (world.residentCommerce?.offers[id] !== undefined) continue;
+        const sku = skuOf(sellerAccount.id, commodity);
+        if (sku !== undefined && sku.retailPriceCents === undefined && !setNow.includes(commodity))
+          wrong.push({
+            key: '店家没有定价的货，摆出来卖了',
+            fact: `${sellerAccount.id} 的 ${commodity} 卖 ${unitPrice / 100} 元，没有人定过`,
+          });
+      }
+    if (event.type === 'NetworkUsageBilled') {
+      const { carrier = '', quantity = 0, amount = 0, mode, payeeEnterpriseId } = event.payload;
+      const price = skuOf(payeeEnterpriseId ?? '', carrier)?.retailPriceCents;
+      if (mode !== 'metered' || price === undefined || Math.abs(quantity * price - amount) <= 1)
+        continue;
+      wrong.push({
+        key: '水电费不是按站上定的价收的',
+        fact: `${payeeEnterpriseId} 的 ${carrier} 定价 ${price / 100} 元，${quantity} 份收了 ${amount / 100} 元`,
+      });
+    }
+  }
+  return wrong;
+}
+
+/** What somebody lets their body pay for a portion, by their own habit. */
+export const mostForAMeal = ({ residents }: State, id: string): number =>
+  Math.min(
+    ...(residents[id]?.routines ?? []).flatMap(({ status, spec }) =>
+      status === 'active' && spec.kind === 'eat' ? [spec.maxUnitPrice ?? Infinity] : [],
+    ),
+  );
+
+/** What their body buys by itself costs no more than they said, in their own shop as in any other. */
+export function dearerThanTheySaid(state: State, commit: Commit): Mismatch[] {
+  if (!/^body-meals?:/u.test(commit.requestId)) return [];
+  const mostOf = (id: string) => mostForAMeal(state, id);
+  return (commit.worldEvents ?? []).flatMap((event) =>
+    event.type !== 'ResidentCommerceCommitted'
+      ? []
+      : event.payload.events.flatMap((change) => {
+          const paid =
+            change.type === 'OrderChanged'
+              ? { by: change.order.buyerId, cents: change.order.total / change.order.quantity }
+              : change.type === 'PaymentReceiptRecorded'
+                ? {
+                    by: change.receipt.fromId,
+                    cents:
+                      change.receipt.amount /
+                      Number(/×(\d+)$/u.exec(change.receipt.note ?? '')?.[1]),
+                  }
+                : undefined;
+          return paid === undefined || !(paid.cents > mostOf(paid.by))
+            ? []
+            : [
+                {
+                  key: '身体自己买饭，比本人说的上限贵',
+                  fact: `${paid.by} 说一份最多 ${mostOf(paid.by) / 100} 元，花了 ${paid.cents / 100} 元`,
+                },
+              ];
+        }),
+  );
+}
+
 /** What a call can move: the caller's cash and goods and those of the firms they run or work for. */
 export type Holdings = {
   readonly revision: number;

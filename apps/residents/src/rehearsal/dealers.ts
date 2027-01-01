@@ -8,8 +8,10 @@
 import { DEAL_FORMS, legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import { livesInTown } from '@aivilization/world';
 import { buildersOf } from './builders';
+import { mistakesOf } from './mistakes';
 import { newcomersOf } from './newcomers';
 import type { Because, Call, Move } from './follower';
+import type { Way } from './slips';
 import { writtenCalls } from './writtenCalls';
 
 type State = OpenSocietyRuntime['state'];
@@ -25,7 +27,19 @@ export type Step = {
   readonly paid?: (state: State) => { readonly ref: string | undefined; readonly to: string };
 } &
   /** Nothing: there is only waiting to be done. */
-  (| { readonly call: (state: State) => Call | undefined }
+  (| {
+        readonly call: (state: State) => Call | undefined;
+        /** How they put it the first time, as somebody did in a real run, and what is wrong with it. */
+        readonly atFirst?: (state: State) =>
+          | {
+              readonly call: Call;
+              readonly way: Way;
+              readonly about: string;
+              /** What they are after, where that argument is not in what they mean. */
+              readonly value?: string;
+            }
+          | undefined;
+      }
     /** The call as the resident's own brief writes it. */
     | { readonly written: (state: State) => RegExp }
   );
@@ -38,11 +52,11 @@ export type Deal = {
   readonly fills: Readonly<Record<string, unknown>>;
 };
 
-const agreementOf = (state: State, proposerId: string, template: string) =>
+export const agreementOf = (state: State, proposerId: string, template: string) =>
   Object.values(state.agreements?.agreements ?? {}).find(
     (one) => one.proposerId === proposerId && one.templateId === template,
   );
-const obligationOf = (state: State, proposerId: string, template: string, part: string) => {
+export const obligationOf = (state: State, proposerId: string, template: string, part: string) => {
   const agreement = agreementOf(state, proposerId, template);
   return agreement === undefined
     ? undefined
@@ -60,10 +74,38 @@ export const isAt = (state: State, id: string, place: string | undefined) =>
 export const holderOf = (state: State, office: string): string | undefined =>
   state.world.publicGovernance?.authority.offices?.seats[office]?.holder?.residentId;
 // With a judge in office from the first evening, a day and a half is enough.
-const SETTLED = { hours: 30, fills: { text: '活干完了。' } };
+export const SETTLED = { hours: 30, fills: { text: '活干完了。' } };
 /** Of age, and living here: a town knows its people's relatives in the others too. */
 export const isAdultHere = (state: State, id: string): boolean =>
   legalCapacityOf(state, id) === 'full' && livesInTown(state.world, id) === undefined;
+
+/** One offers it, and the other agrees by the call their own brief writes. */
+export const offer = (
+  who: string,
+  signs: string,
+  template: keyof typeof DEAL_FORMS,
+  args: Readonly<Record<string, unknown>>,
+): readonly Step[] => {
+  const { form } = DEAL_FORMS[template];
+  return [
+    {
+      who,
+      brings: '提出约定',
+      reached: (now) => agreementOf(now, who, form) !== undefined,
+      call: () => ({
+        name: 'propose_agreement',
+        args: { template, to_person: signs, ...args },
+      }),
+    },
+    {
+      who: signs,
+      brings: '对方答应',
+      reached: (now) => agreementOf(now, who, form)?.status === 'accepted',
+      written: (now) =>
+        new RegExp(`ref_id="${agreementOf(now, who, form)?.id}", answer="accept"`, 'u'),
+    },
+  ];
+};
 
 /** The deals of this town, between people who are there from its founding. */
 export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
@@ -99,32 +141,6 @@ export function dealsOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     reached: (now) => isAt(now, who, place),
     call: () => ({ name: 'go_to', args: { destination: place } }),
   });
-  const offer = (
-    who: string,
-    signs: string,
-    template: keyof typeof DEAL_FORMS,
-    args: Readonly<Record<string, unknown>>,
-  ): readonly Step[] => {
-    const { form } = DEAL_FORMS[template];
-    return [
-      {
-        who,
-        brings: '提出约定',
-        reached: (now) => agreementOf(now, who, form) !== undefined,
-        call: () => ({
-          name: 'propose_agreement',
-          args: { template, to_person: signs, ...args },
-        }),
-      },
-      {
-        who: signs,
-        brings: '对方答应',
-        reached: (now) => agreementOf(now, who, form)?.status === 'accepted',
-        written: (now) =>
-          new RegExp(`ref_id="${agreementOf(now, who, form)?.id}", answer="accept"`, 'u'),
-      },
-    ];
-  };
   const shop = employer.placeId!;
   const job = { text: '洗菜、打下手', amount_yuan: 5, place_id: shop, due_time: '1 小时后' };
   const first = (now: State) => obligationOf(now, boss, 'paid_task', '1');
@@ -286,7 +302,7 @@ function signedByThree([proposer, second, third]: readonly [string, string, stri
 
 /** What the people of a town that stands alone see through between them. */
 export function townDeals(runtime: OpenSocietyRuntime): readonly (() => readonly Deal[])[] {
-  const settling = [...dealsOf(runtime), ...newcomersOf(runtime)];
+  const settling = [...dealsOf(runtime), ...newcomersOf(runtime), ...mistakesOf(runtime)];
   return [() => settling, buildersOf(runtime)];
 }
 
@@ -329,7 +345,12 @@ export class Dealers {
       if ('call' in step) {
         const call = step.call(this.runtime.state);
         if (call === undefined) continue;
-        return call;
+        const wrong = this.tries.has(step) ? undefined : step.atFirst?.(this.runtime.state);
+        if (wrong === undefined) return call;
+        this.tries.set(step, 1);
+        const { way, about, value = call.args[about] } = wrong;
+        const is = { way, about, meant: call, value, mustAsk: false };
+        return { ...wrong.call, slip: { is, meant: [call] } };
       }
       const pattern = step.written(this.runtime.state);
       const written = writtenCalls(brief).find((call) => pattern.test(call.text));
@@ -338,9 +359,13 @@ export class Dealers {
       const args = {
         ...written.args,
         ...Object.fromEntries(
-          written.holes
-            .filter(Boolean)
-            .map((hole): [string, unknown] => [hole, deal.fills[hole] ?? '照办']),
+          written.holes.filter(Boolean).map((hole): [string, unknown] => [
+            hole,
+            // No two say the same: whose words are whose can be told.
+            hole === 'text'
+              ? `我是 ${actorId}。${String(deal.fills[hole] ?? '照办')}`
+              : (deal.fills[hole] ?? '照办'),
+          ]),
         ),
       };
       const because: Because = { written, source: brief, filled: written.holes.length > 0 };

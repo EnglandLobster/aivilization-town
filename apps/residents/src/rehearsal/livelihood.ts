@@ -28,7 +28,7 @@ import {
   freightFor,
   shopRentCents,
 } from '@aivilization/world';
-import { Affairs, isDueNow, type Asked } from './affairs';
+import { Affairs, EDIBLE, isDueNow, type Asked } from './affairs';
 import { holderOf, isAt } from './dealers';
 import type { Call, Move } from './follower';
 import { writtenCalls } from './writtenCalls';
@@ -57,7 +57,6 @@ const THUMB = {
 const SITE_POST = '建筑工';
 /** They go to court over what is worth the fee. */
 const SUES_FROM_CENTS = 10_000;
-const EDIBLE = ['熟食', '一碗面', '豆腐', '大米', '挂面', '鸡蛋', '蔬菜'];
 
 type Today = { readonly day: number; readonly done: Set<string>; idleDays: number };
 type Recipe = {
@@ -253,7 +252,7 @@ export class Livelihood {
           ? '欠的钱过了期没有还，照数还清。'
           : /template="rent"/u.test(written.text)
             ? '租一个床位住，每 30 天付一次房租。'
-            : '请按写明的办。',
+            : `我是 ${actorId}，请按写明的办。`,
         max_budget_yuan: Math.floor(cash / 100),
       };
       if (asked !== undefined && asked * 100 > cash) continue;
@@ -414,7 +413,6 @@ export class Livelihood {
           buy_from: 'cheapest',
           skus: Object.entries(recipe.inputs).map(([commodity, each]) => ({
             commodity,
-            target_shelf: 0,
             target_stock: Math.ceil(each * wanted),
           })),
         },

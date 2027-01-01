@@ -26,6 +26,22 @@ export const paceAfter = (pace: WakePace, tooLateInARow: number): WakePace =>
 /** Waiting for a free slot is the pool's doing, not the resident's; for that too there is an end. */
 const LONGEST_WAIT_SHARE = 2;
 
+/** The time models take: the wall clock, or a check's own, in which nobody waits for real. */
+export type ModelTime = {
+  readonly now: () => number;
+  /** Does it `ms` later, unless what it returns is called first. */
+  readonly after: (ms: number, act: () => void) => () => void;
+};
+const WALL_CLOCK: ModelTime = {
+  now: Date.now,
+  after: (ms, act) => {
+    const timer = setTimeout(act, ms);
+    // A budget never keeps the process alive on its own.
+    timer.unref?.();
+    return () => clearTimeout(timer);
+  },
+};
+
 /** Why a wake was opened, as the model gateway ranks its first request. */
 export type WakeClass = Extract<GatewayPriority, 'continuation' | 'reply' | 'scheduled'>;
 
@@ -58,9 +74,10 @@ export class WakeBudget implements ModelAdmission {
   private givenBack = 0;
   private away = 0;
   private requests = 0;
-  private timeout: ReturnType<typeof setTimeout> | undefined;
-  private release: ReturnType<typeof setTimeout> | undefined;
-  private readonly now: () => number;
+  /** Each calls off what was to happen. */
+  private timeout = () => {};
+  private release = () => {};
+  private readonly time: ModelTime;
   private readonly pace: WakePace;
 
   constructor(
@@ -70,12 +87,12 @@ export class WakeBudget implements ModelAdmission {
       readonly clock?: TownClock;
       readonly pace?: WakePace;
       readonly parent?: AbortSignal;
-      readonly now?: () => number;
+      readonly time?: ModelTime;
     },
   ) {
-    this.now = input.now ?? Date.now;
+    this.time = input.time ?? WALL_CLOCK;
     this.pace = input.pace ?? WAKE_PACE;
-    this.startedAt = this.now();
+    this.startedAt = this.time.now();
     this.signal =
       input.parent === undefined
         ? this.controller.signal
@@ -89,14 +106,14 @@ export class WakeBudget implements ModelAdmission {
   waiting(waiting: boolean): void {
     if (waiting) {
       if (this.waits++ === 0) {
-        this.waitsSince = this.now();
-        clearTimeout(this.timeout);
+        this.waitsSince = this.time.now();
+        this.timeout();
       }
       return;
     }
     this.requests++;
     if (--this.waits === 0 && this.waitsSince !== undefined) {
-      this.waited += this.now() - this.waitsSince;
+      this.waited += this.time.now() - this.waitsSince;
       this.waitsSince = undefined;
       this.arm();
     }
@@ -109,7 +126,7 @@ export class WakeBudget implements ModelAdmission {
   setsOut(): () => void {
     const before = this.usedMs();
     this.away++;
-    clearTimeout(this.timeout);
+    this.timeout();
     return () => {
       this.away--;
       this.givenBack += Math.max(0, this.usedMs() - before);
@@ -134,7 +151,7 @@ export class WakeBudget implements ModelAdmission {
    * until its calls are done, however late it came.
    */
   isInTime(): boolean {
-    clearTimeout(this.release);
+    this.release();
     if (this.input.clock?.standsStill() === false) return false;
     this.input.clock?.waits(true);
     return true;
@@ -146,39 +163,36 @@ export class WakeBudget implements ModelAdmission {
 
   /** Stops the timers once the wake has ended. */
   close(): void {
-    clearTimeout(this.timeout);
-    clearTimeout(this.release);
+    this.timeout();
+    this.release();
   }
 
   /** Time since the wake began that no request spent waiting for a slot. */
   private workedMs(): number {
-    const waiting = this.waitsSince === undefined ? 0 : this.now() - this.waitsSince;
-    return this.now() - this.startedAt - this.waited - waiting;
+    const waiting = this.waitsSince === undefined ? 0 : this.time.now() - this.waitsSince;
+    return this.time.now() - this.startedAt - this.waited - waiting;
   }
   private watch() {
-    clearTimeout(this.release);
+    this.release();
     if (this.input.clock === undefined) return;
     const left = Math.min(
       this.pace.townWaitsMs - this.workedMs(),
-      this.pace.townWaitsMs * LONGEST_WAIT_SHARE - (this.now() - this.startedAt),
+      this.pace.townWaitsMs * LONGEST_WAIT_SHARE - (this.time.now() - this.startedAt),
     );
     if (left <= 0) {
       this.townGoesOn();
       return;
     }
-    this.release = setTimeout(() => this.watch(), left);
-    this.release.unref?.();
+    this.release = this.time.after(left, () => this.watch());
   }
   private arm() {
-    clearTimeout(this.timeout);
+    this.timeout();
     if (this.controller.signal.aborted || this.away > 0 || this.waits > 0) return;
     const left = this.input.timeoutMs - this.usedMs();
     if (left <= 0) {
       this.controller.abort(new DOMException('wake budget used up', 'TimeoutError'));
       return;
     }
-    this.timeout = setTimeout(() => this.arm(), left);
-    // A budget never keeps the process alive on its own.
-    this.timeout.unref?.();
+    this.timeout = this.time.after(left, () => this.arm());
   }
 }

@@ -21,6 +21,7 @@ import {
   paceAfter,
   WAKE_PACE,
   WakeBudget,
+  type ModelTime,
   type TownClock,
   type WakeClass,
   type WakePace,
@@ -69,6 +70,7 @@ export async function runResidentWake(input: {
   readonly wakeClass: WakeClass;
   readonly clock?: TownClock;
   readonly pace?: WakePace;
+  readonly time?: ModelTime;
   readonly signal?: AbortSignal;
   readonly recover?: () => { readonly sessionId?: string };
 }): Promise<ResidentWakeResult> {
@@ -77,6 +79,7 @@ export async function runResidentWake(input: {
     wakeClass: input.wakeClass,
     ...(input.clock === undefined ? {} : { clock: input.clock }),
     ...(input.pace === undefined ? {} : { pace: input.pace }),
+    ...(input.time === undefined ? {} : { time: input.time }),
     ...(input.signal === undefined ? {} : { parent: input.signal }),
   });
   try {
@@ -255,6 +258,8 @@ export type OpportunityRunnerOptions = {
   readonly timeoutMs: number;
   /** How long the town's clock waits for one resident (default `WAKE_PACE`). */
   readonly pace?: WakePace;
+  /** The time models take (default: the wall clock). */
+  readonly modelTime?: ModelTime;
   readonly failure: OpportunityFailurePolicy;
   /** A task given to the resident's driver for this wake (verification modes only). */
   readonly task?: (actorId: string) => string | undefined;
@@ -503,6 +508,7 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
               }
             },
           },
+          ...(options.modelTime === undefined ? {} : { time: options.modelTime }),
           pace: paceAfter(options.pace ?? WAKE_PACE, tooLate.get(actorId) ?? 0),
           signal: wakeSignal,
           invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),

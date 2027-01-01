@@ -3,6 +3,8 @@
  * refusal is made, as written, and what was refused is tried again once the advice was carried out.
  * Between that they live by the four rules of `heuristic-v2` and try any act of the contract at
  * random, so that the town has something to answer. They know only the conversation they are sent.
+ * Now and then a call comes out other than they mean it (`slips.ts`): told it was done they take it
+ * for done, and refused they make the call they meant.
  */
 import { QUERY_TOPICS } from '@aivilization/worker';
 import type { ChatCompletionClient, ChatMessage, ModelAdmission } from '@aivilization/llm';
@@ -12,6 +14,7 @@ import { harvest, isWakeMessage, latestSelf, succeeded, wakePosition } from '../
 import { brainRng, type BrainRng } from '../brains/random';
 import { DEFAULT_STEPS_PER_WAKE } from '../brains/zeroIntelligence';
 import { refusalCode } from '../residentAgentReceipt';
+import type { Slip } from './slips';
 import { argumentsIn, writtenCalls, type WrittenCall } from './writtenCalls';
 
 export type Call = { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
@@ -31,6 +34,10 @@ export type Move = Call & {
   readonly because?: Because;
   /** The refused call tried again after its advice was carried out. */
   readonly again?: { readonly advice: Because; readonly answer: string };
+  /** It is not what they mean: that is `meant`, and it is made when the town refuses this. */
+  readonly slip?: { readonly is: Slip; readonly meant: readonly Move[] };
+  /** What they meant all along, after a slip that was refused. */
+  readonly corrects?: { readonly slip: Slip; readonly answer: string };
 };
 
 /** One advice, all its steps, is carried out this often per resident; the rest are the same words again. */
@@ -38,9 +45,6 @@ const TIMES_EACH = 2;
 const MOST_ACTS = 14;
 const shape = (text: string) => text.replace(/\d+(?:\.\d+)?/gu, '#');
 export const callText = ({ name, args }: Call): string => `${name}(${JSON.stringify(args)})`;
-
-/** Names people use for things that the town does not have, and an ID that is not one. */
-const WRONG_WORDS = ['一碗面', '药', '早饭', '超市', '查无此物'] as const;
 
 /** As long as people really speak, with what matters at the end, and no two alike. */
 const somethingToSay = (rng: BrainRng) =>
@@ -89,6 +93,8 @@ export type FollowerOptions = {
   readonly state: FollowerState;
   /** How often each act was tried so far, by everybody. */
   readonly asked: Map<BrainAct, number>;
+  /** How often somebody bought each kind of thing by its ID. */
+  readonly bought: Map<string, number>;
   /** Somebody with a deal to see through does that, and otherwise waits for its next turn. */
   readonly dealing?: (brief: string) => { readonly move: () => Move | undefined } | undefined;
   /** Somebody who minds their living (`livelihood.ts`) does that instead of anything at random. */
@@ -97,6 +103,11 @@ export type FollowerOptions = {
   readonly onMove: (move: Move) => void;
   /** What the resident is sent, once each. */
   readonly onRead: (role: ChatMessage['role'], text: string) => void;
+  /** The call as it comes out, if it is not as they mean it; `asksOnly`: one the town has to ask about. */
+  readonly slip: (
+    meant: Call,
+    asksOnly: boolean,
+  ) => { readonly call: Call; readonly slip: Slip } | undefined;
   /** Resolves when the resident has thought: whether the town still stands where they were asked. */
   readonly think: (admission: ModelAdmission | undefined) => Promise<boolean>;
 };
@@ -136,7 +147,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       if (/_yuan$/u.test(hole)) args[hole] = 5;
       else if (/quantity|hours|days|uses|times|slots|sqm/u.test(hole)) args[hole] = 1;
       else if (/^(?:text|title|task|what|plan|firm_name|summary|note|purpose)$/u.test(hole))
-        args[hole] = '照镇上说的办';
+        args[hole] = hole === 'text' ? `我是 ${actorId}，照镇上说的办` : '照镇上说的办';
       else if (/_time$/u.test(hole)) args[hole] = '3 小时后';
       else {
         const value =
@@ -208,12 +219,23 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     });
   }
 
+  /** Of a few IDs, one of the kind of thing (a counter, a stall, a card) asked for least. */
+  function leastAsked(ids: readonly string[], rng: BrainRng): string | undefined {
+    const kindOf = (id: string) => /^[a-z]*/u.exec(id)![0];
+    const times = (id: string) => options.bought.get(kindOf(id)) ?? 0;
+    const kinds = [...new Map(ids.map((id) => [kindOf(id), id])).values()];
+    const [kind] = kinds.sort((a, b) => times(a) - times(b));
+    const id = rng.pick(ids.filter((one) => kindOf(one) === kindOf(kind ?? '')));
+    if (id !== undefined) options.bought.set(kindOf(id), times(id) + 1);
+    return id;
+  }
+
   function wander(messages: readonly ChatMessage[], rng: BrainRng): Move {
     // Shopping for something the tables named: what most people do most often.
     if (rng.chance(0.15)) {
-      // Now and then by a name the town does not have.
-      const item = rng.chance(0.2)
-        ? rng.pick(WRONG_WORDS)
+      // By its name, or by the ID the table gave it.
+      const item = rng.chance(0.5)
+        ? leastAsked(state.pools.get('offer_id') ?? [], rng)
         : rng.pick(state.pools.get('commodity') ?? []);
       if (item !== undefined)
         return { name: 'market_buy', args: { item_or_offer_id: item, quantity: rng.int(1, 3) } };
@@ -260,9 +282,10 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       optionalShare: 0.4,
     });
     const args = JSON.parse(drawn.arguments) as Record<string, unknown>;
-    const goods = ['item', 'commodity', 'item_or_offer_id'].find((name) => name in args);
-    if (goods !== undefined && rng.chance(0.25)) args[goods] = rng.pick(WRONG_WORDS);
     if (drawn.name === 'talk' && 'text' in args) args.text = somethingToSay(rng);
+    // What they make themselves they may call by the name of what is sold.
+    if ('recipe_name' in args && rng.chance(0.5))
+      args.recipe_name = rng.pick(state.pools.get('commodity') ?? []) ?? args.recipe_name;
     return { name: drawn.name, args };
   }
 
@@ -295,6 +318,12 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
 
   /** Reads what came of a move and what to do about it: whether the body is taken from here on. */
   function learn(move: Move, answer: string, rng: BrainRng): boolean {
+    if (move.slip !== undefined && !succeeded(answer)) {
+      const { is: slip, meant } = move.slip;
+      const [first, ...then] = meant as [Move, ...Move[]];
+      state.agenda.unshift({ ...first, corrects: { slip, answer } }, ...then);
+      return false;
+    }
     if (!succeeded(answer)) {
       // What the same advice said to do next was for after this.
       const failed = move.because?.source;
@@ -331,6 +360,33 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
     // Whoever lives by their own lights takes from a receipt that it was done, no more.
     if (options.living === undefined) state.agenda.push(...told(answer, move, rng).slice(0, 2));
     return WAKES_LATER.test(answer) || answer.includes('到了会叫醒你');
+  }
+
+  /** The call as it comes out of them. Who sees a deal through does not let it go wrong unasked. */
+  function spoken(meant: Move, rng: BrainRng): Move {
+    if (meant.corrects ?? meant.again ?? meant.slip) return meant;
+    // Told to go there and then do it, some do it from where they are.
+    const [step] = state.agenda;
+    if (
+      meant.name === 'go_to' &&
+      step?.because?.written.then === true &&
+      step.because.source === meant.because?.source &&
+      rng.chance(0.2)
+    ) {
+      state.agenda.shift();
+      const is: Slip = {
+        way: 'step-ahead',
+        about: meant.name,
+        meant,
+        value: Object.values(meant.args)[0],
+        mustAsk: false,
+      };
+      return { name: step.name, args: step.args, slip: { is, meant: [meant, step] } };
+    }
+    const slipped = options.slip(meant, options.dealing?.(state.brief) !== undefined);
+    return slipped === undefined
+      ? meant
+      : { ...slipped.call, slip: { is: slipped.slip, meant: [meant] } };
   }
 
   function next(messages: readonly ChatMessage[], rng: BrainRng): Move {
@@ -375,6 +431,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       }
     }
     state.acts += 1;
+    if (state.agenda[0]?.corrects !== undefined) return state.agenda.shift()!;
     if (state.acts > MOST_ACTS) return rest(messages, rng);
     const dealing = options.dealing?.(state.brief);
     if (dealing !== undefined) {
@@ -436,7 +493,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       if (wakePosition(messages).kind === 'closing')
         return text(options.living === undefined ? '照镇上说的办，办到这里' : diaryOf(state.did));
       const rng = brainRng(`${seed}|${actorId}|${state.acts}|${messages.length}|${opening}`);
-      const move = next(messages, rng);
+      const move = spoken(next(messages, rng), rng);
       state.last = move;
       options.onMove(move);
       return {

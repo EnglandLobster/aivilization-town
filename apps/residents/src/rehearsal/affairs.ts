@@ -16,6 +16,7 @@ import {
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import {
+  countersNextDoor,
   isResidentPresent,
   livesInTown,
   propertyRegistryOf,
@@ -23,6 +24,7 @@ import {
   readInterTownTradeState,
   residentStudyPlace,
   settlingElsewhereBlocker,
+  stateOwnedRecordOf,
   type WorldProjection,
 } from '@aivilization/world';
 import { holderOf, isAt } from './dealers';
@@ -42,6 +44,9 @@ export type Asked = {
   readonly once: (key: string, call: () => Call | undefined) => Call | undefined;
   readonly at: (place: string, key: string, call: () => Call | undefined) => Call | undefined;
 };
+
+/** What people here eat as it is or cook, the filling first. */
+export const EDIBLE = ['熟食', '一碗面', '豆腐', '大米', '挂面', '鸡蛋', '蔬菜'];
 
 const call = (name: string, args: Readonly<Record<string, unknown>>): Call => ({ name, args });
 const wholeYuan = (cents: number) => Math.floor(cents / 100);
@@ -241,6 +246,38 @@ export class Affairs {
   ): Call | undefined {
     const { agreements, world } = this.state;
     const { enterpriseId: firm_id } = firm;
+    const skus = firm.operatingPolicy?.skus ?? {};
+    // They eat what they sell, and think it dear at the price their customers pay.
+    const dish = EDIBLE.find((food) => skus[food]?.retailPriceCents !== undefined);
+    const eats =
+      dish === undefined
+        ? undefined
+        : this.ever(`eats:${actorId}`, () =>
+            call('manage_habit', {
+              action: 'set',
+              kind: 'eat',
+              item: dish,
+              below_threshold: 50,
+              max_price_yuan: Math.round(skus[dish]!.retailPriceCents! * 0.7) / 100,
+            }),
+          );
+    if (eats !== undefined) return eats;
+    // Who runs a station of the town's asks more than it did, within what the town allows.
+    const station = stateOwnedRecordOf(world, firm_id);
+    const dearer =
+      station &&
+      this.ever(`station:${firm_id}`, () =>
+        call('set_shop_policy', {
+          firm_id,
+          skus: [
+            {
+              commodity: station.commodity,
+              retail_price_yuan: Math.round((station.defaultPrice + station.maxPrice) / 2) / 100,
+            },
+          ],
+        }),
+      );
+    if (dearer !== undefined) return dearer;
     const contracts = Object.values(agreements?.agreements ?? {}).filter(
       ({ status }) => status === 'open' || status === 'accepted',
     );
@@ -532,11 +569,23 @@ export class Affairs {
 
   /** An evening class now and then, and something for the house once a week. */
   leisure(asked: Asked): Call | undefined {
-    const { actorId, day, hour, at } = asked;
+    const { actorId, day, hour, at, once } = asked;
     if (this.isOne(actorId, 4, 9) && hour >= 16 && hour < 19 && day % 2 === 0)
       return this.lesson(asked, 2);
     const me = this.state.world.agents[actorId]!;
-    if (hour < 9 || hour >= 20 || !this.isOne(actorId, day % 7, 7)) return undefined;
+    if (hour < 9 || hour >= 20) return undefined;
+    // Of what the next town's counters have, one thing comes by the lorry.
+    if (this.isOne(actorId, 2, 7)) {
+      const [there] = countersNextDoor({
+        projection: this.state.world,
+        definition: this.runtime.townDefinition,
+      });
+      if (there !== undefined && there.quote(1).totalCents * 10 < me.balance)
+        return once(`next door:${there.id}`, () =>
+          call('market_buy', { item_or_offer_id: there.id, quantity: 1 }),
+        );
+    }
+    if (!this.isOne(actorId, day % 7, 7)) return undefined;
     const wanted = Object.values(this.state.world.residentCommerce?.offers ?? {})
       .filter(
         (one) =>

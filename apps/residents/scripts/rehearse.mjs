@@ -101,7 +101,8 @@ if (values.books !== undefined) {
     print(
       `verify:rehearsal${town} seed=${seed} hours=${report.hours}: ${report.findings.length} findings; ` +
         `${report.wakes} wakes, ${report.calls} calls (${report.refused} refused), advice carried out ${followed} ` +
-        `(${worked} worked, ${Object.values(overtaken).reduce((a, b) => a + b, 0)} overtaken by events), ${report.goneOn} wakes went on at the next instant (${report.tooLate} answered too late); ` +
+        `(${worked} worked, ${Object.values(overtaken).reduce((a, b) => a + b, 0)} overtaken by events), ${report.goneOn} wakes went on at the next instant (${report.tooLate} answered too late), ` +
+        `${report.slips.made} calls came out wrong (${report.slips.asked} refused, ${report.slips.compared} compared with what was meant); ` +
         `${(report.elapsedMs / 1000).toFixed(1)}s`,
     );
     if (report.findings.length > 0) process.exitCode = 1;

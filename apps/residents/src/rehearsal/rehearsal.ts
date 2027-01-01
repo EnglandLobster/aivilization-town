@@ -27,7 +27,6 @@ import { runResidentOpportunities, type ResidentDriverFactory } from '../opportu
 import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
 import { createResidentDriver, residentDriverDirectory } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
-import { WakeBudget } from '../wakeBudget';
 import { succeeded } from '../brains/perception';
 import { withBuildings } from './builders';
 import { Dealers, townDeals, type Deal } from './dealers';
@@ -42,18 +41,35 @@ import {
   nextOf,
 } from './follower';
 import { Livelihood } from './livelihood';
+import {
+  asMeant,
+  deedsSince,
+  doneOtherwise,
+  isSaid,
+  otherwiseKey,
+  standingOf,
+  unsaidKey,
+} from './meant';
 import { ROSTER } from './roster';
+import { slipIn, slipKey, slipText } from './slips';
+import { paceOf, ThinkingTime } from './thinkingTime';
 import {
   busyUntil,
+  dearerThanTheySaid,
   holdingsOf,
+  inAnotherName,
+  mostForAMeal,
   namesInRows,
   needlessWake,
+  notAtItsPrice,
+  pricedWithoutId,
   receiptAgainstChange,
   rowsAgainstRecords,
   TownRecords,
   townTime,
   UnreadWords,
   wantOfGoods,
+  wrongWayRound,
 } from './truth';
 import { unreadable } from './words';
 
@@ -92,6 +108,8 @@ export type RehearsalReport = {
   /** Wakes that went on at the next instant, and those of them whose answer came too late. */
   readonly goneOn: number;
   readonly tooLate: number;
+  /** Calls that came out other than they were meant, those refused, and those held against what was meant. */
+  readonly slips: { readonly made: number; readonly asked: number; readonly compared: number };
   /** What the outside did with its extra help, in order. */
   readonly support: readonly string[];
   readonly simulatedMs: number;
@@ -117,6 +135,8 @@ type Resident = {
   ownCommits: number;
   acts: number;
   move: Move | undefined;
+  /** The town as it was when their last slip was refused. */
+  slippedAt: Known | undefined;
   readAt: Known;
   /** The town as it was when the advice behind the last move was read. */
   told: Known;
@@ -217,7 +237,15 @@ export function playerOf(
   const dealers = deals.length === 0 ? undefined : new Dealers(runtime, deals);
   const livelihood = options.living === true ? new Livelihood(runtime) : undefined;
   const asked = new Map<BrainAct, number>();
-  const thinking = brainRng(`${seed}|thinking`);
+  const bought = new Map<string, number>();
+  const slipping = brainRng(`${seed}|slips`);
+  /** How often each slip was made, and those of them held against what was meant. */
+  const slips = new Map<string, number>();
+  const compared = new Set<string>();
+  const slipped = { made: 0, asked: 0, compared: 0 };
+  let awake = 0;
+  const time = new ThinkingTime(() => awake);
+  const paces = new Map<string, () => number>();
   let requests = 0;
   let wakes = 0;
   let calls = 0;
@@ -296,6 +324,7 @@ export function playerOf(
         ownCommits: 0,
         acts: 0,
         move: undefined,
+        slippedAt: undefined,
         readAt: { foreign: 0, acts: 0, now: 0, places },
         told: { foreign: 0, acts: 0, now: 0, places },
         adviceAt: new Map(),
@@ -329,10 +358,51 @@ export function playerOf(
     });
   };
 
+  /** What people call a thing beside its ID. */
+  const namesOf = (id: string): readonly string[] => {
+    const person = residentIdentity(runtime.state, runtime.manifest, id)?.displayName;
+    if (person !== undefined) return [person];
+    return (townRecords().byId.get(id) ?? [])
+      .flatMap(({ name, label, serviceText, commodity }) => [name, label, serviceText, commodity])
+      .filter((one): one is string => typeof one === 'string' && one !== '');
+  };
+  /** What goes with the thing of that ID, and might be written for it. */
+  const nearTo = (id: string): readonly string[] => {
+    const { world } = runtime.state;
+    if (world.agents[id] !== undefined) return namesOf(id);
+    const fields = (townRecords().byId.get(id) ?? []).flatMap((record) =>
+      Object.entries(record).flatMap(([key, value]) =>
+        typeof value === 'string' &&
+        /^(?:name|commodity)$|(?:place|enterprise|parcel|property|bundle|seller)Id$/iu.test(key)
+          ? [value]
+          : [],
+      ),
+    );
+    const there = Object.values(world.enterprises).flatMap(({ placeId, enterpriseId }) =>
+      placeId === id ? [enterpriseId] : [],
+    );
+    const bare = id.includes(':') ? [id.slice(id.indexOf(':') + 1)] : [];
+    return [...new Set([...fields, ...there, ...bare])].filter((one) => one !== id);
+  };
+  /** Who owes money may think of giving it instead of settling the debt. */
+  const otherTool = ({ name, args }: Move): { name: string; args: Move['args'] } | undefined => {
+    const debt = runtime.state.agreements?.obligations[String(args['ref_id'])];
+    return name !== 'respond_agreement' ||
+      args['answer'] !== 'pay' ||
+      debt?.content.kind !== 'money'
+      ? undefined
+      : {
+          name: 'transfer_pay',
+          args: { to_account: debt.creditorId, amount_yuan: debt.content.amountCents / 100 },
+        };
+  };
+
   /** One call to the town, as the resident's driver makes it. */
   function ask(actorId: string, request: OpenToolRequest): OpenToolResult {
     const one = resident(actorId);
     const before = holdingsOf(runtime.state, actorId);
+    const slip = one.move?.slip?.is;
+    const then = slip === undefined ? undefined : standingOf(runtime);
     const at = now();
     if (at !== one.wokeAt)
       report(
@@ -372,6 +442,56 @@ export function playerOf(
       after,
     }))
       report('told', actorId, wrong.key, text, wrong.fact, call);
+    const undone = ok ? undefined : deedsSince(runtime, before.revision);
+    if (undone !== undefined && undone.size > 0)
+      report(
+        'told',
+        actorId,
+        `${tool} 说没办成，却办了一些`,
+        text,
+        [...undone]
+          .map(([key, value]) => `${key}=${String(value)}`)
+          .slice(0, 8)
+          .join('，'),
+        call,
+      );
+    if (ok && typeof args.text === 'string') {
+      const commits = runtime.journal.readCommits(
+        before.revision + 1,
+        after.revision - before.revision,
+      );
+      for (const wrong of inAnotherName(
+        commits,
+        actorId,
+        args.text,
+        (id) => runtime.state.world.agents[id] !== undefined,
+      ))
+        report('told', actorId, `${tool}：${wrong.key}`, text, wrong.fact, call);
+      if (tool === 'propose_agreement')
+        for (const wrong of commits.flatMap((one) => wrongWayRound(one, actorId, args.template)))
+          report('meant', actorId, wrong.key, text, wrong.fact, call);
+    }
+    if (slip !== undefined && then !== undefined) {
+      slipped.made += 1;
+      if (!ok) {
+        slipped.asked += 1;
+        one.slippedAt = known(one);
+      }
+      // The same slip is held against the same act once.
+      else if (slip.way !== 'step-ahead' && !compared.has(slipKey(slip))) {
+        compared.add(slipKey(slip));
+        slipped.compared += 1;
+        const meant = asMeant(runtime, then, actorId, request, slip);
+        const done = { facts: deedsSince(runtime, then.revision), text };
+        const wrong =
+          meant !== undefined
+            ? doneOtherwise(slip, meant, done, namesOf)
+            : slip.mustAsk
+              ? `${slip.about} 该问没有问；照他的意思本来办不成`
+              : undefined;
+        if (wrong !== undefined) report('meant', actorId, otherwiseKey(slip), text, wrong, call);
+      }
+    }
     if (!ok)
       for (const wrong of wantOfGoods({ state: runtime.state, actorId, tool, args, text }))
         report('hidden', actorId, wrong.key, text, wrong.fact, call);
@@ -379,6 +499,7 @@ export function playerOf(
       const topic = args.topic as keyof typeof ROSTER;
       for (const wrong of [
         ...rowsAgainstRecords(answer.data, townRecords()),
+        ...pricedWithoutId(answer.data),
         ...namesInRows(answer.data, runtime),
       ])
         report('told', actorId, `${topic}：${wrong.key}`, wrong.fact, wrong.fact, call);
@@ -498,6 +619,32 @@ export function playerOf(
     const one = resident(actorId);
     const ok = succeeded(answer);
     const call = callText(move);
+    // What came of a slip was looked at as it was made.
+    if (move.slip !== undefined) return;
+    if (move.corrects !== undefined && ok) {
+      const { slip, answer: refusal } = move.corrects;
+      const then = one.slippedAt;
+      const words = typeof slip.value === 'string' ? [slip.value, ...namesOf(slip.value)] : [];
+      const isNamed =
+        refusal.includes(slip.about.split('.').at(-1)!) ||
+        isSaid(refusal, words) ||
+        // Sent to the table that lists it is told too.
+        (slip.way === 'other-name' && /\bquery_table\b/u.test(refusal));
+      if (
+        !isNamed &&
+        refusalCode(refusal) !== 'necessary-facts' &&
+        then?.now === one.readAt.now &&
+        then.foreign === one.readAt.foreign
+      )
+        report(
+          'hidden',
+          actorId,
+          unsaidKey(slip),
+          refusal,
+          `本来要办的当场就办成了：${answer}`,
+          call,
+        );
+    }
     if (move.again !== undefined) {
       const { advice: done, answer: first } = move.again;
       const code = refusalCode(answer);
@@ -577,12 +724,15 @@ export function playerOf(
     const { actorId } = input;
     const one = resident(actorId);
     const watch = options.watch === actorId ? options.print : undefined;
+    const pace = paces.get(actorId) ?? paceOf(seed, actorId);
+    paces.set(actorId, pace);
     const client = createFollower({
       actorId,
       town: root,
       seed,
       state: one.follower,
       asked,
+      bought,
       dealing: (brief) =>
         dealers?.has(actorId) === true ? { move: () => dealers.next(actorId, brief) } : undefined,
       ...(livelihood === undefined
@@ -627,19 +777,21 @@ export function playerOf(
         if (role === 'user' && text.includes('【')) briefIsSo(actorId, text);
         else words.reads(runtime.state, actorId, text);
       },
+      slip: (meant, asksOnly) =>
+        slipIn(meant, {
+          rng: slipping,
+          tried: slips,
+          nearTo,
+          landlords: ['public', '开发商'],
+          otherTool,
+          asksOnly,
+        }),
       think: async (admission) => {
-        const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
-        // The answer takes a while; the others act meanwhile, as in a real run.
-        for (let left = thinking.int(0, 5); left > 0; left -= 1) await turn();
-        // One in forty takes longer than the town waits.
-        if (admission instanceof WakeBudget && thinking.int(0, 39) === 0) {
-          admission.townGoesOn();
-          for (let left = 500; left > 0 && now() === one.wokeAt; left -= 1) await turn();
-        }
+        if (admission?.priority !== 'background') await time.think(pace());
         return now() === one.wokeAt;
       },
     });
-    const driver = createResidentDriver(
+    return createResidentDriver(
       {
         kind: 'agent',
         model: 'rehearsal',
@@ -656,14 +808,6 @@ export function playerOf(
         invoke: (request) => Promise.resolve(ask(actorId, request)),
       },
     );
-    return {
-      ...driver,
-      run: (wake) => {
-        // One step in ten is long: the resident goes on at the next instant.
-        if (wake.budget !== undefined) wake.budget.isLong = () => thinking.int(0, 9) === 0;
-        return driver.run(wake);
-      },
-    };
   };
 
   const woke = new Map<
@@ -829,6 +973,7 @@ export function playerOf(
       concurrency: options.concurrency ?? 6,
       untilMs: Math.round(hours * 3_600_000),
       timeoutMs: 600_000,
+      modelTime: time,
       failure: { kind: 'stop' },
       calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
       onTimePassed: async () => {
@@ -852,6 +997,7 @@ export function playerOf(
             `— ${townTime(now())} ${event.kind} ${runtime.state.turns[event.turnId]?.reason ?? ''}${'autopilot' in event ? '（习惯代办，没有问居民）' : ''}`,
           );
         if (event.kind === 'started') {
+          awake += 1;
           wakes += 1;
           if (Math.floor(now() / 3_600_000) > hour) {
             hour = Math.floor(now() / 3_600_000);
@@ -864,6 +1010,7 @@ export function playerOf(
           one.freeFrom = undefined;
           promisesKept();
         } else if (event.kind === 'finished') {
+          awake -= 1;
           const one = resident(event.actorId);
           if (event.goesOn === true) {
             goneOn += 1;
@@ -906,6 +1053,26 @@ export function playerOf(
     // Tea in their own shop is no reason not to go out for a meal.
     const fillsLike = (bought: string) => (good: string) => fills(good) * 2 >= fills(bought);
     const faults = auditTown(runtime, root, (before, commit) => {
+      for (const wrong of dearerThanTheySaid(before, commit))
+        report(
+          'body',
+          commit.actorId,
+          wrong.key,
+          '本人定的吃饭习惯',
+          wrong.fact,
+          undefined,
+          commit.at,
+        );
+      for (const wrong of notAtItsPrice(before, commit))
+        report(
+          'told',
+          commit.actorId,
+          wrong.key,
+          '店家自己定的价',
+          wrong.fact,
+          undefined,
+          commit.at,
+        );
       for (const event of commit.worldEvents ?? []) {
         if (event.type !== 'ResidentCommerceCommitted') continue;
         for (const change of event.payload.events) {
@@ -944,6 +1111,7 @@ export function playerOf(
       advice,
       goneOn,
       tooLate,
+      slips: slipped,
       support: supportMoves(runtime),
       simulatedMs: now(),
       elapsedMs: Date.now() - started,
@@ -993,7 +1161,8 @@ function ownFoodPricedBy(
       firm?.ownerAgentId === actorId &&
       firm.status === 'active' &&
       offer.active &&
-      offer.unitPrice <= (state.world.agents[actorId]?.balance ?? 0) &&
+      offer.unitPrice <=
+        Math.min(mostForAMeal(state, actorId), state.world.agents[actorId]?.balance ?? 0) &&
       meals.includes(offer.commodity) &&
       (offer.shelf ?? 0) + Math.floor(firm.inventory[offer.commodity] ?? 0) >= 1
     )

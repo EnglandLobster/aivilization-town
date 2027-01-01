@@ -94,9 +94,16 @@ function columnPool(column: string): string | undefined {
   return poolOf(column);
 }
 
+/** What a cell holds of a thing of its own: `offer_id=…, price_yuan=…`. */
+const within = (cell: string): [string, string][] =>
+  [...cell.matchAll(/(?<![\w.])([a-z_]+_id)=([^\s,;|"]+)/gu)].map(([, name, id]) => [name!, id!]);
+
 export function harvest(pools: Map<string, string[]>, text: string): void {
   for (const row of tableRows(text))
-    for (const [column, value] of Object.entries(row)) {
+    for (const [column, value] of Object.entries(row).flatMap((cell) => [
+      cell,
+      ...within(cell[1]),
+    ])) {
       const pool = columnPool(column);
       if (pool === undefined || value === '') continue;
       const values = pools.get(pool) ?? pools.set(pool, []).get(pool)!;

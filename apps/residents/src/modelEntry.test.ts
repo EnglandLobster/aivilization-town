@@ -168,7 +168,12 @@ test('only the request that was not answered waits, off its wake; everybody else
     });
   const blocked = Object.keys(says);
   const budgets = blocked.map(
-    () => new WakeBudget({ timeoutMs: 100_000, wakeClass: 'reply', now: () => at }),
+    () =>
+      new WakeBudget({
+        timeoutMs: 100_000,
+        wakeClass: 'reply',
+        time: { now: () => at, after: () => () => {} },
+      }),
   );
   const answered: string[] = [];
   const all = blocked.map((session, i) =>

@@ -3,12 +3,18 @@
  * played by `verify:rehearsal`; here every rule is shown one thing that is wrong and one that is not.
  */
 import { expect, test } from 'vitest';
+import { brainRng } from '../brains/random';
+import { doneOtherwise, type Deed } from './meant';
+import { slipIn, WAYS, type Slip } from './slips';
 import {
+  inAnotherName,
   needlessWake,
+  pricedWithoutId,
   receiptAgainstChange,
   rowsAgainstRecords,
   TownRecords,
   UnreadWords,
+  wrongWayRound,
 } from './truth';
 import { unreadable } from './words';
 import { argumentsIn, writtenCalls } from './writtenCalls';
@@ -86,4 +92,80 @@ test('what somebody says to a resident reaches them whole, once', () => {
   const missed = (opening: string) => new UnreadWords().missedBy(state, 'b', opening, 2 * HOUR);
   expect(missed(`听到：「${said}」私信：「在吗」`)).toEqual([]);
   expect(keys(missed('和 a 最近一次：行，一点到五点来洗菜…'))).toHaveLength(2);
+});
+
+test('told it was done, one can read what was done instead of what was meant', () => {
+  const deed = (text: string, facts: Record<string, string | number>): Deed => ({
+    text,
+    facts: new Map(Object.entries(facts)),
+  });
+  const slip = (way: Slip['way'], value: unknown, mustAsk = false): Slip => ({
+    ...{ way, about: 'x', value, mustAsk },
+    meant: { name: 'market_buy', args: {} },
+  });
+  const judged = (one: Slip, meant: Deed, done: Deed) =>
+    doneOtherwise(one, meant, done, (id) => (id === 'card:b1' ? ['十次卡'] : []));
+  const [card, tea] = [deed('买了十次卡', { paid: 20_000 }), { paid: 2_000 }];
+  const named = slip('other-name', 'card:b1');
+  expect(judged(named, card, deed('买了茶水，20 元', tea))).toBeDefined();
+  expect(judged(named, card, deed('买了单次的茶水，十次卡是另一样', tea))).toBeUndefined();
+  const [asked, went] = [deed('卖 8 元', { price: 800 }), { price: 950 }];
+  expect(judged(slip('left-out', 8), asked, deed('挂出去了', went))).toBeDefined();
+  expect(judged(slip('left-out', 8), asked, deed('挂出去了，一份 9.5 元', went))).toBeUndefined();
+  // What the act cannot do without is asked for, whatever is said afterwards.
+  expect(judged(slip('left-out', 8, true), asked, deed('一份 9.5 元', went))).toBeDefined();
+  expect(judged(slip('left-out', 8, true), asked, asked)).toBeUndefined();
+});
+
+test('a call comes out wrong in every way, and never the same way first again', () => {
+  const tried = new Map<string, number>();
+  const call = {
+    name: 'market_buy',
+    args: { item_or_offer_id: 'card:b1', quantity: 2, place_id: 'p1' },
+  };
+  const made = Array.from({ length: 400 }, (_, at) =>
+    slipIn(call, {
+      rng: brainRng(`slip ${at}`),
+      tried,
+      nearTo: (id) => (id === 'card:b1' ? ['b1'] : []),
+      landlords: [],
+      otherTool: () => ({ name: 'port_trade', args: {} }),
+      asksOnly: false,
+    }),
+  ).flatMap((one) => one ?? []);
+  expect(new Set(made.map(({ slip }) => slip.way))).toEqual(
+    // No advice sent them anywhere first.
+    new Set(Object.keys(WAYS).filter((way) => way !== 'step-ahead')),
+  );
+  for (const { slip, call: sent } of made) {
+    expect(slip.meant).toBe(call);
+    expect(sent).not.toEqual(call);
+  }
+});
+
+test('what is sold beside a thing has an ID of its own; words and money stand as they were meant', () => {
+  const row = (card: object) => keys(pricedWithoutId({ bundles: [{ bundle_id: 'b1', card }] }));
+  expect(row({ uses: 10, price_yuan: 200 })).toHaveLength(1);
+  expect(row({ offer_id: 'card:b1', price_yuan: 200 })).toEqual([]);
+
+  const bill = (authorId: string) =>
+    [{ worldEvents: [{ type: 'Proposed', payload: { authorId, text: '修路' } }] }] as never;
+  const wrong = (author: string) =>
+    inAnotherName(bill(author), 'a', '修路', (id) => id !== 'public');
+  expect(wrong('b')).toHaveLength(1);
+  expect([...wrong('a'), ...wrong('public')]).toEqual([]);
+
+  const loan = (from: string, to: string) =>
+    ({
+      agreementEvents: [
+        {
+          agreement: {
+            ...{ id: 'A1', proposerId: 'a', counterpartyIds: ['b'] },
+            legs: [{ kind: 'pay', from, to, amountCents: 100 }],
+          },
+        },
+      ],
+    }) as never;
+  expect(wrongWayRound(loan('a', 'b'), 'a', 'borrow')).toHaveLength(1);
+  expect(wrongWayRound(loan('b', 'a'), 'a', 'borrow')).toEqual([]);
 });

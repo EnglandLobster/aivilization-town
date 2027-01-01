@@ -36,8 +36,8 @@ export type Move = Call & {
   readonly again?: { readonly advice: Because; readonly answer: string };
   /** It is not what they mean: that is `meant`, and it is made when the town refuses this. */
   readonly slip?: { readonly is: Slip; readonly meant: readonly Move[] };
-  /** What they meant all along, after a slip that was refused. */
-  readonly corrects?: { readonly slip: Slip; readonly answer: string };
+  /** Got wrong before and refused: this time they look what they write. */
+  readonly isRight?: boolean;
 };
 
 /** One advice, all its steps, is carried out this often per resident; the rest are the same words again. */
@@ -319,9 +319,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
   /** Reads what came of a move and what to do about it: whether the body is taken from here on. */
   function learn(move: Move, answer: string, rng: BrainRng): boolean {
     if (move.slip !== undefined && !succeeded(answer)) {
-      const { is: slip, meant } = move.slip;
-      const [first, ...then] = meant as [Move, ...Move[]];
-      state.agenda.unshift({ ...first, corrects: { slip, answer } }, ...then);
+      state.agenda.unshift(...move.slip.meant.map((one) => ({ ...one, isRight: true })));
       return false;
     }
     if (!succeeded(answer)) {
@@ -336,6 +334,14 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       state.agenda.unshift(...told(answer, move, rng).slice(0, depth));
       return false;
     }
+    // Gone somewhere else meanwhile, they are not where another advice had them go first.
+    if (move.name === 'go_to')
+      state.agenda = state.agenda.filter(
+        ({ because }) =>
+          because?.written.then !== true ||
+          because.source === move.because?.source ||
+          !writtenCalls(because.source).some(({ name }) => name === 'go_to'),
+      );
     const [did] = answer.split(/[\n；。]/u, 1);
     // A receipt that opens with a field of its record says nothing a person would write down.
     if (move.name !== 'query_table' && !/^\w+=/u.test(did!)) state.did.push(did!);
@@ -364,7 +370,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
 
   /** The call as it comes out of them. Who sees a deal through does not let it go wrong unasked. */
   function spoken(meant: Move, rng: BrainRng): Move {
-    if (meant.corrects ?? meant.again ?? meant.slip) return meant;
+    if (meant.isRight === true || meant.again !== undefined) return meant;
     // Told to go there and then do it, some do it from where they are.
     const [step] = state.agenda;
     if (
@@ -431,7 +437,7 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
       }
     }
     state.acts += 1;
-    if (state.agenda[0]?.corrects !== undefined) return state.agenda.shift()!;
+    if (state.agenda[0]?.isRight === true) return state.agenda.shift()!;
     if (state.acts > MOST_ACTS) return rest(messages, rng);
     const dealing = options.dealing?.(state.brief);
     if (dealing !== undefined) {

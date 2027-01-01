@@ -31,7 +31,13 @@ const overBy = (at: number): string => townTime(Math.ceil(at / 60_000) * 60_000)
 /** Every record of the town that carries its own ID, by that ID. */
 export class TownRecords {
   private found: Map<string, Fields[]> | undefined;
+  /** The table a thing stands in among others of its kind, by its ID. */
+  readonly tables = new Map<string, Fields>();
   constructor(private readonly state: State) {}
+  get tableOf(): ReadonlyMap<string, Fields> {
+    void this.byId;
+    return this.tables;
+  }
   /** Read when first asked for: most of what residents are told holds no word to look up. */
   get byId(): ReadonlyMap<string, Fields[]> {
     if (this.found !== undefined) return this.found;
@@ -47,6 +53,7 @@ export class TownRecords {
               const known = byId.get(key);
               if (known === undefined) byId.set(key, [entry]);
               else if (!known.includes(entry)) known.push(entry);
+              if (!this.tables.has(key)) this.tables.set(key, value as Fields);
               break;
             }
         walk(entry, depth + 1);
@@ -199,49 +206,6 @@ export function inAnotherName(
   for (const { worldEvents, informationEvents, agreementEvents } of commits)
     walk([worldEvents, informationEvents, agreementEvents], '');
   return wrong;
-}
-
-/** Into whose hands the first money of a deal goes, by the plain meaning of its name. */
-const FIRST_MONEY: Readonly<Record<string, 'mine' | 'theirs'>> = {
-  borrow: 'mine',
-  lend: 'theirs',
-  pay: 'theirs',
-  charge: 'mine',
-  buy: 'theirs',
-  sell: 'mine',
-  pay_for_task: 'theirs',
-  do_task: 'mine',
-  rent: 'theirs',
-  rent_out: 'mine',
-};
-/** A deal put down the other way round: whoever wanted to borrow lends. */
-export function wrongWayRound(
-  { agreementEvents }: Commit,
-  actorId: string,
-  template: unknown,
-): Mismatch[] {
-  const meant = FIRST_MONEY[String(template)];
-  if (meant === undefined) return [];
-  return (agreementEvents ?? []).flatMap((event) => {
-    const deal = (event as { readonly agreement?: unknown }).agreement;
-    if (!isRecord(deal) || deal.proposerId !== actorId || !Array.isArray(deal.legs)) return [];
-    const others = new Set((deal.counterpartyIds ?? []) as readonly string[]);
-    for (const leg of deal.legs as readonly Fields[]) {
-      // What is paid for goods or work goes the other way from them.
-      const paid = leg.kind === 'pay' || leg.priceCents !== undefined;
-      const payer = leg.kind === 'pay' ? leg.from : leg.to;
-      if (!paid || typeof payer !== 'string') continue;
-      return others.has(payer) === (meant === 'mine') || !(others.has(payer) || payer === actorId)
-        ? []
-        : [
-            {
-              key: `${String(template)} 写成了反的`,
-              fact: `${String(deal.id)} 先付钱的是 ${payer}：${JSON.stringify(leg)}`,
-            },
-          ];
-    }
-    return [];
-  });
 }
 
 /** A shop sells, and its meters charge, at the price its keeper set, and nothing they set none for. */

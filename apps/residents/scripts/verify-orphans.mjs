@@ -4,7 +4,8 @@
 //   pnpm --filter @aivilization/residents verify:orphans      after verify:loops and the rehearsals
 //
 // Every kind of event the code declares has to be committed, and every part of the state has to
-// hold something, in at least one of the offline towns (`.local/seen`). What cannot be there is in
+// hold something, and every act of every tool has to be done with every argument it takes, in at
+// least one of the offline towns (`.local/seen`). What cannot be there is in
 // never-offline.mjs with its reason. What is said there never to happen and does is a fault as
 // well: the list tells the truth or it is of no use. A refusal with words that no code gives is a
 // fault too.
@@ -86,14 +87,16 @@ function unsaid() {
 }
 
 const seen = new Set();
+const askable = new Map();
 for (const name of readdirSync(SEEN_DIR)) {
-  const { events, slots } = JSON.parse(readFileSync(join(SEEN_DIR, name), 'utf8'));
-  for (const one of [...events, ...slots]) seen.add(one);
+  const left = JSON.parse(readFileSync(join(SEEN_DIR, name), 'utf8'));
+  for (const one of [...left.events, ...left.slots, ...left.asked]) seen.add(one);
+  for (const one of left.askable) askable.set(one, 'toolContract.ts TOOL_ACTIONS');
 }
 const excused = new Map();
 for (const { what, ...one } of NEVER_OFFLINE) for (const name of what) excused.set(name, one);
 
-const known = declared();
+const known = new Map([...declared(), ...askable]);
 const faults = [
   ...[...known]
     .filter(([one]) => !seen.has(one) && !excused.has(one))

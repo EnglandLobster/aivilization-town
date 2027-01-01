@@ -8,10 +8,8 @@
 import { DEAL_FORMS, legalCapacityOf, type OpenSocietyRuntime } from '@aivilization/worker';
 import { livesInTown } from '@aivilization/world';
 import { buildersOf } from './builders';
-import { mistakesOf } from './mistakes';
 import { newcomersOf } from './newcomers';
 import type { Because, Call, Move } from './follower';
-import type { Way } from './slips';
 import { writtenCalls } from './writtenCalls';
 
 type State = OpenSocietyRuntime['state'];
@@ -29,16 +27,6 @@ export type Step = {
   /** Nothing: there is only waiting to be done. */
   (| {
         readonly call: (state: State) => Call | undefined;
-        /** How they put it the first time, as somebody did in a real run, and what is wrong with it. */
-        readonly atFirst?: (state: State) =>
-          | {
-              readonly call: Call;
-              readonly way: Way;
-              readonly about: string;
-              /** What they are after, where that argument is not in what they mean. */
-              readonly value?: string;
-            }
-          | undefined;
       }
     /** The call as the resident's own brief writes it. */
     | { readonly written: (state: State) => RegExp }
@@ -302,7 +290,7 @@ function signedByThree([proposer, second, third]: readonly [string, string, stri
 
 /** What the people of a town that stands alone see through between them. */
 export function townDeals(runtime: OpenSocietyRuntime): readonly (() => readonly Deal[])[] {
-  const settling = [...dealsOf(runtime), ...newcomersOf(runtime), ...mistakesOf(runtime)];
+  const settling = [...dealsOf(runtime), ...newcomersOf(runtime)];
   return [() => settling, buildersOf(runtime)];
 }
 
@@ -345,12 +333,7 @@ export class Dealers {
       if ('call' in step) {
         const call = step.call(this.runtime.state);
         if (call === undefined) continue;
-        const wrong = this.tries.has(step) ? undefined : step.atFirst?.(this.runtime.state);
-        if (wrong === undefined) return call;
-        this.tries.set(step, 1);
-        const { way, about, value = call.args[about] } = wrong;
-        const is = { way, about, meant: call, value, mustAsk: false };
-        return { ...wrong.call, slip: { is, meant: [call] } };
+        return call;
       }
       const pattern = step.written(this.runtime.state);
       const written = writtenCalls(brief).find((call) => pattern.test(call.text));

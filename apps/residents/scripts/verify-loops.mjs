@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // Plays every core loop of town life through the residents' own tools and checks what changed.
 //
-//   pnpm --filter @aivilization/residents verify:loops [--shard=i/n] [--seed S] [--loop ID] [--show]
+//   pnpm --filter @aivilization/residents verify:loops [--seed S] [--loop ID,ID] [--side-by-side N] [--show]
 //
 // --show prints every call and the receipt the resident read.
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -19,55 +18,54 @@ const readFlag = (prefix) => {
   return idx >= 0 ? argv[idx + 1] : undefined;
 };
 
-const shardRaw = readFlag('--shard');
 const seed = readFlag('--seed') ?? 'verify-loops-v1';
-const loopId = readFlag('--loop');
+const asked = readFlag('--loop')
+  ?.split(',')
+  .map((one) => one.trim())
+  .filter(Boolean);
 
-// The loops have nothing to do with each other: on CI's own machine they are played side by side.
-// The shared development machine has no room for several towns at once.
-const SIDE_BY_SIDE = 4;
-if (process.env.CI && argv.length === 0) {
+// The loops have nothing to do with each other: on CI's own machine each is played by itself, so
+// many at a time, the longest first. The shared development machine has no room for so many towns
+// at once; `--side-by-side N` plays them like that here.
+const sideBySide = Number(
+  readFlag('--side-by-side') ?? (process.env.CI && asked === undefined ? 4 : 1),
+);
+const LONGEST = [
+  ...['shop-of-the-town', 'town-project-loan', 'building', 'house-loan-unpaid', 'moving-in'],
+  ...['letting', 'firm-bank-loan', 'paid-once'],
+];
+if (sideBySide > 1) {
   const run = promisify(execFile);
-  const parts = Array.from({ length: SIDE_BY_SIDE }, (_, index) =>
-    run(
-      process.execPath,
-      [...process.execArgv, fileURLToPath(import.meta.url), `--shard=${index + 1}/${SIDE_BY_SIDE}`],
-      { maxBuffer: 1 << 28 },
-    ).catch((error) => {
-      process.exitCode = 1;
-      return error;
-    }),
+  const all = asked ?? VERIFY_LOOP_DEFINITIONS.map(({ id }) => id);
+  const waiting = [
+    ...LONGEST.filter((id) => all.includes(id)),
+    ...all.filter((id) => !LONGEST.includes(id)),
+  ];
+  const began = Date.now();
+  let failed = 0;
+  const playNext = async () => {
+    for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
+      const args = [fileURLToPath(import.meta.url), '--loop', id, '--seed', seed, '--leave-seen'];
+      const { stdout, stderr } = await run(process.execPath, [...process.execArgv, ...args], {
+        maxBuffer: 1 << 28,
+      }).catch((error) => {
+        failed += 1;
+        return error;
+      });
+      process.stdout.write(stdout ?? '');
+      process.stderr.write(stderr ?? '');
+    }
+  };
+  await Promise.all(Array.from({ length: sideBySide }, playNext));
+  process.stdout.write(
+    `verify:loops: ${all.length - failed} of ${all.length} passed in ${Math.round((Date.now() - began) / 1000)} s\n`,
   );
-  for (const { stdout, stderr } of await Promise.all(parts)) {
-    process.stdout.write(stdout ?? '');
-    process.stderr.write(stderr ?? '');
-  }
-  process.exit();
-}
-
-let loopIds;
-if (loopId !== undefined) {
-  loopIds = loopId
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-} else if (shardRaw !== undefined) {
-  const m = /^(\d+)\/(\d+)$/u.exec(shardRaw);
-  assert.ok(m !== null, `invalid --shard value: ${shardRaw} (expected i/n)`);
-  const shardIndex = Number(m[1]);
-  const shardCount = Number(m[2]);
-  assert.ok(
-    shardIndex >= 1 && shardIndex <= shardCount,
-    `invalid --shard range: ${shardIndex}/${shardCount}`,
-  );
-  loopIds = VERIFY_LOOP_DEFINITIONS.filter((_, idx) => idx % shardCount === shardIndex - 1).map(
-    (loop) => loop.id,
-  );
+  process.exit(failed > 0 ? 1 : 0);
 }
 
 const report = await runVerifyLoops({
   seed,
-  ...(loopIds === undefined ? {} : { loopIds }),
+  ...(asked === undefined ? {} : { loopIds: asked }),
   ...(argv.includes('--show')
     ? {
         onCall: (tool, args, receipt) =>
@@ -76,17 +74,18 @@ const report = await runVerifyLoops({
     : {}),
 });
 
-if (loopId === undefined)
-  leaveSeen(shardRaw === undefined ? 'loops' : `loops-${loopIds[0]}`, seenJson(report.seen));
+if (asked === undefined) leaveSeen('loops', seenJson(report.seen));
+else if (argv.includes('--leave-seen')) leaveSeen(`loops-${asked[0]}`, seenJson(report.seen));
 for (const result of report.results) {
   const mark = result.ok ? 'PASS' : 'FAIL';
   process.stdout.write(
     `[${mark}] ${result.id} (${result.domain}) — ${result.steps} calls, ${result.durationMs}ms${result.error ? ` — ${result.error}` : ''}\n`,
   );
 }
-process.stdout.write(
-  `verify:loops: ${report.passed}/${report.total} passed (moneyConservation=${report.moneyConservationOk ? 'ok' : 'FAIL'})\n`,
-);
+if (!argv.includes('--leave-seen'))
+  process.stdout.write(
+    `verify:loops: ${report.passed}/${report.total} passed (moneyConservation=${report.moneyConservationOk ? 'ok' : 'FAIL'})\n`,
+  );
 
 if (report.failed > 0 || !report.moneyConservationOk) {
   process.exitCode = 1;

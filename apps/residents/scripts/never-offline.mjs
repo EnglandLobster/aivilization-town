@@ -28,6 +28,10 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
+    why: '和改股份是同一张表；店还没开，里面没有钱可拿，镇上当场说用不到',
+    what: ['manage_enterprise(found).partners.takes_yuan'],
+  },
+  {
     why: '升学考试一年放榜一次，离线最长跑 33 天；开局没有人的分数正好够考下一级',
     sometimes: true,
     what: [

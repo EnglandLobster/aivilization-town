@@ -4,8 +4,7 @@
  */
 import { expect, test } from 'vitest';
 import { brainRng } from '../brains/random';
-import { doneOtherwise, type Deed } from './meant';
-import { slipIn, WAYS, type Slip } from './slips';
+import { slipIn, WAYS } from './slips';
 import {
   inAnotherName,
   needlessWake,
@@ -14,8 +13,8 @@ import {
   rowsAgainstRecords,
   TownRecords,
   UnreadWords,
-  wrongWayRound,
 } from './truth';
+import { TryOut } from './tryOut';
 import { unreadable } from './words';
 import { argumentsIn, writtenCalls } from './writtenCalls';
 
@@ -94,27 +93,65 @@ test('what somebody says to a resident reaches them whole, once', () => {
   expect(keys(missed('和 a 最近一次：行，一点到五点来洗菜…'))).toHaveLength(2);
 });
 
-test('told it was done, one can read what was done instead of what was meant', () => {
-  const deed = (text: string, facts: Record<string, string | number>): Deed => ({
-    text,
-    facts: new Map(Object.entries(facts)),
-  });
-  const slip = (way: Slip['way'], value: unknown, mustAsk = false): Slip => ({
-    ...{ way, about: 'x', value, mustAsk },
-    meant: { name: 'market_buy', args: {} },
-  });
-  const judged = (one: Slip, meant: Deed, done: Deed) =>
-    doneOtherwise(one, meant, done, (id) => (id === 'card:b1' ? ['十次卡'] : []));
-  const [card, tea] = [deed('买了十次卡', { paid: 20_000 }), { paid: 2_000 }];
-  const named = slip('other-name', 'card:b1');
-  expect(judged(named, card, deed('买了茶水，20 元', tea))).toBeDefined();
-  expect(judged(named, card, deed('买了单次的茶水，十次卡是另一样', tea))).toBeUndefined();
-  const [asked, went] = [deed('卖 8 元', { price: 800 }), { price: 950 }];
-  expect(judged(slip('left-out', 8), asked, deed('挂出去了', went))).toBeDefined();
-  expect(judged(slip('left-out', 8), asked, deed('挂出去了，一份 9.5 元', went))).toBeUndefined();
-  // What the act cannot do without is asked for, whatever is said afterwards.
-  expect(judged(slip('left-out', 8, true), asked, deed('一份 9.5 元', went))).toBeDefined();
-  expect(judged(slip('left-out', 8, true), asked, asked)).toBeUndefined();
+test('the town does what it is asked, says what it goes by instead, and asks for what it needs', () => {
+  type Args = Readonly<Record<string, unknown>>;
+  /** A town that buys as `deed` says and answers `says`. */
+  const wrongsOf = (
+    deed: (args: Args) => object,
+    says: (args: Args, done: object) => string,
+    refuses: (args: Args) => string | undefined = () => undefined,
+  ) => {
+    let last: object = {};
+    const state = {
+      ...{ revision: 0, residents: {} },
+      world: { clock: { now: HOUR }, agents: {}, enterprises: {}, locations: {} },
+    };
+    const runtime = {
+      ...{ state, manifest: { residents: [] } },
+      journal: {
+        trial: (act: () => unknown) => act(),
+        readCommits: () => [{ worldEvents: [{ type: 'Bought', payload: last }] }],
+      },
+      invoke: (_: string, { arguments: args }: { arguments: Args }) => {
+        const why = refuses(args);
+        last = why === undefined ? deed(args) : {};
+        return why === undefined
+          ? { ok: true, data: null, effects: [says(args, last)] }
+          : { ok: false, code: 'missing-argument', message: why };
+      },
+    };
+    const request = {
+      ...{ name: 'market_buy', requestId: 'r' },
+      arguments: { item_or_offer_id: '大米', quantity: 4 },
+    };
+    return new TryOut({ each: 1 })
+      .look(runtime as never, 'a', request as never)
+      .map(({ key }) => key)
+      .filter((key) => key.includes('quantity'));
+  };
+  const asked = ({ quantity }: Args) => ({ bought: quantity });
+  const needed = ({ quantity }: Args) =>
+    Number.isInteger(quantity) && Number(quantity) > 0 ? undefined : '要填 quantity，整数';
+  const plain = () => '买好了';
+  expect(wrongsOf(asked, plain, needed)).toEqual([]);
+  // Half of what was asked for, and not a word about it.
+  const half = ({ quantity }: Args) => ({ bought: Math.ceil(Number(quantity) / 2) });
+  expect(wrongsOf(half, plain, needed)).not.toEqual([]);
+  // No more than there are, which is fine where it is said.
+  const atMost3 = ({ quantity }: Args) => ({ bought: Math.min(3, Number(quantity)) });
+  const told = (_: Args, done: object) => `买了 ${JSON.stringify(done)}`;
+  expect(wrongsOf(atMost3, plain, needed)).not.toEqual([]);
+  expect(wrongsOf(atMost3, told, needed)).toEqual([]);
+  // As much as it likes, whatever one writes.
+  expect(wrongsOf(() => ({ bought: 7 }), plain, needed)).not.toEqual([]);
+  // One, where nobody said how many.
+  const one = ({ quantity = 1 }: Args) => ({ bought: quantity });
+  const figure = (args: Args) => (args.quantity === undefined ? undefined : needed(args));
+  expect(wrongsOf(one, plain, figure)).not.toEqual([]);
+  // Refused, and not told what is missing.
+  expect(
+    wrongsOf(asked, plain, (args) => (needed(args) === undefined ? undefined : '不行')),
+  ).not.toEqual([]);
 });
 
 test('a call comes out wrong in every way, and never the same way first again', () => {
@@ -128,8 +165,6 @@ test('a call comes out wrong in every way, and never the same way first again', 
       rng: brainRng(`slip ${at}`),
       tried,
       nearTo: (id) => (id === 'card:b1' ? ['b1'] : []),
-      landlords: [],
-      otherTool: () => ({ name: 'port_trade', args: {} }),
       asksOnly: false,
     }),
   ).flatMap((one) => one ?? []);
@@ -154,18 +189,4 @@ test('what is sold beside a thing has an ID of its own; words and money stand as
     inAnotherName(bill(author), 'a', '修路', (id) => id !== 'public');
   expect(wrong('b')).toHaveLength(1);
   expect([...wrong('a'), ...wrong('public')]).toEqual([]);
-
-  const loan = (from: string, to: string) =>
-    ({
-      agreementEvents: [
-        {
-          agreement: {
-            ...{ id: 'A1', proposerId: 'a', counterpartyIds: ['b'] },
-            legs: [{ kind: 'pay', from, to, amountCents: 100 }],
-          },
-        },
-      ],
-    }) as never;
-  expect(wrongWayRound(loan('a', 'b'), 'a', 'borrow')).toHaveLength(1);
-  expect(wrongWayRound(loan('b', 'a'), 'a', 'borrow')).toEqual([]);
 });

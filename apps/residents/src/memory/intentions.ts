@@ -97,7 +97,10 @@ export function applyIntentionCall(input: IntentionCallInput): IntentionCallResu
   const id = str(args.intentionId);
   let previous = id === undefined ? undefined : input.existing.find((entry) => entry.id === id);
   if (id !== undefined && previous === undefined)
-    return { ok: false, error: `intention: no intention with id ${id}` };
+    return {
+      ok: false,
+      error: `你没有编号是 ${id} 的打算；ref_id 写记下那个打算时回执给的编号（I 开头），没有就不填`,
+    };
   const rawText = str(args.text);
   // Without an id, a status-only call with an exact existing sentence updates that intention
   // (so a resident who remembers its words can shelve or finish it without looking up the id).

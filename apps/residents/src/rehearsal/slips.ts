@@ -18,7 +18,6 @@ export const WAYS = {
   'other-name': '填成了相近的另一样',
   figure: '数写错了',
   'step-ahead': '跳过了前一步',
-  'other-tool': '换了个工具办',
 } as const;
 export type Way = keyof typeof WAYS;
 export type Slip = {
@@ -36,7 +35,6 @@ type Slipped = { readonly call: Call; readonly slip: Slip };
 const WEIGHTS: readonly (readonly [Way, number])[] = [
   ['other-name', 6],
   ['left-out', 5],
-  ['other-tool', 4],
   ['figure', 2],
   ['one-too-many', 1],
 ];
@@ -46,10 +44,13 @@ const without = (args: Call['args'], name: string): Call['args'] =>
   Object.fromEntries(Object.entries(args).filter(([key]) => key !== name));
 
 /** Arguments that hold what somebody says, to others or to themselves. */
-const WORDS = /^(?:text|title|reason|summary|purpose|note)$/u;
+export const WORDS = /^(?:text|title|reason|summary|purpose|note)$/u;
+
+/** Arguments that hold an instant or an hour of the day. */
+export const TIME = /_time$|^work_(?:from|until)$/u;
 
 /** What the contract says of this act: what selects it, what it needs and what it can use. */
-function termsOf({ name, args }: Call) {
+export function termsOf({ name, args }: Call) {
   const tool = TOOLS.get(name);
   const table = (TOOL_ACTIONS as Readonly<Record<string, (typeof TOOL_ACTIONS)['talk']>>)[name];
   const by: string | undefined = table?.by;
@@ -65,7 +66,15 @@ function termsOf({ name, args }: Call) {
     uses === undefined
       ? new Set(Object.keys(properties))
       : new Set<string>([...required, ...(uses.optional ?? []), by!]);
-  return { by, act, properties, required, usable };
+  return { by, act, properties, required, usable, description: tool?.description ?? '' };
+}
+/** What the contract says of the argument a slip is about. */
+export function schemaOf({ about, meant }: Slip): ToolPropertySchema | undefined {
+  const [outer, inner] = about.split('.') as [string, string?];
+  const schema = termsOf(meant).properties[outer];
+  return inner === undefined || schema?.type !== 'array' || schema.items.type !== 'object'
+    ? schema
+    : schema.items.properties[inner];
 }
 /** The act in a word, for a finding and for counting what was tried. */
 export const actOf = (call: Call): string => {
@@ -102,16 +111,16 @@ export type SlipOptions = {
   readonly tried: Map<string, number>;
   /** What else goes with the thing of that ID: its name, its place, its owner. */
   readonly nearTo: (value: string) => readonly string[];
-  /** Whom one might name who has it to let, wherever it is. */
-  readonly landlords: readonly string[];
-  /** The same end by another tool, if somebody might think so. */
-  readonly otherTool: (call: Call) => Call | undefined;
   /** Only what the town has to ask about: nothing that may go through as something else. */
   readonly asksOnly: boolean;
 };
 
 /** Every slip of one kind this call can come to. */
-function slipsOf(way: Way, call: Call, options: SlipOptions): readonly Slipped[] {
+export function slipsOf(
+  way: Way,
+  call: Call,
+  options: Pick<SlipOptions, 'nearTo'>,
+): readonly Slipped[] {
   const { name, args } = call;
   const { by, properties, required, usable } = termsOf(call);
   const slipped = (about: string, sent: Call['args'], mustAsk = false): Slipped => {
@@ -158,20 +167,11 @@ function slipsOf(way: Way, call: Call, options: SlipOptions): readonly Slipped[]
           : [slipped(key, { ...args, [key]: value }, isOdd)];
       });
     case 'other-name':
-      return [
-        ...Object.entries(args).flatMap(([key, value]) =>
-          typeof value !== 'string' || key === by || WORDS.test(key) || /_time$/u.test(key)
-            ? []
-            : options.nearTo(value).map((other) => slipped(key, { ...args, [key]: other })),
-        ),
-        // They want that place, whoever they think lets it.
-        ...(args.template === 'rent' && !('to_person' in args)
-          ? options.landlords.map((other) => {
-              const one = slipped('to_person', { ...args, to_person: other });
-              return { ...one, slip: { ...one.slip, value: args.place_id } };
-            })
-          : []),
-      ];
+      return Object.entries(args).flatMap(([key, value]) =>
+        typeof value !== 'string' || key === by || WORDS.test(key) || TIME.test(key)
+          ? []
+          : options.nearTo(value).map((other) => slipped(key, { ...args, [key]: other })),
+      );
     case 'figure':
       return Object.entries(args).flatMap(([key, value]) =>
         typeof value !== 'number'
@@ -180,13 +180,6 @@ function slipsOf(way: Way, call: Call, options: SlipOptions): readonly Slipped[]
               slipped(key, { ...args, [key]: other }, typeof other === 'number'),
             ),
       );
-    case 'other-tool': {
-      const other = options.otherTool(call);
-      const [about, value] = Object.entries(args).find(([, one]) => typeof one === 'string') ?? [];
-      return other === undefined || about === undefined
-        ? []
-        : [{ call: other, slip: { way, about, meant: call, value, mustAsk: false } }];
-    }
     default:
       return [];
   }

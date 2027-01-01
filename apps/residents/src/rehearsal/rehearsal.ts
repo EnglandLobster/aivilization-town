@@ -41,17 +41,8 @@ import {
   nextOf,
 } from './follower';
 import { Livelihood } from './livelihood';
-import {
-  asMeant,
-  deedsSince,
-  doneOtherwise,
-  isSaid,
-  otherwiseKey,
-  standingOf,
-  unsaidKey,
-} from './meant';
 import { ROSTER } from './roster';
-import { slipIn, slipKey, slipText } from './slips';
+import { slipIn } from './slips';
 import { paceOf, ThinkingTime } from './thinkingTime';
 import {
   busyUntil,
@@ -69,8 +60,8 @@ import {
   townTime,
   UnreadWords,
   wantOfGoods,
-  wrongWayRound,
 } from './truth';
+import { Around, deedsSince, TryOut } from './tryOut';
 import { unreadable } from './words';
 
 export type RehearsalOptions = {
@@ -108,8 +99,10 @@ export type RehearsalReport = {
   /** Wakes that went on at the next instant, and those of them whose answer came too late. */
   readonly goneOn: number;
   readonly tooLate: number;
-  /** Calls that came out other than they were meant, those refused, and those held against what was meant. */
-  readonly slips: { readonly made: number; readonly asked: number; readonly compared: number };
+  /** Calls that came out other than they were meant, and those of them refused. */
+  readonly slips: { readonly made: number; readonly asked: number };
+  /** How often the town was asked in trial what it would do (`tryOut.ts`). */
+  readonly trials: number;
   /** What the outside did with its extra help, in order. */
   readonly support: readonly string[];
   readonly simulatedMs: number;
@@ -135,8 +128,6 @@ type Resident = {
   ownCommits: number;
   acts: number;
   move: Move | undefined;
-  /** The town as it was when their last slip was refused. */
-  slippedAt: Known | undefined;
   readAt: Known;
   /** The town as it was when the advice behind the last move was read. */
   told: Known;
@@ -239,10 +230,10 @@ export function playerOf(
   const asked = new Map<BrainAct, number>();
   const bought = new Map<string, number>();
   const slipping = brainRng(`${seed}|slips`);
-  /** How often each slip was made, and those of them held against what was meant. */
+  /** How often each slip was made. */
   const slips = new Map<string, number>();
-  const compared = new Set<string>();
-  const slipped = { made: 0, asked: 0, compared: 0 };
+  const slipped = { made: 0, asked: 0 };
+  const tryOut = new TryOut({ each: 1 });
   let awake = 0;
   const time = new ThinkingTime(() => awake);
   const paces = new Map<string, () => number>();
@@ -324,7 +315,6 @@ export function playerOf(
         ownCommits: 0,
         acts: 0,
         move: undefined,
-        slippedAt: undefined,
         readAt: { foreign: 0, acts: 0, now: 0, places },
         told: { foreign: 0, acts: 0, now: 0, places },
         adviceAt: new Map(),
@@ -358,51 +348,22 @@ export function playerOf(
     });
   };
 
-  /** What people call a thing beside its ID. */
-  const namesOf = (id: string): readonly string[] => {
-    const person = residentIdentity(runtime.state, runtime.manifest, id)?.displayName;
-    if (person !== undefined) return [person];
-    return (townRecords().byId.get(id) ?? [])
-      .flatMap(({ name, label, serviceText, commodity }) => [name, label, serviceText, commodity])
-      .filter((one): one is string => typeof one === 'string' && one !== '');
-  };
-  /** What goes with the thing of that ID, and might be written for it. */
-  const nearTo = (id: string): readonly string[] => {
-    const { world } = runtime.state;
-    if (world.agents[id] !== undefined) return namesOf(id);
-    const fields = (townRecords().byId.get(id) ?? []).flatMap((record) =>
-      Object.entries(record).flatMap(([key, value]) =>
-        typeof value === 'string' &&
-        /^(?:name|commodity)$|(?:place|enterprise|parcel|property|bundle|seller)Id$/iu.test(key)
-          ? [value]
-          : [],
-      ),
-    );
-    const there = Object.values(world.enterprises).flatMap(({ placeId, enterpriseId }) =>
-      placeId === id ? [enterpriseId] : [],
-    );
-    const bare = id.includes(':') ? [id.slice(id.indexOf(':') + 1)] : [];
-    return [...new Set([...fields, ...there, ...bare])].filter((one) => one !== id);
-  };
-  /** Who owes money may think of giving it instead of settling the debt. */
-  const otherTool = ({ name, args }: Move): { name: string; args: Move['args'] } | undefined => {
-    const debt = runtime.state.agreements?.obligations[String(args['ref_id'])];
-    return name !== 'respond_agreement' ||
-      args['answer'] !== 'pay' ||
-      debt?.content.kind !== 'money'
-      ? undefined
-      : {
-          name: 'transfer_pay',
-          args: { to_account: debt.creditorId, amount_yuan: debt.content.amountCents / 100 },
-        };
-  };
-
   /** One call to the town, as the resident's driver makes it. */
   function ask(actorId: string, request: OpenToolRequest): OpenToolResult {
     const one = resident(actorId);
     const before = holdingsOf(runtime.state, actorId);
     const slip = one.move?.slip?.is;
-    const then = slip === undefined ? undefined : standingOf(runtime);
+    // What was meant is tried out with all that may come of it, and what was written beside it.
+    const isOneCall = slip !== undefined && slip.way !== 'step-ahead';
+    const meant = isOneCall ? slip.meant : { name: request.name, args: request.arguments };
+    for (const wrong of tryOut.look(
+      runtime,
+      actorId,
+      { ...request, name: meant.name, arguments: meant.args },
+      isOneCall ? { slip, call: { name: request.name, args: request.arguments } } : undefined,
+    ))
+      report('meant', actorId, wrong.key, '', wrong.fact, callText(wrong.call));
+    const then = runtime.state;
     const at = now();
     if (at !== one.wokeAt)
       report(
@@ -442,7 +403,7 @@ export function playerOf(
       after,
     }))
       report('told', actorId, wrong.key, text, wrong.fact, call);
-    const undone = ok ? undefined : deedsSince(runtime, before.revision);
+    const undone = ok ? undefined : deedsSince(runtime, then);
     if (undone !== undefined && undone.size > 0)
       report(
         'told',
@@ -467,30 +428,10 @@ export function playerOf(
         (id) => runtime.state.world.agents[id] !== undefined,
       ))
         report('told', actorId, `${tool}：${wrong.key}`, text, wrong.fact, call);
-      if (tool === 'propose_agreement')
-        for (const wrong of commits.flatMap((one) => wrongWayRound(one, actorId, args.template)))
-          report('meant', actorId, wrong.key, text, wrong.fact, call);
     }
-    if (slip !== undefined && then !== undefined) {
+    if (slip !== undefined) {
       slipped.made += 1;
-      if (!ok) {
-        slipped.asked += 1;
-        one.slippedAt = known(one);
-      }
-      // The same slip is held against the same act once.
-      else if (slip.way !== 'step-ahead' && !compared.has(slipKey(slip))) {
-        compared.add(slipKey(slip));
-        slipped.compared += 1;
-        const meant = asMeant(runtime, then, actorId, request, slip);
-        const done = { facts: deedsSince(runtime, then.revision), text };
-        const wrong =
-          meant !== undefined
-            ? doneOtherwise(slip, meant, done, namesOf)
-            : slip.mustAsk
-              ? `${slip.about} 该问没有问；照他的意思本来办不成`
-              : undefined;
-        if (wrong !== undefined) report('meant', actorId, otherwiseKey(slip), text, wrong, call);
-      }
+      if (!ok) slipped.asked += 1;
     }
     if (!ok)
       for (const wrong of wantOfGoods({ state: runtime.state, actorId, tool, args, text }))
@@ -621,30 +562,6 @@ export function playerOf(
     const call = callText(move);
     // What came of a slip was looked at as it was made.
     if (move.slip !== undefined) return;
-    if (move.corrects !== undefined && ok) {
-      const { slip, answer: refusal } = move.corrects;
-      const then = one.slippedAt;
-      const words = typeof slip.value === 'string' ? [slip.value, ...namesOf(slip.value)] : [];
-      const isNamed =
-        refusal.includes(slip.about.split('.').at(-1)!) ||
-        isSaid(refusal, words) ||
-        // Sent to the table that lists it is told too.
-        (slip.way === 'other-name' && /\bquery_table\b/u.test(refusal));
-      if (
-        !isNamed &&
-        refusalCode(refusal) !== 'necessary-facts' &&
-        then?.now === one.readAt.now &&
-        then.foreign === one.readAt.foreign
-      )
-        report(
-          'hidden',
-          actorId,
-          unsaidKey(slip),
-          refusal,
-          `本来要办的当场就办成了：${answer}`,
-          call,
-        );
-    }
     if (move.again !== undefined) {
       const { advice: done, answer: first } = move.again;
       const code = refusalCode(answer);
@@ -781,9 +698,7 @@ export function playerOf(
         slipIn(meant, {
           rng: slipping,
           tried: slips,
-          nearTo,
-          landlords: ['public', '开发商'],
-          otherTool,
+          nearTo: (id) => new Around(runtime).nearTo(id),
           asksOnly,
         }),
       think: async (admission) => {
@@ -1043,6 +958,7 @@ export function playerOf(
   const lookedOver = (started: number): RehearsalReport => {
     const seen = nothingSeen();
     noteTown(seen, runtime);
+    for (const one of tryOut.done) seen.asked.add(one);
     // A shelf can be replenished before the next wake. Check the order against
     // the very state in which the body bought the meal, during the books replay.
     const foods = foodBoughtFor(runtime.state);
@@ -1112,6 +1028,7 @@ export function playerOf(
       goneOn,
       tooLate,
       slips: slipped,
+      trials: tryOut.trials,
       support: supportMoves(runtime),
       simulatedMs: now(),
       elapsedMs: Date.now() - started,

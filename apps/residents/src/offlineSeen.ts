@@ -4,9 +4,15 @@
  * what the code declares, so a mechanism nobody can reach any more shows.
  */
 import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { allThatCanBeAsked } from './rehearsal/tryOut';
 
-export type Seen = { readonly events: Set<string>; readonly slots: Set<string> };
-export const nothingSeen = (): Seen => ({ events: new Set(), slots: new Set() });
+export type Seen = {
+  readonly events: Set<string>;
+  readonly slots: Set<string>;
+  /** The acts residents did, and the arguments they did them with (`rehearsal/tryOut.ts`). */
+  readonly asked: Set<string>;
+};
+export const nothingSeen = (): Seen => ({ events: new Set(), slots: new Set(), asked: new Set() });
 
 const holds = (value: unknown): boolean =>
   value !== null &&
@@ -49,5 +55,8 @@ export function noteTown(seen: Seen, runtime: OpenSocietyRuntime): void {
   noteHeld(seen, runtime);
 }
 
-export const seenJson = ({ events, slots }: Seen): string =>
-  `${JSON.stringify({ events: [...events].sort(), slots: [...slots].sort() }, null, 1)}\n`;
+export const seenJson = ({ events, slots, asked }: Seen): string => {
+  const sorted = (set: Iterable<string>) => [...set].sort();
+  const all = { events: sorted(events), slots: sorted(slots), asked: sorted(asked) };
+  return `${JSON.stringify({ ...all, askable: allThatCanBeAsked() }, null, 1)}\n`;
+};

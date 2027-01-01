@@ -112,7 +112,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
   const inTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;
   if (actorLoc === targetPlaceId && !inTransit) {
     return aiOk({ alreadyHere: true, placeId: targetPlaceId, placeName: targetName }, [
-      `你已经在 ${targetName} 了${sought}，无需再走${busNote(input, targetPlaceId)}。`,
+      `你已经在 ${targetName} 了${sought}，没有再走${busNote(input, targetPlaceId)}。`,
     ]);
   }
 

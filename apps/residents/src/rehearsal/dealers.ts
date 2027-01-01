@@ -21,6 +21,8 @@ export type Step = {
   /** What this step brings about; the next one waits for it. */
   readonly brings: string;
   readonly reached: (state: State) => boolean;
+  /** What the step before it brought about is gone again, and has to be done once more. */
+  readonly isBack?: (state: State) => boolean;
   /** The record whose settlement moved money with this step, and into whose hands. */
   readonly paid?: (state: State) => { readonly ref: string | undefined; readonly to: string };
 } &
@@ -40,9 +42,11 @@ export type Deal = {
   readonly fills: Readonly<Record<string, unknown>>;
 };
 
+/** What they offered, unless it lapsed before the other one answered. */
 export const agreementOf = (state: State, proposerId: string, template: string) =>
   Object.values(state.agreements?.agreements ?? {}).find(
-    (one) => one.proposerId === proposerId && one.templateId === template,
+    (one) =>
+      one.proposerId === proposerId && one.templateId === template && one.status !== 'expired',
   );
 export const obligationOf = (state: State, proposerId: string, template: string, part: string) => {
   const agreement = agreementOf(state, proposerId, template);
@@ -88,6 +92,8 @@ export const offer = (
     {
       who: signs,
       brings: '对方答应',
+      // Whoever thinks for long finds it expired, and is asked once more.
+      isBack: (now) => agreementOf(now, who, form) === undefined,
       reached: (now) => agreementOf(now, who, form)?.status === 'accepted',
       written: (now) =>
         new RegExp(`ref_id="${agreementOf(now, who, form)?.id}", answer="accept"`, 'u'),
@@ -313,6 +319,7 @@ export class Dealers {
     let next = this.progress.get(deal) ?? 0;
     for (const [at, step] of deal.steps.entries())
       if (at >= next && step.reached(state)) next = at + 1;
+    if (deal.steps[next]?.isBack?.(state) === true) next -= 1;
     this.progress.set(deal, next);
     return deal.steps[next];
   }

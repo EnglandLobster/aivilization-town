@@ -111,7 +111,7 @@ export const isSaid = (text: string, words: readonly string[]): boolean => {
   const plain = text.replace(/(?<=\d),(?=\d)/gu, '');
   return words.some((word) =>
     /^[\d.]+$/u.test(word)
-      ? new RegExp(`(?<![\\d.])${word.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'u').test(plain)
+      ? new RegExp(`(?<![\\d.#])${word.replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'u').test(plain)
       : word !== '' && plain.includes(word),
   );
 };
@@ -595,8 +595,10 @@ class Trier {
     const first = done.find(({ outcome }) => changed(meant, outcome).length > 0);
     if (first === undefined) {
       // Words that reach nobody are told by repeating them; of anything else that is no answer.
+      // And what was not wanted is not missed.
       const isTold =
-        WORDS.test(leaf.name) && done.some(({ outcome }) => outcome.text !== meant.text);
+        (WORDS.test(leaf.name) || leaf.value === false) &&
+        done.some(({ outcome }) => outcome.text !== meant.text);
       return done.length === 0 ||
         done.length < others.length ||
         isTold ||
@@ -634,6 +636,11 @@ class Trier {
         return (
           // Where the other one stands as it was given, this one does not, and they are told what does.
           (then !== undefined && keepsOther(then, true) && isHeldSaid) ||
+          // This one does, and where the other one could not be had whole, that is told instead of it.
+          (then !== undefined &&
+            keeps(held, true) &&
+            isSaid(outcome.text, this.heldWords(then)) &&
+            !isSaid(outcome.text, this.wordsFor({ name: leaf.name, value }))) ||
           // What stands for it, by its own name: the place somebody is at, the firm of a place.
           (typeof held === 'string' &&
             this.around.namesOf(held).length > 0 &&

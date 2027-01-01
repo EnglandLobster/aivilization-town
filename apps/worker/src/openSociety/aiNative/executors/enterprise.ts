@@ -305,6 +305,7 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     tenancyAt(input.state.world, placeId, input.state.world.clock.now) !== undefined
       ? undefined
       : shopRentNow(input.state.world, input.manifest.townDefinition, placeId);
+  const job = args.occupation_name ?? `${name}经营`;
   return foundWithPartners(
     input,
     call,
@@ -312,11 +313,11 @@ function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn):
     {
       enterpriseId: enterpriseSlug(name, input.actorId, input.requestId),
       name,
-      occupationName: args.occupation_name ?? `${name}经营`,
+      occupationName: job,
       ...(placeId === undefined ? {} : { placeId }),
       ...(tag === undefined ? {} : { industryTag: tag }),
     },
-    `行业 ${tag ?? (args.partners === undefined ? '待定（用 set_line 选配方来定）' : '待定')}，${
+    `员工的岗位叫「${job}」，行业 ${tag ?? (args.partners === undefined ? '待定（用 set_line 选配方来定）' : '待定')}，${
       placeId === undefined
         ? `没有铺面${args.partners === undefined ? '（在集市卖货、在家做工；想要铺面用 manage_enterprise(action="move", place_id="<地点ID>")）' : ''}`
         : `地点 ${placeNameOf(input.state, placeId)}（${placeId}）${rent === undefined ? '' : `，向镇上租的，每月 ${centsToYuan(rent)} 元，先付第一个月，以后每 30 天从店里账上付一次；租 3 个月，到期没退就按当时行情续。这份租约在 query_table(topic="agreements") 里`}`

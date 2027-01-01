@@ -696,7 +696,10 @@ export const TOWN_TOOLS = [
           type: 'string',
           description: 'Industry, e.g. food-processing, catering, retail; default: by name (found)',
         },
-        occupation_name: { type: 'string', description: 'What its staff do (found)' },
+        occupation_name: {
+          type: 'string',
+          description: 'What its staff do (found; default by its name)',
+        },
         place_id: {
           ...PLACE,
           description: 'Own/rented building or town shop (found/move)',

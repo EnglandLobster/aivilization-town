@@ -26,7 +26,7 @@ pnpm --filter @aivilization/worker exec vitest run src/openSociety/ebike.test.ts
 pnpm --filter @aivilization/worker exec vitest run -t "roll-forward"        # by test name
 
 # The two below run the compiled code: pnpm build first.
-pnpm verify:loops                                           # --loop ID, --show prints every call
+pnpm verify:loops                                           # --loop ID, --side-by-side N, --show prints every call
 pnpm --filter @aivilization/residents verify:rehearsal      # --seeds a,b --hours 48, --watch RESIDENT; --month crosses a month's end; --towns 3 plays towns that trade
 pnpm --filter @aivilization/residents verify:rehearsal --books DIR   # what fell due by the day, month and term in a stopped town (or several), what of it happened, and where the money went
 pnpm --filter @aivilization/residents verify:chaos          # by hand, not in CI: many short random lives held to a few laws; --seed b --lives 40; --play FILE lives one again
@@ -109,9 +109,11 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
 - `packages/agent-runtime`, `memory`, `llm`: tool contract, memory, model clients and gateway.
 - `packages/observability`: the published read-side types.
 - `apps/worker`: the runtime; `src/openSociety/` is the resident society.
-- `apps/residents`: resident agent, CLI, the loop check, the rehearsal and the chaos run (`src/chaos`).
-  People of the rehearsal take their time and get calls wrong as models do (`src/rehearsal/thinkingTime.ts`,
-  `slips.ts`); told it was done, it is held against what they meant, tried in a copy (`meant.ts`).
+- `apps/residents`: resident agent, CLI, the loop check (`src/verifyLoops.ts`, and `everyAct.ts` for what
+  people seldom do), the rehearsal and the chaos run (`src/chaos`). People of the rehearsal take their time
+  and get calls wrong as models do (`src/rehearsal/thinkingTime.ts`, `slips.ts`). In loops and rehearsal
+  every call is tried in the town first, right and in every way it can go wrong, and held against what was
+  asked (`src/rehearsal/tryOut.ts`, which knows no tool by name).
 - `apps/web`: the page of three towns. `apps/server`: serves it with what it reads.
 
 Easy to get wrong:
@@ -119,7 +121,8 @@ Easy to get wrong:
 - **Tools.** Residents have 30 tools: 28 in `apps/worker/src/openSociety/aiNative/toolContract.ts`, two
   memory tools in `apps/residents/src/residentAgentTools.ts`. Schema, validation and executor types all
   come from `TOWN_TOOLS`; `TOOL_ACTIONS` says which arguments each action takes. A new or changed tool
-  needs schema, `TOOL_ACTIONS`, executor and a step in `verifyLoops.ts`.
+  needs schema, `TOOL_ACTIONS` (and `ARGUMENT_TIES`, where one argument needs or excludes another),
+  executor and a step in a loop: `verify:orphans` is red for an act or argument nobody has used.
 - **Words.** Results become `snake_case`, 元 and 第 N 天 HH:MM only in `aiNative/wireFormat.ts`; refusals
   become words only in `aiNative/refusals.ts`. Which good a name means is settled
   only in `aiNative/goodsMeant.ts`, before a tool runs; `industry/goodNames.ts` takes the mark off a

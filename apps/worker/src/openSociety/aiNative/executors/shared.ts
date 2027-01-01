@@ -256,7 +256,6 @@ export type AiNativeHooks = {
     readonly enterpriseId: string;
     readonly commodity: string;
     readonly quantity: number;
-    readonly note?: string;
     readonly requestId: string;
   }) => AiToolResult;
 };

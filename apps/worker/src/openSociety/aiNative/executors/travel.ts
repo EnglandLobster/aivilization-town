@@ -21,6 +21,7 @@ import { onTheWay } from '../../nearby/nearbyIndex';
 import {
   aiErr,
   aiOk,
+  type AiToolErr,
   type AiToolResult,
   centsToYuan,
   dayLengthOfState,
@@ -46,59 +47,66 @@ import {
   wrapResult,
 } from './shared';
 
+/** Where what they named is: the place itself, or where the firm or the person of that name is. */
+function destinationMeant(
+  { state, manifest }: ToolInput<'go_to'>,
+  named: string,
+): { readonly placeId: string; readonly sought: string } | AiToolErr {
+  const matches = [
+    { kind: 'place', found: resolvePlace(state, named) },
+    { kind: 'firm', found: resolveEnterprise(state, named) },
+    { kind: 'person', found: resolveResident(state, named, { excludeGone: true, manifest }) },
+  ] as const;
+  // What is named in full is meant before whatever only has the word in its name.
+  const meant =
+    matches.find(({ found }) => found.ok && [found.id, found.name].includes(named.trim())) ??
+    matches.find(
+      ({ found }) =>
+        found.ok ||
+        found.err.error.startsWith('ambiguous-') ||
+        found.err.error === 'person-lives-elsewhere',
+    );
+  if (meant === undefined)
+    return aiErr(
+      'destination-not-found',
+      `找不到名为「${named}」的地点、企业或居民。`,
+      '调用 query_table(topic="places") 或 query_table(topic="people") 查看有效 ID。',
+    );
+  const { kind, found } = meant;
+  if (!found.ok) return found.err;
+  if (kind === 'place') return { placeId: found.id, sought: '' };
+  // Whoever is on the way is met where they are going, not at the place they left.
+  const placeId =
+    kind === 'firm'
+      ? state.world.enterprises[found.id]?.placeId
+      : (onTheWay(state, found.id)?.to ?? state.world.agents[found.id]?.locationId ?? undefined);
+  if (placeId !== undefined)
+    return {
+      placeId,
+      sought: `，${found.name}${kind === 'firm' ? '' : `（${found.id}）`}在那里`,
+    };
+  return kind === 'firm'
+    ? aiErr(
+        'firm-has-no-place',
+        `「${found.name}」没有铺面，去不了。`,
+        '要找管事的人，用 query_table(topic="business") 查是谁，再 go_to(destination="<那个人>")。',
+      )
+    : aiErr(
+        'person-location-unknown',
+        `居民「${found.name}」当前位置未知。`,
+        '调用 query_table(topic="people") 确认对方所在位置。',
+      );
+}
+
 export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToolResult {
   const toRaw = input.args.destination;
   const town = townMeant(input, toRaw);
   if (town !== undefined) return goToTown(input, call, town);
   const unused = notUsedHere(input.args, ['cash_yuan'], '在镇上走动，钱都带在身上');
   if (unused !== undefined) return unused;
-  let targetPlaceId: string | undefined;
-  // Whom or what they named, when it is not the place itself.
-  let sought = '';
-  const placeMatch = resolvePlace(input.state, toRaw);
-  if (placeMatch.ok) {
-    targetPlaceId = placeMatch.id;
-  } else if (placeMatch.err.error === 'ambiguous-place') {
-    return placeMatch.err;
-  } else {
-    const entMatch = resolveEnterprise(input.state, toRaw);
-    if (entMatch.ok) {
-      targetPlaceId = input.state.world.enterprises[entMatch.id]?.placeId ?? undefined;
-      sought = `，${entMatch.name}在那里`;
-    } else if (entMatch.err.error === 'ambiguous-enterprise') {
-      return entMatch.err;
-    }
-    if (targetPlaceId === undefined) {
-      const personMatch = resolveResident(input.state, toRaw, {
-        excludeGone: true,
-        manifest: input.manifest,
-      });
-      if (personMatch.ok) {
-        // Whoever is on the way is met where they are going, not at the place they left.
-        targetPlaceId =
-          onTheWay(input.state, personMatch.id)?.to ??
-          input.state.world.agents[personMatch.id]?.locationId ??
-          undefined;
-        sought = `，${personMatch.name}（${personMatch.id}）在那里`;
-        if (targetPlaceId === undefined) {
-          return aiErr(
-            'person-location-unknown',
-            `居民「${personMatch.name}」当前位置未知。`,
-            '调用 query_table(topic="people") 确认对方所在位置。',
-          );
-        }
-      } else if (personMatch.err.error === 'ambiguous-resident') {
-        return personMatch.err;
-      } else {
-        return aiErr(
-          'destination-not-found',
-          `找不到名为「${toRaw}」的地点、企业或居民。`,
-          '调用 query_table(topic="places") 或 query_table(topic="people") 查看有效 ID。',
-        );
-      }
-    }
-  }
-
+  const destination = destinationMeant(input, toRaw);
+  if ('error' in destination) return destination;
+  const { placeId: targetPlaceId, sought } = destination;
   const targetName = placeNameOf(input.state, targetPlaceId);
   const actorLoc = input.state.world.agents[input.actorId]?.locationId;
   const inTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;

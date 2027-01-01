@@ -381,10 +381,23 @@ function offerToSeveral(
     ...(args.already_paid === undefined ? {} : { paid: args.already_paid }),
   });
   const { terms } = (result.data ?? {}) as { readonly terms?: string };
-  return wrapResult(
-    result,
-    `已向 ${people.map(({ name }) => name).join('、')} 提出一起签的约定，全部签了才生效${terms === undefined ? '' : `。${terms}`}`,
+  return sayOnce(
+    wrapResult(
+      result,
+      `已向 ${people.map(({ name }) => name).join('、')} 提出一起签的约定，全部签了才生效${terms === undefined ? '' : `。${terms}`}`,
+    ),
+    args.payments!,
   );
+}
+
+/** Done once only: a distance between times that was written means nothing, and is said to. */
+function sayOnce(
+  done: AiToolResult,
+  written: readonly { readonly every_days?: number; readonly times?: number }[],
+): AiToolResult {
+  return done.ok && written.some(({ every_days, times }) => times === 1 && every_days !== undefined)
+    ? { ...done, effects: [...(done.effects ?? []), 'times=1 就是只办一次，every_days 没有用上'] }
+    : done;
 }
 
 /** The way out of what takes everybody's signature, for whoever gets no answer. */
@@ -468,7 +481,7 @@ function offerTo(
       given[key] === undefined || !asked.has(name) ? [] : [[name, given[key]]],
     ),
   );
-  return proposeTemplate(input, call, to, {
+  const proposed = proposeTemplate(input, call, to, {
     template: form,
     text: args.text,
     values: { ...values, ...(property === undefined ? {} : { property }) },
@@ -477,6 +490,7 @@ function offerTo(
     ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
     ...(args.already_paid === undefined ? {} : { paid: args.already_paid }),
   });
+  return sayOnce(proposed, [args]);
 }
 
 /** A home or a piece of land changes hands: its price paid and its title passed as it is signed. */

@@ -237,6 +237,7 @@ function quoteLoan(input: ToolInput<'bank_account'>): AiToolResult {
     const bank = input.state.world.bank;
     const policy = input.policies.credit;
     const baseRate = policy?.loanDailyInterestRate ?? 0;
+    const perDay = Math.round(yuanToCents(args.amount_yuan)! * baseRate);
     return aiOk(
       {
         loanDailyRate: baseRate,
@@ -250,7 +251,7 @@ function quoteLoan(input: ToolInput<'bank_account'>): AiToolResult {
         note: '个人信用借款与房产按揭见 query_table(topic="bank")；店借款报价加 firm_id。',
       },
       [
-        `镇银行当前个人贷款底价日利率 ${(baseRate * 100).toFixed(4)}%，店的借款利率在底价上加抵押、欠款、逾期等公开条款；报价填 firm_id。`,
+        `镇银行当前个人贷款底价日利率 ${(baseRate * 100).toFixed(4)}%：借 ${args.amount_yuan} 元，头一天利息约 ${centsToYuan(perDay)} 元。店的借款利率在底价上加抵押、欠款、逾期等公开条款；报价填 firm_id。`,
       ],
     );
   }

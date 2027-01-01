@@ -361,14 +361,16 @@ function handOverGoods(
 ): AiToolResult {
   const { purpose } = input.args;
   if (payee.kind === 'enterprise')
-    return input.hooks.onContributeEnterpriseInventory({
-      actorId: input.actorId,
-      enterpriseId: payee.id,
-      commodity,
-      quantity,
-      ...(purpose === undefined ? {} : { note: purpose }),
-      requestId: input.requestId,
-    });
+    return withUnheard(
+      input.hooks.onContributeEnterpriseInventory({
+        actorId: input.actorId,
+        enterpriseId: payee.id,
+        commodity,
+        quantity,
+        requestId: input.requestId,
+      }),
+      purpose,
+    );
   if (payee.kind === 'public')
     return aiErr(
       'public-account-takes-money-only',

@@ -461,7 +461,6 @@ export class OpenSocietyRuntime {
         enterpriseId,
         commodity,
         quantity,
-        note,
         requestId,
       }) => {
         const state = this.state;
@@ -520,7 +519,7 @@ export class OpenSocietyRuntime {
           requestId,
           'pay.contribute_inventory',
           { worldEvents: [ev] },
-          { enterpriseId, commodity, quantity, ...(note === undefined ? {} : { note }) },
+          { enterpriseId, commodity, quantity },
         );
         return aiOk(
           {

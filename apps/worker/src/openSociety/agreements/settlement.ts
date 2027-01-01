@@ -652,9 +652,10 @@ export function withOffersOvertaken(
     ),
   );
   const overtaken = offersOvertaken(after.agreements!, after.world.clock.now, closedFirms);
+  // After all the rest, whatever order that is in: no order has agreement events in it.
   return overtaken.length === 0
     ? effects
-    : mergeStepEffects(effects, { agreementEvents: overtaken });
+    : { ...effects, agreementEvents: [...(effects.agreementEvents ?? []), ...overtaken] };
 }
 
 /**

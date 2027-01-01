@@ -1,6 +1,7 @@
 /**
  * Whether a resident can read what they are told: no code, field of ours or bare milliseconds.
  */
+import type { ToolObjectSchema } from '@aivilization/worker';
 import type { TownRecords } from './truth';
 import { contractWords, TOOLS, unknownWords } from './writtenCalls';
 import { tableRows } from '../brains/perception';
@@ -11,10 +12,13 @@ const TIME_FIELD = /(?:^|_)(?:at|of|now|time|until|ms)$/u;
 const MILLISECONDS = /^\d{6,}$/u;
 
 /** The contract's own descriptions are the tool's words, in its language. */
+const describedIn = ({ properties }: ToolObjectSchema): readonly string[] =>
+  Object.values(properties).flatMap((one) => [
+    ...(one.description === undefined ? [] : [one.description]),
+    ...(one.type === 'array' && one.items.type === 'object' ? describedIn(one.items) : []),
+  ]);
 const DESCRIPTIONS = [...TOOLS.values()]
-  .flatMap((tool) =>
-    Object.values(tool.parameters.properties).flatMap((one) => one.description ?? []),
-  )
+  .flatMap(({ parameters }) => describedIn(parameters))
   .sort((a, b) => b.length - a.length);
 const withoutDescriptions = (text: string) =>
   DESCRIPTIONS.reduce((left, one) => left.replaceAll(one, ''), text);

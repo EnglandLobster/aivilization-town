@@ -18,6 +18,8 @@ type Firm = State['world']['enterprises'][string];
 
 /** What goes into the dish: a handful of what the family has at home. */
 const GRAIN = '大米';
+/** More than a month in any flat here. */
+const FOR_A_SHOP_YUAN = 1_500;
 
 export function mistakesOf(runtime: OpenSocietyRuntime): readonly Deal[] {
   const { state, manifest, townDefinition } = runtime;
@@ -44,7 +46,10 @@ export function mistakesOf(runtime: OpenSocietyRuntime): readonly Deal[] {
       ? undefined
       : one((id) => canMessage(state, borrower, id) && agents[id]!.balance >= 10_000);
   const customer = one(() => true);
-  const tenant = one((id) => agents[id]!.balance >= 100_000) ?? customer;
+  // Whoever has most of them: they offer what a flat of the developers' would cost too.
+  const [tenant] = plain
+    .filter((id) => agents[id]!.balance >= FOR_A_SHOP_YUAN * 100)
+    .sort((a, b) => agents[b]!.balance - agents[a]!.balance);
   const [, empty] = vacantShopfronts(state.world, townDefinition.w1?.land.shopfronts ?? []);
   const shop = firms.find(
     (firm) =>
@@ -60,7 +65,13 @@ export function mistakesOf(runtime: OpenSocietyRuntime): readonly Deal[] {
     ...(cook === undefined ? [] : [cooked(cook)]),
     ...(tenant === undefined || empty === undefined
       ? []
-      : [rented(tenant, empty.placeId, Math.max(600, shopRentCents(state.world, empty) / 100))]),
+      : [
+          rented(
+            tenant,
+            empty.placeId,
+            Math.max(FOR_A_SHOP_YUAN, shopRentCents(state.world, empty) / 100),
+          ),
+        ]),
   ];
 }
 
@@ -127,7 +138,7 @@ function paidBack(borrower: string, lender: string): Deal {
   const debt = (state: State) => obligationOf(state, borrower, 'loan', '2');
   return {
     ...SETTLED,
-    name: '借钱提前还：直接把钱给债主，债就清了，到期不再扣一次',
+    name: '借钱提前还：先只把钱打给债主，再说清还的是哪一笔，债就清了',
     steps: [
       ...offer(borrower, lender, 'borrow', {
         text: '先借我三十块应个急，明天一早还你。',

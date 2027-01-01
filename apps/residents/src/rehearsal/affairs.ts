@@ -28,7 +28,8 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import { holderOf, isAt } from './dealers';
-import type { Call } from './follower';
+import type { Call, Move } from './follower';
+import type { Slip } from './slips';
 
 type State = OpenSocietyRuntime['state'];
 const HOUR_MS = 3_600_000;
@@ -568,7 +569,7 @@ export class Affairs {
   }
 
   /** An evening class now and then, and something for the house once a week. */
-  leisure(asked: Asked): Call | undefined {
+  leisure(asked: Asked): Move | undefined {
     const { actorId, day, hour, at, once } = asked;
     if (this.isOne(actorId, 4, 9) && hour >= 16 && hour < 19 && day % 2 === 0)
       return this.lesson(asked, 2);
@@ -580,10 +581,20 @@ export class Affairs {
         projection: this.state.world,
         definition: this.runtime.townDefinition,
       });
-      if (there !== undefined && there.quote(1).totalCents * 10 < me.balance)
-        return once(`next door:${there.id}`, () =>
+      if (there !== undefined && there.quote(1).totalCents * 10 < me.balance) {
+        const bought = once(`next door:${there.id}`, () =>
           call('market_buy', { item_or_offer_id: there.id, quantity: 1 }),
         );
+        // The first who does adds, as some did in a real run, that it is to be ordered online.
+        const inHaste = bought && this.ever('online too', () => bought);
+        if (inHaste === undefined) return bought;
+        const is: Slip = {
+          ...{ way: 'one-too-many', about: 'online', meant: inHaste },
+          ...{ value: undefined, mustAsk: false },
+        };
+        const { name, args } = inHaste;
+        return { name, args: { ...args, online: true }, slip: { is, meant: [inHaste] } };
+      }
     }
     if (!this.isOne(actorId, day % 7, 7)) return undefined;
     const wanted = Object.values(this.state.world.residentCommerce?.offers ?? {})

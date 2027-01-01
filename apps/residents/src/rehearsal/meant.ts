@@ -131,6 +131,7 @@ const wordsFor = (
         value / 100,
         value / 3_600_000,
         value / 60_000,
+        value / 86_400_000,
         ...(value >= 60_000 ? [townTime(Math.ceil(value / 60_000) * 60_000)] : []),
       ].map(String);
 export const isSaid = (text: string, words: readonly string[]): boolean => {

@@ -16,7 +16,7 @@ import {
 } from '@aivilization/world';
 import { propertyName } from '../../housing/homeNames';
 import { bodyPlanningLocation } from '../../body/bodyRoute';
-import { wardsLeftAlone } from '../../migration/operations';
+import { wardsLeftAlone, wardsOf } from '../../migration/operations';
 import { onTheWay } from '../../nearby/nearbyIndex';
 import {
   aiErr,
@@ -39,6 +39,7 @@ import {
   type AiNativeCallFn,
   dayLengthOf,
   featureCall,
+  notUsedHere,
   travelRule,
   type ToolContext,
   type ToolInput,
@@ -49,7 +50,11 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
   const toRaw = input.args.destination;
   const town = townMeant(input, toRaw);
   if (town !== undefined) return goToTown(input, call, town);
+  const unused = notUsedHere(input.args, ['cash_yuan'], '在镇上走动，钱都带在身上');
+  if (unused !== undefined) return unused;
   let targetPlaceId: string | undefined;
+  // Whom or what they named, when it is not the place itself.
+  let sought = '';
   const placeMatch = resolvePlace(input.state, toRaw);
   if (placeMatch.ok) {
     targetPlaceId = placeMatch.id;
@@ -59,6 +64,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
     const entMatch = resolveEnterprise(input.state, toRaw);
     if (entMatch.ok) {
       targetPlaceId = input.state.world.enterprises[entMatch.id]?.placeId ?? undefined;
+      sought = `，${entMatch.name}在那里`;
     } else if (entMatch.err.error === 'ambiguous-enterprise') {
       return entMatch.err;
     }
@@ -73,6 +79,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
           onTheWay(input.state, personMatch.id)?.to ??
           input.state.world.agents[personMatch.id]?.locationId ??
           undefined;
+        sought = `，${personMatch.name}（${personMatch.id}）在那里`;
         if (targetPlaceId === undefined) {
           return aiErr(
             'person-location-unknown',
@@ -97,7 +104,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
   const inTransit = input.state.world.transitByAgent?.[input.actorId] !== undefined;
   if (actorLoc === targetPlaceId && !inTransit) {
     return aiOk({ alreadyHere: true, placeId: targetPlaceId, placeName: targetName }, [
-      `你已经在 ${targetName} 了，无需再走${busNote(input, targetPlaceId)}。`,
+      `你已经在 ${targetName} 了${sought}，无需再走${busNote(input, targetPlaceId)}。`,
     ]);
   }
 
@@ -146,7 +153,7 @@ export function execGoTo(input: ToolInput<'go_to'>, call: AiNativeCallFn): AiToo
       replace: true,
     });
     if (res.ok) {
-      const place = `${targetName}（${targetPlaceId}）`;
+      const place = `${targetName}（${targetPlaceId}）${sought}`;
       if (busyUntil !== undefined && busyUntil > departsAt)
         return wrapResult(
           res,
@@ -307,6 +314,12 @@ export function execLeaveTown(input: ToolInput<'leave_town'>, call: AiNativeCall
 
 function migrate(input: ToolInput<'leave_town'>, call: AiNativeCallFn): AiToolResult {
   const { to_town_id: toTown, with_children: withChildren } = input.args;
+  const { state, actorId } = input;
+  const noWards =
+    wardsOf({ state, definition: input.manifest.townDefinition!, actorId }).length > 0
+      ? undefined
+      : notUsedHere(input.args, ['with_children'], '没有要你照看的孩子');
+  if (noWards !== undefined) return noWards;
   const left = featureCall(call, 'migrate.depart', {
     toTown,
     ...(withChildren === undefined ? {} : { withChildren }),

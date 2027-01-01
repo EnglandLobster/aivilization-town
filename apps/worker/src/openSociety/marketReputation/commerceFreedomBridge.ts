@@ -326,8 +326,15 @@ export function planOpenCustomVenue(input: {
     input.spec.venueId ?? customVenueIdFor(input.enterpriseId, input.spec.serviceLabel);
   const existing = commerceFreedomStateOf(input.workingWorld)?.venues.venues[venueId];
   if (existing !== undefined) {
-    const { priceCents: unitPrice } = input.spec;
-    if (existing.active && unitPrice === existing.unitPrice)
+    const changed = {
+      unitPrice: input.spec.priceCents,
+      stayMs: input.spec.durationMinutes * MINUTE_MS,
+    };
+    if (
+      existing.active &&
+      changed.unitPrice === existing.unitPrice &&
+      changed.stayMs === existing.stayMs
+    )
       return { status: 'accepted', events: [], venue: existing };
     const events = [
       offeringChangedEvent({
@@ -335,10 +342,10 @@ export function planOpenCustomVenue(input: {
         requestId: input.requestId,
         sequence: input.nextSequence,
         at: input.workingWorld.clock.now,
-        change: { kind: 'venue', id: venueId, unitPrice },
+        change: { kind: 'venue', id: venueId, ...changed },
       }),
     ];
-    return { status: 'accepted', events, venue: { ...existing, active: true, unitPrice } };
+    return { status: 'accepted', events, venue: { ...existing, active: true, ...changed } };
   }
   const handled = handleOpenCustomVenue({
     command: {
@@ -351,6 +358,7 @@ export function planOpenCustomVenue(input: {
         premisesId: held.holding.premisesId,
         serviceLabel: input.spec.serviceLabel,
         unitPrice: input.spec.priceCents,
+        stayMs: input.spec.durationMinutes * MINUTE_MS,
       },
     },
     projection: input.workingWorld,
@@ -538,8 +546,8 @@ export function planBookCustomVenue(input: {
     return { status: 'rejected', reason: refusal('custom-venue:unknown-venue') };
   }
   const terms = resolveVenueTerms(input.manifest);
-  const minutes = Math.max(1, Math.round(input.stayMinutes ?? 60));
-  const stayMs = Math.min(terms.maximumStayMs, minutes * MINUTE_MS);
+  const wanted = input.stayMinutes === undefined ? venue.stayMs : input.stayMinutes * MINUTE_MS;
+  const stayMs = Math.min(terms.maximumStayMs, venue.stayMs, wanted);
   const at = world.clock.now;
   const taken = new Set(
     (freedom.venues.bookings[venue.venueId] ?? [])

@@ -302,8 +302,8 @@ export function resolveResident(
     .filter(
       (a) =>
         alive(a.agentId) &&
-        (residentNameOf(state, a.agentId, options.manifest).includes(normalized) ||
-          a.agentId.toLowerCase().includes(normalized.toLowerCase())),
+        (isPartOf(normalized, residentNameOf(state, a.agentId, options.manifest)) ||
+          isPartOf(normalized, a.agentId)),
     )
     .sort((a, b) => a.agentId.localeCompare(b.agentId, 'en'));
   if (partial.length === 1) {
@@ -387,11 +387,7 @@ export function resolveEnterprise(
     };
   }
   const partial = open
-    .filter(
-      (e) =>
-        e.name.includes(normalized) ||
-        e.enterpriseId.toLowerCase().includes(normalized.toLowerCase()),
-    )
+    .filter((e) => isPartOf(normalized, e.name) || isPartOf(normalized, e.enterpriseId))
     .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'));
   if (partial.length === 1) {
     return { ok: true, id: partial[0]!.enterpriseId, name: partial[0]!.name };
@@ -416,6 +412,18 @@ export function resolveEnterprise(
         : undefined,
     ),
   };
+}
+
+/** Whether a name or an ID holds what was written; half a number in it is another number. */
+function isPartOf(written: string, whole: string): boolean {
+  const [part, all] = [written.toLowerCase(), whole.toLowerCase()];
+  const isCut = (one: string, other: string) => /\d$/u.test(one) && /^\d/u.test(other);
+  for (let at = all.indexOf(part); at >= 0; at = all.indexOf(part, at + 1)) {
+    const end = at + part.length;
+    if (!isCut(all.slice(0, at), part) && !isCut(part, all.slice(end))) return true;
+    if (part === '') break;
+  }
+  return false;
 }
 
 /** Resolve a place by exact ID, name, or unambiguous substring. */
@@ -456,7 +464,7 @@ export function resolvePlace(
     };
   }
   const partial = Object.values(locations)
-    .filter((l) => l.name.includes(ref) || l.locationId.toLowerCase().includes(ref.toLowerCase()))
+    .filter((l) => isPartOf(ref, l.name) || isPartOf(ref, l.locationId))
     .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'));
   if (partial.length === 1) {
     return { ok: true, id: partial[0]!.locationId, name: partial[0]!.name };

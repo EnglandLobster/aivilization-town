@@ -20,7 +20,7 @@ import {
 } from '../selfHeal';
 import { decideOrOffer } from './firmHolders';
 import { resolveParty } from './civic';
-import { type AiNativeCallFn, type ToolInput, wrapResult } from './shared';
+import { type AiNativeCallFn, notUsedHere, type ToolInput, wrapResult } from './shared';
 
 export function execBankAccount(
   input: ToolInput<'bank_account'>,
@@ -83,6 +83,11 @@ export function execBankAccount(
     }
   }
 }
+
+const withWords = (result: AiToolResult, why: string): AiToolResult =>
+  result.ok && why !== ''
+    ? { ...result, effects: [...(result.effects ?? []), why.replace(/^；/u, '')] }
+    : result;
 
 function withdrawSavings(input: ToolInput<'bank_account'>, call: AiNativeCallFn): AiToolResult {
   const amount = input.args.amount_yuan;
@@ -220,13 +225,15 @@ function repayFirmLoan(input: ToolInput<'bank_account'>, call: AiNativeCallFn): 
     decision,
     `从「${firm.name}」店账还镇银行贷款 ${centsToYuan(cents)} 元（先还违约欠款和利息，再还本金）`,
     (data) =>
-      `「${firm.name}」还款 ${centsToYuan(Number(data.paidCents ?? 0))} 元（其中利息 ${centsToYuan(Number(data.interestPaidCents ?? 0))} 元），还欠银行 ${centsToYuan(Number(data.remainingDebtCents ?? 0))} 元${data.status === 'repaid' ? '，这笔贷款已还清，抵押已解' : ''}`,
+      `「${firm.name}」还款 ${centsToYuan(Number(data.paidCents ?? 0))} 元${Number(data.paidCents ?? 0) < cents ? `（你写的 ${centsToYuan(cents)} 元，多的没有动）` : ''}（其中利息 ${centsToYuan(Number(data.interestPaidCents ?? 0))} 元），还欠银行 ${centsToYuan(Number(data.remainingDebtCents ?? 0))} 元${data.status === 'repaid' ? '，这笔贷款已还清，抵押已解' : ''}`,
   );
 }
 
 function quoteLoan(input: ToolInput<'bank_account'>): AiToolResult {
   const { args } = input;
   if (args.firm_id === undefined) {
+    const unused = notUsedHere(args, ['collateral_id'], '个人借款没有单独报价，都是底价');
+    if (unused !== undefined) return unused;
     const bank = input.state.world.bank;
     const policy = input.policies.credit;
     const baseRate = policy?.loanDailyInterestRate ?? 0;
@@ -326,14 +333,17 @@ function quoteLoan(input: ToolInput<'bank_account'>): AiToolResult {
 
 function borrow(input: ToolInput<'bank_account'>, call: AiNativeCallFn, why: string): AiToolResult {
   const { amount_yuan: amount, collateral_id: collateralRef, firm_id: firmId } = input.args;
-  if (firmId !== undefined) return borrowFirm(input, call);
+  if (firmId !== undefined) return withWords(borrowFirm(input, call), why);
   if (collateralRef !== undefined)
-    return input.hooks.onMortgageBorrow({
-      actorId: input.actorId,
-      collateralRef,
-      principalCents: yuanToCents(amount)!,
-      requestId: input.requestId,
-    });
+    return withWords(
+      input.hooks.onMortgageBorrow({
+        actorId: input.actorId,
+        collateralRef,
+        principalCents: yuanToCents(amount)!,
+        requestId: input.requestId,
+      }),
+      why,
+    );
   return (
     buildCreditRefusalForUnsecuredLoan(input.state, input.actorId) ??
     wrapResult(call('world.borrow', { amount }), `向镇银行信用借款 ${amount} 元（无抵押）${why}`)

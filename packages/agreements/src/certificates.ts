@@ -545,29 +545,15 @@ export function policyClaimsDue(input: {
   readonly state: AgreementsState;
   readonly at: number;
   readonly graceMs: number;
-  readonly seriesId?: string;
-  readonly holderId?: string;
-  readonly lotId?: string;
-}): {
-  readonly events: AgreementEvent[];
-  readonly claimObligationIds: readonly string[];
-  readonly claimedCents: number;
-} {
+}): readonly AgreementEvent[] {
   const c = input.state.certificates;
-  if (c === undefined) return { events: [], claimObligationIds: [], claimedCents: 0 };
+  if (c === undefined) return [];
   const paid = { ...c.lossPaidCents };
   const losses = [...c.lossFacts].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
   const seriesList = Object.values(c.series)
-    .filter(
-      (s) =>
-        s.status === 'open' &&
-        s.kind === 'policy' &&
-        (input.seriesId === undefined || s.id === input.seriesId),
-    )
+    .filter((s) => s.status === 'open' && s.kind === 'policy')
     .sort((a, b) => a.id.localeCompare(b.id, 'en'));
   const events: AgreementEvent[] = [];
-  const claimObligationIds: string[] = [];
-  let claimedCents = 0;
   for (const s of seriesList) {
     if (s.coverFor === undefined || s.payoutCents === undefined || s.coverUntil === undefined)
       continue;
@@ -575,8 +561,6 @@ export function policyClaimsDue(input: {
     let claimCount = s.claimCount;
     for (const lot of s.lots) {
       if (lot.units <= 0) continue;
-      if (input.holderId !== undefined && lot.holderId !== input.holderId) continue;
-      if (input.lotId !== undefined && lot.id !== input.lotId) continue;
       for (const loss of losses) {
         if (loss.kind !== s.coverFor) continue;
         if (loss.at <= lot.since || loss.at > s.coverUntil) continue;
@@ -598,8 +582,6 @@ export function policyClaimsDue(input: {
           l.id === lot.id ? { ...l, claimed: [...(l.claimed ?? []), loss.id] } : l,
         );
         paid[loss.id] = before + amountCents;
-        claimedCents += amountCents;
-        claimObligationIds.push(obId);
         const obligation: Obligation = {
           id: obId,
           source: { kind: 'certificate', id: s.id },
@@ -622,5 +604,5 @@ export function policyClaimsDue(input: {
       }
     }
   }
-  return { events, claimObligationIds, claimedCents };
+  return events;
 }

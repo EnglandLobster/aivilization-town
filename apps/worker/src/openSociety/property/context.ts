@@ -117,7 +117,7 @@ export function factsCommit(
         ? {}
         : { agreementEvents: [...(extra.agreementEvents ?? []), ...agreementEvents] }),
     },
-    data,
+    data ?? null,
   );
 }
 

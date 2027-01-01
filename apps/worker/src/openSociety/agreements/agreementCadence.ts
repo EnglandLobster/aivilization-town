@@ -88,7 +88,7 @@ export function settleAgreementsNow(input: {
         obligation,
       }),
     ),
-    ...policyClaims.events,
+    ...policyClaims,
     ...casesUnanswered(s, at),
   ];
   let effects: OpenSocietyEffects =

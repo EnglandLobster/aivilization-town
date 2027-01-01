@@ -35,6 +35,8 @@ export type CustomVenue = {
   /** Free text: a card room, a study room, a story evening, a class, a therapy room, anything. */
   readonly serviceLabel: string;
   readonly unitPrice: number;
+  /** How long one visit lasts at most, as whoever runs it set it. */
+  readonly stayMs: number;
   readonly capacity: number;
   readonly openedAt: number;
   readonly active: boolean;
@@ -130,6 +132,7 @@ export function openCustomVenue(input: {
     readonly premisesId: string;
     readonly serviceLabel: string;
     readonly unitPrice: number;
+    readonly stayMs: number;
     readonly openedAt: number;
   };
   readonly holding: VenuePremisesHolding;
@@ -157,6 +160,7 @@ export function openCustomVenue(input: {
     premisesId: venue.premisesId,
     serviceLabel: venue.serviceLabel,
     unitPrice: venue.unitPrice,
+    stayMs: venue.stayMs,
     capacity,
     openedAt: venue.openedAt,
     active: true,

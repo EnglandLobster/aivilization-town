@@ -100,9 +100,17 @@ export type PrepaidCardExpiredPayload = {
   readonly recognisedRevenue: number;
 };
 
-/** A service or a bundle at another price from now on; a bundle without one is not sold any more. */
+/**
+ * A service or a bundle at another price from now on, a service also with visits of another length;
+ * a service closed before is open again, a bundle without a price is not sold any more.
+ */
 export type ShopOfferingChangedPayload =
-  | { readonly kind: 'venue'; readonly id: string; readonly unitPrice: number }
+  | {
+      readonly kind: 'venue';
+      readonly id: string;
+      readonly unitPrice: number;
+      readonly stayMs?: number;
+    }
   | { readonly kind: 'bundle'; readonly id: string; readonly unitPrice?: number };
 
 export type W2BCommerceEventPayloadByType = {

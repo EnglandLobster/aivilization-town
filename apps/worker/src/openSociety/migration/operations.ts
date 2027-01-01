@@ -55,7 +55,11 @@ function federationOf(context: FeatureOperationContext): CivFederationTerms | un
 }
 
 /** The children who live here in the actor's care, on record or as their family's next adult. */
-function wardsOf({ state, definition, actorId }: FeatureOperationContext): string[] {
+export function wardsOf({
+  state,
+  definition,
+  actorId,
+}: Pick<FeatureOperationContext, 'state' | 'definition' | 'actorId'>): string[] {
   return Object.keys(state.lifeCourse?.residents ?? {})
     .filter(
       (id) =>
@@ -76,7 +80,7 @@ export function wardsLeftAlone(
     actorId,
     ...Object.keys(state.world.agents).filter((id) => !isResidentPresent(state.world, id)),
   ]);
-  return wardsOf(context as FeatureOperationContext).filter(
+  return wardsOf(context).filter(
     (id) => guardianOfWard(state, definition, id, away)?.guardianId === TOWN_PARTY,
   );
 }

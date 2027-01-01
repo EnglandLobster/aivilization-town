@@ -46,6 +46,8 @@ import {
   featureCall,
   type ToolContext,
   type ToolInput,
+  type ActingContext,
+  notUsedHere,
   wrapResult,
 } from './shared';
 import {
@@ -187,6 +189,24 @@ export function execProposeAgreement(
   input: ToolInput<'propose_agreement'>,
   call: AiNativeCallFn,
 ): AiToolResult {
+  const offered = propose(input, call);
+  const { template, as_enterprise_id: firm } = input.args;
+  // Whoever runs a shop reads whose deal this is: nothing puts the shop in for them.
+  return offered.ok &&
+    firm === undefined &&
+    (template in DEAL_FORMS || template === 'rent') &&
+    firmAccountsOf(input.state, [input.actorId]).length > 0
+    ? {
+        ...offered,
+        effects: [
+          ...(offered.effects ?? []),
+          '这份约算你个人的，钱和货走你自己手里；是店里的事，就撤回，加上 as_enterprise_id 重提',
+        ],
+      }
+    : offered;
+}
+
+function propose(input: ToolInput<'propose_agreement'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
   const { template, to_person: named, text } = args;
   if (template === 'bond' || template === 'share' || template === 'policy')
@@ -234,6 +254,12 @@ function townShopsOf({ state, actorId }: ToolContext) {
 /** A lease of the town's shop ends the day its tenant says so. */
 function giveBackTownShop(input: ToolInput<'propose_agreement'>): AiToolResult {
   const { args, state } = input;
+  const unused = notUsedHere(
+    args,
+    ['deposit_yuan', 'already_paid'],
+    '镇上的铺面没有押金，退了也没有要付的',
+  );
+  if (unused !== undefined) return unused;
   const place = args.place_id === undefined ? undefined : resolvePlace(state, args.place_id);
   if (place !== undefined && !place.ok) return place.err;
   const shops = townShopsOf(input).filter(
@@ -263,12 +289,13 @@ function giveBackTownShop(input: ToolInput<'propose_agreement'>): AiToolResult {
   return aiOk(done.data, [
     `${placeNameOf(state, placeId)}（${placeId}）退给镇上了，以后的租金不用再付，已经付的不退`,
     `「${name}」还在，但没有铺面了：另找地方用 manage_enterprise(action="move", place_id="<地点ID>")，没有铺面也能在集市卖货`,
+    `退铺面不用谁答应，你写的「${args.text}」没有人收`,
   ]);
 }
 
 /** Makes an offer to people and says it to them: everybody is told, or nobody is asked. */
 export function offerAndTell(
-  input: ToolContext,
+  input: ActingContext,
   call: AiNativeCallFn,
   people: readonly Person[],
   text: string,
@@ -304,10 +331,15 @@ export function offerAndTell(
     call,
   );
   const { note } = ((told.ok ? told.data : undefined) ?? {}) as { readonly note?: string };
+  // However long they gave it, nobody answers once the first thing under it should have been done.
+  const until = input.current().agreements?.agreements[ref ?? '']?.expiresAt;
   return {
     ...offered,
     effects: [
       ...(offered.effects ?? []),
+      ...(until === undefined
+        ? []
+        : [`${formatTownTime(until, dayLengthOfState(state))} 前没有答应就作废`]),
       told.ok
         ? `${(told.effects ?? []).join('；')}：「${said}」${note === undefined ? '' : `。${note}`}`
         : `这份约定已经记下，但话没有带到：${told.message}`,
@@ -393,12 +425,6 @@ function offerTo(
         '补上 quantity；amount_yuan 是这些一共多少钱。',
       );
   }
-  if (args.pay_time !== undefined && (args.times ?? 1) > 1)
-    return aiErr(
-      'argument-not-used-here',
-      '赊账只能一批一批地赊：pay_time 和 times 不能一起写；没有提出。',
-      '货到付款就去掉 pay_time；要赊就去掉 every_days 和 times，每批另提一份。',
-    );
   if ((args.times ?? 1) > 1 && args.due_time === undefined)
     return aiErr(
       'missing-argument',
@@ -442,7 +468,7 @@ function offerTo(
       given[key] === undefined || !asked.has(name) ? [] : [[name, given[key]]],
     ),
   );
-  const offered = proposeTemplate(input, call, to, {
+  return proposeTemplate(input, call, to, {
     template: form,
     text: args.text,
     values: { ...values, ...(property === undefined ? {} : { property }) },
@@ -451,17 +477,6 @@ function offerTo(
     ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
     ...(args.already_paid === undefined ? {} : { paid: args.already_paid }),
   });
-  const firms = firmAccountsOf(state, [input.actorId]);
-  // Whoever runs a shop reads whose deal this is: nothing puts the shop in for them.
-  return offered.ok && deal !== undefined && own.firmId === undefined && firms.length > 0
-    ? {
-        ...offered,
-        effects: [
-          ...(offered.effects ?? []),
-          '这份约算你个人的，钱和货走你自己手里；是店里的事，就撤回，加上 as_enterprise_id 重提',
-        ],
-      }
-    : offered;
 }
 
 /** A home or a piece of land changes hands: its price paid and its title passed as it is signed. */
@@ -734,12 +749,12 @@ function offerToEnd(
     ref === undefined ||
     leasesBetween(state, actorId, to.id).some(({ leaseId }) => leaseId === ref);
   if (isLease) return offerToEndLease(input, call, to);
-  if ([args.deposit_yuan, args.place_id, args.already_paid].some((one) => one !== undefined))
-    return aiErr(
-      'argument-not-used-here',
-      `${ref} 不是租约，没有押金和地方要还，也没有要付的；没有提出。`,
-      '去掉 place_id、deposit_yuan 和 already_paid 再提。',
-    );
+  const unused = notUsedHere(
+    args,
+    ['place_id', 'deposit_yuan', 'already_paid'],
+    `${ref} 不是租约，没有地方和押金要还，也没有要付的`,
+  );
+  if (unused !== undefined) return unused;
   return proposeTemplate(input, call, to, { template: 'end', text, values: {}, replaces: ref });
 }
 
@@ -819,7 +834,7 @@ function answerElsewhere(
       featureCall(call, 'affair.pay', { affairId: affair.id }),
       `把 ${centsToYuan(affair.amountCents)} 元汇去${town}，到了这笔就结清`,
     );
-  if (answer === 'pay' || answer === 'assign' || answer === 'enforce' || answer === 'claim')
+  if (answer === 'pay' || answer === 'assign' || answer === 'enforce')
     return aiErr(
       'affair-not-from-here',
       `${affair.id} 是在${town}签的，这件事要到那边办。`,
@@ -945,11 +960,6 @@ export function execRespondAgreement(
     }
     case 'withdraw': {
       return wrapResult(call('agreements.withdraw', { ref }), `撤回约定 ${ref}`);
-    }
-    case 'claim': {
-      const result = featureCall(call, 'cert.claim', { ref });
-      const data = (result.data ?? {}) as { readonly summary?: string };
-      return wrapResult(result, data.summary ?? `保单 ${ref} 理赔已办理`);
     }
     case 'pay':
       return performance(call('obligations.settle', { ref }), `履行义务 ${ref}`);

@@ -154,22 +154,6 @@ const WORDS: Dictionary = {
     message: `管事合伙人能拿出的股份不够：这次要放出 ${needBps / 100}%，管事合伙人一共只占 ${haveBps / 100}%。`,
     next: '少放出一些份额（调小 quantity 或 share_percent），或者保留足够店主自己经营的股份。',
   }),
-  'cert:not-holder': {
-    message: '你手里没有这份保单，不能替别人理赔。',
-    next: '你自己的凭证见 query_table(topic="certificates", scope="mine")。',
-  },
-  'cert:already-compensated': {
-    message: '这笔损失已经赔过，或者全镇所有保单赔给这笔损失的钱已经够损失本身了，不能再多赔。',
-    next: '保期内若发生别的损失，等事实入账后再申请，或到柜台查自己的赔付记录。',
-  },
-  'cert:loss-not-covered': {
-    message: '这笔损失不在保期内，或者是在买这份保单之前发生的，不能赔。',
-    next: '只能赔买之后、保障期内新发生且已入账的损失；保障时间见 query_table(topic="certificates", scope="mine")。',
-  },
-  'cert:loss-not-verifiable': ({ issuerId, amountCents }, say) => ({
-    message: `账本里没有查到能自动赔的事实记录。按保单保额算下来最多 ${say.yuan(amountCents)}，说不清的损失不自动赔。`,
-    next: `先和承保人商量；谈不拢就上法院：court_case(action="file", against="${issuerId}", text="<发生了什么损失、保单号、要赔多少>")，法官会查事实判。`,
-  }),
   ...same(
     [
       'remedies-required',
@@ -375,7 +359,10 @@ const WORDS: Dictionary = {
     message: '对方是还不会自己花钱买饭的小孩，给钱吃不上。',
     next: '走到孩子身边把吃的给孩子：transfer_pay(to_account="<孩子ID>", commodity="<食物>", quantity=1)。',
   },
-  ...same(['review-fact-not-reviewable'], { message: '只有亲身经历过、已经办完的事才能评价。' }),
+  ...same(['review-fact-not-reviewable'], {
+    message: 'record_id 说的不是一件你亲身经历过、已经办完的事：只有这样的事才能评价。',
+    next: '订单、工作、看病、公务、判决各有自己的编号，照抄记录里的；订单见 query_table(topic="market", scope="mine")。',
+  }),
   ...same(
     [
       'revision-conflict',
@@ -520,7 +507,10 @@ const WORDS: Dictionary = {
     message: '人不在办这件事的地方。',
     next: '先调用 go_to(destination="<地点或对方ID>")，到了再办。',
   }),
-  'notice:unknown': { message: '没有这张告示。' },
+  'notice:unknown': {
+    message: '没有这个 notice_id 的告示。',
+    next: '写告示自己的编号，不是地方的：贴的时候回执里有，站在它跟前也看得到。',
+  },
   ...same(['premises-not-held', 'premises-too-small'], {
     message: '要有自己的、面积够用的经营场所才能开这项服务。',
     next: '场所见 query_table(topic="property")；搬过去用 manage_enterprise(action="move", firm_id="<企业ID>", place_id="<地点ID>")。',

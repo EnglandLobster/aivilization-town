@@ -16,7 +16,7 @@ import {
   explained,
   formatTownTime,
 } from '../selfHeal';
-import { type AiNativeCallFn, type ToolInput, wrapResult } from './shared';
+import { type AiNativeCallFn, notUsedHere, type ToolInput, wrapResult } from './shared';
 
 export function execCourtCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
@@ -93,39 +93,65 @@ function fileCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
 
 type Remedy = NonNullable<ToolInput<'court_case'>['args']['remedies']>[number];
 
-/** A remedy in the court's own terms, or the fields it still needs. */
+/** What each remedy cannot do without, and what else it can say: the parties, where they are not the two of the case. */
+const REMEDY_TERMS: Readonly<
+  Record<Remedy['kind'], { readonly needs: readonly Term[]; readonly uses?: readonly Term[] }>
+> = {
+  dismiss: { needs: [] },
+  foreclose: { needs: [] },
+  sign: { needs: [] },
+  order: { needs: ['text', 'due_time'], uses: ['from_id', 'to_id'] },
+  discharge: { needs: ['obligation_id'] },
+  fine: { needs: ['amount_yuan'], uses: ['from_id'] },
+  transfer: { needs: ['amount_yuan'], uses: ['from_id', 'to_id'] },
+  'judgment-obligation': { needs: ['amount_yuan', 'due_time'], uses: ['from_id', 'to_id'] },
+};
+type Term = Exclude<keyof Remedy, 'kind'>;
+
+/** What is wrong with a remedy as it is written. */
+function remedyAmiss(remedy: Remedy, index: number, now: number, dayMs: number) {
+  const { needs, uses = [] } = REMEDY_TERMS[remedy.kind];
+  const which = `remedies[${index}]（${remedy.kind}）`;
+  const missing = needs.filter((term) => remedy[term] === undefined);
+  const { due_time: due } = remedy;
+  if (due !== undefined && readTime(due, now, dayMs) === undefined) missing.push('due_time');
+  if (missing.length > 0)
+    return aiErr(
+      'missing-argument',
+      `${which}需要 ${missing.join('、')}${missing.includes('due_time') ? '（日子写成 7 天后）' : ''}。`,
+      '补齐后重试；判决还没有作出。',
+    );
+  return notUsedHere(
+    remedy,
+    (Object.keys(remedy) as (keyof Remedy)[]).filter(
+      (term) => term !== 'kind' && ![...needs, ...uses].includes(term),
+    ),
+    which,
+  );
+}
+
+/** A remedy in the court's own terms. */
 function courtRemedy(
-  remedy: Remedy,
+  { kind, amount_yuan: amount, due_time: due, text, obligation_id, from_id, to_id }: Remedy,
   parties: { readonly from: string; readonly to: string },
-  now: number,
-  dayMs: number,
-): { readonly remedy: Readonly<Record<string, unknown>> } | { readonly missing: string } {
-  const { kind, amount_yuan: amount, due_time: due, text } = remedy;
-  const from = remedy.from_id ?? parties.from;
-  const to = remedy.to_id ?? parties.to;
+): Readonly<Record<string, unknown>> {
+  const from = from_id ?? parties.from;
+  const to = to_id ?? parties.to;
   switch (kind) {
     case 'dismiss':
     case 'foreclose':
     case 'sign':
-      return { remedy: { kind } };
+      return { kind };
     case 'order':
-      return text === undefined || due === undefined || readTime(due, now, dayMs) === undefined
-        ? { missing: 'text（要做的事）、due_time（如 7 天后）' }
-        : { remedy: { kind, from, to, text, due } };
+      return { kind, from, to, text, due };
     case 'discharge':
-      return remedy.obligation_id === undefined
-        ? { missing: 'obligation_id' }
-        : { remedy: { kind, obligation: remedy.obligation_id } };
+      return { kind, obligation: obligation_id };
     case 'fine':
-      return amount === undefined ? { missing: 'amount_yuan' } : { remedy: { kind, from, amount } };
+      return { kind, from, amount };
     case 'transfer':
-      return amount === undefined
-        ? { missing: 'amount_yuan' }
-        : { remedy: { kind, from, to, amount } };
+      return { kind, from, to, amount };
     case 'judgment-obligation':
-      return amount === undefined || due === undefined || readTime(due, now, dayMs) === undefined
-        ? { missing: 'amount_yuan、due_time（如 7 天后）' }
-        : { remedy: { kind, debtor: from, creditor: to, amount, due } };
+      return { kind, debtor: from, creditor: to, amount, due };
   }
 }
 
@@ -138,14 +164,9 @@ function ruleCase(input: ToolInput<'court_case'>, call: AiNativeCallFn): AiToolR
   const parties = { from: kase.respondentId, to: kase.filerId };
   const remedies: Readonly<Record<string, unknown>>[] = [];
   for (const [index, remedy] of input.args.remedies!.entries()) {
-    const read = courtRemedy(remedy, parties, now, dayMs);
-    if ('missing' in read)
-      return aiErr(
-        'missing-argument',
-        `remedies[${index}]（${remedy.kind}）需要 ${read.missing}。`,
-        '补齐后重试；判决还没有作出。',
-      );
-    remedies.push(read.remedy);
+    const amiss = remedyAmiss(remedy, index, now, dayMs);
+    if (amiss !== undefined) return amiss;
+    remedies.push(courtRemedy(remedy, parties));
   }
   const ruleRes = call('cases.rule', { ref: caseId, text: input.args.text, remedies });
   if (!ruleRes.ok) return wrapResult(ruleRes);

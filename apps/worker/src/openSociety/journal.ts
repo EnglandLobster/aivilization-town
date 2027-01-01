@@ -208,6 +208,8 @@ export class OpenSocietyJournal {
   private lastSnapshotBytes = 0;
   private closed = false;
   private lockReleased = false;
+  /** The commits of a trial under way, which are in no file (`trial`). */
+  private tried: OpenSocietyCommit[] | undefined;
   constructor(
     readonly rootDir: string,
     seed?: OpenSocietyManifest,
@@ -371,7 +373,40 @@ export class OpenSocietyJournal {
   engineV3: ScaleEngineV3Switches | undefined;
   /** Number of commits; equals `state.revision`. */
   get commitCount(): number {
-    return this.index.length;
+    return this.index.length + (this.tried?.length ?? 0);
+  }
+  get onTrial(): boolean {
+    return this.tried !== undefined;
+  }
+  /**
+   * What would come of `act` on the town as it stands: it commits and reads its commits as ever, and
+   * when it returns the town is what it was. Nothing is written: the commits are applied without the
+   * lineage, which would write the tables this state shares with the next, and the resident history
+   * goes without them.
+   */
+  trial<T>(act: () => T): T {
+    if (this.tried !== undefined) throw new Error('journal-trial-within-a-trial');
+    const before = this.state;
+    this.tried = [];
+    try {
+      return act();
+    } finally {
+      this.tried = undefined;
+      this.current = before;
+    }
+  }
+  private commitOnTrial(
+    body: Omit<OpenSocietyCommit, 'hash'>,
+    tried: OpenSocietyCommit[],
+  ): OpenToolResult {
+    const commit = { ...(JSON.parse(stableJson(body)) as typeof body), hash: '' };
+    this.current = applyOpenSocietyCommit(
+      this.current,
+      commit,
+      this.engineV3 === undefined ? {} : { engine: this.engineV3 },
+    );
+    tried.push(commit);
+    return commit.result;
   }
   /** Hash of the newest commit (the manifest hash before the first): it names every committed byte. */
   get headHash(): string {
@@ -392,6 +427,10 @@ export class OpenSocietyJournal {
    * chunks. Each record must carry the expected sequence and the indexed hash and must hash to it.
    */
   readCommits(sequence: number, count: number): OpenSocietyCommit[] {
+    if (this.tried !== undefined && sequence > this.index.length) {
+      const from = sequence - this.index.length - 1;
+      return this.tried.slice(from, from + count);
+    }
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.index.length + 1)
       throw new Error('journal-sequence-out-of-range');
     const last = Math.min(this.index.length, sequence + Math.max(0, count) - 1);
@@ -454,6 +493,7 @@ export class OpenSocietyJournal {
       ...input.effects,
       previousHash: this.lastHash,
     };
+    if (this.tried !== undefined) return this.commitOnTrial(body, this.tried);
     const sealed = sealCommit(body);
     const record: OpenSocietyCommit = { ...body, hash: sealed.hash };
     return this.appendSealed(record, key, sealed.text, sealed.resultText);
@@ -681,6 +721,8 @@ export class OpenSocietyJournal {
     actorId: string,
     requestId: string,
   ): OpenSocietyCommit | undefined {
+    const tried = this.tried?.find((one) => one.actorId === actorId && one.requestId === requestId);
+    if (tried !== undefined) return tried;
     for (const sequence of this.index.requestCandidates(key)) {
       const commit = this.commitAt(sequence);
       if (commit.actorId === actorId && commit.requestId === requestId) return commit;

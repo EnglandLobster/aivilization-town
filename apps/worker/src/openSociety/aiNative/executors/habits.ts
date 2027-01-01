@@ -28,6 +28,7 @@ import {
   dayLengthOf,
   firstEdibleInInventory,
   normalizeClockText,
+  notUsedHere,
   ownEnterprisesOf,
   type ToolContext,
   type ToolInput,
@@ -86,12 +87,35 @@ const habitsText = ({ state }: ToolContext, habits: readonly ResidentRoutine[]):
     ? '你现在没有习惯'
     : `你现在的习惯：${habits.map((one) => habitText(state, one, (id) => placeNameOf(state, id))).join('；')}`;
 
+/** What a habit of each kind goes by; to stop one or take it up again, which one it is. */
+const USES = {
+  sleep: { set: ['at_time', 'until_time'], which: [] },
+  eat: { set: ['item', 'below_threshold', 'max_price_yuan'], which: [] },
+  'commute-work': { set: ['place_id', 'at_time', 'until_time'], which: ['place_id'] },
+  buy: { set: ['item', 'below_threshold', 'max_price_yuan'], which: ['item'] },
+} as const;
+const TERMS = [
+  'item',
+  'place_id',
+  'at_time',
+  'until_time',
+  'below_threshold',
+  'max_price_yuan',
+] as const;
+
 export function execManageHabit(
   input: ToolInput<'manage_habit'>,
   call: AiNativeCallFn,
 ): AiToolResult {
   const { action, kind, item } = input.args;
   const { below_threshold: below, max_price_yuan: maxPriceYuan } = input.args;
+  const uses: readonly string[] = USES[kind][action === 'set' ? 'set' : 'which'];
+  const unused = notUsedHere(
+    input.args,
+    TERMS.filter((key) => !uses.includes(key)),
+    `「${KIND_WORDS[kind]}」的习惯${action === 'set' ? '' : `只有一个，${action} 它`}`,
+  );
+  if (unused !== undefined) return unused;
   for (const key of ['at_time', 'until_time'] as const) {
     const given = input.args[key];
     if (given !== undefined && normalizeClockText(given) === undefined)
@@ -161,8 +185,8 @@ export function execManageHabit(
         if (placeId === undefined || occupationName === undefined) {
           return aiErr(
             'habit-missing-workplace',
-            '设置通勤上班习惯需要先有在职岗位或指定工作地点。',
-            '有了工作再设；在招的岗位见 query_table(topic="jobs")。没有岗位也想按时去哪里，用 place_id 写明。',
+            '你现在没有工作，定不了按时上班的习惯。',
+            '有了工作再设；在招的岗位见 query_table(topic="jobs")。',
           );
         }
         const leaveAt = at ?? '08:00';

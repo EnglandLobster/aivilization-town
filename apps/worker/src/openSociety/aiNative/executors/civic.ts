@@ -274,18 +274,16 @@ function standingFor(input: ToolContext, who?: string) {
 
 export function execVote(input: ToolInput<'vote'>, call: AiNativeCallFn): AiToolResult {
   const { candidate_id: candidate, bill_id: billId, choice } = input.args;
-  if ((candidate === undefined) === (billId === undefined))
+  if (candidate === undefined && billId === undefined)
     return aiErr(
       'missing-argument',
-      '一次投一票：选人填 candidate_id，表决议案填 bill_id 和 choice。',
+      '没有说投什么：选人填 candidate_id，表决议案填 bill_id 和 choice。',
       '候选人和正在表决的议案见 query_table(topic="gov")。',
     );
   if (candidate !== undefined) return voteForPerson(input, call, candidate);
   const found = billNamed(input, billId!);
   if (!found.ok) return found.err;
   const { bill } = found;
-  if (choice === undefined)
-    return aiErr('missing-argument', '没有说怎么投。', 'choice 填 yes、no 或 abstain。');
   const before = homeVote(input, bill.votes);
   const changed =
     before === undefined || before.choice === choice
@@ -293,7 +291,7 @@ export function execVote(input: ToolInput<'vote'>, call: AiNativeCallFn): AiTool
       : `（原来是${voteText(input, before)}，一家一票）`;
   return wrapResult(
     call('governance.vote', { id: bill.id, expectedRevision: bill.revision, choice }),
-    `你家对议案 ${bill.id} 投了${CHOICE_WORDS[choice]}${changed}`,
+    `你家对议案 ${bill.id} 投了${CHOICE_WORDS[choice!]}${changed}`,
   );
 }
 
@@ -390,7 +388,7 @@ function voteForPerson(
   const cast = call('governance.elect', { office, candidate: id });
   // A household has one vote: somebody at home may have cast it already.
   if (refusedFor(cast, 'public-office-ballot-unchanged') !== undefined)
-    return aiOk(null, [
+    return aiOk({ already: 'same-vote' }, [
       `你家的${officeTitle(office)}票已经投给 ${name}（${id}），一家一票，不用再投`,
     ]);
   const changed = before === undefined ? '' : `（原来是${voteText(input, before)}，一家一票）`;
@@ -552,7 +550,10 @@ function proposeTownBorrow(
     dailyInterestRate: b.dailyInterestRate,
     repaymentSource,
   };
-  return proposeBill(input, call, action, text);
+  const proposed = proposeBill(input, call, action, text);
+  return proposed.ok
+    ? { ...proposed, effects: [...(proposed.effects ?? []), `表决的是：${text}`] }
+    : proposed;
 }
 
 /** The residents pay by vote what no office may: whoever holds one is paid back this way too. */

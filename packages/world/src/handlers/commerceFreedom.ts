@@ -80,6 +80,7 @@ export function handleOpenCustomVenue(input: {
     readonly premisesId: string;
     readonly serviceLabel: string;
     readonly unitPrice: number;
+    readonly stayMs: number;
   }>;
   readonly projection: WorldProjection;
   readonly terms: CustomVenueTerms;
@@ -98,6 +99,7 @@ export function handleOpenCustomVenue(input: {
       premisesId: command.payload.premisesId,
       serviceLabel: command.payload.serviceLabel,
       unitPrice: command.payload.unitPrice,
+      stayMs: command.payload.stayMs,
       openedAt: command.issuedAt,
     },
     holding: input.holding,

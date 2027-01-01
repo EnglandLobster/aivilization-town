@@ -47,6 +47,7 @@ import {
   type ShopPolicyChange,
   type ToolContext,
   type ToolInput,
+  notUsedHere,
   wrapResult,
 } from './shared';
 
@@ -121,18 +122,6 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
   if (!target.ok) return target.err;
   // Whether it is theirs to run comes before how to ask.
   if (!runBy(input.actorId)(target.firm)) return notYours(input, target.firm);
-  if ((args.service_name === undefined) !== (args.service_price_yuan === undefined))
-    return aiErr(
-      'missing-argument',
-      '开设到店服务要同时给出 service_name 和 service_price_yuan。',
-      '把缺的那一个补上。',
-    );
-  if (args.service_minutes !== undefined && args.service_name === undefined)
-    return aiErr(
-      'missing-argument',
-      'service_minutes 要和 service_name、service_price_yuan 一起给。',
-      '请补上服务名称和价格，或去掉 service_minutes。',
-    );
   const settable = Object.keys(TOWN_TOOLS_BY_NAME.get('set_shop_policy')!.parameters.properties);
   if (Object.keys(args).every((key) => key === 'firm_id'))
     return aiErr(
@@ -276,6 +265,11 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
 
 function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
+  const unused =
+    args.partners === undefined
+      ? notUsedHere(args, ['run_by', 'solo_limit_yuan'], '你一个人开的店就是你管、你说了算')
+      : undefined;
+  if (unused !== undefined) return unused;
   // Whether they may run one comes before what it takes.
   const busy =
     args.run_by === undefined

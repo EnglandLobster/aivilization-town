@@ -361,9 +361,15 @@ const ACTS: Acts = {
     const before = steps.firm(enterpriseId);
     const owedCents = firmDuesCents(steps.state, enterpriseId);
     steps.run(steps.context.actorId, 'AgentPayDividend', { enterpriseId, amount: cents, signedBy });
-    // Future and overdue claims must both remain covered.
-    if (owedCents > 0 && steps.firm(enterpriseId).balance < owedCents)
-      throw new ToolRefusal(refusal('firm-owes-first', { owedCents, cashCents: before.balance }));
+    // Future and overdue claims must both remain covered, with the tax the firm pays on it.
+    const left = steps.firm(enterpriseId).balance;
+    if (owedCents > 0 && left < owedCents)
+      throw new ToolRefusal(
+        refusal('firm-owes-first', {
+          owedCents: owedCents + before.balance - cents - left,
+          cashCents: before.balance,
+        }),
+      );
     const profitCents = profitIn(before, cents);
     return {
       profitCents,

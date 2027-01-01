@@ -66,7 +66,7 @@ import { namesOf, obligationWhat, paidText } from '../../agreements/obligationWo
 import { actingFirm, heldBy, notYours, runBy } from './enterprise';
 import { buyCertificateInMarket, sellCertificateMarket } from './certificates';
 import { payFromFirm } from './firmHolders';
-import { outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
+import { onlineCost, outsideAskCents, outsideBidCents, outsideLeftToday } from '../sourcing';
 import type { TownToolName } from '../toolContract';
 import {
   type AiNativeCallFn,
@@ -77,7 +77,9 @@ import {
   ownShopsWith,
   type ToolContext,
   type ToolInput,
+  withUnheard,
   transitRefusalIfMoving,
+  notUsedHere,
   wrapResult,
 } from './shared';
 
@@ -176,12 +178,6 @@ export function execTransferPay(
   const { to_account: account, amount_yuan: amountYuan, commodity, quantity } = input.args;
   const payee = resolvePayee(input, account);
   if (!payee.ok) return payee.err;
-  if ((commodity === undefined) !== (quantity === undefined))
-    return aiErr(
-      'missing-argument',
-      '给东西要同时写明 commodity 和 quantity。',
-      '把缺的那一个补上。',
-    );
   const cents = amountYuan === undefined ? 0 : yuanToCents(amountYuan, { allowZero: true })!;
   if (cents === 0 && commodity === undefined)
     return aiErr(
@@ -198,14 +194,9 @@ export function execTransferPay(
         ? `卖给对方：propose_agreement(template="sell", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, amount_yuan=<一共多少钱>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
         : '给钱就去掉 commodity 和 quantity，给东西就去掉 amount_yuan。',
     );
-  if (commodity !== undefined && input.args.for_id !== undefined)
-    return aiErr(
-      'argument-not-used-here',
-      'for_id 说的是钱付的哪一笔，给东西用不上；东西没有动。',
-      '按约交货：respond_agreement(ref_id="<A12.1 这样的编号>", answer="pay")；是另外给的，就去掉 for_id。',
-    );
   if (commodity !== undefined && (movesOwnGoods(input, payee) || input.args.stays_mine === true))
-    return moveOwnGoods(input, payee, commodity, quantity!);
+    // No gift goes with a note of what it is for: whoever keeps the goods is told, or is not.
+    return withUnheard(moveOwnGoods(input, payee, commodity, quantity!), input.args.purpose);
   if (input.args.as_enterprise_id !== undefined) {
     if (commodity !== undefined)
       return aiErr(
@@ -218,7 +209,7 @@ export function execTransferPay(
     const { firm } = target;
     const payerId = enterprisePartyId(firm.enterpriseId);
     const meant = whatItIsFor(input, call, payee, payerId, cents, runBy(input.actorId)(firm));
-    if (meant.kind !== 'beside') return meant.result;
+    if (meant.kind !== 'beside') return withUnheard(meant.result, input.args.purpose);
     const account = accountOfPayee(payee);
     return payFromFirm(input, call, firm, { account, name: payee.name }, cents, {
       ...(input.args.purpose === undefined ? {} : { purpose: input.args.purpose }),
@@ -403,7 +394,7 @@ function payMoney(
   cents: number,
 ): AiToolResult {
   const meant = whatItIsFor(input, call, payee, input.actorId, cents, true);
-  if (meant.kind !== 'beside') return meant.result;
+  if (meant.kind !== 'beside') return withUnheard(meant.result, input.args.purpose);
   const { offerId } = meant;
   const livesIn = payee.kind === 'resident' ? livesInTown(input.state.world, payee.id) : undefined;
   const paid = call('payments.transfer', {
@@ -654,28 +645,41 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
 
   const nextDoor = countersOfOtherTowns(input);
   const elsewhere = nextDoor.find(({ id }) => id === item);
+  // By an ID it is bought where that is sold; only a good by its name is looked for somewhere.
+  const offers = input.state.world.residentCommerce?.offers ?? {};
+  const whereSold = '按编号买，就在卖它的那一处买';
+  const byId =
+    elsewhere !== undefined
+      ? notUsedHere(input.args, ['place_id'], whereSold)
+      : offers[item] !== undefined || isOneOfAKind(input, item)
+        ? notUsedHere(input.args, ['place_id', 'online'], whereSold)
+        : undefined;
+  if (byId !== undefined) return byId;
   if (elsewhere !== undefined) return buyNextDoor(input, call, elsewhere, quantity, asEnterpriseId);
 
   const gone = goneNextDoor(input, nextDoor, item);
   if (gone !== undefined) return gone;
 
-  // By an ID it is bought where that is sold; only a good by its name is ordered from outside.
   const special =
     ownMoneyOnly(input, item, asEnterpriseId) ??
     buyAtCourtSale(input, item, maxPriceYuan) ??
     buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
   if (special !== undefined) return special;
 
-  const offers = input.state.world.residentCommerce?.offers ?? {};
-  if (input.args.online === true && offers[item] === undefined) {
-    if (place !== undefined)
+  if (input.args.online === true) {
+    const cost = onlineCost(input, item, quantity);
+    if (cost === undefined)
       return aiErr(
-        'argument-not-used-here',
-        '网购由驿站配送，不能指定 place_id；没有下单。',
-        '去掉 place_id 后重试。',
+        'port-does-not-trade',
+        `「${item}」网上没有卖的，online 用不上；没有下单。`,
+        '能网购的见 query_table(topic="market") 里 channel 为 online 的；镇上卖的，去掉 online 再买。',
       );
-    const refused = outsidePriceRefusal(input, 'market_buy', 'import', item, maxPriceYuan);
-    if (refused !== undefined) return refused;
+    if (maxPriceYuan !== undefined && cost.goodsCents > yuanToCents(maxPriceYuan)! * quantity)
+      return aiErr(
+        'price-above-cap',
+        `${item} 网上现价 ${centsToYuan(cost.goodsCents / quantity)} 元/份，高于你的上限 ${maxPriceYuan} 元，没有下单。`,
+        `接受就把 max_price_yuan 改成 ${centsToYuan(cost.goodsCents / quantity)}；另收运费 ${centsToYuan(cost.shippingCents)} 元。`,
+      );
     return tellTrade(
       call('world.online_trade', {
         action: 'buy',
@@ -683,7 +687,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         quantity,
         ...asFirm(asEnterpriseId),
       }),
-      `网购 ${item} ×${quantity}，约 ${input.manifest.townDefinition?.gen2?.onlineTrade?.deliveryDays ?? 3} 天到；单号和取件点见 query_table(topic="online", scope="mine")`,
+      `网购 ${item} ×${quantity}：货款 ${centsToYuan(cost.goodsCents)} 元、运费 ${centsToYuan(cost.shippingCents)} 元，约 ${input.manifest.townDefinition?.gen2?.onlineTrade?.deliveryDays ?? 3} 天到；单号和取件点见 query_table(topic="online", scope="mine")`,
     );
   }
 
@@ -859,7 +863,7 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   }
   const pickupPointId =
     best.deliveryMode === 'shipped'
-      ? (placeIdFilter ?? input.state.world.agents[input.actorId]?.locationId ?? undefined)
+      ? (input.state.world.agents[input.actorId]?.locationId ?? undefined)
       : undefined;
   const orderId = freshId('order', input.actorId, input.requestId);
   const res = call('orders.buy-now', {
@@ -926,9 +930,14 @@ function fromThePort(input: ToolContext, commodity: string, quantity: number): s
   const left = outsideLeftToday(input, commodity);
   if (left !== undefined && left < quantity)
     return `镇上现在没有现货；口岸今天也只剩 ${Math.floor(left)} 份的额度，明天再看。`;
-  return total > cash
-    ? `镇上现在没有现货；从口岸买 ${quantity} 份约要 ${centsToYuan(total)} 元，你现在只有 ${centsToYuan(cash)} 元。`
-    : `镇上现在没有现货；可以从口岸买：port_trade(action="import", commodity="${commodity}", quantity=${quantity})；不急就网购，过几天送到：market_buy(item_or_offer_id="${commodity}", quantity=${quantity}, online=true)。`;
+  if (total > cash)
+    return `镇上现在没有现货；从口岸买 ${quantity} 份约要 ${centsToYuan(total)} 元，你现在只有 ${centsToYuan(cash)} 元。`;
+  const online = onlineCost(input, commodity, quantity);
+  return `镇上现在没有现货；可以从口岸买：port_trade(action="import", commodity="${commodity}", quantity=${quantity})${
+    online === undefined || online.goodsCents + online.shippingCents > cash
+      ? ''
+      : `；不急就网购，过几天送到，运费另加 ${centsToYuan(online.shippingCents)} 元：market_buy(item_or_offer_id="${commodity}", quantity=${quantity}, online=true)`
+  }。`;
 }
 
 /** An offer of another town that is not there any more, and what else of the kind there is. */
@@ -1003,7 +1012,7 @@ function buyNextDoor(
       quantity,
       ...asFirm(asEnterpriseId),
     }),
-    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到了那边先占着柜台的货，发车时还不够的部分退钱；走到哪一步见 query_table(topic="online", scope="mine")`,
+    `向${name}的「${counter.sellerName}」订了 ${counter.commodity} ×${quantity}：货款 ${centsToYuan(quote.goodsCents)} 元、运费 ${centsToYuan(quote.freightCents)} 元，已付；${formatTownTime(quote.arrivesAt, dayLengthOfState(input.state))} 送到${asEnterpriseId === undefined ? '你手里' : '店仓'}。单子到了那边先占着柜台的货，发车时还不够的部分退钱；走到哪一步见 query_table(topic="online", scope="mine")${input.args.online === true ? `。不经网购的驿站，是${name}的车送来` : ''}`,
   );
 }
 
@@ -1060,22 +1069,31 @@ function takeFromOwnShop(
 const priceFirst = (shop: OwnShopGoods, commodity: string): string =>
   `先用 set_shop_policy(firm_id="${shop.firmId}", skus=[{"commodity": "${commodity}", "retail_price_yuan": <单价>}]) 定个价，再来拿。`;
 
+/** Sold once, or by whoever set it up: a house the court sells, a bundle, a card, a visit. */
+function isOneOfAKind(input: ToolContext, item: string): boolean {
+  return (
+    isOffering(input, item) ||
+    courtSales(input.state, input.manifest).some(({ record }) => record.propertyId === item)
+  );
+}
+function isOffering({ state }: ToolContext, item: string): boolean {
+  const freedom = commerceFreedomStateOf(state.world);
+  const id = item.replace(/^(?:card|bundle|venue):/u, '');
+  return (
+    freedom?.cardOffers[id] !== undefined ||
+    freedom?.bundles.bundles[id] !== undefined ||
+    freedom?.venues.venues[id] !== undefined ||
+    Object.values(freedom?.venues.venues ?? {}).some((v) => v.active && v.serviceLabel === item)
+  );
+}
+
 /** A bundle, a card and a visit are bought by a person: no firm's money pays for them. */
 function ownMoneyOnly(
   input: ToolContext,
   item: string,
   firmId: string | undefined,
 ): AiToolErr | undefined {
-  if (firmId === undefined) return undefined;
-  const { world } = input.state;
-  const freedom = commerceFreedomStateOf(world);
-  const id = item.replace(/^(?:card|bundle|venue):/u, '');
-  const isOne =
-    freedom?.cardOffers[id] !== undefined ||
-    freedom?.bundles.bundles[id] !== undefined ||
-    freedom?.venues.venues[id] !== undefined ||
-    Object.values(freedom?.venues.venues ?? {}).some((v) => v.active && v.serviceLabel === item);
-  return isOne
+  return firmId !== undefined && isOffering(input, item)
     ? aiErr(
         'firm-cannot-buy-this',
         '套餐、次卡和按次的服务只能自己掏钱买，不能用店里的钱；没有买。',
@@ -1083,6 +1101,9 @@ function ownMoneyOnly(
       )
     : undefined;
 }
+
+const oneAtATime = (input: ToolInput<'market_buy'>, why: string): AiToolErr | undefined =>
+  (input.args.quantity ?? 1) === 1 ? undefined : notUsedHere(input.args, ['quantity'], why);
 
 /** A house the court sells, by the ID it stands in the property table with. */
 function buyAtCourtSale(
@@ -1094,6 +1115,8 @@ function buyAtCourtSale(
     ({ record }) => record.propertyId === item,
   );
   if (sale === undefined) return undefined;
+  const more = oneAtATime(input, '法院卖的房子只有一处');
+  if (more !== undefined) return more;
   if (maxPriceYuan !== undefined && sale.askCents > yuanToCents(maxPriceYuan)!)
     return aiErr(
       'price-above-cap',
@@ -1133,6 +1156,7 @@ function buyBundleCardOrVenue(
   if (cardOf !== undefined) {
     const card = freedom.cardOffers[cardOf];
     return (
+      oneAtATime(input, '次卡一次买一张') ??
       (card === undefined ? undefined : tooDear(card.price)) ??
       input.hooks.onBuyPrepaidCard({ ...common, bundleId: cardOf })
     );
@@ -1147,6 +1171,7 @@ function buyBundleCardOrVenue(
     Object.values(freedom.venues.venues).find((v) => v.active && v.serviceLabel === item);
   if (venue !== undefined)
     return (
+      oneAtATime(input, '到店服务一次买一回') ??
       tooDear(venue.unitPrice) ??
       input.hooks.onBuyVenueTicket({ ...common, venueId: venue.venueId })
     );
@@ -1287,18 +1312,6 @@ function listBundle(input: ToolInput<'market_sell'>): AiToolResult {
   for (const { commodity, quantity } of args.bundle_items!)
     units.set(commodity, (units.get(commodity) ?? 0) + quantity);
   const items = [...units].map(([commodity, quantity]) => ({ commodity, quantity }));
-  if (args.commodity !== undefined || args.quantity !== undefined)
-    return aiErr(
-      'argument-not-used-here',
-      '卖套餐时货品写在 bundle_items 里，不用 commodity 和 quantity；没有上架。',
-      '去掉这两个参数后重试。',
-    );
-  if ((args.card_uses === undefined) !== (args.card_price_yuan === undefined))
-    return aiErr(
-      'missing-argument',
-      '卖次卡要同时给出 card_uses 和 card_price_yuan。',
-      '补上缺的那个，或两个都不填只卖单次套餐。',
-    );
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
   // Left out, it is the firm that has them all, as with goods sold by themselves.
@@ -1341,15 +1354,6 @@ function listGoods(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       'missing-argument',
       '没有说卖什么：单件商品填 commodity，套餐填 bundle_items。',
       '例如 market_sell(action="list", commodity="<商品名>", quantity=<份数>, unit_price_yuan=<单价>)。',
-    );
-  const bundleOnly = (
-    ['service_text', 'card_uses', 'card_price_yuan', 'card_valid_days'] as const
-  ).filter((key) => args[key] !== undefined);
-  if (bundleOnly.length > 0)
-    return aiErr(
-      'argument-not-used-here',
-      `${bundleOnly.join('、')} 只用于套餐；没有上架。`,
-      '卖套餐请改用 bundle_items 列出货品，否则去掉这些参数。',
     );
   const maxQuantity = args.quantity ?? 1;
   const firm = firmActedFor(input, args.as_enterprise_id);
@@ -1595,11 +1599,14 @@ export function execFulfillOrder(
       });
     case 'refund':
       if (cards[cardId] !== undefined)
-        return input.hooks.onRefundPrepaidCard({
-          actorId: input.actorId,
-          cardId,
-          requestId: input.requestId,
-        });
+        return (
+          notUsedHere(input.args, ['refund_yuan'], '次卡没用的次数一起退') ??
+          input.hooks.onRefundPrepaidCard({
+            actorId: input.actorId,
+            cardId,
+            requestId: input.requestId,
+          })
+        );
       return refundOrder(input, call);
   }
 }

@@ -20,6 +20,7 @@ import {
   dayLengthOfState,
   formatTownTime,
   refusedFor,
+  residentNameOf,
   resolveResident,
 } from '../selfHeal';
 import {
@@ -41,8 +42,15 @@ export function execTalk(input: Words, call: AiNativeCallFn): AiToolResult {
   if (!found.ok) return found.err;
   const { people } = found;
   if (newGroup !== undefined || groupId !== undefined) return talkInGroup(input, call, people);
-  if (people.length === 0)
-    return wrapResult(call('nearby.speak', { content: text }), '对在场的人说');
+  if (people.length === 0) {
+    const said = call('nearby.speak', { content: text });
+    // The town says it to those who are here: which, they have to know.
+    const { recipientIds = [] } = (said.data ?? {}) as {
+      readonly recipientIds?: readonly string[];
+    };
+    const names = recipientIds.map((id) => residentNameOf(input.state, id, input.manifest));
+    return wrapResult(said, `没有说对谁，就对在场的 ${names.join('、')} 说`);
+  }
   const present = people.filter(({ id }) => input.state.nearby !== undefined && isHere(input, id));
   const absent = people.filter((one) => !present.includes(one));
   const swaps = input.args.swap_contacts === true;
@@ -144,12 +152,6 @@ function letterText({ state }: Words, person: Person): string {
 /** Speaks in a group, new or old, with whoever is named added to it first. */
 function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person[]): AiToolResult {
   const { text, new_group: title, group_id: old } = input.args;
-  if (title !== undefined && old !== undefined)
-    return aiErr(
-      'argument-not-used-here',
-      'group_id 是在老群里说，new_group 是另开一个群，只能选一个；没有发出。',
-      '去掉其中一个再说。',
-    );
   const groupId = old ?? freshId('group', input.actorId, input.requestId);
   const already = input.state.groups[groupId]?.members ?? [];
   const added = people.filter(({ id }) => !already.includes(id));

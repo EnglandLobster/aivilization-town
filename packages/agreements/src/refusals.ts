@@ -110,9 +110,5 @@ declare module '@aivilization/sim-core' {
     'cert:not-seller': null;
     'cert:ask-closed': null;
     'cert:share-pool-short': { readonly needBps: number; readonly haveBps: number };
-    'cert:not-holder': null;
-    'cert:already-compensated': null;
-    'cert:loss-not-covered': null;
-    'cert:loss-not-verifiable': { readonly issuerId: string; readonly amountCents: number };
   }
 }

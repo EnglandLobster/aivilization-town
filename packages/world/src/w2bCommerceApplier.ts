@@ -190,7 +190,15 @@ export function applyW2bCommerceEvent(
           ...state!,
           venues: {
             ...state!.venues,
-            venues: { ...state!.venues.venues, [id]: { ...venue, unitPrice: change.unitPrice } },
+            venues: {
+              ...state!.venues.venues,
+              [id]: {
+                ...venue,
+                active: true,
+                unitPrice: change.unitPrice,
+                stayMs: change.stayMs ?? venue.stayMs,
+              },
+            },
           },
         });
       }

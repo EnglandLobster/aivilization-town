@@ -31,7 +31,14 @@ import {
 import type { ToolArgs } from '../toolContract';
 import { offerAndTell, sueFor } from './agreements';
 import type { Firm } from './enterprise';
-import { type AiNativeCallFn, featureCall, type ToolContext, wrapResult } from './shared';
+import {
+  type ActingContext,
+  type AiNativeCallFn,
+  featureCall,
+  notUsedHere,
+  type ToolContext,
+  wrapResult,
+} from './shared';
 
 type Args = ToolArgs<'manage_enterprise'>;
 type Table = {
@@ -71,11 +78,25 @@ function readTable(input: ToolContext, args: Args, firm: Firm | undefined): Read
     });
   }
   if (firm === undefined) {
+    const taken = (args.partners ?? [])
+      .map((row) => notUsedHere(row, ['takes_yuan'], '店还没开，里面没有钱可拿'))
+      .find((one) => one !== undefined);
+    if (taken !== undefined) return { ok: false, err: taken };
     const own = named.get(actorId);
+    const paysIn = cents(args.amount_yuan);
+    if (own !== undefined && own.paysInCents !== 0 && own.paysInCents !== paysIn)
+      return {
+        ok: false,
+        err: aiErr(
+          'partners:two-sums-of-ones-own',
+          `你自己出多少写了两个数：amount_yuan 是 ${args.amount_yuan} 元，partners 里是 ${centsToYuan(own.paysInCents)} 元。`,
+          '自己出的写在 amount_yuan，partners 里去掉自己那一行的 amount_yuan。',
+        ),
+      };
     named.set(actorId, {
       takesCents: 0,
       ...own,
-      paysInCents: (own?.paysInCents ?? 0) || cents(args.amount_yuan),
+      paysInCents: paysIn,
     });
   }
   const now = new Map((firm === undefined ? [] : sharesOf(firm)).map((one) => [one.id, one.share]));
@@ -181,7 +202,7 @@ const whoIn = (input: ToolContext) => (id: string) =>
  * has to sign: `terms` is what they read, `done` what the receipt says of it.
  */
 export function decideOrOffer(
-  input: ToolContext,
+  input: ActingContext,
   call: AiNativeCallFn,
   decision: FirmDecision,
   terms: string,
@@ -225,7 +246,7 @@ export function decideOrOffer(
 }
 
 export function foundWithPartners(
-  input: ToolContext,
+  input: ActingContext,
   call: AiNativeCallFn,
   args: Args,
   firm: Omit<Extract<FirmDecision, { act: 'found' }>, 'act' | keyof Table>,
@@ -248,7 +269,7 @@ export function foundWithPartners(
 }
 
 export function changePartners(
-  input: ToolContext,
+  input: ActingContext,
   call: AiNativeCallFn,
   args: Args,
   firm: Firm,
@@ -284,7 +305,7 @@ export function changePartners(
 
 /** Money out of a firm to somebody else's account. */
 export function payFromFirm(
-  input: ToolContext,
+  input: ActingContext,
   call: AiNativeCallFn,
   firm: Firm,
   payee: { readonly account: string; readonly name: string },

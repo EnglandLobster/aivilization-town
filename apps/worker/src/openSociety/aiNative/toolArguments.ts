@@ -8,6 +8,7 @@
  */
 import { aiErr, yuanToCents, type AiToolErr } from './selfHeal';
 import {
+  ARGUMENT_TIES,
   TOOL_ACTIONS,
   TOWN_TOOLS_BY_NAME,
   type ActionArguments,
@@ -240,6 +241,32 @@ function checkAction(
   return undefined;
 }
 
+/** Whether what is written goes together (`ARGUMENT_TIES`). */
+function checkTies(
+  tool: ResidentToolDefinition,
+  args: Readonly<Record<string, unknown>>,
+): AiToolErr | undefined {
+  const isGiven = (key: string) => args[key] !== undefined && args[key] !== false;
+  for (const { of, needs = [], not = [] } of ARGUMENT_TIES[tool.name as TownToolName] ?? [])
+    for (const key of of.filter(isGiven)) {
+      const missing = needs.filter((one) => !isGiven(one));
+      if (missing.length > 0)
+        return aiErr(
+          'missing-argument',
+          `填了 ${key}，就要有 ${missing.join('、')}；为免误解，没有执行。`,
+          `补上 ${describe(tool, missing)}，或者去掉 ${key}。`,
+        );
+      const against = not.filter(isGiven);
+      if (against.length > 0)
+        return aiErr(
+          'argument-not-used-here',
+          `${key} 和 ${against.join('、')} 不能一起填；为免误解，没有执行。`,
+          `只留一边：去掉 ${key}，或者去掉 ${against.join('、')}。`,
+        );
+    }
+  return undefined;
+}
+
 /** Reads a call of any schema-described tool (the resident side uses it for its own tools). */
 export function readToolArguments(
   tool: ResidentToolDefinition,
@@ -247,7 +274,7 @@ export function readToolArguments(
 ): ParsedToolArguments {
   try {
     const args = readObject(raw, tool.parameters);
-    const err = checkAction(tool, args);
+    const err = checkAction(tool, args) ?? checkTies(tool, args);
     return err === undefined ? { ok: true, args } : { ok: false, err };
   } catch (error) {
     if (error instanceof ArgumentError)

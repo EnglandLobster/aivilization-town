@@ -19,8 +19,14 @@ import {
   residentNameOf,
   yuanToCents,
 } from '../selfHeal';
-import type { ToolInput } from './shared';
-import { type AiNativeCallFn, featureCall, wrapResult } from './shared';
+
+import {
+  type AiNativeCallFn,
+  featureCall,
+  notUsedHere,
+  type ToolInput,
+  wrapResult,
+} from './shared';
 
 /** `propose_agreement(template="bond"|"share"|"policy")`: opens a public series at once (or signs via managing partners). */
 export function offerCertificate(
@@ -48,6 +54,7 @@ export function offerCertificate(
     if (dueAt !== undefined)
       offerUntil = now + Math.min(dayMs, Math.max(60_000, Math.floor((dueAt - now) / 2)));
   }
+  const onSale = `卖到 ${formatTownTime(offerUntil, dayMs)}`;
   const depositCents = yuanToCents(args.deposit_yuan ?? 0, { allowZero: true });
   if (depositCents === undefined)
     return aiErr('invalid-argument', '押的钱写不成钱数。', 'deposit_yuan 填 0 或正数。');
@@ -81,17 +88,18 @@ export function offerCertificate(
     const result = featureCall(call, 'cert.issue', payload);
     const data = (result.data ?? {}) as { readonly seriesId?: string; readonly agreement?: string };
     if (!result.ok) return wrapResult(result);
+    const terms = `共 ${args.quantity} 份，每份 ${centsToYuan(priceCents)} 元，${formatTownTime(dueAt, dayMs)} 每份还 ${centsToYuan(repayCents)} 元（利息 ${centsToYuan(repayCents - priceCents)} 元/份），用途「${args.text}」${depositCents > 0 ? `，每份另押现金 ${centsToYuan(depositCents)} 元` : '，无现金抵押'}，${onSale}`;
     if (data.agreement !== undefined)
       return wrapResult(
         result,
-        `发行要约 ${data.agreement} 已提给管事合伙人签字，全部签了公开发行才成立`,
+        `发行要约 ${data.agreement} 已提给管事合伙人签字，全部签了公开发行才成立：${terms}`,
       );
     const id = data.seriesId!;
     return {
       ok: true,
       data: { seriesId: id },
       effects: [
-        `已公开挂出发债凭证 ${id}：共 ${args.quantity} 份，每份 ${centsToYuan(priceCents)} 元，${formatTownTime(dueAt, dayMs)} 每份还 ${centsToYuan(repayCents)} 元（利息 ${centsToYuan(repayCents - priceCents)} 元/份），用途「${args.text}」${depositCents > 0 ? `，每份另押现金 ${centsToYuan(depositCents)} 元` : '，无现金抵押'}。`,
+        `已公开挂出发债凭证 ${id}：${terms}。`,
         `其他居民在 query_table(topic="certificates") 里能看到条款并自行决定买不买（你自己是发行人，不能再买这张单）`,
       ],
     };
@@ -126,23 +134,24 @@ export function offerCertificate(
     });
     const data = (result.data ?? {}) as { readonly seriesId?: string; readonly agreement?: string };
     if (!result.ok) return wrapResult(result);
-    if (data.agreement !== undefined)
-      return wrapResult(
-        result,
-        `发保单要约 ${data.agreement} 已提给管事合伙人签字，全部签了才公开卖保单`,
-      );
-    const id = data.seriesId!;
     const riskWords: Record<string, string> = {
       fire: '火灾房屋损失',
       injury: '工伤受伤',
       illness: '看病诊费',
       goods: '货物损坏',
     };
+    const terms = `共 ${args.quantity} 份，保${riskWords[args.cover_for!] ?? args.cover_for}，每份保费 ${centsToYuan(priceCents)} 元、每份每次赔 ${centsToYuan(payoutCents)} 元，保到 ${formatTownTime(coverUntil, dayMs)}；每份在承保人账上押注 ${centsToYuan(depositCents)} 元现金作保，${onSale}`;
+    if (data.agreement !== undefined)
+      return wrapResult(
+        result,
+        `发保单要约 ${data.agreement} 已提给管事合伙人签字，全部签了才公开卖保单：${terms}`,
+      );
+    const id = data.seriesId!;
     return {
       ok: true,
       data: { seriesId: id },
       effects: [
-        `已公开挂出保单 ${id}：保${riskWords[args.cover_for!] ?? args.cover_for}，每份保费 ${centsToYuan(priceCents)} 元、每份每次赔 ${centsToYuan(payoutCents)} 元，保到 ${formatTownTime(coverUntil, dayMs)}；每份在承保人账上押注 ${centsToYuan(depositCents)} 元现金作保。`,
+        `已公开挂出保单 ${id}：${terms}。`,
         '只自动赔账本里验得着、发生在投保之后且保期内的损失（同一笔损失全镇保单加起来最多赔到损失本身），说不清的双方认或法院判。其他居民在 query_table(topic="certificates") 看条款和押注后自行决定买不买。',
       ],
     };
@@ -180,17 +189,18 @@ export function offerCertificate(
   const data = (result.data ?? {}) as { readonly seriesId?: string; readonly agreement?: string };
   if (!result.ok) return wrapResult(result);
   const firmName = state.world.enterprises[firm.id]?.name ?? firm.id;
+  const terms = `「${firmName}」放 ${args.quantity} 份，每份占 ${args.share_percent}% 股份、卖 ${args.amount_yuan} 元，共放出 ${(Math.round(args.quantity! * args.share_percent! * 100) / 100).toFixed(2)}%（合计不超过 50%），${onSale}`;
   if (data.agreement !== undefined)
     return wrapResult(
       result,
-      `向管事合伙人提了放股约定 ${data.agreement}：${args.quantity} 份、每份 ${args.share_percent}% 股份、每份 ${args.amount_yuan} 元，全部管事合伙人签了才公开卖出（只出钱的股东不用签）`,
+      `向管事合伙人提了放股约定 ${data.agreement}，全部管事合伙人签了才公开卖出（只出钱的股东不用签）：${terms}`,
     );
   const id = data.seriesId!;
   return {
     ok: true,
     data: { seriesId: id },
     effects: [
-      `已公开发行「${firmName}」的出资份额 ${id}：共 ${args.quantity} 份，每份占 ${args.share_percent}% 股份、卖 ${args.amount_yuan} 元，共放出 ${(Math.round(args.quantity! * args.share_percent! * 100) / 100).toFixed(2)}%（合计不超过 50%）。`,
+      `已公开发行出资份额 ${id}：${terms}。`,
       `买的人只按份分红、不参与管理、最多赔掉出的钱；其他居民在 query_table(topic="certificates") 里看到条款后自己决定买不买`,
     ],
   };
@@ -214,12 +224,12 @@ export function buyCertificateInMarket(
   const series = c?.series[item];
   const ask = series === undefined ? c?.asks[item] : undefined;
   if (series === undefined && ask === undefined) return undefined;
-  if (args.as_enterprise_id !== undefined || args.place_id !== undefined || args.online === true)
-    return aiErr(
-      'argument-not-used-here',
-      '买债券、份额凭证用本人账户，在镇内随时能买，不用指定店或网购。',
-      '去掉 as_enterprise_id、place_id、online，只写 item_or_offer_id 和 quantity。',
-    );
+  const unused = notUsedHere(
+    args,
+    ['as_enterprise_id', 'place_id', 'online'],
+    '凭证由本人掏钱，在镇上随时能买',
+  );
+  if (unused !== undefined) return unused;
   const units = args.quantity ?? 1;
   const maxUnitPriceCents =
     args.max_price_yuan === undefined ? undefined : yuanToCents(args.max_price_yuan);
@@ -259,16 +269,12 @@ export function sellCertificateMarket(
   call: AiNativeCallFn,
 ): AiToolResult {
   const { args, state } = input;
-  if (
-    args.as_enterprise_id !== undefined ||
-    args.place_id !== undefined ||
-    (args.action === 'list' && (args.commodity !== undefined || args.bundle_items !== undefined))
-  )
-    return aiErr(
-      'argument-not-used-here',
-      '转手凭证挂在本人名下，按凭证编号挂，不用写商品名、地方或企业账号。',
-      '去掉 commodity、place_id、as_enterprise_id，只留 offer_id、unit_price_yuan、quantity。',
-    );
+  const unused = notUsedHere(
+    args,
+    ['commodity', 'place_id', 'as_enterprise_id'],
+    '手里的凭证按编号挂，算本人的',
+  );
+  if (unused !== undefined) return unused;
   if (args.action === 'list') {
     let seriesId = args.offer_id;
     if (seriesId !== undefined && state.agreements?.certificates?.series[seriesId] === undefined) {

@@ -522,12 +522,12 @@ function stopCurrentActivity(input: ToolInput<'work_shift'>, call: AiNativeCallF
   if (input.state.body !== undefined) {
     const stopRes = call('body.stop', {});
     if (refusedFor(stopRes, 'no-active-intent') !== undefined) {
-      return aiOk({ stopped: 'idle' }, ['当前没有进行中的劳作、睡眠或出行活动。']);
+      return aiOk({ already: 'idle' }, ['当前没有进行中的劳作、睡眠或出行活动。']);
     }
     const stopped = (stopRes.data as { readonly stopped?: string } | undefined)?.stopped ?? '';
     return wrapResult(stopRes, STOPPED_WORDS[stopped] ?? '已经停下手头的事');
   }
-  return aiOk({ stopped: 'idle' }, ['当前没有进行中的劳作或睡眠活动。']);
+  return aiOk({ already: 'idle' }, ['当前没有进行中的劳作或睡眠活动。']);
 }
 
 /** What `body.stop` found going on; a journey under way can only end where it was going. */

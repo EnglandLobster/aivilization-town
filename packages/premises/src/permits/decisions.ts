@@ -177,7 +177,13 @@ export function decidePermitDecision(input: {
   if (violation !== undefined) return refuse(violation);
   return {
     accepted: true,
-    permit: { ...permit, status: 'granted', authorityId: input.authorityId, decidedAt: input.at },
+    permit: {
+      ...permit,
+      status: 'granted',
+      authorityId: input.authorityId,
+      ...(isName(input.reason) ? { reason: input.reason } : {}),
+      decidedAt: input.at,
+    },
   };
 }
 

@@ -117,11 +117,9 @@ test('goods agreed for several days go from shop to shop, each paid for as it ar
     amount_yuan: 25,
     due_time: '5 小时后',
   };
-  expect(refused(sellerId, 'propose_agreement', { ...offer, times: 3 })).toBe(
-    'agreement:how-often',
-  );
+  expect(refused(sellerId, 'propose_agreement', { ...offer, times: 3 })).toBe('missing-argument');
   expect(refused(sellerId, 'propose_agreement', { ...offer, every_days: 1 })).toBe(
-    'agreement:how-many-times',
+    'missing-argument',
   );
   // From shop to shop, as both are named. Both read each time, the price each time and the total.
   const terms = done(sellerId, 'propose_agreement', { ...offer, every_days: 1, times: 3 });

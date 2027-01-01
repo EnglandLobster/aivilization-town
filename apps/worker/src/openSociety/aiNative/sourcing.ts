@@ -1,4 +1,4 @@
-import { goodsOnSaleHere } from '@aivilization/world';
+import { goodsOnSaleHere, onlineShippingFee } from '@aivilization/world';
 import {
   getSpotPrice,
   portQuote as portQuoteOf,
@@ -54,6 +54,25 @@ export const outsideAskCents = (c: QueryContext, commodity: string): number | un
 /** What the outside pays for one unit now (cents), or undefined when it is not traded. */
 export const outsideBidCents = (c: QueryContext, commodity: string): number | undefined =>
   outsideUnitCents(c, commodity, 'export');
+
+/** What an order online comes to (cents): the goods, and their carriage by weight on top. */
+export function onlineCost(
+  c: QueryContext,
+  commodity: string,
+  quantity: number,
+): { readonly goodsCents: number; readonly shippingCents: number } | undefined {
+  const terms = c.manifest.townDefinition?.gen2?.onlineTrade;
+  const good = outsidePortOf(c.state, c.manifest)?.terms.goods.find(
+    (one) => one.commodity === commodity,
+  );
+  const unit = outsideAskCents(c, commodity);
+  return terms === undefined || good === undefined || unit === undefined
+    ? undefined
+    : {
+        goodsCents: Math.round(unit * quantity),
+        shippingCents: onlineShippingFee(terms, good, quantity),
+      };
+}
 
 /** How many units the port still sells today; undefined where it has no daily limit. */
 export function outsideLeftToday(c: QueryContext, commodity: string): number | undefined {

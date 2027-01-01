@@ -28,7 +28,7 @@ import { boughtYesterday, sitesLookFor } from '../../settlement';
 import { liveOfferAvailable } from '../executors/shared';
 import { onTheWayRows } from '../onTheWay';
 import { centsToYuan, formatTownTime, placeNameOf, residentNameOf } from '../selfHeal';
-import { outsidePoolForCommodity, portQuote } from '../sourcing';
+import { onlineCost, outsidePoolForCommodity, portQuote } from '../sourcing';
 import { openOrderRowsFor, orderedByOtherTowns, orderedInOtherTowns } from './orders';
 import {
   type AiQueryArgs,
@@ -153,7 +153,7 @@ export function queryMarket(input: AiQueryInput, args: AiQueryArgs) {
           sellerId: 'external:online-shop',
           side: 'sell',
           unitPriceYuan: centsToYuan(quote.unitPrice),
-          shippingYuan: centsToYuan(onlineTerms.deliveryBaseFeeCents),
+          shippingYuan: centsToYuan(onlineCost(c, commodity, 1)?.shippingCents ?? 0),
           etaDays: onlineTerms.deliveryDays,
           available: Math.floor(quote.remaining),
         });

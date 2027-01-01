@@ -13,7 +13,7 @@ import {
   type LandUseClass,
 } from '@aivilization/premises';
 import type { AgreementLeg } from '@aivilization/agreements';
-import { refusal } from '@aivilization/sim-core';
+import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import {
   freeTreasuryCents,
   builtLocationId,
@@ -66,6 +66,28 @@ export function unusedPermit(
   );
 }
 
+/**
+ * Which house goes up on a parcel when somebody has one built there: the one that stands half
+ * done, or the one the permit says, or the one they name. Another than is settled is refused.
+ */
+function houseFor(
+  { definition, state: { world }, payload }: FeatureOperationContext,
+  parcelId: string,
+  principalId: string,
+) {
+  const no = (reason: RefusalReason) => ({ ok: false, reason }) as const;
+  const wish = payload['houseType'];
+  const asked = isName(wish) ? houseTypeNamed(definition, wish) : undefined;
+  if (asked?.ok === false) return no(asked.reason);
+  const standing = siteOnParcel(world, parcelId);
+  const permit = unusedPermit(world, parcelId, principalId);
+  const settledId = standing?.houseTypeId ?? permit?.houseTypeId;
+  const settled = houseTypesOf(definition).find(({ houseTypeId }) => houseTypeId === settledId);
+  if (settled !== undefined && asked !== undefined && asked.type !== settled)
+    return no(refusal('construction:not-as-permitted', { permitted: settled.name }));
+  return { ok: true, standing, permit, houseType: settled ?? asked?.type } as const;
+}
+
 /** One building stands on a parcel, so the parcel names it. */
 const buildingIdOf = (parcelId: string) => `bldg:${parcelId}`;
 
@@ -91,13 +113,10 @@ function openSite(
   if (parcel === undefined) return no(refusal('construction:unknown-parcel'));
   const at = nowOf(context);
   const due = dueAt === undefined ? {} : { dueAt };
-  const wish = p['houseType'];
-  const asked = isName(wish) ? houseTypeNamed(definition, wish) : undefined;
-  if (asked?.ok === false) return no(asked.reason);
-  const standing = siteOnParcel(world, parcel.parcelId);
+  const house = houseFor(context, parcel.parcelId, principalId);
+  if (!house.ok) return no(house.reason);
+  const { standing, permit, houseType } = house;
   if (standing !== undefined) {
-    if (asked !== undefined && asked.type.houseTypeId !== standing.houseTypeId)
-      return no(refusal('construction:not-as-permitted', { permitted: standing.houseName }));
     const over = handleConstructionTakeOver({
       projection: world,
       site: standing,
@@ -110,14 +129,6 @@ function openSite(
   }
   // What the town has built is ordered by the very office that grants permits.
   const permitTerms = principalId === TOWN_PARTY ? undefined : definition.w3.permits;
-  const permit = unusedPermit(world, parcel.parcelId, principalId);
-  // What is built is what the permit says.
-  const permitted = houseTypesOf(definition).find(
-    ({ houseTypeId }) => houseTypeId === permit?.houseTypeId,
-  );
-  if (permitted !== undefined && asked !== undefined && asked.type !== permitted)
-    return no(refusal('construction:not-as-permitted', { permitted: permitted.name }));
-  const houseType = permitted ?? asked?.type;
   if (houseType === undefined) {
     const holder = parcelRightHolder(propertyRegistryOf(world), parcel.parcelId, 'use-right');
     return no(
@@ -306,12 +317,9 @@ export function buildingContract(asked: FeatureOperationContext): FeatureOperati
     if (price > treasuryCents || advance > advanceCents)
       return refuse(refusal('construction:town-money-short', { treasuryCents, advanceCents }));
   }
-  const standing = siteOnParcel(state.world, parcelId);
-  const permit = unusedPermit(state.world, parcelId, payerId);
-  const wish = permit?.houseTypeId ?? p['houseType'];
-  const named = isName(wish) ? houseTypeNamed(context.definition, wish) : undefined;
-  if (named?.ok === false) return refuse(named.reason);
-  const houseName = standing?.houseName ?? named?.type.name;
+  const house = houseFor(context, parcelId, payerId);
+  if (!house.ok) return refuse(house.reason);
+  const houseName = house.standing?.houseName ?? house.houseType?.name;
   if (houseName === undefined)
     return refuse(
       refusal(payerId === actorId ? 'construction:permit-required' : 'house-type:missing'),

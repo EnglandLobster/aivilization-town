@@ -276,11 +276,12 @@ export type ToolContext = {
   readonly hooks: AiNativeHooks;
 };
 /** One call of one tool, its arguments already read against the schema (`toolArguments.ts`). */
-export type ToolInput<N extends TownToolName> = ToolContext & {
-  readonly args: ToolArgs<N>;
+/** A tool at work. */
+export type ActingContext = ToolContext & {
   /** The town after the calls made so far (`state` is the town before them). */
   readonly current: () => OpenSocietyState;
 };
+export type ToolInput<N extends TownToolName> = ActingContext & { readonly args: ToolArgs<N> };
 
 const MAX_WORLD_DURATION_SECONDS = 28_800;
 
@@ -709,6 +710,32 @@ export function inferSoleStockedEnterpriseId(
     return stockedFirms[0]!.enterpriseId;
   }
   return undefined;
+}
+
+/**
+ * Something written that, as things stand, has nothing to apply to (what never goes together is in
+ * `ARGUMENT_TIES`): nothing is done, and it is said which it is and why.
+ */
+export function notUsedHere<A extends object>(
+  args: A,
+  keys: readonly (keyof A & string)[],
+  why: string,
+): AiToolErr | undefined {
+  const unused = keys.filter((key) => args[key] !== undefined && args[key] !== false);
+  return unused.length === 0
+    ? undefined
+    : aiErr(
+        'argument-not-used-here',
+        `${why}，用不到 ${unused.join('、')}；为免误解，没有执行。`,
+        `去掉 ${unused.join('、')} 后重试。`,
+      );
+}
+
+/** Done, and words that went with it reached nobody: said, so that whoever wrote them can say them. */
+export function withUnheard(done: AiToolResult, words: string | undefined): AiToolResult {
+  return done.ok && words !== undefined
+    ? { ...done, effects: [...(done.effects ?? []), `你写的「${words}」没有传给对方，要说用 talk`] }
+    : done;
 }
 
 /** The town's answer to a call, with one line saying what was done or a better next step. */

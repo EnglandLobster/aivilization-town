@@ -129,7 +129,7 @@ const PARTNER_ITEM = {
       type: 'number',
       minimum: 0,
       maximum: 100,
-      description: '按出资比例分红，填 0 退出',
+      description: '默认按出资，填 0 退出',
     },
   },
   required: ['person'],
@@ -245,7 +245,7 @@ export const TOWN_TOOLS = [
           enum: ['auto', 'walk', 'ebike', 'transit'],
           description: '默认骑车，否则半小时内步行，更远坐车',
         },
-        max_fare_yuan: { type: 'number', minimum: 0, description: 'Bus fare cap' },
+        max_fare_yuan: { type: 'number', minimum: 0, description: 'Bus fare cap, default none' },
         cash_yuan: { ...YUAN, description: 'Cash to take to another town (default: all)' },
       },
       required: ['destination'],
@@ -337,7 +337,11 @@ export const TOWN_TOOLS = [
           enum: ['try', 'register', 'make'],
           description: 'try 试做可能失败，make 重做，register 成人登记配方',
         },
-        recipe_name: { type: 'string', maxLength: 24, description: 'What you call it' },
+        recipe_name: {
+          type: 'string',
+          maxLength: 24,
+          description: 'What you call it (register: default as tried)',
+        },
         materials: {
           type: 'array',
           minItems: 1,
@@ -398,16 +402,28 @@ export const TOWN_TOOLS = [
           enum: ['sleep', 'eat', 'commute-work', 'buy'],
           description: 'One of each kind; buy: one per item; commute-work: one per place',
         },
-        item: { type: 'string', description: 'Food to eat or good to keep buying' },
+        item: {
+          type: 'string',
+          description: 'Food to eat (default: what you have) or good to keep buying',
+        },
         place_id: { ...PLACE, description: 'Workplace (commute-work; default: your job)' },
-        at_time: { type: 'string', description: 'Start HH:MM (sleep/commute-work)' },
-        until_time: { type: 'string', description: 'End HH:MM (sleep/commute-work)' },
+        at_time: {
+          type: 'string',
+          description: 'Start HH:MM (sleep: default 23:00; commute-work: 08:00)',
+        },
+        until_time: {
+          type: 'string',
+          description: 'End HH:MM (sleep: default 07:00; commute-work: after 8 h)',
+        },
         below_threshold: {
           type: 'number',
           minimum: 0,
           description: '低于此值就吃（饱腹度默认40）或买（库存默认1）',
         },
-        max_price_yuan: { ...YUAN, description: 'Unit price cap (eat/buy)' },
+        max_price_yuan: {
+          ...YUAN,
+          description: 'Unit price cap (eat/buy; buy default: the price now)',
+        },
       },
       required: ['action', 'kind'],
       additionalProperties: false,
@@ -571,7 +587,7 @@ export const TOWN_TOOLS = [
         service_text: {
           type: 'string',
           maxLength: 200,
-          description: 'Service in the bundle, e.g. 到店茶座1小时',
+          description: 'Service in the bundle, e.g. 到店茶座1小时; default: the goods by name',
         },
         card_uses: { ...COUNT, minimum: 2, description: 'Also sell it as an N-use card' },
         card_price_yuan: { ...YUAN, description: 'Price of the whole card' },
@@ -648,7 +664,10 @@ export const TOWN_TOOLS = [
         employee_id: { ...PERSON, description: 'Whom to hire or lay off' },
         occupation_name: { type: 'string', description: "The job (default: the firm's own)" },
         open_slots: { type: 'integer', minimum: 0, description: 'Vacancies; 0 = none (post_job)' },
-        daily_wage_yuan: { ...YUAN, description: 'Wage for 8 hours; paid by the hour' },
+        daily_wage_yuan: {
+          ...YUAN,
+          description: 'Wage for 8 hours; paid by the hour (post_job: default as posted)',
+        },
         work_from: { type: 'string', description: 'Day starts HH:MM (default 08:00)' },
         work_until: { type: 'string', description: 'Day ends HH:MM (default 16:00)' },
         payday_days: { ...COUNT, description: 'Wages settled every N days (default 30)' },
@@ -675,7 +694,7 @@ export const TOWN_TOOLS = [
         firm_name: { type: 'string', description: 'Name of the new firm (found)' },
         industry_tag: {
           type: 'string',
-          description: 'Industry, e.g. food-processing, catering, retail (found)',
+          description: 'Industry, e.g. food-processing, catering, retail; default: by name (found)',
         },
         occupation_name: { type: 'string', description: 'What its staff do (found)' },
         place_id: {
@@ -813,7 +832,8 @@ export const TOWN_TOOLS = [
         deposit_yuan: {
           ...YUAN,
           minimum: 0,
-          description: 'rent/end deposit; bond/policy cash collateral/unit',
+          description:
+            'rent deposit; end: part given back, default all; bond/policy: cash collateral/unit',
         },
         commodity: { type: 'string', description: 'Goods, or a home or parcel by ID' },
         quantity: {
@@ -858,7 +878,10 @@ export const TOWN_TOOLS = [
           description: "Your firm, if the deal is the firm's; omit = you yourself",
         },
         already_paid: PAID_ARG,
-        expires_time: { type: 'string', description: 'Offer end (default 1 天后)' },
+        expires_time: {
+          type: 'string',
+          description: 'Offer end (default 1 天后, or by the first due_time)',
+        },
         ref_id: {
           type: 'string',
           description: 'Original agreement',
@@ -890,10 +913,8 @@ export const TOWN_TOOLS = [
             'extend',
             'assign',
             'enforce',
-            'claim',
           ],
-          description:
-            'accept/decline 签约或投票，withdraw 撤约，pay 还债，confirm 确认做完，claim 理赔',
+          description: 'accept/decline 签约或投票，withdraw 撤约，pay 还债，confirm 确认做完',
         },
         due_time: { type: 'string', description: 'New due time (extend)' },
         to_person: { ...PERSON, description: 'Who takes the claim over (assign)' },
@@ -922,7 +943,7 @@ export const TOWN_TOOLS = [
             'build 自建，build_contract 委托店建或续建，镇长可用公地，permit_decide 审批',
         },
         parcel_id: { type: 'string' },
-        house_type: { type: 'string', description: 'ID or name' },
+        house_type: { type: 'string', description: 'ID or name; default: as permitted' },
         people: { ...COUNT, description: 'To live there (house_types)' },
         building_use: {
           type: 'string',
@@ -1092,7 +1113,7 @@ export const TOWN_TOOLS = [
         lender: {
           type: 'string',
           enum: ['town-bank', 'superior', 'residents'],
-          description: 'residents: one-month bonds',
+          description: 'default town-bank; residents: one-month bonds',
         },
         text: {
           type: 'string',
@@ -1311,8 +1332,8 @@ export const TOOL_ACTIONS: ActionTable = {
           'card_valid_days',
         ],
       },
-      reprice: { required: ['offer_id', 'unit_price_yuan'], optional: ['as_enterprise_id'] },
-      withdraw: { required: ['offer_id'], optional: ['as_enterprise_id'] },
+      reprice: { required: ['offer_id', 'unit_price_yuan'] },
+      withdraw: { required: ['offer_id'] },
       stall: {
         optional: ['place_id', 'commodity', 'quantity', 'unit_price_yuan', 'as_enterprise_id'],
       },
@@ -1460,7 +1481,6 @@ export const TOOL_ACTIONS: ActionTable = {
       extend: { required: ['ref_id', 'due_time'] },
       assign: { required: ['ref_id', 'to_person'] },
       enforce: { required: ['ref_id'] },
-      claim: { required: ['ref_id'] },
     },
   },
   build_on_land: {
@@ -1540,6 +1560,57 @@ export const TOOL_ACTIONS: ActionTable = {
   },
 };
 
+/** An argument that is nothing without another one, or that says another thing than that one. */
+type Tie<A extends string> = {
+  readonly of: readonly A[];
+  readonly needs?: readonly A[];
+  readonly not?: readonly A[];
+};
+/**
+ * Which arguments go together, whatever the act: where the act alone does not say that one of them
+ * has nothing to apply to. Both are refused by name, as what an act cannot use is. What depends on how
+ * the town stands is for the executor to say (`notUsedHere`).
+ */
+export const ARGUMENT_TIES: { readonly [N in TownToolName]?: readonly Tie<ToolParam<N>>[] } = {
+  talk: [
+    { of: ['leave_group'], needs: ['group_id'] },
+    { of: ['swap_contacts'], needs: ['to_person'], not: ['group_id', 'new_group'] },
+    { of: ['new_group'], not: ['group_id'] },
+  ],
+  transfer_pay: [
+    { of: ['commodity'], needs: ['quantity'] },
+    { of: ['quantity', 'stays_mine'], needs: ['commodity'] },
+    { of: ['for_id'], not: ['commodity'] },
+  ],
+  market_buy: [{ of: ['online'], not: ['place_id'] }],
+  market_sell: [
+    { of: ['card_price_yuan', 'card_valid_days'], needs: ['card_uses'] },
+    { of: ['card_uses'], needs: ['card_price_yuan'] },
+    { of: ['service_text', 'card_uses'], needs: ['bundle_items'] },
+    { of: ['bundle_items'], not: ['commodity', 'quantity', 'place_id', 'offer_id'] },
+  ],
+  job_employment: [{ of: ['public_post'], not: ['firm_id', ...JOB_TERMS] }],
+  propose_agreement: [
+    { of: ['collateral_quantity'], needs: ['collateral'] },
+    { of: ['every_days'], needs: ['times'] },
+    { of: ['times'], needs: ['every_days'], not: ['pay_time'] },
+  ],
+  set_shop_policy: [
+    { of: ['service_price_yuan', 'service_minutes'], needs: ['service_name'] },
+    { of: ['service_name'], needs: ['service_price_yuan'] },
+  ],
+  // A resident pledges a whole home, and answers for what they borrow themselves.
+  bank_account: [
+    { of: ['collateral_quantity'], needs: ['collateral_id', 'firm_id'] },
+    { of: ['guarantor_id'], needs: ['firm_id'] },
+  ],
+  vote: [
+    { of: ['office'], needs: ['candidate_id'] },
+    { of: ['choice'], needs: ['bill_id'] },
+    { of: ['bill_id'], needs: ['choice'], not: ['candidate_id'] },
+  ],
+};
+
 export const TOWN_TOOLS_BY_NAME: ReadonlyMap<string, ResidentToolDefinition> = new Map(
   TOWN_TOOLS.map((tool) => [tool.name, tool]),
 );
@@ -1550,5 +1621,5 @@ export function isTownTool(name: string): name is TownToolName {
 
 /** Names the tools a town was founded and run with, in its manifest and in experiment records. */
 export const TOWN_TOOL_CONTRACT_SHA256 = createHash('sha256')
-  .update(JSON.stringify([TOWN_TOOLS, TOOL_ACTIONS]))
+  .update(JSON.stringify([TOWN_TOOLS, TOOL_ACTIONS, ARGUMENT_TIES]))
   .digest('hex');

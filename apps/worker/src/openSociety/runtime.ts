@@ -339,17 +339,22 @@ const refusedResult = (
 
 /** What the shop does by itself from now on to stay stocked. */
 function restockText(
-  { autoRestock, buyFrom }: Pick<EnterpriseOperatingPolicy, 'autoRestock' | 'buyFrom'>,
+  {
+    autoRestock,
+    buyFrom,
+    cashReserveCents,
+  }: Pick<EnterpriseOperatingPolicy, 'autoRestock' | 'buyFrom' | 'cashReserveCents'>,
   hasNeighbours: boolean,
 ): string {
-  if (!autoRestock) return '自动补货关';
+  if (!autoRestock)
+    return `自动补货关${cashReserveCents === 0 ? '' : `（以后开了，店里的钱至少留 ${centsToYuan(cashReserveCents)} 元）`}`;
   const outside = hasNeighbours ? '邻镇和口岸' : '口岸';
   const from = {
     cheapest: `本镇柜台、${outside}里谁到手便宜向谁买`,
     'town-first': `先买本镇柜台上的，不够再向${outside}${hasNeighbours ? '里到手便宜的' : ''}买`,
     'port-only': '只向口岸买',
   }[buyFrom];
-  return `自动补货开：每 6 小时补到常备量，${from}`;
+  return `自动补货开：每 6 小时补到常备量，${from}${cashReserveCents === 0 ? '' : `，店里的钱至少留 ${centsToYuan(cashReserveCents)} 元`}`;
 }
 
 /** A home of an ordinary house that nobody rented before becomes a place as it is let. */
@@ -708,6 +713,7 @@ export class OpenSocietyRuntime {
               readonly venueId: string;
               readonly serviceLabel: string;
               readonly unitPriceYuan: number;
+              readonly minutes: number;
               readonly capacity: number;
               readonly premisesId: string;
             }
@@ -735,6 +741,7 @@ export class OpenSocietyRuntime {
             venueId: venueRes.venue.venueId,
             serviceLabel: venueRes.venue.serviceLabel,
             unitPriceYuan: centsToYuan(venueRes.venue.unitPrice),
+            minutes: venueRes.venue.stayMs / 60_000,
             capacity: venueRes.venue.capacity,
             premisesId: venueRes.venue.premisesId,
           };
@@ -798,10 +805,14 @@ export class OpenSocietyRuntime {
           return note === undefined ? [] : [note];
         });
         const listed = Object.values(handled.policy.skus);
-        const kept = ({ targetStock, targetShelf }: (typeof listed)[number]) => {
-          const units = targetStock ?? targetShelf;
-          return units === undefined ? '' : `，常备 ${units}`;
-        };
+        const kept = ({ targetStock, targetShelf, maxBuyPriceCents }: (typeof listed)[number]) =>
+          [
+            ...(targetShelf === undefined ? [] : [`，柜台摆 ${targetShelf}`]),
+            ...(targetStock === undefined ? [] : [`，常备 ${targetStock}`]),
+            ...(maxBuyPriceCents === undefined
+              ? []
+              : [`，进价不超过 ${centsToYuan(maxBuyPriceCents)} 元`]),
+          ].join('');
         // Said once for all of them: a shop keeps many goods it does not sell.
         const keptOnly = listed.filter(
           ({ commodity, retailPriceCents }) =>
@@ -831,6 +842,9 @@ export class OpenSocietyRuntime {
           },
           [
             `「${firm?.name ?? enterpriseId}」现在经营：${goods === '' ? '暂无商品' : goods}；${restockText(handled.policy, readInterTownTradeState(working) !== undefined)}`,
+            ...[...removed]
+              .filter((commodity) => current?.skus[commodity] === undefined)
+              .map((commodity) => `店里本来就没有在卖${commodity}，没有可撤的`),
             ...(shelfSynced.shelved.length === 0
               ? []
               : [
@@ -839,7 +853,7 @@ export class OpenSocietyRuntime {
             ...(openedVenue === undefined
               ? []
               : [
-                  `开放到店服务「${openedVenue.serviceLabel}」：${openedVenue.unitPriceYuan} 元/次，${openedVenue.capacity} 个位子`,
+                  `开放到店服务「${openedVenue.serviceLabel}」：${openedVenue.unitPriceYuan} 元/次，一次最多 ${openedVenue.minutes} 分钟，${openedVenue.capacity} 个位子`,
                 ]),
             ...(handled.clampedSkus.length > 0
               ? [`公用事业限价，价格已调到允许范围内：${handled.clampedSkus.join('、')}`]
@@ -1226,7 +1240,7 @@ export class OpenSocietyRuntime {
                 }),
           },
           [
-            `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元${aid === undefined ? '' : `，其中配偶（${residentNameOf(state, aid.spouseId, this.manifest)}）出 ${centsToYuan(aid.amountCents)} 元，你出 ${centsToYuan(handled.paidCents - aid.amountCents)} 元`}（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
+            `已偿还贷款 ${handled.loanId} 共 ${centsToYuan(handled.paidCents)} 元${handled.paidCents < amountCents ? `（你写的 ${centsToYuan(amountCents)} 元，多的没有动）` : ''}${aid === undefined ? '' : `，其中配偶（${residentNameOf(state, aid.spouseId, this.manifest)}）出 ${centsToYuan(aid.amountCents)} 元，你出 ${centsToYuan(handled.paidCents - aid.amountCents)} 元`}（剩余 ${centsToYuan(handled.remainingDebtCents)} 元）${handled.releasedLienId === null ? '' : `，抵押权 ${handled.releasedLienId} 已自动解押`}`,
           ],
         );
       },
@@ -1554,7 +1568,7 @@ export class OpenSocietyRuntime {
       ),
     );
     const committed = this.journal.commit({ ...input, effects });
-    if (this.state.revision > revision) {
+    if (this.state.revision > revision && !this.journal.onTrial) {
       this.dueIndexes?.touch(effects);
       this.residentDue?.touch(effects);
     }

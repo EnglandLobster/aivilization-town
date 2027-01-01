@@ -34,6 +34,7 @@ import {
   foodOffersInTown,
   GENERIC_FOOD_WORDS,
   hoursToSeconds,
+  notUsedHere,
   ownShopsWith,
   type ToolContext,
   type ToolInput,
@@ -45,20 +46,22 @@ function tryCustomVenueOrCardLive(
   input: ToolContext,
   mode: 'consume' | 'play' | 'study',
   target: string | undefined,
-  quantity: number | undefined,
+  much: { readonly uses?: number | undefined; readonly hours?: number | undefined },
 ): AiToolResult | undefined {
   const freedom = commerceFreedomStateOf(input.state.world);
   if (freedom === undefined) return undefined;
   if (target !== undefined) {
     const cardId = target.startsWith('card:') ? target.slice(5).trim() : target;
-    if (freedom.bundles.cards[cardId] !== undefined) {
-      return input.hooks.onRedeemPrepaidCard({
-        actorId: input.actorId,
-        cardId,
-        uses: Math.max(1, Math.round(quantity ?? 1)),
-        requestId: input.requestId,
-      });
-    }
+    if (freedom.bundles.cards[cardId] !== undefined)
+      return (
+        notUsedHere(much, ['hours'], '次卡一回用一次，不按时间算') ??
+        input.hooks.onRedeemPrepaidCard({
+          actorId: input.actorId,
+          cardId,
+          uses: Math.max(1, Math.round(much.uses ?? 1)),
+          requestId: input.requestId,
+        })
+      );
   }
   const activeVenues = Object.values(freedom.venues.venues).filter((v) => v.active);
   if (activeVenues.length === 0) return undefined;
@@ -84,16 +87,12 @@ function tryCustomVenueOrCardLive(
       `请先调用 go_to(destination="${venuePlaceId}") 到店后再试。`,
     );
   }
-  const stayMinutes =
-    quantity === undefined
-      ? 60
-      : quantity <= 4
-        ? Math.max(15, Math.round(quantity * 60))
-        : Math.max(15, Math.min(240, Math.round(quantity)));
+  const unused = notUsedHere(much, ['uses'], `「${matched.serviceLabel}」一回接待一个人一次`);
+  if (much.uses !== 1 && unused !== undefined) return unused;
   return input.hooks.onBookCustomVenue({
     actorId: input.actorId,
     venueId: matched.venueId,
-    stayMinutes,
+    ...(much.hours === undefined ? {} : { stayMinutes: Math.max(15, Math.round(much.hours * 60)) }),
     mode,
     requestId: input.requestId,
   });
@@ -156,6 +155,10 @@ function resolveEatOrConsumeQuantity(
   return isLess && (isFood || wanted - available <= 1e-4) ? available : wanted;
 }
 
+/** Asked for more than there is, they had what there was. */
+const allThereWas = (requested: number | undefined, had: number): string =>
+  requested !== undefined && requested > had + 1e-4 ? `（你要 ${requested}，一共只有这些）` : '';
+
 const cookAtHomeHint = (homeId: string | undefined, food: string, quantity: number): string =>
   homeId === undefined
     ? '你没有住处，做不了饭：买现成熟食，或先租一张床（query_table(topic="property")）。'
@@ -183,7 +186,10 @@ function executeConsume(
       if (atHome) {
         const eatRes = call('world.eat', { commodityName: target, quantity: qty });
         if (eatRes.ok) {
-          return wrapResult(eatRes, `在家用 ${target} ×${qty} 简易做饭进食`);
+          return wrapResult(
+            eatRes,
+            `在家用 ${target} ×${qty} 简易做饭进食${allThereWas(quantity, qty)}`,
+          );
         }
       } else {
         return aiErr(
@@ -243,7 +249,7 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   const isHere = (myInv[target] ?? 0) > 0 || foodNamed(target) !== undefined;
   const venueOrCard = isHere
     ? undefined
-    : tryCustomVenueOrCardLive(input, 'consume', target, quantity);
+    : tryCustomVenueOrCardLive(input, 'consume', target, { uses: quantity });
   if (venueOrCard !== undefined) return venueOrCard;
   const { atHome, homeId } = isAtOwnHome(input.state, input.actorId);
   const isGenericTarget = GENERIC_FOOD_WORDS.has(target);
@@ -345,8 +351,8 @@ export function execEatOrUse(input: ToolInput<'eat_or_use'>, call: AiNativeCallF
   return wrapResult(
     res,
     isFamilys
-      ? `${effectLine}（家里${residentNameOf(input.state, food.holderIds[0]!, input.manifest)}的）`
-      : effectLine,
+      ? `${effectLine}${allThereWas(quantity, eatQty)}（家里${residentNameOf(input.state, food.holderIds[0]!, input.manifest)}的）`
+      : `${effectLine}${allThereWas(quantity, eatQty)}`,
   );
 }
 
@@ -374,9 +380,7 @@ export function execSleepOrRest(
       const activeId = restState?.activeByActor[input.actorId];
       const session = activeId === undefined ? undefined : restState?.sessions[activeId];
       if (session === undefined) {
-        return aiOk({ alreadyAwake: true, status: 'awake' }, [
-          '你当前已经处于清醒状态，无需再次唤醒。',
-        ]);
+        return aiOk({ already: 'awake' }, ['你当前已经处于清醒状态，无需再次唤醒。']);
       }
       return wrapResult(
         call('world.stop_rest', { id: session.id, expectedRevision: session.revision }),
@@ -385,7 +389,7 @@ export function execSleepOrRest(
     }
     case 'play':
       return (
-        tryCustomVenueOrCardLive(input, 'play', venue, hours) ??
+        tryCustomVenueOrCardLive(input, 'play', venue, { hours }) ??
         aiErr(
           'venue-not-found',
           `没有叫「${venue}」的收费场馆，你手上也没有这张次卡。`,
@@ -438,7 +442,7 @@ function seeDoctor(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): A
 
 function study(input: ToolInput<'health_or_study'>, call: AiNativeCallFn): AiToolResult {
   const { venue_id: venue, hours } = input.args;
-  const paid = tryCustomVenueOrCardLive(input, 'study', venue, hours);
+  const paid = tryCustomVenueOrCardLive(input, 'study', venue, { hours });
   if (paid !== undefined) return paid;
   const { state, actorId } = input;
   const teaching = Object.keys(state.world.locations).filter((id) =>

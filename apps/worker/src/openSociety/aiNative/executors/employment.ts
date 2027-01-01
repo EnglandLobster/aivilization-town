@@ -41,14 +41,16 @@ import {
   type AiNativeCallFn,
   availableRecipesForFirm,
   isPrivateEnterprise,
+  notUsedHere,
   openEnterpriseJobCandidates,
   ownEnterprisesOf,
   shiftAt,
   type ToolContext,
   type ToolInput,
+  withUnheard,
   wrapResult,
 } from './shared';
-import type { Person } from './talk';
+import { execTalk, type Person } from './talk';
 
 /** What an advertisement says besides the job and its wage. */
 const postingText = (
@@ -336,13 +338,16 @@ function hire(
 
 function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {
   const { firm_id: firmRef, public_post: post } = input.args;
-  if ((firmRef === undefined) === (post === undefined))
+  if (firmRef === undefined && post === undefined)
     return aiErr(
       'missing-argument',
-      '应聘企业填 firm_id，应聘公职填 public_post，只填其中一个。',
+      '应聘企业填 firm_id，应聘公职填 public_post。',
       '先调用 query_table(topic="jobs") 查看在招岗位。',
     );
+  const nothingOffered = (why: string) => notUsedHere(input.args, ['ref_id'], why);
   if (post !== undefined) {
+    const unused = nothingOffered('公职按公告录人，没有提议可改');
+    if (unused !== undefined) return unused;
     const decision = publicPostDecision(
       input.state.world,
       recruitmentCycleNow(input.state.world),
@@ -397,11 +402,25 @@ function applyForJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): 
   const letGo = firm.letGoAgentIds?.some((id) => id === input.actorId) === true;
   if (owner.ok && (letGo || netOpenJobSlots(firm) <= 0 || ownTerms(input)))
     return offerJob(input, call, firm, owner, 'provide');
-  const result = call('world.join_enterprise', { enterpriseId: firm.enterpriseId });
-  return wrapResult(
-    result,
+  const unused = nothingOffered('这家照招工牌当场收人，没有提议可改');
+  if (unused !== undefined) return unused;
+  const joined = wrapResult(
+    call('world.join_enterprise', { enterpriseId: firm.enterpriseId }),
     `加入「${firm.name}」，日薪 ${centsToYuan(firm.jobPosting?.wageOffer ?? 0)} 元${postingText(input.state, firm.jobPosting?.wageOffer ?? 0, firm.jobPosting?.says)}`,
   );
+  const { text } = input.args;
+  if (!joined.ok || text === undefined || !owner.ok) return joined;
+  // Taken on as the sign says, nobody has to answer: what they said goes to the owner as a word.
+  const told = execTalk({ ...input, args: { text, to_person: owner.id } }, call);
+  return {
+    ...joined,
+    effects: [
+      ...(joined.effects ?? []),
+      told.ok
+        ? `${(told.effects ?? []).join('；')}：「${text}」`
+        : `你写的话没有带到：${told.message}`,
+    ],
+  };
 }
 
 /** Whether an applicant asks for anything but the job as it is advertised. */
@@ -464,11 +483,17 @@ function leaveJob(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiT
   const job = world.agents[input.actorId]?.job;
   const owned = ownEnterprisesOf(input.state, input.actorId)[0];
   if (job != null && owned !== undefined && !hasActiveFormalEmployment(world, input.actorId))
-    return wrapResult(
-      call('world.leave_enterprise', { enterpriseId: owned.enterpriseId }),
-      `不再挂「${job}」的名`,
+    return withUnheard(
+      wrapResult(
+        call('world.leave_enterprise', { enterpriseId: owned.enterpriseId }),
+        `不再挂「${job}」的名`,
+      ),
+      input.args.text,
     );
-  return wrapResult(call('world.leave_public_job', {}), '辞去公职');
+  return wrapResult(
+    call('world.leave_public_job', {}),
+    `辞去公职${input.args.text === undefined ? '' : `；公职没有老板，你写的「${input.args.text}」没有人收`}`,
+  );
 }
 
 function claimWage(input: ToolInput<'job_employment'>, call: AiNativeCallFn): AiToolResult {

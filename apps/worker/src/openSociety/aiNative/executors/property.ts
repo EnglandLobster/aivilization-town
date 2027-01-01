@@ -112,9 +112,16 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
     due,
     ...(args.already_paid === undefined ? {} : { offer: { paid: args.already_paid } }),
   });
+  // The house as the offer has it: what was not named is the one the permit says.
+  const { agreement } = (res.data ?? {}) as { readonly agreement?: string };
+  const promised = input
+    .current()
+    .agreements?.agreements[
+      agreement ?? ''
+    ]?.legs.flatMap((leg) => (leg.kind === 'deed' ? [leg.text] : []))[0];
   return res.ok
     ? aiOk(res.data ?? null, [
-        `向「${firm.name}」提出：包工包料盖 ${args.parcel_id}，总价 ${args.price_yuan} 元${args.advance_yuan === undefined ? '' : `，先付 ${args.advance_yuan} 元`}，${args.due_time} 前盖好；对方答应了才开工，买料雇人都归他们`,
+        `向「${firm.name}」提出：包工包料，${promised ?? `盖 ${args.parcel_id}`}，总价 ${args.price_yuan} 元${args.advance_yuan === undefined ? '' : `，先付 ${args.advance_yuan} 元`}，${args.due_time} 前盖好；对方答应了才开工，买料雇人都归他们`,
       ])
     : enrichRefusal(res, hintOf(buildBlockedHint(input, res)));
 }

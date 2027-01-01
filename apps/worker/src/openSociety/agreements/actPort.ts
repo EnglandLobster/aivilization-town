@@ -27,6 +27,8 @@ type AgreedAct = {
   readonly proposerId: string;
   readonly counterpartyIds: readonly string[];
   readonly agreementId: string;
+  /** What of the act's own price was paid before. */
+  readonly paidCents?: number;
   readonly operation: string;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly requestId: string;
@@ -43,6 +45,7 @@ export function agreedActOutcome(input: AgreedAct): FeatureOperationOutcome {
     requestId: input.requestId,
     payload: input.payload,
     agreementId: input.agreementId,
+    paidCents: input.paidCents ?? 0,
   };
   return withAgreedAct(
     {
@@ -90,6 +93,7 @@ registerAgreedActRunner(({ context, operation, counterpartyIds }) =>
     proposerId: context.actorId,
     counterpartyIds,
     agreementId: 'trial',
+    paidCents: context.paidCents ?? 0,
     operation,
     payload: context.payload,
     requestId: `${context.requestId}:trial`,

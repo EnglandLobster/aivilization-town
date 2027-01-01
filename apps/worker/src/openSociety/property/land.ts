@@ -11,6 +11,7 @@
 import { refusal } from '@aivilization/sim-core';
 import {
   doesNotFit,
+  enterprisePartyId,
   handleLandGrant,
   handlePermitApply,
   handlePermitDecide,
@@ -242,6 +243,8 @@ export function propertySell(asked: FeatureOperationContext): FeatureOperationOu
           },
         ]
       : [];
+  const accountOf = (id: string) =>
+    world.enterprises[id] === undefined ? id : enterprisePartyId(id);
   const gate = consentGate(
     context,
     'property.sell',
@@ -256,8 +259,13 @@ export function propertySell(asked: FeatureOperationContext): FeatureOperationOu
       ...(typeof vacateBy === 'number' ? { vacateBy } : {}),
     },
     world.agents[sellerId] === undefined ? [] : handover,
+    // The whole of what several hold is paid to all of them: nothing one of them was given is its price.
+    coOwned && !share
+      ? undefined
+      : { from: accountOf(buyerId), to: accountOf(sellerId), cents: p['price'] },
   );
   if (!gate.ready) return gate.outcome;
+  const { paidCents = 0 } = context;
   const handled = share
     ? handleShareSale({
         projection: world,
@@ -266,6 +274,7 @@ export function propertySell(asked: FeatureOperationContext): FeatureOperationOu
         sellerId,
         buyerId,
         price: p['price'],
+        paidCents,
         at: nowOf(context),
       })
     : handlePropertySale({
@@ -275,6 +284,7 @@ export function propertySell(asked: FeatureOperationContext): FeatureOperationOu
         sellerId,
         buyerId,
         price: p['price'],
+        paidCents,
         transferFeeBps: terms.transferFeeBps,
         at: nowOf(context),
       });

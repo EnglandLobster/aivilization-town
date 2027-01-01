@@ -232,11 +232,12 @@ describe('trade', () => {
           },
         },
         openObligations: [],
+        openAgreements: [],
         cases: {},
       },
     } as unknown as State;
     const paid = run('transfer_pay', { to_account: creditor, amount_yuan: 50 }, { state });
     expect(paid.calls).toEqual([]);
-    expect(dataOf(paid)).toMatchObject({ already_settled: true, obligation_id: 'A1.1' });
+    expect(paid.result).toMatchObject({ ok: false, error: 'say-what-it-is-for' });
   });
 });

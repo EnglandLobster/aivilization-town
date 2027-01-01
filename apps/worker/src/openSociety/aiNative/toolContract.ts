@@ -179,6 +179,12 @@ const REMEDY_ITEM = {
   additionalProperties: false,
 } as const;
 
+const PAID_ARG = {
+  type: 'array',
+  description: '以前转的钱里算进这份的，如 ["T12"]；没有写 []',
+  items: { type: 'string' },
+} as const;
+
 export const TOWN_TOOLS = [
   {
     name: 'query_table',
@@ -486,7 +492,7 @@ export const TOWN_TOOLS = [
   },
   {
     name: 'transfer_pay',
-    description: '单向给钱或货，金额正好可还债。买用 market_buy，卖用 sale 约定。',
+    description: '单向给钱或货。买用 market_buy，卖用 sell 约定。',
     parameters: {
       type: 'object',
       properties: {
@@ -501,6 +507,10 @@ export const TOWN_TOOLS = [
         stays_mine: {
           type: 'boolean',
           description: '保管或加工，所有权不变，取回填自己',
+        },
+        for_id: {
+          type: 'string',
+          description: '付的是哪笔：A12.1，没签的 A12，工钱 wages；都不是 none',
         },
         purpose: { type: 'string', maxLength: 160 },
       },
@@ -847,6 +857,7 @@ export const TOWN_TOOLS = [
           ...FIRM,
           description: "Your firm, if the deal is the firm's; omit = you yourself",
         },
+        already_paid: PAID_ARG,
         expires_time: { type: 'string', description: 'Offer end (default 1 天后)' },
         ref_id: {
           type: 'string',
@@ -934,6 +945,7 @@ export const TOWN_TOOLS = [
           description: 'Job price or land bid (default: asked)',
         },
         advance_yuan: { ...YUAN, description: 'Part paid in advance (build_contract)' },
+        already_paid: PAID_ARG,
         due_time: { type: 'string', description: 'Finished by, e.g. 20 天后 (build_contract)' },
       },
       required: ['action'],
@@ -1180,22 +1192,24 @@ type ActionTable = {
 };
 
 const OFFER = ['expires_time', 'ref_id'] as const;
+/** Of an offer with money in it. */
+const MONEY_OFFER = ['already_paid', ...OFFER] as const;
 const AGAIN = ['every_days', 'times'] as const;
 const LOAN = {
   required: ['to_person', 'amount_yuan', 'repay_yuan', 'due_time'],
-  optional: ['collateral', 'collateral_quantity', 'as_enterprise_id', ...OFFER],
+  optional: ['collateral', 'collateral_quantity', 'as_enterprise_id', ...MONEY_OFFER],
 } as const;
 const PAYMENT = {
   required: ['to_person', 'amount_yuan'],
-  optional: ['due_time', ...AGAIN, 'as_enterprise_id', ...OFFER],
+  optional: ['due_time', ...AGAIN, 'as_enterprise_id', ...MONEY_OFFER],
 } as const;
 const SALE = {
   required: ['to_person', 'commodity', 'amount_yuan'],
-  optional: ['quantity', 'due_time', 'pay_time', ...AGAIN, 'as_enterprise_id', ...OFFER],
+  optional: ['quantity', 'due_time', 'pay_time', ...AGAIN, 'as_enterprise_id', ...MONEY_OFFER],
 } as const;
 const TASK = {
   required: ['to_person', 'amount_yuan'],
-  optional: ['due_time', ...AGAIN, 'place_id', 'as_enterprise_id', ...OFFER],
+  optional: ['due_time', ...AGAIN, 'place_id', 'as_enterprise_id', ...MONEY_OFFER],
 } as const;
 
 /** What a contract of employment says; what is left out, the town's own terms fill in. */
@@ -1396,17 +1410,20 @@ export const TOOL_ACTIONS: ActionTable = {
           'quantity',
           'deposit_yuan',
           'as_enterprise_id',
-          ...OFFER,
+          ...MONEY_OFFER,
         ],
       },
       rent_out: {
         required: ['to_person', 'place_id', 'amount_yuan', 'every_days', 'times'],
-        optional: ['due_time', 'quantity', 'deposit_yuan', ...OFFER],
+        optional: ['due_time', 'quantity', 'deposit_yuan', ...MONEY_OFFER],
       },
-      end: { required: ['to_person'], optional: ['ref_id', 'place_id', 'deposit_yuan'] },
+      end: {
+        required: ['to_person'],
+        optional: ['ref_id', 'place_id', 'deposit_yuan', 'already_paid'],
+      },
       meet: { required: ['to_person', 'due_time'], optional: OFFER },
       promise: { required: ['to_person', 'due_time'], optional: OFFER },
-      joint: { required: ['to_person', 'payments'], optional: OFFER },
+      joint: { required: ['to_person', 'payments'], optional: MONEY_OFFER },
       marriage: { required: ['to_person'] },
       child: { required: ['to_person'] },
       divorce: { required: ['to_person'] },
@@ -1459,7 +1476,7 @@ export const TOOL_ACTIONS: ActionTable = {
       },
       build_contract: {
         required: ['parcel_id', 'firm_id', 'price_yuan', 'due_time'],
-        optional: ['house_type', 'advance_yuan'],
+        optional: ['house_type', 'advance_yuan', 'already_paid'],
       },
     },
   },

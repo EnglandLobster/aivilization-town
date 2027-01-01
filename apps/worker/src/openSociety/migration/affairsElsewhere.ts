@@ -82,7 +82,7 @@ export function affairsElsewhereLines(
     const early =
       affair.withId === undefined
         ? ''
-        : `transfer_pay(to_account="${affair.withId}", amount_yuan=${affair.amountCents / 100})`;
+        : `transfer_pay(to_account="${affair.withId}", amount_yuan=${affair.amountCents / 100}, for_id="${ref}")`;
     return affair.defaulted === true
       ? `${owes}，已经违约${early === '' ? '' : `；要还：${early}`}`
       : `${owes}，到时自动从你手里汇过去${early === '' ? '' : `；想提前还：${early}`}`;

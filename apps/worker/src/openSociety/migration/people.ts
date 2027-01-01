@@ -5,6 +5,7 @@
  */
 import {
   agreementParties,
+  paidBefore,
   unsignedIn,
   type Agreement,
   type AgreementLeg,
@@ -162,7 +163,9 @@ export const isSignedThere = ({ legs }: Pick<Agreement, 'legs'>): boolean =>
       (leg.kind === 'deliver' && leg.due === undefined),
   );
 const atOnce = (leg: AgreementLeg, personId: string): number =>
-  leg.kind === 'pay' && leg.due === undefined && leg.from === personId ? leg.amountCents : 0;
+  leg.kind === 'pay' && leg.due === undefined && leg.from === personId
+    ? leg.amountCents - paidBefore(leg)
+    : 0;
 
 /**
  * What somebody has not settled here: offers waiting for an answer, debts and claims in money,

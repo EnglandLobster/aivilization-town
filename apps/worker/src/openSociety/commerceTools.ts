@@ -36,35 +36,6 @@ export function executeCommerceTool(
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
   const [group, operation] = name.split('.');
-  // A payment matching a money obligation that fell due and was auto-settled at this same instant
-  // must not be debited a second time (lr30: manual give at the exact due tick doubled A308.1).
-  if (
-    name === 'payments.transfer' &&
-    state.agreements !== undefined &&
-    typeof args.targetId === 'string' &&
-    typeof args.amount === 'number'
-  ) {
-    const at = state.world.clock.now;
-    const settled = Object.values(state.agreements.obligations).filter(
-      (o) =>
-        o.debtorId === actorId &&
-        o.creditorId === args.targetId &&
-        o.content.kind === 'money' &&
-        o.content.amountCents === args.amount &&
-        o.status === 'fulfilled' &&
-        o.closedAt === at,
-    );
-    if (settled.length > 0) {
-      return result({
-        transferred: false,
-        alreadySettled: true,
-        obligation: settled[0]!.id,
-        amount: args.amount,
-        to: args.targetId,
-        note: '该笔欠款已在到期时自动扣款结清，本次没有重复扣款',
-      });
-    }
-  }
   let c: CommerceCommand;
   switch (name) {
     case 'offers.publish':

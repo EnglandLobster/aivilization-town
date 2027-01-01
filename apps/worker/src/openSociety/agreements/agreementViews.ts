@@ -10,12 +10,15 @@ import { END_A_LEASE, RENT_A_PLACE } from '../housing/rentingCatalog';
  */
 import { explainRefusal } from '../aiNative/refusals';
 import { dayLengthOfState } from '../aiNative/selfHeal';
-import type { RefusalReason } from '@aivilization/sim-core';
+import { refusalCodeOf, type RefusalReason } from '@aivilization/sim-core';
 import { acceptRefusal } from '../lifeCourse/legalCapacity';
 import {
   agreementParties,
   depositsHeld,
   isBetweenSeveral,
+  moneyOf,
+  paidBefore,
+  paymentsNotSaid,
   paymentTotals,
   respondToAgreement,
   securityFor,
@@ -29,6 +32,7 @@ import {
   isHeard,
   type AgreementsState,
   type Obligation,
+  type Payment,
 } from '@aivilization/agreements';
 import {
   builtPlaces,
@@ -44,6 +48,7 @@ import {
 import type { ServiceUseRightGrant } from '@aivilization/services';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { bondsBetween } from './bonds';
+import { paymentName, paymentsAmong } from './payments';
 import { presentAtPlace } from '../nearby/nearbyIndex';
 import { buildCalls, buildingLines } from '../property/buildingLines';
 import { officeDeciding } from '../property/context';
@@ -68,6 +73,7 @@ import {
   namesOf,
   obligationWhat,
   owedOn,
+  paidText,
   type Names,
 } from './obligationWords';
 import { landBeside, rentsBeside } from '../property/landWords';
@@ -104,6 +110,19 @@ export const habitText = (
 
 /** One leg from the viewer's side: "你付 500 元", "对方第 33 天 18:00 前还你 520 元". */
 export function legLine(
+  leg: AgreementLeg,
+  name: Names,
+  day: number,
+  place: (id: string) => string,
+): string {
+  const before = paidBefore(leg);
+  const money = moneyOf(leg);
+  return before === 0 || money === undefined
+    ? termsOfLeg(leg, name, day, place)
+    : `${termsOfLeg(leg, name, day, place)}（${name(money.from)}以前已经付过 ${yuanText(before)}，算在里面，${before < money.cents ? `只再付 ${yuanText(money.cents - before)}` : '不再付了'}）`;
+}
+
+function termsOfLeg(
   leg: AgreementLeg,
   name: Names,
   day: number,
@@ -200,6 +219,64 @@ const canPayNow = (state: OpenSocietyState, actorId: string, o: Obligation): boo
 
 type Signers = Pick<Agreement, 'proposerId' | 'counterpartyIds'>;
 
+/** The payments made before that are part of a deal: which they are, as both can look them up. */
+export function countedText(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  legs: readonly AgreementLeg[],
+  viewer: string,
+): readonly string[] {
+  const counted = new Map<string, number>();
+  for (const leg of legs)
+    for (const { paymentId, cents } of ('paid' in leg ? leg.paid : undefined) ?? [])
+      counted.set(paymentId, (counted.get(paymentId) ?? 0) + cents);
+  if (counted.size === 0) return [];
+  const say = paymentText(state, manifest, policies, viewer);
+  const which = paymentsAmong(state).flatMap((one) => {
+    const cents = counted.get(one.id);
+    if (cents === undefined) return [];
+    return [cents === one.cents ? say(one) : `${say(one)}里的 ${yuanText(cents)}`];
+  });
+  return [`算进这份、不再付一次的：${which.join('、')}`];
+}
+
+/** What went the same way before and is not part of an offer: whoever signs reads that it is not. */
+function notCountedText(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  { id, legs }: Pick<Agreement, 'id' | 'legs'>,
+  viewer: string,
+): readonly string[] {
+  if (state.agreements === undefined) return [];
+  const payments = paymentsAmong(state);
+  const say = paymentText(state, manifest, policies, viewer);
+  const given = payments.filter(({ forId }) => forId === id);
+  const other = paymentsNotSaid(state.agreements, legs, payments, id);
+  return [
+    ...(given.length === 0 ? [] : [`提出以后为它付的，签成时算进去：${given.map(say).join('、')}`]),
+    ...(other.length === 0
+      ? []
+      : [
+          `没有算进这份的：${other.map(say).join('、')}；要算进去，就另提一份写上 ref_id="${id}" 和 already_paid=[${other.map(({ no }) => `"${paymentName(no)}"`).join(', ')}]`,
+        ]),
+  ];
+}
+
+/** One payment outside a deal: who gave whom how much, when, and what they wrote. */
+const paymentText =
+  (
+    state: OpenSocietyState,
+    manifest: OpenSocietyManifest,
+    policies: Pick<WorldCommandPolicies, 'calendar'>,
+    viewer: string,
+  ) =>
+  ({ no, from, to, cents, at, note }: Payment): string => {
+    const name = namesOf(state, manifest, viewer);
+    return `${paymentName(no)}（${timeText(at, dayLengthOf(policies))}，${name(from)}转给${name(to)} ${yuanText(cents)}${note.trim() === '' ? '' : `「${clip(note, 30)}」`}）`;
+  };
+
 /**
  * What an agreement binds its parties to, whole, as `viewer` reads it. Between several it is their
  * table: every payment, what each of them pays and receives in all (counted by the town, never
@@ -209,12 +286,21 @@ export function termsText(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
   policies: Pick<WorldCommandPolicies, 'calendar'>,
-  agreement: Signers & Pick<Agreement, 'legs' | 'replaces'> & Partial<Pick<Agreement, 'status'>>,
+  agreement: Signers &
+    Pick<Agreement, 'id' | 'legs' | 'replaces'> &
+    Partial<Pick<Agreement, 'status'>>,
   viewer: string,
 ): string {
   const { legs, status = 'open' } = agreement;
-  const instead =
-    status === 'open' ? replacedText(state, manifest, policies, agreement, viewer) : [];
+  const instead = [
+    ...countedText(state, manifest, policies, legs, viewer),
+    ...(status === 'open'
+      ? [
+          ...notCountedText(state, manifest, policies, agreement, viewer),
+          ...replacedText(state, manifest, policies, agreement, viewer),
+        ]
+      : []),
+  ];
   if (!isBetweenSeveral(agreement) || legs.some((leg) => leg.kind !== 'pay'))
     return `约定写的是：${[...legTexts(state, manifest, policies, legs, viewer), ...instead, ...(status === 'open' ? goingBeside(state, manifest, legs) : [])].join('；')}`;
   const parties = agreementParties(agreement);
@@ -247,15 +333,30 @@ function replacedText(
   const day = dayLengthOf(policies);
   const one = (o: Obligation) =>
     `${o.id}（${timeText(o.dueAt, day)}，${name(o.debtorId)}给${name(o.creditorId)} ${obligationWhat(o, name)}）`;
+  const back = (events: ReturnType<typeof calledOff>) =>
+    events.flatMap((e) =>
+      e.type === 'ObligationChanged' &&
+      e.change === 'created' &&
+      e.obligation.content.kind === 'money'
+        ? [
+            `先付的 ${yuanText(e.obligation.content.amountCents)}由${name(e.obligation.debtorId)}退给${name(e.obligation.creditorId)}，镇上自动划`,
+          ]
+        : [],
+    );
   const time = s.obligations[replaces];
-  if (time !== undefined) return [`签成 ${one(time)}这一次就免了，这份约定别的照旧`];
-  if (s.agreements[replaces]?.status !== 'accepted') return [`代替 ${replaces}`];
-  const events = calledOff(s, agreement, state.world.clock.now);
+  if (time === undefined && s.agreements[replaces]?.status !== 'accepted')
+    return [`代替 ${replaces}`];
+  const events = calledOff(s, agreement, state.world.clock.now, 0);
+  if (time !== undefined)
+    return [`签成 ${one(time)}这一次就免了，这份约定别的照旧`, ...back(events)];
   if (events.some((e) => e.type === 'AgreementChanged' && e.change === 'shortened')) {
     const begins = Math.min(
       ...agreement.legs.map((leg) => ('due' in leg ? (leg.due ?? Infinity) : Infinity)),
     );
-    return [`${timeText(begins, day)} 以前的照 ${replaces} 办，从那时起换成这份，${replaces} 就停`];
+    return [
+      `${timeText(begins, day)} 以前的照 ${replaces} 办，从那时起换成这份，${replaces} 就停`,
+      ...back(events),
+    ];
   }
   const off = new Set(
     events.flatMap((e) => (e.type === 'ObligationChanged' ? [e.obligation.id] : [])),
@@ -271,6 +372,7 @@ function replacedText(
     );
   return [
     `签成 ${replaces} 当场就停，往后的都不用再办${stays.length === 0 ? '' : `；到期还没了结的照旧：${stays.map(one).join('、')}`}`,
+    ...back(events),
   ];
 }
 
@@ -432,9 +534,9 @@ export function performedLine(
   const price = o.priceCents === undefined ? undefined : yuanText(o.priceCents);
   const pay =
     price === undefined
-      ? ''
+      ? paidText(o, creditor)
       : paid
-        ? `，${creditor}付了 ${price}`
+        ? `，${creditor}付了 ${price}${paidText(o, creditor)}`
         : `；${creditor}手头的钱不够，这 ${price}记为欠${debtor}的债（${o.id}.pay），有钱了镇上自动付，过了宽限期记违约`;
   return o.content.kind === 'goods'
     ? `${debtor}交给${creditor} ${obligationWhat(o, name)}${pay}`
@@ -457,10 +559,15 @@ export function openedObligationLines(
   const day = dayLengthOf(policies);
   const mine = new Set(partyIdsFor(state, viewer));
   const now = state.world.clock.now;
+  // What was paid before it was signed is not to come (`countedText`).
+  const done = new Set(
+    events.flatMap(({ change, obligation }) => (change === 'fulfilled' ? [obligation?.id] : [])),
+  );
   return events.flatMap((event) =>
     event.type === 'ObligationChanged' &&
     event.change === 'created' &&
-    event.obligation !== undefined
+    event.obligation !== undefined &&
+    !done.has(event.obligation.id)
       ? [
           `${event.obligation.id}：${dueText(event.obligation, mine.has(event.obligation.debtorId), name, day, now)}${goodsByLorry({ state, manifest }, event.obligation, name)}`,
         ]
@@ -547,8 +654,12 @@ export function agreementAcceptBlockedReason(input: {
     actorId,
     accept: true,
     at: state.world.clock.now,
+    payments: paymentsAmong(state),
   });
-  if (!decision.ok) return undefined;
+  if (!decision.ok)
+    return refusalCodeOf(decision.reason) === 'agreement:payment-counted-already'
+      ? explainRefusal(decision.reason, dayLengthOfState(state)).message
+      : undefined;
   if (decision.immediate.length === 0) return undefined;
   try {
     settleLegs({

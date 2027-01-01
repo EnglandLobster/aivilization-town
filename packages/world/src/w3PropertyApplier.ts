@@ -261,7 +261,7 @@ export function applyW3PropertyEvent(
           }),
         ),
       });
-      return applyW3PropertyTransfer(next, p.transaction, type);
+      return withTransaction(next, p.transaction, type);
     }
     case 'PropertyLienRegistered': {
       const p = payload as W3EventPayloadByType['PropertyLienRegistered'];

@@ -44,7 +44,8 @@ export type PropertyRegisteredPayload = {
 export type PropertyTransferredPayload = {
   readonly transfer: PropertyTransfer;
   readonly record: PropertyRecord;
-  readonly transaction: AccountingTransaction;
+  /** Absent: no money moved as it passed, for all of it was paid before. */
+  readonly transaction?: AccountingTransaction;
 };
 export type PropertyLienPayload = {
   readonly propertyId: string;

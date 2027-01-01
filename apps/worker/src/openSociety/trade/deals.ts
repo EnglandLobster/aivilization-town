@@ -126,7 +126,9 @@ export function deliveryAcrossTowns(
   if (content.kind !== 'goods') return undefined;
   const { now } = world.clock;
   const over = (sellerHadIt: boolean): OpenSocietyEffects => ({
-    agreementEvents: [sellerHadIt ? deliveryUnpaid(o, now) : obligationDefaulted(o, now)],
+    agreementEvents: sellerHadIt
+      ? deliveryUnpaid(o, now, o.graceUntil - o.dueAt)
+      : [obligationDefaulted(o, now)],
   });
   const sellerTown = awayTownOf(state, debtorId);
   // The buyer's town orders it and pays; it never came.

@@ -127,7 +127,12 @@ export class Affairs {
     return short === undefined
       ? undefined
       : once(`home:${short.id}`, () =>
-          call('transfer_pay', { to_account: short.id, amount_yuan: 60, purpose: '家里吃饭用' }),
+          call('transfer_pay', {
+            to_account: short.id,
+            amount_yuan: 60,
+            purpose: '家里吃饭用',
+            for_id: 'none',
+          }),
         );
   }
 
@@ -390,6 +395,7 @@ export class Affairs {
                 to_account: friend,
                 amount_yuan: wholeYuan(cash),
                 purpose: '帮朋友救急',
+                for_id: 'none',
               }),
             );
       if (gone !== undefined) return gone;
@@ -475,7 +481,12 @@ export class Affairs {
       if (wrote !== undefined) return wrote;
       if (cash > 60_000) {
         const sent = once('remittance', () =>
-          call('transfer_pay', { to_account: away, amount_yuan: 80, purpose: '给家里人用' }),
+          call('transfer_pay', {
+            to_account: away,
+            amount_yuan: 80,
+            purpose: '给家里人用',
+            for_id: 'none',
+          }),
         );
         if (sent !== undefined) return sent;
       }

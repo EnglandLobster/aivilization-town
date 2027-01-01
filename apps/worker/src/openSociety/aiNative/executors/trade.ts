@@ -15,6 +15,7 @@ import { goodByAnotherName } from '../goodsCover';
 import { isUnderWay, keptAtShop } from '@aivilization/commerce';
 import { orderStands } from '../views/orders';
 import { enterpriseMayOperate, heldBySeveral } from '@aivilization/enterprise';
+import type { Obligation } from '@aivilization/agreements';
 import { refusal } from '@aivilization/sim-core';
 import { courtSales } from '../../mortgage/courtSale';
 import { parcelPhase } from '@aivilization/society';
@@ -60,7 +61,8 @@ import {
   yuanToCents,
 } from '../selfHeal';
 import { toHaveItMade } from '../../agreements/entrusted';
-import { debtsPayable, isBillOfTheirHome } from '../../agreements/debtsPaid';
+import { payablesBetween, paymentName } from '../../agreements/payments';
+import { namesOf, obligationWhat, paidText } from '../../agreements/obligationWords';
 import { actingFirm, heldBy, notYours, runBy } from './enterprise';
 import { buyCertificateInMarket, sellCertificateMarket } from './certificates';
 import { payFromFirm } from './firmHolders';
@@ -207,19 +209,15 @@ export function execTransferPay(
       );
     const target = actingFirm(input, input.args.as_enterprise_id, heldBy(input.actorId));
     if (!target.ok) return target.err;
-    if (runBy(input.actorId)(target.firm)) {
-      const owed = payDebts(input, call, payee, enterprisePartyId(target.firm.enterpriseId), cents);
-      if (owed !== undefined) return owed;
-    }
-    const account = payee.kind === 'enterprise' ? `enterprise:${payee.id}` : payee.id;
-    return payFromFirm(
-      input,
-      call,
-      target.firm,
-      { account, name: payee.name },
-      cents,
-      input.args.purpose,
-    );
+    const { firm } = target;
+    const payerId = enterprisePartyId(firm.enterpriseId);
+    const meant = whatItIsFor(input, call, payee, payerId, cents, runBy(input.actorId)(firm));
+    if (meant.kind !== 'beside') return meant.result;
+    const account = accountOfPayee(payee);
+    return payFromFirm(input, call, firm, { account, name: payee.name }, cents, {
+      ...(input.args.purpose === undefined ? {} : { purpose: input.args.purpose }),
+      ...(meant.offerId === undefined ? {} : { forId: meant.offerId }),
+    });
   }
   if (payee.id === input.actorId)
     return aiErr('transfer-to-self', '收的人就是你自己，不用给。', '换成要给的人。');
@@ -398,137 +396,204 @@ function payMoney(
   amountYuan: number,
   cents: number,
 ): AiToolResult {
-  if (payee.kind === 'resident') {
-    const elsewhere = affairsElsewhereOf(input.state.world, input.actorId).find(
-      ({ affair, moneySent }) =>
-        affair.kind === 'debt' &&
-        !moneySent &&
-        affair.withId === payee.id &&
-        affair.amountCents === cents,
-    );
-    if (elsewhere !== undefined)
-      return tellTrade(
-        featureCall(call, 'affair.pay', { affairId: elsewhere.affair.id }),
-        `把欠 ${payee.name} 的 ${amountYuan} 元汇去${civTownText(input.state.world, elsewhere.townId)}，到了这笔债就结清`,
-      );
-  }
-  const owed = payDebts(input, call, payee, input.actorId, cents);
-  if (owed !== undefined) return owed;
-  if (payee.kind === 'resident') {
-    // The price of work they are to do, paid before it is confirmed, is that price and no gift.
-    const works = Object.values(input.state.agreements?.obligations ?? {}).filter(
-      (o) =>
-        o.status === 'open' &&
-        o.content.kind === 'deed' &&
-        o.creditorId === input.actorId &&
-        o.debtorId === payee.id &&
-        o.priceCents === cents,
-    );
-    if (works.length === 1)
-      return tellTrade(
-        call('obligations.release', { ref: works[0]!.id, act: 'prepay' }),
-        `先付了 ${works[0]!.id} 说好的 ${amountYuan} 元 → ${payee.name}；做完了确认时不会再付一次`,
-      );
-    const owing = firmOwingWages(input.state, input.actorId, payee.id);
-    if (owing !== undefined) return payWages(input, call, payee, owing, cents);
-  }
+  const meant = whatItIsFor(input, call, payee, input.actorId, cents, true);
+  if (meant.kind !== 'beside') return meant.result;
+  const { offerId } = meant;
+  const livesIn = payee.kind === 'resident' ? livesInTown(input.state.world, payee.id) : undefined;
+  const paid = call('payments.transfer', {
+    targetId: accountOfPayee(payee),
+    amount: amountYuan,
+    note: input.args.purpose ?? '转账',
+    ...(offerId === undefined ? {} : { ref: offerId }),
+  });
+  const { receipt } = ((paid.ok ? paid.data : undefined) ?? {}) as {
+    readonly receipt?: { readonly no?: number };
+  };
+  const no = receipt?.no === undefined ? undefined : paymentName(receipt.no);
   return tellTrade(
-    call('payments.transfer', {
-      targetId: payee.kind === 'enterprise' ? `enterprise:${payee.id}` : payee.id,
-      amount: amountYuan,
-      note: input.args.purpose ?? '转账',
-    }),
-    `实付 ${amountYuan} 元 → ${payee.name}${
-      payee.kind === 'resident' && livesInTown(input.state.world, payee.id) !== undefined
-        ? `，汇到${civTownText(input.state.world, livesInTown(input.state.world, payee.id)!)}，路上要些时间`
-        : ''
+    paid,
+    `实付 ${amountYuan} 元 → ${payee.name}${no === undefined ? '' : `（${no}）`}${
+      livesIn === undefined ? '' : `，汇到${civTownText(input.state.world, livesIn)}，路上要些时间`
+    }${
+      offerId !== undefined
+        ? `；是为 ${offerId} 付的，签成时算进去，不再付一次`
+        : no === undefined || input.args.for_id === NOT_FOR_ANY
+          ? ''
+          : `。以后要为这笔钱补签约定，写上 already_paid=["${no}"]，就不会再付一次`
     }`,
   );
 }
 
+/** One thing a payment may be for: how it is called, how much of it there is, what it is, and to pay it. */
+type Payable = {
+  readonly id: string;
+  readonly cents: number;
+  readonly what: string;
+  readonly pay: () => AiToolResult;
+};
+
 /**
- * The money pays what the payer owes the payee, where there is such a debt: one of that sum, the
- * first due first, or all that is due at once. A firm or the town that is owed takes no other sum
- * for it, which would leave the bill standing to be taken again. Undefined: nothing of the kind.
+ * What a payment is for, as whoever makes it says (`for_id`). Where there is something between the
+ * two it could pay and they did not say, they are asked: the town does not guess it from the sum.
+ * `beside`: it pays nothing that was agreed, and is a payment of its own; for an offer not signed
+ * yet (`offerId`), it will be part of that.
  */
-function payDebts(
+function whatItIsFor(
   input: ToolInput<'transfer_pay'>,
   call: AiNativeCallFn,
   payee: Payee,
   payerId: string,
   cents: number,
-): AiToolResult | undefined {
+  /** Whether they may pay what the payer owes: of a firm, whoever runs it. */
+  maySettle: boolean,
+):
+  | { readonly kind: 'beside'; readonly offerId?: string }
+  | { readonly kind: 'done'; readonly result: AiToolResult } {
   const { state, manifest } = input;
-  const { now } = state.world.clock;
-  const creditorId = accountOfPayee(payee);
-  const debts = debtsPayable(state, manifest, payerId, creditorId);
-  const due = debts.filter((one) => one.dueAt <= now);
-  const dueCents = due.reduce((sum, one) => sum + one.content.amountCents, 0);
-  const one = debts.find(({ content }) => content.amountCents === cents);
-  const paying = one !== undefined ? [one] : dueCents === cents ? due : [];
-  if (paying.length > 0) {
-    const said: string[] = [];
-    for (const { id, debtorId, content } of paying) {
-      const paid = call('obligations.settle', { ref: id });
-      // What was paid before it stays paid, and is said.
-      if (!paid.ok)
-        return said.length === 0 ? wrapResult(paid) : aiOk({}, [...said, `${id} 没付成，还欠着`]);
-      const whose = debtorId === payerId ? '' : `（账单在${ledgerNameOf(input, debtorId)}名下）`;
-      said.push(
-        `结清债务 ${id}${whose}：${centsToYuan(content.amountCents)} 元 → ${payee.name}，不会再扣`,
-      );
-    }
-    return aiOk({}, said);
+  const dayMs = dayLengthOfState(state);
+  const name = namesOf(state, manifest, input.actorId);
+  const yuan = (of: number) => `${centsToYuan(of)} 元`;
+  const between = payablesBetween(state, manifest, payerId, accountOfPayee(payee));
+  const done = (result: AiToolResult) => ({ kind: 'done', result }) as const;
+  const payables: Payable[] = between.flatMap((one): Payable[] => {
+    if (one.kind !== 'owed') return [];
+    const { obligation: o, cents: owed } = one;
+    const isDebt = o.content.kind === 'money';
+    const when = formatTownTime(o.dueAt, dayMs);
+    const whose = o.debtorId === payerId || !isDebt ? '' : `（在${name(o.debtorId)}名下）`;
+    return [
+      {
+        id: o.id,
+        cents: owed,
+        what: isDebt
+          ? `欠${payee.name} ${yuan(owed)}${whose}${paidText(o, name(payerId))}，${when} ${o.status === 'defaulted' ? '到期没付，镇上不再自动扣' : '到期镇上自动付'}`
+          : `${obligationWhat(o, name)}的${o.content.kind === 'goods' ? '货款' : '工钱'} ${yuan(owed)}${paidText(o, name(payerId))}，${o.content.kind === 'goods' ? `${when} 交货时付` : '你确认做到了就付'}`,
+        pay: () => {
+          const settled = call('obligations.settle', { ref: o.id, amount: cents / 100 });
+          if (!settled.ok) return wrapResult(settled);
+          const left = owed - cents;
+          const which = `${o.id}${whose}：${yuan(cents)} → ${payee.name}`;
+          if (isDebt)
+            return aiOk({}, [
+              left === 0
+                ? `结清债务 ${which}，不会再扣`
+                : `还了债务 ${which}，还欠 ${yuan(left)}，${o.status === 'defaulted' ? '早就到期了' : `${when} 到期镇上只扣这些`}`,
+            ]);
+          return aiOk({}, [
+            `先付了 ${which}；${o.content.kind === 'goods' ? '交货' : '做完了确认'}时${left === 0 ? '不会再付一次' : `只再付 ${yuan(left)}`}`,
+          ]);
+        },
+      },
+    ];
+  });
+  if (payee.kind === 'resident' && payerId === input.actorId) {
+    const owing = firmOwingWages(state, input.actorId, payee.id);
+    if (owing !== undefined)
+      payables.push({
+        id: 'wages',
+        cents: owing.owedCents,
+        what: `「${owing.name}」欠${payee.name}的工钱 ${yuan(owing.owedCents)}，你替店里掏`,
+        pay: () => payWages(input, payee, owing, cents),
+      });
+    for (const { affair, townId, moneySent } of affairsElsewhereOf(state.world, input.actorId))
+      if (affair.kind === 'debt' && affair.withId === payee.id && !moneySent)
+        payables.push({
+          id: `${townId}/${affair.id}`,
+          cents: affair.amountCents,
+          what: `在${civTownText(state.world, townId)}欠${payee.name} ${yuan(affair.amountCents)}，${formatTownTime(affair.dueAt, dayMs)} 到期`,
+          pay: () =>
+            cents < affair.amountCents
+              ? explained(
+                  refusal('obligation:paid-whole-only', {
+                    id: affair.id,
+                    leftCents: affair.amountCents,
+                  }),
+                  dayMs,
+                )
+              : tellTrade(
+                  featureCall(call, 'affair.pay', { affairId: affair.id }),
+                  `把欠 ${payee.name} 的 ${yuan(cents)} 汇去${civTownText(state.world, townId)}，到了这笔债就结清`,
+                ),
+        });
   }
-  const settledNow = Object.values(state.agreements?.obligations ?? {}).find(
-    (o) =>
-      o.status === 'fulfilled' &&
-      o.closedAt === now &&
-      o.creditorId === creditorId &&
-      o.content.kind === 'money' &&
-      o.content.amountCents === cents &&
-      (o.debtorId === payerId || isBillOfTheirHome(state, manifest, payerId, o)),
-  );
-  if (settledNow !== undefined)
-    return aiOk({ alreadySettled: true, obligationId: settledNow.id }, [
-      `债务 ${settledNow.id}（${centsToYuan(cents)} 元）此刻刚自动结清，没有再付一次。`,
-    ]);
-  if (payee.kind === 'resident' || due.length === 0) return undefined;
-  return aiErr(
-    'not-what-is-owed',
-    `欠${payee.name}的到期账是 ${due.map(({ id, content }) => `${id} ${centsToYuan(content.amountCents)} 元`).join('、')}${due.length === 1 ? '' : `，一共 ${centsToYuan(dueCents)} 元`}；${centsToYuan(cents)} 元对不上哪一笔，没有付。`,
-    `把 amount_yuan 改成 ${centsToYuan(due[0]!.content.amountCents)} 付一笔${due.length === 1 ? '' : `，或 ${centsToYuan(dueCents)} 一次付清`}。`,
-  );
+  const offers = between.flatMap((one) => (one.kind === 'offer' ? [one] : []));
+  const { for_id: said } = input.args;
+  if (said === NOT_FOR_ANY) return { kind: 'beside' };
+  const justPaid = between.flatMap((one) => (one.kind === 'just-paid' ? [one.obligation] : []));
+  const listed = [
+    ...(maySettle ? payables : []).map(({ id, what }) => `${id}：${what}`),
+    ...offers.map(
+      ({ agreement, cents: of }) =>
+        `${agreement.id}：还没签的约，签了要付${payee.name} ${yuan(of)}；现在付，签的时候就不再付`,
+    ),
+    ...justPaid.map((o) => `${o.id}：${yuan(paidOf(o))}此刻刚付清了，不用再付`),
+  ];
+  const next = `把它的编号写进 for_id，例如 for_id="${(maySettle ? payables[0]?.id : undefined) ?? offers[0]?.agreement.id ?? NOT_FOR_ANY}"；都不是，是送的或为别的事付的，就写 for_id="${NOT_FOR_ANY}"。`;
+  if (said === undefined)
+    return listed.length === 0
+      ? { kind: 'beside' }
+      : done(
+          aiErr(
+            'say-what-it-is-for',
+            `你没说这 ${yuan(cents)} 付的是哪一笔，钱没有动。你和${payee.name}之间有：${listed.join('；')}。`,
+            next,
+          ),
+        );
+  const offer = offers.find(({ agreement }) => agreement.id === said);
+  // A deal by its own ID is the one thing of it there is to pay.
+  const exact = payables.find(({ id }) => id === said || id.endsWith(`/${said}`));
+  const under = payables.filter(({ id }) => id.startsWith(`${said}.`));
+  const meant = exact ?? (under.length === 1 ? under[0] : undefined);
+  const limit = meant?.cents ?? offer?.cents;
+  if (limit === undefined || (meant !== undefined && !maySettle)) {
+    const before = state.agreements?.obligations[said];
+    return done(
+      before?.status === 'fulfilled'
+        ? aiErr(
+            'already-paid',
+            `${said} ${formatTownTime(before.closedAt!, dayMs)} 已经付清了，没有再付一次。`,
+            `是送的或为别的事付的，写 for_id="${NOT_FOR_ANY}"。`,
+          )
+        : aiErr(
+            'nothing-to-pay-there',
+            `${payerId === input.actorId ? '你' : name(payerId)}没有叫「${said}」、要付给${payee.name}的账，钱没有动。${listed.length === 0 ? '你们之间眼下没有要付的。' : `有的是：${listed.join('；')}。`}`,
+            next,
+          ),
+    );
+  }
+  if (cents > limit)
+    return done(
+      aiErr(
+        'more-than-is-owed',
+        `${said} 只要付 ${yuan(limit)}，你写的是 ${yuan(cents)}，钱没有动。`,
+        `把 amount_yuan 改成 ${centsToYuan(limit)}；多给的那 ${yuan(cents - limit)}另转一次，写 for_id="${NOT_FOR_ANY}"。`,
+      ),
+    );
+  return meant === undefined ? { kind: 'beside', offerId: offer!.agreement.id } : done(meant.pay());
 }
+/** What `for_id` says of money that pays none of the things between the two. */
+const NOT_FOR_ANY = 'none';
+const paidOf = ({ content }: { readonly content: Obligation['content'] }): number =>
+  content.kind === 'money' ? content.amountCents : 0;
 
-/** What the payer's firm owes the payee for work comes first; anything above it is theirs besides. */
+/** What the payer's firm owes the payee for work, out of the payer's own pocket. */
 function payWages(
   input: ToolInput<'transfer_pay'>,
-  call: AiNativeCallFn,
   payee: Payee,
   { enterpriseId, name, owedCents }: NonNullable<ReturnType<typeof firmOwingWages>>,
   cents: number,
 ): AiToolResult {
-  const wages = Math.min(cents, owedCents);
   const paid = input.hooks.onPayWagesOwed({
     actorId: input.actorId,
     enterpriseId,
     workerId: payee.id,
-    cents: wages,
+    cents,
     requestId: `${input.requestId}:wages`,
   });
   if (!paid.ok) return paid;
-  const more = cents - wages;
-  const said = `你自己掏 ${centsToYuan(wages)} 元，付了「${name}」欠${payee.name}的工钱，记在店账上，${wages < owedCents ? `还欠 ${centsToYuan(owedCents - wages)} 元` : '不再欠了'}`;
-  if (more === 0) return aiOk({ enterpriseId, wagesYuan: centsToYuan(wages) }, [said]);
-  return tellTrade(
-    call('payments.transfer', {
-      targetId: payee.id,
-      amount: centsToYuan(more),
-      note: input.args.purpose ?? '转账',
-    }),
-    `${said}；多出的 ${centsToYuan(more)} 元另外给了${payee.name}`,
-  );
+  return aiOk({ enterpriseId, wagesYuan: centsToYuan(cents) }, [
+    `你自己掏 ${centsToYuan(cents)} 元，付了「${name}」欠${payee.name}的工钱，记在店账上，${cents < owedCents ? `还欠 ${centsToYuan(owedCents - cents)} 元` : '不再欠了'}`,
+  ]);
 }
 
 type Payee = {

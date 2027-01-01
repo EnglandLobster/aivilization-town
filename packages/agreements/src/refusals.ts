@@ -32,6 +32,27 @@ declare module '@aivilization/sim-core' {
     'agreement:already-signed': { readonly waitingFor: readonly string[] };
     'agreement:too-many-open-proposals': null;
     'agreement:too-many-people': { readonly max: number };
+    /** Money went this way before, and the offer does not say whether it was for this. */
+    'agreement:paid-before': {
+      readonly payments: readonly {
+        readonly no: number;
+        readonly from: string;
+        readonly to: string;
+        readonly cents: number;
+        readonly at: number;
+        readonly note: string;
+      }[];
+    };
+    'agreement:no-such-payment': null;
+    'agreement:payment-counted-already': { readonly no: number };
+    /** The deal has nobody pay that way, or all of it is paid by the others named. */
+    'agreement:payment-not-for-this': {
+      readonly no: number;
+      readonly from: string;
+      readonly to: string;
+    };
+    'obligation:part-too-large': { readonly id: string; readonly leftCents: number };
+    'obligation:paid-whole-only': { readonly id: string; readonly leftCents: number };
     'agreement:unknown': null;
     'agreement:with-yourself': null;
     'case:against-yourself': null;

@@ -24,7 +24,7 @@ import {
   type EconomicAccount,
 } from '@aivilization/economy';
 import { applyEnterpriseCommerceCash, type FirmCashRole } from '@aivilization/enterprise';
-import type { Offer } from '@aivilization/commerce';
+import { withReceipt, type Offer } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import { movePublicServiceBalance, publicServiceBalance } from './publicServices';
 import { withGoodsBought } from './firmBooks';
@@ -77,6 +77,8 @@ export type AgreementSettlementPayload = {
   readonly transfers: readonly AgreementSettlementTransfer[];
   /** What whoever paid it wrote about it. */
   readonly note?: string;
+  /** `firm-payment`: the offer it was paid for, where they said so. */
+  readonly forId?: string;
   /** Pledged goods taken by title when a security right is enforced. */
   readonly goods?: readonly AgreementSettlementGoods[];
 };
@@ -408,6 +410,7 @@ export function agreementSettlementEvent(input: {
   /** Goods of a firm are what it has in store and on its counters, the store first. */
   readonly goods?: readonly Omit<AgreementSettlementGoods, 'fromCounters'>[];
   readonly note?: string;
+  readonly forId?: string;
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
@@ -466,6 +469,7 @@ export function agreementSettlement(
       reason: input.reason,
       transfers,
       ...(input.note === undefined ? {} : { note: input.note }),
+      ...(input.forId === undefined ? {} : { forId: input.forId }),
       ...(goods.length === 0 ? {} : { goods }),
     },
   };
@@ -511,6 +515,7 @@ export function agreementSettled(
   );
   if ('refused' in outcome)
     throw Error(`agreement-settlement-proof-mismatch:${refusalCodeOf(outcome.refused)}`);
+  const residentCommerce = withFirmReceipts(outcome.residentCommerce, p, w.clock.now);
   const settled: WorldProjection = {
     ...(outcome.entrusted ?? w),
     moneySupply,
@@ -519,9 +524,7 @@ export function agreementSettled(
     ...(outcome.enterprises === undefined ? {} : { enterprises: outcome.enterprises }),
     ...(outcome.treasury === undefined ? {} : { treasury: outcome.treasury }),
     ...(outcome.publicInventory === undefined ? {} : { publicInventory: outcome.publicInventory }),
-    ...(outcome.residentCommerce === undefined
-      ? {}
-      : { residentCommerce: outcome.residentCommerce }),
+    ...(residentCommerce === undefined ? {} : { residentCommerce }),
   };
   // Goods a firm paid for as they came: what a piece cost it.
   const [only, ...others] = p.goods ?? [];
@@ -532,6 +535,33 @@ export function agreementSettled(
   return only === undefined || others.length > 0 || firmId === undefined || price === 0
     ? settled
     : withGoodsBought(settled, firmId, only.commodity, only.quantity, price);
+}
+
+/** What a firm pays by itself stands on a receipt like anybody's payment. */
+function withFirmReceipts(
+  commerce: WorldProjection['residentCommerce'],
+  { reason, transfers, note = '', forId }: AgreementSettlementPayload,
+  at: number,
+): WorldProjection['residentCommerce'] {
+  if (commerce === undefined || reason !== 'firm-payment') return commerce;
+  return transfers.reduce(
+    (book, { from, to = TOWN_PARTY, amount, transaction }) =>
+      whatOf(transaction.reason) !== undefined
+        ? book
+        : {
+            ...book,
+            receipts: withReceipt(book.receipts, {
+              id: `${transaction.transactionId}:receipt`,
+              fromId: from,
+              toId: to,
+              amount,
+              note,
+              at,
+              ...(forId === undefined ? {} : { ref: forId }),
+            }),
+          },
+    commerce,
+  );
 }
 
 registerWorldEventApplier(applyAgreementSettlementProjection);

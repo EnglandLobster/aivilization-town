@@ -41,6 +41,7 @@ import {
   envelopes,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
+  withOffer,
 } from '../featureOperations';
 import { outsidePortOf } from '../outside';
 import { applyOpenSocietyEffects } from '../state';
@@ -278,7 +279,8 @@ export function buildingStart(context: FeatureOperationContext): FeatureOperatio
  * Another firm builds it for a price: an agreement like any other. What is paid in advance is
  * paid when its owner accepts, the rest once the holder confirms the building is there.
  */
-export function buildingContract(context: FeatureOperationContext): FeatureOperationOutcome {
+export function buildingContract(asked: FeatureOperationContext): FeatureOperationOutcome {
+  const context = withOffer(asked);
   const { payload: p, state, actorId } = context;
   const { enterpriseId, price, due } = p;
   const advance = p['amount'] ?? 0;

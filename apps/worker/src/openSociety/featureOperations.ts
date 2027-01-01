@@ -8,7 +8,12 @@
  */
 import { countyOpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 import { createHash } from 'node:crypto';
-import { proposeAgreement, type AgreementLeg } from '@aivilization/agreements';
+import {
+  legsWithPaid,
+  paidBefore,
+  proposeAgreement,
+  type AgreementLeg,
+} from '@aivilization/agreements';
 import {
   agreementRulesOf,
   firmAccountsOf,
@@ -16,6 +21,7 @@ import {
   townActor,
 } from './agreements/agreementPolicy';
 import { nextAgreementId } from './agreements/agreementIds';
+import { paymentsAmong, paymentsMeant } from './agreements/payments';
 import {
   createEventEnvelope,
   refusal,
@@ -78,9 +84,16 @@ export type FeatureOperationContext = {
   readonly requestId: string;
   readonly payload: Readonly<Record<string, unknown>>;
   /** Of the offer an act that takes two is made by: what it takes the place of, how long it stands. */
-  readonly offer?: { readonly replaces?: string; readonly expiresAt?: number };
+  readonly offer?: {
+    readonly replaces?: string;
+    readonly expiresAt?: number;
+    /** The payments made before that its proposer says are part of it, by their numbers. */
+    readonly paid?: readonly string[];
+  };
   /** Set when an agreement's accepted act is performing this operation (`trial` in its dry run). */
   readonly agreementId?: string;
+  /** What of the act's own price was paid before, as both signed. */
+  readonly paidCents?: number;
 };
 
 export type FeatureOperationOutcome =
@@ -266,6 +279,8 @@ export function consentGate(
   terms: unknown,
   /** Promises the agreement carries beside the act (a sale's handover by a date). */
   extraLegs: readonly AgreementLeg[] = [],
+  /** What the act has one pay the other as it is performed. */
+  price?: { readonly from: string; readonly to: string; readonly cents: number },
 ):
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
@@ -298,18 +313,37 @@ export function consentGate(
     return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
   if (counterpartyIds.includes(context.actorId))
     return { ready: false, outcome: refuse(refusal('with-yourself')) };
+  const summary = actSummary(context, operation);
+  const payments = paymentsAmong(context.state);
+  const paidIds = paymentsMeant(context.state, context.offer?.paid);
+  if (paidIds !== undefined && 'refused' in paidIds)
+    return { ready: false, outcome: refuse(paidIds.refused) };
+  const legs: readonly AgreementLeg[] = [
+    {
+      kind: 'act',
+      by: context.actorId,
+      operation,
+      payload: context.payload,
+      summary,
+      ...(price === undefined ? {} : { price }),
+    },
+    ...extraLegs,
+  ];
+  const counted = legsWithPaid(agreements, legs, payments, paidIds?.ids);
+  if ('refused' in counted) return { ready: false, outcome: refuse(counted.refused) };
   // The same act still waiting for the same people is that offer; a second copy asks them twice.
   const waiting = agreements.openAgreements
     .map((id) => agreements.agreements[id]!)
     .find(
-      ({ proposerId, legs }) =>
-        proposerId === context.actorId &&
-        legs.some(
+      (one) =>
+        one.proposerId === context.actorId &&
+        one.legs.some(
           (leg) =>
             leg.kind === 'act' &&
             leg.operation === operation &&
             stableJson(leg.payload) === stableJson(context.payload),
-        ),
+        ) &&
+        stableJson(one.legs.map(paidBefore)) === stableJson(counted.legs.map(paidBefore)),
     );
   if (waiting !== undefined)
     return {
@@ -332,9 +366,12 @@ export function consentGate(
               ),
           );
   // Try the act as if accepted now: what could not be carried out is refused, not offered.
-  const trial = agreedActRunner?.({ context, operation, counterpartyIds });
+  const trial = agreedActRunner?.({
+    context: { ...context, paidCents: paidBefore(counted.legs[0]!) },
+    operation,
+    counterpartyIds,
+  });
   if (trial?.kind === 'refused') return { ready: false, outcome: trial };
-  const summary = actSummary(context, operation);
   const alone = firmMoneyProblem(context.state, context.actorId, extraLegs);
   if (alone !== undefined) return { ready: false, outcome: refuse(alone) };
   const { replaces = superseded?.id, expiresAt } = context.offer ?? {};
@@ -349,10 +386,9 @@ export function consentGate(
       typeof context.payload['note'] === 'string' && context.payload['note'].trim() !== ''
         ? context.payload['note']
         : summary,
-    legs: [
-      { kind: 'act', by: context.actorId, operation, payload: context.payload, summary },
-      ...extraLegs,
-    ],
+    legs,
+    payments,
+    ...(paidIds === undefined ? {} : { paidIds: paidIds.ids }),
     ...(replaces === undefined ? {} : { replaces }),
     ...(expiresAt === undefined ? {} : { expiresAt }),
     ...townActor(context.state),

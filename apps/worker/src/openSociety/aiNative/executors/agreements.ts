@@ -346,6 +346,7 @@ function offerToSeveral(
     payments,
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
+    ...(args.already_paid === undefined ? {} : { paid: args.already_paid }),
   });
   const { terms } = (result.data ?? {}) as { readonly terms?: string };
   return wrapResult(
@@ -448,6 +449,7 @@ function offerTo(
     ...(deal === undefined ? {} : { side: deal.side, mine: own.account, theirs: to.account }),
     ...(args.expires_time === undefined ? {} : { expires: args.expires_time }),
     ...(args.ref_id === undefined ? {} : { replaces: args.ref_id }),
+    ...(args.already_paid === undefined ? {} : { paid: args.already_paid }),
   });
   const firms = firmAccountsOf(state, [input.actorId]);
   // Whoever runs a shop reads whose deal this is: nothing puts the shop in for them.
@@ -506,7 +508,7 @@ function offerTerms({
 }: ToolInput<'propose_agreement'>):
   | { readonly ok: true; readonly terms: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly err: AiToolErr } {
-  const { expires_time: expires, ref_id: replaces } = args;
+  const { expires_time: expires, ref_id: replaces, already_paid: paid } = args;
   const dayMs = dayLengthOfState(state);
   const expiresAt = readTime(expires, state.world.clock.now, dayMs);
   if (expires !== undefined && expiresAt === undefined)
@@ -514,12 +516,13 @@ function offerTerms({
   return {
     ok: true,
     terms:
-      expiresAt === undefined && replaces === undefined
+      expiresAt === undefined && replaces === undefined && paid === undefined
         ? {}
         : {
             offer: {
               ...(expiresAt === undefined ? {} : { expiresAt }),
               ...(replaces === undefined ? {} : { replaces }),
+              ...(paid === undefined ? {} : { paid }),
             },
           },
   };
@@ -776,6 +779,7 @@ function offerToEndLease(
       leaseId: lease.leaseId,
       deposit: back,
       note: args.text,
+      ...(args.already_paid === undefined ? {} : { offer: { paid: args.already_paid } }),
     }),
     to.id === BUILDERS_PARTY
       ? `租约 ${lease.leaseId} 退掉了，开发商当场签了；以后的租金不用再付，已经付的不退${held === 0 ? '' : `；押金 ${held} 元里退 ${back} 元`}`

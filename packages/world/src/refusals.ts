@@ -143,6 +143,8 @@ declare module '@aivilization/sim-core' {
     'enterprise-closed': null;
     'exam-already-taken-this-cycle': null;
     'property:buyer-cannot-pay': { readonly priceCents: number };
+    /** All of the price was paid before, and the seller has not got the town's fee. */
+    'property:seller-cannot-pay-fee': { readonly feeCents: number };
     'place-held-by': { readonly firmName: string };
     'founder-must-be-at': { readonly placeId: string };
     'home-change-at-place': { readonly placeId: string };

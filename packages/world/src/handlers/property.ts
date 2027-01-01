@@ -124,6 +124,8 @@ export function handlePropertySale(input: {
   readonly sellerId: string;
   readonly buyerId: string;
   readonly price: number;
+  /** What of the price the buyer gave the seller before. */
+  readonly paidCents?: number;
   readonly transferFeeBps: number;
   readonly at: number;
 }): W3PropertyHandlerResult {
@@ -134,8 +136,9 @@ export function handlePropertySale(input: {
   if (propertyPartyBalance(projection, input.sellerId) === undefined)
     return w3Refused('property:unknown-seller');
   const price = roundCents(input.price);
-  if (buyerBalance + 1e-9 < price)
-    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: price }));
+  const { paidCents = 0 } = input;
+  if (buyerBalance + 1e-9 < price - paidCents)
+    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: price - paidCents }));
   const transfer: PropertyTransfer = {
     version: PROPERTY_TRANSFER_VERSION,
     transferId: input.transferId,
@@ -178,15 +181,25 @@ export function handlePropertySale(input: {
   const net = price - fee;
   const parts = holders.map((share) => Math.floor((net * share.bps) / 10_000));
   if (parts.length > 0) parts[0]! += net - parts.reduce((sum, part) => sum + part, 0);
+  // Paid before to the one who sells: what they have of it already, and the town's fee out of it.
+  const paidTo = (holderId: string) => (holderId === input.sellerId ? paidCents : 0);
+  const short = holders.find(
+    ({ holderId }, index) =>
+      (propertyPartyBalance(projection, holderId) ?? 0) + parts[index]! - paidTo(holderId) < 0,
+  );
+  if (short !== undefined)
+    return w3Refused(refusal('property:seller-cannot-pay-fee', { feeCents: fee }));
   const transaction = balancedTransaction(input.transferId, 'property-sale', [
-    { account: propertyPartyAccount(projection, input.buyerId), amount: -price },
+    {
+      account: propertyPartyAccount(projection, input.buyerId),
+      amount: -(price - paidCents),
+    },
     ...holders.map((share, index) => ({
       account: propertyPartyAccount(projection, share.holderId),
-      amount: parts[index]!,
+      amount: parts[index]! - paidTo(share.holderId),
     })),
     { account: TREASURY_ACCOUNT, amount: fee },
   ]);
-  if (transaction === undefined) return w3Refused('property:price');
   return w3Accepted(
     [
       {
@@ -195,7 +208,7 @@ export function handlePropertySale(input: {
           transfer:
             before?.shares === undefined ? transfer : { ...transfer, sellerId: before.holderId },
           record: decision.value,
-          transaction,
+          ...(transaction === undefined ? {} : { transaction }),
         },
       },
     ],
@@ -228,6 +241,8 @@ export function handleShareSale(input: {
   readonly sellerId: string;
   readonly buyerId: string;
   readonly price: number;
+  /** What of the price the buyer gave the seller before. */
+  readonly paidCents?: number;
   readonly at: number;
 }): W3PropertyHandlerResult {
   const record = propertyRegistryOf(input.projection).records[input.propertyId];
@@ -241,12 +256,13 @@ export function handleShareSale(input: {
   if (!(price > 0)) return w3Refused('property:price');
   const balance = propertyPartyBalance(input.projection, input.buyerId);
   if (balance === undefined) return w3Refused(refusal('property:unknown-buyer'));
-  if (balance + 1e-9 < price)
-    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: price }));
+  const due = price - (input.paidCents ?? 0);
+  if (balance + 1e-9 < due)
+    return w3Refused(refusal('property:buyer-cannot-pay', { priceCents: due }));
   const after = withShareMoved(record, input.sellerId, [input.buyerId], input.at);
   const transaction = balancedTransaction(input.transferId, 'property-share-sale', [
-    { account: propertyPartyAccount(input.projection, input.buyerId), amount: -price },
-    { account: propertyPartyAccount(input.projection, input.sellerId), amount: price },
+    { account: propertyPartyAccount(input.projection, input.buyerId), amount: -due },
+    { account: propertyPartyAccount(input.projection, input.sellerId), amount: due },
   ]);
   return w3Accepted(
     [

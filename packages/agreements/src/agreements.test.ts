@@ -20,6 +20,7 @@ import {
   agreementsWithoutFirm,
   agreementsWithoutParty,
   debtClosedByEstate,
+  deliveryUnpaid,
   respondToAgreement,
   ruleCase,
   wagesSettled,
@@ -58,6 +59,56 @@ const fold = (state: AgreementsState, d: Decision<object>) =>
   applyAgreementEvents(state, ok(d).events);
 
 describe('agreements-v1 domain', () => {
+  test('what was paid ahead for goods the buyer then cannot pay for goes back to them', () => {
+    const payments = [
+      { id: 'r1', no: 1, from: 'li', to: 'zhang', cents: 3_000, at: 0, note: '定钱' },
+    ];
+    const offer = {
+      state: EMPTY_AGREEMENTS_STATE,
+      rules: RULES,
+      id: 'a1',
+      at: 0,
+      proposerId: 'zhang',
+      counterpartyIds: ['li'],
+      text: '大米 10 斤，第 10 小时交货',
+      legs: [
+        {
+          kind: 'deliver',
+          from: 'zhang',
+          to: 'li',
+          commodity: '大米',
+          quantity: 10,
+          priceCents: 8_000,
+          due: 10 * HOUR,
+        },
+      ],
+      payments,
+    } as const;
+    expect(proposeAgreement(offer)).toMatchObject({ reason: { code: 'agreement:paid-before' } });
+    const open = fold(EMPTY_AGREEMENTS_STATE, proposeAgreement({ ...offer, paidIds: ['r1'] }));
+    const s = fold(
+      open,
+      respondToAgreement({
+        state: open,
+        rules: RULES,
+        agreementId: 'a1',
+        actorId: 'li',
+        accept: true,
+        at: 1,
+        payments,
+      }),
+    );
+    const delivery = s.obligations['a1.1']!;
+    expect(delivery).toMatchObject({ priceCents: 5_000, paidCents: 3_000 });
+    const after = applyAgreementEvents(s, deliveryUnpaid(delivery, 40 * HOUR, RULES.graceMs));
+    expect(after.openObligations).toEqual(['a1.1.back']);
+    expect(after.obligations['a1.1.back']).toMatchObject({
+      debtorId: 'zhang',
+      creditorId: 'li',
+      content: { kind: 'money', amountCents: 3_000 },
+    });
+  });
+
   test('a loan: the advance settles on acceptance, the repayment is an obligation that can default', () => {
     const filled = instantiateTemplate(
       LOAN,

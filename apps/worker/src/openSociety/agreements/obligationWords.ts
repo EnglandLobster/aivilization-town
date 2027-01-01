@@ -49,6 +49,15 @@ export function obligationWhat(o: Obligation, name: Names): string {
         : `「${clip(o.content.text, 40)}」`;
 }
 
+/** What was paid of it before, as part of the same sum: nothing where nothing was. */
+export function paidText(o: Obligation, payer: string): string {
+  if (o.paidCents === undefined) return '';
+  const isDebt = o.content.kind === 'money';
+  const rest = isDebt ? o.status !== 'fulfilled' : o.priceCents !== undefined;
+  const more = rest ? '，这是剩下的' : isDebt ? '' : '，不再付了';
+  return `（${payer}以前已经付过 ${yuanText(o.paidCents)}${more}）`;
+}
+
 /** How the one who did the work, or is to be paid for it, goes on when nobody confirms it. */
 const pressFor = (o: Obligation, name: Names): string =>
   `可以当面或发私信催${name(o.creditorId)}确认；说不通就请法官定：court_case(action="file", against="${o.id}", text="<做了什么、对方怎么说、要多少钱>")，立案费不用先交，谁输谁出；不要这笔钱了就 respond_agreement(ref_id="${o.id}", answer="forgive")`;
@@ -78,15 +87,16 @@ export function dueText(
   const due = timeText(o.dueAt, day);
   const debtor = name(o.debtorId);
   const creditor = name(o.creditorId);
-  const price = o.priceCents === undefined ? undefined : yuanText(o.priceCents);
+  const price =
+    o.priceCents === undefined ? undefined : `${yuanText(o.priceCents)}${paidText(o, creditor)}`;
   // Nobody's clock settles a deed: whoever it was promised to says whether it was done.
   if (o.content.kind === 'deed') {
     const over = o.dueAt <= now;
     if (owes)
       return over && price !== undefined
         ? `${due} 已到期，${creditor}还没确认，所以 ${price}还没付；不会自动付，也没有作废。${pressFor(o, name)}`
-        : `${over ? `${due} 已到期，等${creditor}确认做到没有` : `${due} 前照说好的去做就行，不用另外办手续；做到没有由${creditor}确认`}${price === undefined ? '' : `，一确认 ${price}就付给你`}`;
-    return `${over ? `${due} 已到期，等你确认` : `${due} 到期；做完了你随时可以确认`}：做到了就 respond_agreement(ref_id="${o.id}", answer="confirm")${price === undefined ? '' : `，${price}当场付给${debtor}`}；没做到就跟${debtor}说清楚${price === undefined ? '' : '，镇上不会自动付这笔钱，对方不服可以请法官定'}`;
+        : `${over ? `${due} 已到期，等${creditor}确认做到没有` : `${due} 前照说好的去做就行，不用另外办手续；做到没有由${creditor}确认`}${price === undefined ? paidText(o, creditor) : `，一确认 ${price}就付给你`}`;
+    return `${over ? `${due} 已到期，等你确认` : `${due} 到期；做完了你随时可以确认`}：做到了就 respond_agreement(ref_id="${o.id}", answer="confirm")${price === undefined ? paidText(o, creditor) : `，${price}当场付给${debtor}`}；没做到就跟${debtor}说清楚${price === undefined ? '' : '，镇上不会自动付这笔钱，对方不服可以请法官定'}`;
   }
   const what = obligationWhat(o, name);
   if (o.content.kind === 'wages') {
@@ -107,10 +117,10 @@ export function dueText(
   const accounts = parseEnterprisePartyId(o.debtorId) ?? parseEnterprisePartyId(o.creditorId);
   if (o.content.kind === 'goods') {
     const where = accounts === undefined ? '你们在同一处时' : '';
-    const money = price === undefined ? '' : `，同时${creditor}付 ${price}`;
+    const money = price === undefined ? paidText(o, creditor) : `，同时${creditor}付 ${price}`;
     return `${due} 到期${where}${debtor}自动交给${creditor} ${what}${money}，不用再办；${price === undefined ? '货不够' : '货或钱不够'}就在宽限期里再试${owes ? `，过了宽限期还没有货记你违约` : ''}`;
   }
-  const often = recurringText(recurring, day);
+  const often = `${paidText(o, debtor)}${recurringText(recurring, day)}`;
   return owes
     ? `${due} 到期时镇上自动从${accounts === undefined ? '你账上' : `${debtor}账上`}付 ${what} 给${creditor}${often}；不用再给，钱不够就在宽限期里再试，过了宽限期记违约。${canPay ? `想提前还：respond_agreement(ref_id="${o.id}", answer="pay")` : ''}`
     : `${due} 到期时镇上自动从${debtor}账上付给${creditor} ${what}${often}`;
@@ -177,6 +187,7 @@ export function agreementStandsAt(
     const debtor = name(last.debtorId);
     const creditor = name(last.creditorId);
     const price = last.priceCents;
+    const before = paidText(last, last.content.kind === 'money' ? debtor : creditor);
     const did =
       last.content.kind === 'money'
         ? `${debtor}已经付给${creditor} ${obligationWhat(last, name)}`
@@ -186,7 +197,7 @@ export function agreementStandsAt(
     // What the employer of a deed could not pay at once is a debt of its own.
     const paid = price !== undefined && !obligations.some(({ id }) => id === `${last.id}.pay`);
     parts.push(
-      `上一次 [${last.id}] 在 ${timeText(last.closedAt!, day)} 办完：${did}${paid ? `，${creditor}也已经付了 ${yuanText(price)}` : ''}`,
+      `上一次 [${last.id}] 在 ${timeText(last.closedAt!, day)} 办完：${did}${paid ? `，${creditor}也已经付了 ${yuanText(price)}` : ''}${before}`,
     );
   }
   if (next !== undefined)

@@ -21,11 +21,32 @@
 export type LegRepeat = { readonly everyMs: number; readonly count: number };
 
 /** What the party receiving a delivery or a deed pays for it, each time, when it was performed. */
-type Priced = { readonly priceCents?: number };
+type Priced = Prepaid & { readonly priceCents?: number };
+
+/** What of a leg's money was paid before the deal: both signed that these payments are part of it. */
+type Prepaid = { readonly paid?: readonly CountedPayment[] };
+
+/** How much of a payment is part of a deal. */
+export type CountedPayment = { readonly paymentId: string; readonly cents: number };
+
+/** Money somebody gave somebody outside any deal, as the town's receipt has it. */
+export type Payment = {
+  readonly id: string;
+  /** Its number: what people call it by. */
+  readonly no: number;
+  readonly from: string;
+  readonly to: string;
+  readonly cents: number;
+  readonly at: number;
+  /** What whoever paid it wrote about it. */
+  readonly note: string;
+  /** The offer they said it was for. */
+  readonly forId?: string;
+};
 
 /** One leg of an agreement: what one party owes the other. */
 export type AgreementLeg =
-  | {
+  | (Prepaid & {
       /** Money, promised by one who signs. */
       readonly kind: 'pay';
       readonly from: string;
@@ -38,7 +59,7 @@ export type AgreementLeg =
       readonly orAtSigning?: true;
       /** Not a payment for anything: a deposit handed over to be kept, or that one given back. */
       readonly deposit?: 'given' | 'returned';
-    }
+    })
   | (Priced & {
       /**
        * Goods. `from` and `to` are the accounts they leave and enter: the two parties, or firms
@@ -110,7 +131,7 @@ export type AgreementLeg =
       readonly everyMs: number;
       readonly until: number;
     }
-  | {
+  | (Prepaid & {
       /**
        * An institution's own act that others must consent to (a lease, a land grant, a partnership
        * …), performed by the institution's handler with the proposer's arguments once everybody has
@@ -121,7 +142,9 @@ export type AgreementLeg =
       readonly operation: string;
       readonly payload: Readonly<Record<string, unknown>>;
       readonly summary: string;
-    };
+      /** What one pays the other as it is performed, where its handler moves that money itself. */
+      readonly price?: { readonly from: string; readonly to: string; readonly cents: number };
+    });
 
 export type SecurityAsset =
   /** Goods the grantor keeps meanwhile; enforcement takes up to this many from what they hold. */
@@ -260,6 +283,11 @@ export type Obligation = {
   readonly content: ObligationContent;
   /** What the creditor pays the debtor when it is performed (goods handed over, a deed confirmed). */
   readonly priceCents?: number;
+  /**
+   * What was paid of it before: of a debt, or of the price of goods or a deed still to come. What is
+   * in `content` or `priceCents` is what is left.
+   */
+  readonly paidCents?: number;
   readonly dueAt: number;
   /** After this, an unmet money or goods obligation is recorded as defaulted. */
   readonly graceUntil: number;
@@ -389,7 +417,7 @@ export type ObligationChange =
   | 'assigned'
   /** Owed by or to whoever took a side's place in the agreement it comes from. */
   | 'passed'
-  /** Its price is paid before the work is done: confirmed, nothing more is. */
+  /** Its price, or some of it, is paid before it is performed: only the rest is paid then. */
   | 'prepaid'
   /** Paid in part: the same debt, for what is left. */
   | 'reduced'

@@ -16,7 +16,7 @@ import {
   TOWN_PARTY,
 } from '@aivilization/world';
 import { habitText } from '../agreements/agreementViews';
-import { isBillOfTheirHome } from '../agreements/debtsPaid';
+import { isBillOfTheirHome } from '../agreements/payments';
 import { residentIdentity } from '../residentIdentity';
 import { ledgerMoneyViewsFor } from '../ledger/ledger';
 import { ledgerPartyName, partyNameOf } from '../ledger/partyName';

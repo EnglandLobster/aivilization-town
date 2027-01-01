@@ -27,7 +27,14 @@ export type FirmDecision = { readonly enterpriseId: string } & (
       readonly managingIds?: readonly string[];
     })
   /** `to` as money is paid in this town: a person, `enterprise:<id>` or `public`. */
-  | { readonly act: 'pay'; readonly to: string; readonly cents: number; readonly purpose?: string }
+  | {
+      readonly act: 'pay';
+      readonly to: string;
+      readonly cents: number;
+      readonly purpose?: string;
+      /** The offer it is paid for, where whoever pays said so. */
+      readonly forId?: string;
+    }
   | { readonly act: 'dividend'; readonly cents: number }
   | {
       readonly act: 'borrow';

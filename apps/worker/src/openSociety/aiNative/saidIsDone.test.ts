@@ -66,17 +66,19 @@ test('a bill of the home is paid by whoever of it pays, once', () => {
   giveCash(runtime, other, 10_000);
   const cash = (id: string) => runtime.state.world.agents[id]!.balance;
   const before = { head: cash(head), other: cash(other) };
-  const pay = (yuan: number) =>
+  const pay = (yuan: number, for_id?: string) =>
     callTool(runtime, other, 'transfer_pay', {
       to_account: 'enterprise:power-station',
       amount_yuan: yuan,
+      ...(for_id === undefined ? {} : { for_id }),
     });
 
-  // A sum that pays no bill would leave it standing, to be taken again.
-  expect(pay(20)).toMatchObject({ ok: false, error: 'not-what-is-owed' });
+  // The bill is not paid by whoever does not say so, nor by more than it is.
+  expect(pay(17.85)).toMatchObject({ ok: false, error: 'say-what-it-is-for' });
+  expect(pay(20, bill.id)).toMatchObject({ ok: false, error: 'more-than-is-owed' });
   expect(cash(other)).toBe(before.other);
 
-  const paid = pay(17.85);
+  const paid = pay(17.85, bill.id);
   expect(paid.ok, JSON.stringify(paid)).toBe(true);
   expect(cash(other)).toBe(before.other - 1_785);
   expect(cash(head)).toBe(before.head);

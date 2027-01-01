@@ -196,11 +196,10 @@ export function settleAgreementsNow(input: {
       step = !lapsedIds.has(o.id)
         ? undefined
         : {
-            agreementEvents: [
+            agreementEvents:
               error.reason === 'buyer-short-of-money' && sellerCould(running, o)
-                ? deliveryUnpaid(o, at)
-                : obligationDefaulted(o, at),
-            ],
+                ? deliveryUnpaid(o, at, rules.graceMs)
+                : [obligationDefaulted(o, at)],
           };
     }
     if (step === undefined) continue;

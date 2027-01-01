@@ -120,7 +120,10 @@ test('work paid for before it is confirmed is not paid for again', () => {
   accept(mother);
   const before = [cash(mother), cash(teacher)];
   const { id } = obligations(last().id)[0]!;
-  done(mother, 'transfer_pay', { to_account: teacher, amount_yuan: 35, purpose: '课费' });
+  const fee = { to_account: teacher, amount_yuan: 35, purpose: '课费' };
+  // As large as the price, and maybe a gift: whoever pays says which.
+  expect(refused(mother, 'transfer_pay', fee)).toMatchObject({ error: 'say-what-it-is-for' });
+  done(mother, 'transfer_pay', { ...fee, for_id: id });
   done(mother, 'respond_agreement', { ref_id: id, answer: 'confirm' });
   expect(town.state.agreements!.obligations[id]!.status).toBe('fulfilled');
   expect([cash(mother) - before[0]!, cash(teacher) - before[1]!]).toEqual([-3_500, 3_500]);
@@ -147,6 +150,71 @@ test('land sold between two people passes between them, not between the firms th
   const fee = town.manifest.townDefinition!.w3!.property!.transferFeeBps;
   expect(cash(seller) - before[0]!).toBe(880_000 - Math.round((880_000 * fee) / 10_000));
   expect(obligations(last().id)).toEqual([]);
+});
+
+test('what a buyer gave before a house was signed for comes off its price, and not off the fee', () => {
+  const [seller, buyer] = people(2) as [string, string];
+  const parcel = Object.values(propertyRegistryOf(town.state.world).records).find(
+    ({ shares }) => shares === undefined,
+  )!;
+  Object.assign(parcel, { holderId: seller, liens: [] });
+  const before = [cash(seller), cash(buyer)];
+  const gives = { to_account: seller, amount_yuan: 1_000, purpose: '买地的定钱' };
+  expect(done(buyer, 'transfer_pay', gives)).toContain('already_paid=["T1"]');
+  const offer = {
+    template: 'buy',
+    to_person: seller,
+    commodity: parcel.propertyId,
+    amount_yuan: 8_800,
+    text: '照这样办。',
+  };
+  const asked = refused(buyer, 'propose_agreement', offer);
+  expect(asked).toMatchObject({ error: 'agreement:paid-before' });
+  expect(asked.message).toContain('买地的定钱');
+  done(buyer, 'propose_agreement', { ...offer, already_paid: ['T1'] });
+  accept(seller);
+  expect(propertyRegistryOf(town.state.world).records[parcel.propertyId]!.holderId).toBe(buyer);
+  expect(cash(buyer) - before[1]!).toBe(-880_000);
+  const fee = town.manifest.townDefinition!.w3!.property!.transferFeeBps;
+  expect(cash(seller) - before[0]!).toBe(880_000 - Math.round((880_000 * fee) / 10_000));
+});
+
+test('rent given before the lease, and what a firm gave, are part of what is signed after', () => {
+  const [mayor, tenant, supplier] = people(3) as [string, string, string];
+  mayorIs(mayor);
+  const before = cash(tenant);
+  const town_ = { to_account: 'public', amount_yuan: 150, purpose: '先交铺面的租金' };
+  done(tenant, 'transfer_pay', town_);
+  const lease = { template: 'rent', place_id: emptyShop(), amount_yuan: 120, every_days: 30 };
+  propose(tenant, { ...lease, times: 3, already_paid: ['T1'] });
+  accept(mayor);
+  // The first month whole, and a quarter of the second.
+  expect(before - cash(tenant)).toBe(15_000);
+  expect(obligations(last().id)[0]).toMatchObject({
+    content: { amountCents: 9_000 },
+    paidCents: 3_000,
+  });
+
+  const { enterprises } = town.state.world;
+  const firm = Object.values(enterprises).find(
+    ({ status, ownerAgentId, balance }) =>
+      status === 'active' &&
+      balance > 50_000 &&
+      legalCapacityOf(town.state, String(ownerAgentId)) === 'full',
+  )!;
+  const owner = String(firm.ownerAgentId);
+  set(owner, { locationId: 'county-market' });
+  const forFirm = { as_enterprise_id: firm.enterpriseId, amount_yuan: 80 };
+  const inHand = cash(supplier);
+  done(owner, 'transfer_pay', { to_account: supplier, ...forFirm, purpose: '料钱' });
+  // What the firm gave is the firm's: it pays nothing its owner owes.
+  const own = { template: 'pay', to_person: supplier, amount_yuan: 80, text: '照这样办。' };
+  expect(refused(owner, 'propose_agreement', { ...own, already_paid: ['T2'] })).toMatchObject({
+    error: 'agreement:payment-not-for-this',
+  });
+  propose(owner, { ...own, ...forFirm, already_paid: ['T2'] });
+  accept(supplier);
+  expect(cash(supplier) - inHand).toBe(8_000);
 });
 
 test('three months are paid for three times, and a place taken says by whom and until when', () => {

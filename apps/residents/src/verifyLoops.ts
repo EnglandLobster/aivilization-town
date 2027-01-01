@@ -296,6 +296,7 @@ class LoopContext {
       to_account: targetId,
       amount_yuan: Math.ceil(needed / 100),
       purpose: 'other',
+      for_id: 'none',
     });
   }
 
@@ -1044,7 +1045,11 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       need(owed > 0, 'no wages are owed');
       const before = [ctx.balanceOf(owner), ctx.balanceOf(hand)];
       const commitsBeforePay = ctx.runtime.journal.commits.length;
-      await ctx.mustOk(owner, 'transfer_pay', { to_account: hand, amount_yuan: owed / 100 });
+      await ctx.mustOk(owner, 'transfer_pay', {
+        to_account: hand,
+        amount_yuan: owed / 100,
+        for_id: 'wages',
+      });
       const payLaborEvents = ctx.runtime.journal.commits
         .slice(commitsBeforePay)
         .flatMap((commit) => commit.worldEvents ?? [])
@@ -1114,6 +1119,245 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
       await ctx.mustOk(owner, 'manage_enterprise', { action: 'close', firm_id: firmId });
       nothingLeft(last, 'firm-closed');
       need(heard(hand).includes('关门了'), 'nobody told them the shop closed');
+    },
+  },
+  {
+    id: 'paid-once',
+    domain: 'employment-business',
+    description:
+      'Money given before, between and after the signing, whole or in part, is paid once; a gift as large as a debt, and money for something else, pay nothing that was agreed',
+    async run(ctx) {
+      const { runtime } = ctx;
+      const need = (ok: boolean, what: string) => {
+        if (!ok) throw new Error(what);
+      };
+      const book = () => runtime.state.agreements!;
+      const last = () => Object.values(book().agreements).at(-1)!;
+      const [payee, payer] = buildersIn(runtime.manifest) as [string, string];
+      for (const id of [payee, payer]) {
+        await ctx.fundFromRichest(id, 6_000);
+        await ctx.goToAndArrive(id, 'county-gate');
+      }
+      /** All the money that ever went from one of them to the other, in yuan. */
+      const given = (from: string, to: string) =>
+        (Object.values(runtime.state.world.residentCommerce?.receipts ?? {})
+          .filter((one) => one.fromId === from && one.toId === to)
+          .reduce((sum, { amount }) => sum + amount, 0) +
+          runtime.journal.commits
+            .flatMap((commit) => commit.worldEvents ?? [])
+            .flatMap((event) =>
+              event.type === 'ResidentAgreementSettled' ? event.payload.transfers : [],
+            )
+            .filter((one) => one.from === from && one.to === to)
+            .reduce((sum, { amount }) => sum + amount, 0)) /
+        100;
+      /** Runs one order of things, and holds what went from the payer to the payee to the sum agreed. */
+      const costs = async (what: string, yuan: number, run: () => Promise<void>) => {
+        const before = given(payer, payee) - given(payee, payer);
+        await run();
+        const paid = given(payer, payee) - given(payee, payer) - before;
+        need(Math.abs(paid - yuan) < 0.005, `${what}: ${yuan} was agreed, and ${paid} was paid`);
+      };
+      const gives = async (amount: number, purpose: string, for_id?: string) =>
+        (
+          await ctx.mustOk(payer, 'transfer_pay', {
+            to_account: payee,
+            amount_yuan: amount,
+            purpose,
+            ...(for_id === undefined ? {} : { for_id }),
+          })
+        ).content;
+      const newest = () =>
+        `T${Object.values(runtime.state.world.residentCommerce!.receipts!).at(-1)!.no}`;
+      const pay = (amount: number, more: object = {}) => ({
+        template: 'pay',
+        to_person: payee,
+        amount_yuan: amount,
+        due_time: '2 小时后',
+        text: '欠你的钱，立个字据。',
+        ...more,
+      });
+      const signs = (by: string) =>
+        ctx.mustOk(by, 'respond_agreement', { ref_id: last().id, answer: 'accept' });
+      const due = () => ctx.advance(3 * HOUR_MS);
+
+      // Paid, then written down. Nothing is guessed: the town asks, and both read what is counted.
+      await costs('paid in full before it was written down', 300, async () => {
+        const said = await gives(300, '还上回借的');
+        need(said.includes(`already_paid=["${newest()}"]`), `no number to name it by: ${said}`);
+        const asked = await ctx.call(payer, 'propose_agreement', pay(300));
+        need(
+          !asked.ok && asked.content.includes('还上回借的') && asked.content.includes(newest()),
+          `offered without a word of what was paid: ${asked.content}`,
+        );
+        const offered = await ctx.mustOk(
+          payer,
+          'propose_agreement',
+          pay(300, { already_paid: [newest()] }),
+        );
+        for (const [who, reads] of [
+          ['payer', offered.content],
+          ['payee', ctx.brief(payee)],
+        ] as const)
+          need(reads.includes('以前已经付过 300 元'), `the ${who} does not read it: ${reads}`);
+        await signs(payee);
+        need(
+          book().obligations[`${last().id}.1`]?.status === 'fulfilled',
+          'paid before, and still owed',
+        );
+        due();
+      });
+      await costs('paid in part before, and the payee writes it down', 500, async () => {
+        await gives(200, '先还一部分');
+        const part = newest();
+        await ctx.mustOk(payee, 'propose_agreement', {
+          ...pay(500, { already_paid: [part] }),
+          template: 'charge',
+          to_person: payer,
+        });
+        need(ctx.brief(payer).includes('只再付 300 元'), ctx.brief(payer));
+        await signs(payer);
+        due();
+      });
+
+      // Written down, paid while nobody has signed, then signed.
+      await costs('paid between the offer and the signature', 120, async () => {
+        await ctx.mustOk(payer, 'propose_agreement', pay(120, { already_paid: [] }));
+        const { id } = last();
+        const unsaid = await ctx.call(payer, 'transfer_pay', {
+          to_account: payee,
+          amount_yuan: 120,
+        });
+        need(!unsaid.ok && unsaid.content.includes(`${id}：`), unsaid.content);
+        await gives(120, '那份约的钱', id);
+        need(ctx.brief(payee).includes('签成时算进去'), ctx.brief(payee));
+        await signs(payee);
+        due();
+      });
+
+      // Signed, then paid in parts, the last by the clock.
+      await costs('paid in part after it was signed', 400, async () => {
+        await ctx.mustOk(payer, 'propose_agreement', pay(400));
+        await signs(payee);
+        const debt = `${last().id}.1`;
+        const half = await gives(150, '先还一点', debt);
+        need(half.includes('还欠 250 元'), half);
+        const more = await ctx.call(payer, 'transfer_pay', {
+          to_account: payee,
+          amount_yuan: 300,
+          for_id: debt,
+        });
+        need(!more.ok && more.content.includes('只要付 250 元'), more.content);
+        due();
+        need(book().obligations[debt]!.status === 'fulfilled', 'the rest was not taken');
+        const again = await ctx.call(payer, 'transfer_pay', {
+          to_account: payee,
+          amount_yuan: 250,
+          for_id: debt,
+        });
+        need(!again.ok && again.content.includes('已经付清'), `paid again: ${again.content}`);
+      });
+
+      // A present as large as the debt is a present, and the debt is paid when it falls due.
+      await costs('a present as large as the debt, and the debt', 160, async () => {
+        await ctx.mustOk(payer, 'propose_agreement', pay(80, { already_paid: [] }));
+        await signs(payee);
+        const debt = `${last().id}.1`;
+        await gives(80, '给孩子的生日礼', 'none');
+        need(book().obligations[debt]!.status === 'open', 'a present was taken for the debt');
+        due();
+      });
+      // Nor does a new deal take what was given for something else, and the other side reads of it.
+      await costs('money for something else, and a deal', 130, async () => {
+        await gives(60, '替我买菜的钱');
+        const other = newest();
+        await ctx.mustOk(payer, 'propose_agreement', pay(70, { already_paid: [] }));
+        const reads = ctx.brief(payee);
+        need(reads.includes('没有算进这份的') && reads.includes(other), reads);
+        ctx.advance(HOUR_MS);
+        await signs(payee);
+        due();
+        // Asked about once: the next deal does not ask again.
+        await ctx.mustOk(payer, 'propose_agreement', pay(10));
+        await ctx.mustOk(payer, 'respond_agreement', { ref_id: last().id, answer: 'withdraw' });
+      });
+
+      // One payment is part of one deal, whichever is signed first.
+      await costs('one payment named in two offers', 180, async () => {
+        await gives(90, '押着的钱');
+        const named = { already_paid: [newest()] };
+        await ctx.mustOk(payer, 'propose_agreement', pay(90, named));
+        const first = last().id;
+        await ctx.mustOk(payer, 'propose_agreement', pay(90, { ...named, due_time: '3 小时后' }));
+        const second = last().id;
+        await signs(payee);
+        const twice = await ctx.call(payee, 'respond_agreement', {
+          ref_id: first,
+          answer: 'accept',
+        });
+        need(!twice.ok && twice.content.includes('已经算进另一份'), twice.content);
+        await ctx.mustOk(payer, 'propose_agreement', pay(90, { ref_id: first, already_paid: [] }));
+        need(book().agreements[second]!.status === 'accepted', 'the first is not in force');
+        await signs(payee);
+        ctx.advance(4 * HOUR_MS);
+      });
+
+      // A loan handed over before the paper: it is not lent a second time, and all of it comes back.
+      await costs('a loan written down after the money was given', -20, async () => {
+        await gives(700, '借给你周转');
+        await ctx.mustOk(payer, 'propose_agreement', {
+          ...pay(700, { already_paid: [newest()] }),
+          template: 'lend',
+          repay_yuan: 720,
+        });
+        await signs(payee);
+        need(given(payee, payer) < 720, 'paid back as it was signed');
+        due();
+      });
+
+      // Three times a payment: what was given covers the first and some of the second.
+      await costs('paid ahead for more than one time', 300, async () => {
+        await gives(150, '先付一个半月的');
+        await ctx.mustOk(
+          payer,
+          'propose_agreement',
+          pay(100, { already_paid: [newest()], every_days: 1, times: 3 }),
+        );
+        await signs(payee);
+        ctx.advance(3 * DAY_MS);
+      });
+
+      // Work paid for in part before it is done, then confirmed; and work called off, paid back.
+      const work = {
+        template: 'pay_for_task',
+        amount_yuan: 200,
+        text: '把院墙修好',
+        due_time: '明天 18:00',
+      };
+      await costs('work paid in part, and then confirmed', 200, async () => {
+        await ctx.mustOk(payer, 'propose_agreement', { ...work, to_person: payee });
+        await signs(payee);
+        await gives(50, '先付一点工钱', `${last().id}.1`);
+        await ctx.mustOk(payer, 'respond_agreement', {
+          ref_id: `${last().id}.1`,
+          answer: 'confirm',
+        });
+      });
+      await costs('work paid for and called off', 0, async () => {
+        await gives(200, '修墙的工钱');
+        const named = { to_person: payee, already_paid: [newest()] };
+        await ctx.mustOk(payer, 'propose_agreement', { ...work, ...named });
+        await signs(payee);
+        await ctx.mustOk(payer, 'propose_agreement', {
+          template: 'end',
+          to_person: payee,
+          ref_id: last().id,
+          text: '墙不修了。',
+        });
+        need(ctx.brief(payee).includes('先付的 200 元'), ctx.brief(payee));
+        await signs(payee);
+        ctx.advance(2 * HOUR_MS);
+      });
     },
   },
   {
@@ -3236,6 +3480,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         to_account: richest,
         amount_yuan: Math.floor(ctx.balanceOf(c) / 100),
         purpose: 'other',
+        for_id: 'none',
       });
       ctx.advance(2 * DAY_MS + 16 * HOUR_MS);
       need(
@@ -4839,6 +5084,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
               to_account: friend,
               amount_yuan: spare,
               purpose: 'gift',
+              for_id: 'none',
             });
           await ctx.call(id, 'sleep_or_rest', { action: 'sleep', hours: 8 });
         }
@@ -4865,6 +5111,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         to_account: keeps,
         amount_yuan: 30_100,
         purpose: 'gift',
+        for_id: 'none',
       });
       await ctx.mustOk(keeps, 'bank_account', { action: 'repay', amount_yuan: 30_100 });
       ctx.advance(HOUR_MS);
@@ -5173,6 +5420,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           to_account: friend,
           amount_yuan: Number(chunkYuan.toFixed(2)),
           purpose: 'other',
+          for_id: 'none',
         });
         if (!moved.ok) throw new Error(`could not drain firm cash: ${moved.content}`);
       }
@@ -5544,6 +5792,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           to_account: outsider,
           amount_yuan: Number(yuan.toFixed(2)),
           purpose: 'other',
+          for_id: 'none',
         });
         if (!r.ok) throw new Error(`drain firm cash failed: ${r.content}`);
       }
@@ -5757,6 +6006,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           to_account: outsider,
           amount_yuan: Number(yuan.toFixed(2)),
           purpose: 'other',
+          for_id: 'none',
         });
         if (!r.ok) throw new Error(`drain firm cash failed: ${r.content}`);
       }
@@ -5882,6 +6132,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
           to_account: outsider,
           amount_yuan: Number(Math.min(500, firm().balance / 100).toFixed(2)),
           purpose: 'other',
+          for_id: 'none',
         });
         if (!r.ok) throw new Error(`drain failed: ${r.content}`);
       }
@@ -5946,6 +6197,7 @@ export const VERIFY_LOOP_DEFINITIONS: readonly VerifyLoopDefinition[] = [
         to_account: other,
         amount_yuan: 13,
         purpose: 'other',
+        for_id: 'none',
       });
       const between = await ctx.mustOk(actor, 'recall_memory', { person: other });
       if (!/13(?:\.00)? ?元/u.test(between.content))

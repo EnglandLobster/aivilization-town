@@ -331,7 +331,7 @@ const scalarText = (value: unknown): string | undefined => {
 };
 /**
  * The same success key within one wake for `transfer_pay`: same recipient and same amount or
- * good+quantity (a changed note is not a new payment). Other tools and malformed calls return
+ * good+quantity, for the same thing (a changed note is not a new payment). Other tools and malformed calls return
  * undefined and keep their own semantics; different recipients differ.
  */
 export function successfulCallKey(name: string, rawArguments: string): string | undefined {
@@ -341,7 +341,7 @@ export function successfulCallKey(name: string, rawArguments: string): string | 
   const to = scalarText(args.to_account);
   if (to === undefined) return undefined;
   const amount = numericText(args.amount_yuan);
-  if (amount !== undefined) return `${name}|${to}|money|${amount}`;
+  if (amount !== undefined) return `${name}|${to}|money|${amount}|${scalarText(args.for_id) ?? ''}`;
   const commodity = scalarText(args.commodity);
   const quantity = numericText(args.quantity);
   if (commodity !== undefined && quantity !== undefined)

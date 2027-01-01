@@ -246,7 +246,7 @@ function moversOf(runtime: OpenSocietyRuntime): () => readonly Deal[] {
               ),
             call: () => ({
               name: 'transfer_pay',
-              args: { to_account: home, amount_yuan: 30, purpose: '给家里' },
+              args: { to_account: home, amount_yuan: 30, purpose: '给家里', for_id: 'none' },
             }),
           },
         ],

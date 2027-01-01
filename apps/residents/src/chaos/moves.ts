@@ -448,6 +448,7 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
         args: {
           to_account: other,
           amount_yuan: (runtime.state.world.agents[me]?.balance ?? 0) / 100,
+          for_id: 'none',
         },
       },
     ],

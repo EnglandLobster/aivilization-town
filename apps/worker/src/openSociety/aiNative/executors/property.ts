@@ -110,6 +110,7 @@ function build(input: ToolInput<'build_on_land'>, call: AiNativeCallFn): AiToolR
     price: args.price_yuan,
     ...(args.advance_yuan === undefined ? {} : { amount: args.advance_yuan }),
     due,
+    ...(args.already_paid === undefined ? {} : { offer: { paid: args.already_paid } }),
   });
   return res.ok
     ? aiOk(res.data ?? null, [

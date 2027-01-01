@@ -11,6 +11,7 @@ import {
   obligationPerformed,
   securitiesToRelease,
   endedEarly,
+  paidBefore,
   type AgreementLeg,
   type Obligation,
   type SecurityRight,
@@ -53,6 +54,8 @@ export type SettlementPorts = {
     readonly proposerId: string;
     readonly counterpartyIds: readonly string[];
     readonly agreementId: string;
+    /** What of the act's own price was paid before. */
+    readonly paidCents?: number;
     readonly operation: string;
     readonly payload: Readonly<Record<string, unknown>>;
     readonly requestId: string;
@@ -387,6 +390,7 @@ export function settleLegs(input: {
         proposerId: input.proposerId,
         counterpartyIds: input.counterpartyIds,
         agreementId: input.agreementId,
+        paidCents: paidBefore(leg),
         operation: leg.operation,
         payload: leg.payload,
         requestId: `${input.requestId}:act-${index}`,

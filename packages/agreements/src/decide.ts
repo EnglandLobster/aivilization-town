@@ -6,6 +6,7 @@
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { agreementParties, isBetweenSeveral, othersIn, unsignedIn } from './model';
 import { applyAgreementEvents } from './apply';
+import { legsAsSigned, legsWithPaid, moneyOf, moneyOwed, paidBefore, withPart } from './paid';
 import type {
   Agreement,
   AgreementEnding,
@@ -18,6 +19,7 @@ import type {
   CaseSubject,
   Obligation,
   ObligationContent,
+  Payment,
   SecurityRight,
 } from './model';
 
@@ -225,6 +227,9 @@ export function proposeAgreement(input: {
   readonly townActorId?: string;
   /** The accounts of the firms the signers run and deal for here. */
   readonly firmAccounts?: readonly string[];
+  /** What was paid outside any deal, and which of it the proposer says is part of this one. */
+  readonly payments?: readonly Payment[];
+  readonly paidIds?: readonly string[];
 }): Decision<{ readonly agreement: Agreement }> {
   const { state, rules, at } = input;
   if (state.agreements[input.id] !== undefined) return refuse('agreement:id-taken');
@@ -254,6 +259,8 @@ export function proposeAgreement(input: {
     ? undefined
     : legProblem(input.legs, signers, at, forTownId, new Set(input.firmAccounts));
   if (problem !== undefined) return refuse(problem);
+  const counted = legsWithPaid(state, input.legs, input.payments ?? [], input.paidIds);
+  if ('refused' in counted) return refuse(counted.refused);
   if (input.arbitratorId !== undefined && signers.includes(input.arbitratorId))
     return refuse('agreement:arbitrator-is-a-party');
   const open = state.openAgreements.filter(
@@ -285,7 +292,7 @@ export function proposeAgreement(input: {
     counterpartyIds: input.counterpartyIds,
     text: input.text,
     ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
-    legs: input.legs,
+    legs: counted.legs,
     ...(input.arbitratorId === undefined ? {} : { arbitratorId: input.arbitratorId }),
     ...(replaces === undefined ? {} : { replaces }),
     status: 'open',
@@ -355,11 +362,12 @@ export function calledOff(
   state: AgreementsState,
   agreement: Pick<Agreement, 'replaces' | 'proposerId' | 'counterpartyIds' | 'legs'>,
   at: number,
+  graceMs: number,
 ): AgreementEvent[] {
   if (agreement.replaces === undefined) return [];
   const replaced = replacedBy(state, agreement);
   if ('refused' in replaced || replaced.kind === 'offer') return [];
-  if (replaced.kind === 'time') return [dischargedByBoth(replaced.time, at)];
+  if (replaced.kind === 'time') return dischargedByBoth(replaced.time, at, graceMs);
   const { deal } = replaced;
   const until = untilTheNewBegins(deal, agreement.legs, at);
   if (until !== undefined)
@@ -369,7 +377,7 @@ export function calledOff(
         const one = state.obligations[id]!;
         const { source, dueAt } = one;
         return source.kind === 'agreement' && source.id === deal.id && dueAt >= until.begins
-          ? [dischargedByBoth(one, at)]
+          ? dischargedByBoth(one, at, graceMs)
           : [];
       }),
     ];
@@ -380,12 +388,12 @@ export function calledOff(
       agreementId: deal.id,
       at,
       by: agreement.legs.length === 0 ? 'agreed' : 'renewed',
-      graceMs: 0,
+      graceMs,
     }),
     ...state.openObligations.flatMap((id): AgreementEvent[] => {
       const one = state.obligations[id]!;
       return one.source.kind === 'agreement' && one.source.id === deal.id && swaps(one)
-        ? [dischargedByBoth(one, at)]
+        ? dischargedByBoth(one, at, graceMs)
         : [];
     }),
   ];
@@ -412,12 +420,41 @@ function untilTheNewBegins(
   return kept.length === deal.legs.length ? { deal: { ...deal, legs: kept }, begins } : undefined;
 }
 
-const dischargedByBoth = (one: Obligation, at: number): AgreementEvent => ({
-  type: 'ObligationChanged',
-  change: 'discharged',
-  obligation: { ...one, status: 'discharged', closedAt: at },
-  by: 'agreed',
-});
+const dischargedByBoth = (one: Obligation, at: number, graceMs: number): AgreementEvent[] => [
+  {
+    type: 'ObligationChanged',
+    change: 'discharged',
+    obligation: { ...one, status: 'discharged', closedAt: at },
+    by: 'agreed',
+  },
+  ...advanceBack(one, at, graceMs),
+];
+
+/**
+ * What was paid in advance for goods or work that are not to come any more goes back to whoever
+ * paid it: owed from now on. A debt paid in part was paid; nothing of that goes back.
+ */
+function advanceBack(one: Obligation, at: number, graceMs: number): AgreementEvent[] {
+  const { content, paidCents = 0 } = one;
+  if (paidCents === 0 || (content.kind !== 'goods' && content.kind !== 'deed')) return [];
+  return [
+    {
+      type: 'ObligationChanged',
+      change: 'created',
+      obligation: {
+        id: `${one.id}.back`,
+        source: one.source,
+        debtorId: one.debtorId,
+        creditorId: one.creditorId,
+        content: { kind: 'money', amountCents: paidCents },
+        dueAt: at,
+        graceUntil: at + graceMs,
+        status: 'open',
+        createdAt: at,
+      },
+    },
+  ];
+}
 
 type DatedLeg = Extract<AgreementLeg, { kind: 'pay' | 'deliver' | 'deed' }>;
 
@@ -479,6 +516,8 @@ export function respondToAgreement(input: {
   readonly actorId: string;
   readonly accept: boolean;
   readonly at: number;
+  /** What was paid outside any deal, by anybody in this one to another. */
+  readonly payments?: readonly Payment[];
 }): Decision<{ readonly immediate: readonly AgreementLeg[]; readonly agreement: Agreement }> {
   const agreement = input.state.agreements[input.agreementId];
   if (agreement === undefined) return refuse(refusal('agreement:unknown'));
@@ -514,19 +553,23 @@ export function respondToAgreement(input: {
     };
   }
   const several = isBetweenSeveral(agreement);
+  const counted = legsAsSigned(input.state, agreement, input.payments ?? []);
+  if ('refused' in counted) return refuse(counted.refused);
+  const { legs } = counted;
   const accepted: Agreement = {
     ...agreement,
+    legs,
     ...(several ? { signedIds } : {}),
     status: 'accepted',
     decidedAt: input.at,
   };
   const events: AgreementEvent[] = [
     { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
-    ...calledOff(input.state, agreement, input.at),
+    ...calledOff(input.state, agreement, input.at, input.rules.graceMs),
   ];
   const immediate: AgreementLeg[] = [];
   const created: Obligation[] = [];
-  agreement.legs.forEach((leg, index) => {
+  legs.forEach((leg, index) => {
     if (leg.kind === 'pledge' || leg.kind === 'habit') {
       immediate.push(leg);
       return;
@@ -560,28 +603,38 @@ export function respondToAgreement(input: {
       leg.due === undefined ||
       (leg.kind === 'pay' && leg.orAtSigning === true && leg.due <= input.at)
     ) {
-      immediate.push(leg);
+      immediate.push(...leftAtSigning(leg));
       return;
     }
     const { due, repeat } = leg;
     // Between two, the next of several opens when the one before falls due. Between more, each is
     // owed from the start, so that whatever becomes of one person ends nothing between the others.
+    // So is each that was paid, whole or in part, before.
     const open = several ? (repeat?.count ?? 1) : 1;
-    for (let period = 0; period < open; period += 1) {
-      const obligation = legObligation(
-        agreement.id,
-        leg,
-        index,
-        due + period * (repeat?.everyMs ?? 0),
-        input.at,
-        input.rules.graceMs,
-        repeat === undefined ? undefined : period,
+    const each = moneyOf(leg) === undefined ? 0 : moneyOf(leg)!.cents / (repeat?.count ?? 1);
+    let paidCents = paidBefore(leg);
+    for (let period = 0; period < open || paidCents > 0; period += 1) {
+      const part = Math.min(paidCents, each);
+      paidCents -= part;
+      const obligation = withPart(
+        legObligation(
+          agreement.id,
+          leg,
+          index,
+          due + period * (repeat?.everyMs ?? 0),
+          input.at,
+          input.rules.graceMs,
+          repeat === undefined ? undefined : period,
+        ),
+        part,
       );
       created.push(obligation);
       events.push({ type: 'ObligationChanged', change: 'created', obligation });
+      if (leg.kind === 'pay' && part > 0 && part === each)
+        events.push(obligationFulfilled(obligation, input.at, 'debtor'));
     }
   });
-  agreement.legs.forEach((leg, index) => {
+  legs.forEach((leg, index) => {
     if (leg.kind !== 'pledge') return;
     const security: SecurityRight = {
       id: `${agreement.id}.${index + 1}`,
@@ -600,6 +653,21 @@ export function respondToAgreement(input: {
     events.push({ type: 'SecurityChanged', change: 'granted', security });
   });
   return { ok: true, events, immediate, agreement: accepted };
+}
+
+/** What a leg that settles at the signing still moves: nothing, where all of it was paid before. */
+function leftAtSigning(leg: AgreementLeg): readonly AgreementLeg[] {
+  const before = paidBefore(leg);
+  if (before === 0 || leg.kind === 'act') return [leg];
+  if (leg.kind === 'pay') {
+    const { paid: _counted, ...rest } = leg;
+    void _counted;
+    return before < leg.amountCents ? [{ ...rest, amountCents: leg.amountCents - before }] : [];
+  }
+  if (leg.kind !== 'deliver') return [leg];
+  const { paid: _counted, priceCents = 0, ...rest } = leg;
+  void _counted;
+  return [{ ...rest, ...(before < priceCents ? { priceCents: priceCents - before } : {}) }];
 }
 
 export function withdrawAgreement(input: {
@@ -747,6 +815,7 @@ export function endedEarly(
               },
             ]
           : [
+              ...(signed ? advanceBack(one, at, graceMs) : []),
               {
                 type: 'ObligationChanged',
                 change: 'discharged',
@@ -1321,14 +1390,24 @@ export function obligationPerformed(
   ];
 }
 
-/** Goods their buyer could not pay for stay with the seller, who does not owe them any more. */
-export function deliveryUnpaid(obligation: Obligation, at: number): AgreementEvent {
-  return {
-    type: 'ObligationChanged',
-    change: 'discharged',
-    obligation: { ...obligation, status: 'discharged', closedAt: at },
-    by: 'unpaid',
-  };
+/**
+ * Goods their buyer could not pay for stay with the seller, who does not owe them any more, but for
+ * what the buyer had paid of their price.
+ */
+export function deliveryUnpaid(
+  obligation: Obligation,
+  at: number,
+  graceMs: number,
+): AgreementEvent[] {
+  return [
+    {
+      type: 'ObligationChanged',
+      change: 'discharged',
+      obligation: { ...obligation, status: 'discharged', closedAt: at },
+      by: 'unpaid',
+    },
+    ...advanceBack(obligation, at, graceMs),
+  ];
 }
 
 export function obligationDefaulted(obligation: Obligation, at: number): AgreementEvent {
@@ -1383,6 +1462,43 @@ type CreditorAct =
   | { readonly kind: 'forgive' }
   | { readonly kind: 'extend'; readonly dueAt: number }
   | { readonly kind: 'assign'; readonly toId: string };
+
+/**
+ * Money paid towards one thing that was agreed, before the town takes it: some of a debt, or the
+ * price of goods or work still to come, or some of that. The caller moves it. All that is left of a
+ * debt is its settlement (`debtorSettles`).
+ */
+export function paidTowards(input: {
+  readonly state: AgreementsState;
+  readonly obligationId: string;
+  readonly actorId: string;
+  readonly cents: number;
+}): Decision<{ readonly pays: { readonly from: string; readonly to: string } }> {
+  const { state, obligationId: id, actorId, cents } = input;
+  const one = state.obligations[id];
+  if (one === undefined) return refuse(refusal('obligation:unknown'));
+  const money = moneyOwed(one);
+  if (money?.from !== actorId) return refuse(refusal('obligation:not-your-debt'));
+  const isDebt = one.content.kind === 'money';
+  if (one.status !== 'open' && !(isDebt && one.status === 'defaulted'))
+    return refuse(refusal('obligation:already-closed'));
+  if (!(Number.isSafeInteger(cents) && cents > 0) || cents > money.cents)
+    return refuse(refusal('obligation:part-too-large', { id, leftCents: money.cents }));
+  // A certificate pays by the unit, out of what was put by for it.
+  if (isDebt && (cents === money.cents || one.source.kind === 'certificate'))
+    return refuse(refusal('obligation:paid-whole-only', { id, leftCents: money.cents }));
+  return {
+    ok: true,
+    pays: { from: money.from, to: money.to },
+    events: [
+      {
+        type: 'ObligationChanged',
+        change: isDebt ? 'reduced' : 'prepaid',
+        obligation: withPart(one, cents),
+      },
+    ],
+  };
+}
 
 /** What only the creditor may do: confirm a deed done, forgive, extend, assign the claim. */
 export function creditorActs(input: {
@@ -2024,6 +2140,7 @@ export function ruleCase(input: {
     about.content.kind !== 'wages' &&
     !events.some((e) => e.type === 'ObligationChanged' && e.obligation.id === about.id) &&
     (about.priceCents !== undefined ||
+      (about.content.kind !== 'money' && about.paidCents !== undefined) ||
       input.remedies.some(
         (r) =>
           (r.kind === 'transfer' && r.from === about.debtorId) ||

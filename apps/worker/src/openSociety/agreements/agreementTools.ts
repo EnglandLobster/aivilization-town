@@ -16,6 +16,9 @@ import {
   enforceSecurity,
   fileCase,
   instantiateTemplate,
+  legsWithPaid,
+  moneyOwed,
+  paidTowards,
   proposeAgreement,
   repeatOf,
   respondToAgreement,
@@ -96,6 +99,7 @@ import {
   legTexts,
   termsText,
   openedObligationLines,
+  countedText,
   waitingForText,
   performedLine,
 } from './agreementViews';
@@ -103,7 +107,7 @@ import { mortgageAtStake } from '../mortgage/arrears';
 import { courtSaleOfCase } from '../mortgage/courtSale';
 import { nextAgreementId, nextCaseId } from './agreementIds';
 import { bondsBetween } from './bonds';
-import { isBillOfTheirHome } from './debtsPaid';
+import { isBillOfTheirHome, paymentsAmong, paymentsMeant } from './payments';
 import { FIRM_DECISION } from '../enterprise/firmDecision';
 import {
   enforcementEffects,
@@ -499,6 +503,14 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         (id) => residentIdentity(state, manifest, id)?.displayName ?? id,
       );
       if (childs !== undefined) throw new ToolRefusal(childs);
+      const payments = paymentsAmong(state);
+      const paid = paymentsMeant(
+        state,
+        args.paid === undefined ? undefined : stringArrayArg(args, 'paid'),
+      );
+      if (paid !== undefined && 'refused' in paid) throw new ToolRefusal(paid.refused);
+      const counted = legsWithPaid(agreements, legs, payments, paid?.ids);
+      if ('refused' in counted) throw new ToolRefusal(counted.refused);
       // The same offer to the same people still waiting for their answer is that offer: a second
       // copy only makes them answer twice (live run 4: 13 of 112 offers repeated an earlier one).
       const waiting = agreements.openAgreements
@@ -508,7 +520,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
             a.proposerId === actorId &&
             stableJson([...a.counterpartyIds].sort()) === stableJson([...others].sort()) &&
             a.status === 'open' &&
-            stableJson(a.legs) === stableJson(legs),
+            stableJson(a.legs) === stableJson(counted.legs),
         );
       if (waiting !== undefined)
         return {
@@ -555,6 +567,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           counterpartyIds: others,
           text: str(args, 'text'),
           legs,
+          payments,
+          ...(paid === undefined ? {} : { paidIds: paid.ids }),
           ...townActor(state),
           firmAccounts: firmAccountsOf(state, [actorId, ...others]),
           ...(canonicalTemplateId === undefined ? {} : { templateId: canonicalTemplateId }),
@@ -589,13 +603,19 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           actorId: respondingParty,
           accept,
           at,
+          payments: paymentsAmong(state),
         }),
       );
       const alone = accept ? firmMoneyProblem(state, actorId, d.agreement.legs) : undefined;
       if (alone !== undefined) throw new ToolRefusal(alone);
       // What the clock will settle later, said now from this resident's side ("不用再给").
       const later = accept
-        ? openedObligationLines(state, manifest, ports.policies, d.events, actorId)
+        ? [
+            ...openedObligationLines(state, manifest, ports.policies, d.events, actorId),
+            ...(d.agreement.status === 'accepted'
+              ? countedText(state, manifest, ports.policies, d.agreement.legs, actorId)
+              : []),
+          ]
         : [];
       const laterData = later.length === 0 ? {} : { later };
       if (!accept || d.immediate.length === 0)
@@ -661,6 +681,52 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         debtorObligation !== undefined &&
         debtorObligation.debtorId !== actorId &&
         isBillOfTheirHome(state, manifest, actorId, debtorObligation);
+      const payer = debtorObligation && moneyOwed(debtorObligation);
+      const cents = args.amount === undefined ? undefined : readCents(args.amount);
+      if (args.amount !== undefined && cents === undefined)
+        throw new ToolRefusal('obligation:amount-in-yuan');
+      // Some of a debt, or the price of what is still to come.
+      if (
+        debtorObligation !== undefined &&
+        payer !== undefined &&
+        cents !== undefined &&
+        (debtorObligation.content.kind !== 'money' || cents !== payer.cents)
+      ) {
+        const part = decided(
+          paidTowards({
+            state: agreements,
+            obligationId: settleRef,
+            actorId: paysForHome
+              ? payer.from
+              : (partyActorFor(state, actorId, payer.from) ?? actorId),
+            cents,
+          }),
+        );
+        const { content } = debtorObligation;
+        return {
+          data: { ref: settleRef, paid: cents / 100, left: (payer.cents - cents) / 100 },
+          effects: settleTransfers({
+            state,
+            manifest,
+            ref: settleRef,
+            reason: 'obligation',
+            transfers: [
+              {
+                from: paysForHome ? actorId : part.pays.from,
+                to: part.pays.to,
+                amountCents: cents,
+                ...(content.kind !== 'money'
+                  ? { what: 'price' }
+                  : content.deposit === true
+                    ? { what: 'deposit' }
+                    : {}),
+              },
+            ],
+            requestId,
+            before: { agreementEvents: part.events },
+          }),
+        };
+      }
       const settlingActor =
         debtorObligation === undefined
           ? actorId
@@ -700,32 +766,6 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         };
       }
       const claimObligation = agreements.obligations[ref];
-      if (act === 'prepay') {
-        const { content, priceCents, creditorId, debtorId, status } = claimObligation ?? {};
-        if (
-          creditorId !== actorId ||
-          content?.kind !== 'deed' ||
-          priceCents === undefined ||
-          status !== 'open'
-        )
-          throw new ToolRefusal(refusal('obligation:not-your-debt'));
-        const { priceCents: _paid, ...rest } = claimObligation!;
-        void _paid;
-        return {
-          data: { ref, act },
-          effects: settleTransfers({
-            state,
-            manifest,
-            ref,
-            reason: 'obligation',
-            transfers: [{ from: actorId, to: debtorId!, amountCents: priceCents, what: 'price' }],
-            requestId,
-            before: {
-              agreementEvents: [{ type: 'ObligationChanged', change: 'prepaid', obligation: rest }],
-            },
-          }),
-        };
-      }
       const creditorActor =
         claimObligation === undefined
           ? actorId

@@ -5,7 +5,7 @@
  * obligation), C3 (a case).
  */
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { choice, strings, text, tool } from '../capabilitySchema';
+import { choice, number, strings, text, tool } from '../capabilitySchema';
 
 const ref = (what: string) => text(what, 40);
 export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
@@ -35,6 +35,7 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
       expires: text('When the offer lapses (a town time); default one day', 40),
       arbitrator: text('A resident both accept as judge of disputes (ID)', 96),
       replaces: ref('The open agreement this takes the place of (A-id)'),
+      paid: strings,
     },
     ['to', 'text'],
   ),
@@ -49,17 +50,18 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   }),
   tool(
     'obligations.settle',
-    'Meet an obligation you owe now: pay the money (or hand over the goods, both of you at one place). Late is still meeting it; the default stays on record.',
+    'Meet an obligation you owe now: pay the money (or hand over the goods, both of you at one place). Late is still meeting it; the default stays on record. With an amount: that much of a debt you owe, or of the price of goods or work still to come to you.',
     true,
-    { ref: ref('The obligation (A12.2)') },
+    { ref: ref('The obligation (A12.2)'), amount: number('How much of it now, in 元') },
+    ['ref'],
   ),
   tool(
     'obligations.release',
-    'As the one owed: confirm a promised deed was done (its agreed price is paid now), prepay that price, forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
+    'As the one owed: confirm a promised deed was done (its agreed price is paid now), forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
     true,
     {
       ref: ref('The obligation (A12.2)'),
-      act: choice(['confirm', 'prepay', 'forgive', 'extend', 'assign', 'enforce']),
+      act: choice(['confirm', 'forgive', 'extend', 'assign', 'enforce']),
       due: text('act=extend: the new due time', 40),
       to: text('act=assign: the new creditor (ID)', 96),
     },

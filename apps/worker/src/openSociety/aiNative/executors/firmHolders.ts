@@ -289,13 +289,14 @@ export function payFromFirm(
   firm: Firm,
   payee: { readonly account: string; readonly name: string },
   cents: number,
-  purpose: string | undefined,
+  said: { readonly purpose?: string; readonly forId?: string },
 ): AiToolResult {
+  const { purpose, forId } = said;
   const to =
     parseEnterprisePartyId(payee.account) === undefined && payee.account !== 'public'
       ? `${payee.name}（${payee.account}）`
       : payee.name;
-  const terms = `从「${firm.name}」付 ${yuan(cents)} 给 ${to}${purpose === undefined ? '' : `：${purpose}`}`;
+  const terms = `从「${firm.name}」付 ${yuan(cents)} 给 ${to}${purpose === undefined ? '' : `：${purpose}`}${forId === undefined ? '' : `（为 ${forId} 付的，签成时算进去，不再付一次）`}`;
   return decideOrOffer(
     input,
     call,
@@ -304,7 +305,7 @@ export function payFromFirm(
       enterpriseId: firm.enterpriseId,
       to: payee.account,
       cents,
-      ...(purpose === undefined ? {} : { purpose }),
+      ...said,
     },
     terms,
     `实付：${terms}`,

@@ -237,8 +237,8 @@ export type CommerceState = {
   offers: Readonly<Record<string, Offer>>;
   orders: Readonly<Record<string, Order>>;
   deposits: Readonly<Record<string, Deposit>>;
-  /** Direct resident payments and payment-request shares, readable by both parties. */
-  receipts?: Readonly<Record<string, PaymentReceipt>>;
+  /** Every payment that stands by itself, outside an order or a deal, readable by both parties. */
+  receipts?: Readonly<Record<string, NumberedReceipt>>;
   /** market-street-v1: places of sale, on-site service and reviews. */
   market?: MarketStreetState;
   /** order-settlement-v2; absent: delivered orders wait for the buyer (v1). */
@@ -308,6 +308,19 @@ export type PaymentReceipt = {
   /** When a resident pays as an enterprise, who pressed send. */
   readonly actorId?: string;
 };
+
+/** A receipt as the town's book has it: numbered as it came in, which is what people call it by. */
+export type NumberedReceipt = PaymentReceipt & { readonly no: number };
+
+/** The book with one more receipt in it. */
+export function withReceipt(
+  receipts: CommerceState['receipts'],
+  receipt: PaymentReceipt,
+): NonNullable<CommerceState['receipts']> {
+  if (receipts?.[receipt.id] !== undefined) throw new Error('payment-receipt-duplicate');
+  const no = Object.keys(receipts ?? {}).length + 1;
+  return { ...receipts, [receipt.id]: { ...receipt, no } };
+}
 
 /** The payment-party port: residents, enterprises (`enterprise:<id>`) and the public account. */
 export type PaymentPartyPort = {
@@ -857,8 +870,7 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
         throw new Error('invalid-payment-receipt-ref');
       if (r.actorId !== undefined && (typeof r.actorId !== 'string' || r.actorId.trim() === ''))
         throw new Error('invalid-payment-receipt-actor');
-      if (s.receipts?.[r.id] !== undefined) throw new Error('payment-receipt-duplicate');
-      return { ...s, receipts: { ...(s.receipts ?? {}), [r.id]: r } };
+      return { ...s, receipts: withReceipt(s.receipts, r) };
     }
     case 'DepositChanged':
       check(s.deposits[e.deposit.id]?.revision, e.deposit.revision);

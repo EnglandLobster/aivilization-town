@@ -70,7 +70,7 @@ function allPublicSpeech(state: OpenSocietyState): readonly PublicSpeechItem[] {
     (a, b) => b.at - a.at || a.kind.localeCompare(b.kind, 'en') || a.id.localeCompare(b.id, 'en'),
   );
 }
-import { isBillOfTheirHome } from '../agreements/debtsPaid';
+import { isBillOfTheirHome } from '../agreements/payments';
 import { householdContext } from '../household/householdContext';
 import { householdResolver, myPetitions, openPetitionGroups } from '../gen2/petitions';
 import {

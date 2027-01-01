@@ -616,6 +616,33 @@ const WORDS: Dictionary = {
     message: '货还是交货一方的，就没有货款；没有提出。',
     next: '保管、加工用 template="entrust"；要卖给对方用 template="sell"。',
   },
+  'agreement:paid-before': ({ payments }, { time, yuan }) => ({
+    message: `没有提出：这以前已经转过钱，你没说算不算在这份里：${payments
+      .map(
+        ({ no, from, to, cents, at, note }) =>
+          `T${no}（${time(at)}，${from} 转给 ${to} ${yuan(cents)}${note.trim() === '' ? '' : `「${note}」`}）`,
+      )
+      .join('、')}。不说清楚，签了会照约定的数再付一次。`,
+    next: `就是为这件事付的，加上 already_paid=[${payments.map(({ no }) => `"T${no}"`).join(', ')}]（只写算的那几笔），金额照总数写，签了只付剩下的；是送的或为别的事付的，写 already_paid=[]。`,
+  }),
+  'agreement:no-such-payment': {
+    message: 'already_paid 里有一笔转账查不到，没有提出。',
+    next: '写转账回执上的编号，像 already_paid=["T12"]；没有就写 already_paid=[]。',
+  },
+  'agreement:payment-counted-already': ({ no }) => ({
+    message: `T${no} 这笔钱已经算进另一份签了的约定，不能再算一次。`,
+    next: '去掉这一笔另提一份。',
+  }),
+  'agreement:payment-not-for-this': ({ no, from, to }) => ({
+    message: `T${no} 是 ${from} 转给 ${to} 的，这份约定里没有 ${from} 还要付给 ${to} 的钱；没有提出。`,
+    next: '去掉这一笔；付款人或收款人写错了就改对，店付的、付给店的要写店。',
+  }),
+  'obligation:part-too-large': ({ id, leftCents }, { yuan }) => ({
+    message: `${id} 只要再付 ${yuan(leftCents)}；没有付。`,
+  }),
+  'obligation:paid-whole-only': ({ id, leftCents }, { yuan }) => ({
+    message: `${id} 要一次付清 ${yuan(leftCents)}，不能只付一部分；没有付。`,
+  }),
   'agreement:already-over': ({ id }) => ({
     message: `${id} 已经了结了，没有要停的。`,
     next: '还在办的见 query_table(topic="agreements", scope="open")。',
@@ -645,7 +672,7 @@ const WORDS: Dictionary = {
   },
   'obligation:money-and-goods-are-settled-not-confirmed': {
     message: '钱和货要真的交过去才算履行，不能只确认。',
-    next: '欠的人这样还：respond_agreement(ref_id="<编号>", answer="pay")，或用 transfer_pay 照数给。',
+    next: '欠的人这样还：respond_agreement(ref_id="<编号>", answer="pay")，或用 transfer_pay 给，在 for_id 写上这个编号。',
   },
   'obligation:extension-must-be-later': { message: '新期限要比原来的晚。' },
   'case:against-yourself': { message: '不能起诉自己。' },
@@ -1421,6 +1448,10 @@ const WORDS: Dictionary = {
     next: '等下了班再搬。',
   },
   'exam-already-taken-this-cycle': { message: '这一期你已经报过名了，等下一期。' },
+  'property:seller-cannot-pay-fee': ({ feeCents }, { yuan }) => ({
+    message: `房款以前都付过了，过户费 ${yuan(feeCents)}要从卖的人手里出，眼下不够。`,
+    next: '等卖的人手里有这笔钱再签。',
+  }),
   'property:buyer-cannot-pay': ({ priceCents }, { yuan }) => ({
     message: `买的人现在付不起 ${yuan(priceCents)}。`,
     next: '谈个低一点的价，或等对方攒够钱。',

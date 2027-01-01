@@ -388,7 +388,8 @@ export type EndLeaseRequest = {
   readonly note?: string;
 };
 
-export function endLease(context: FeatureOperationContext): FeatureOperationOutcome {
+export function endLease(asked: FeatureOperationContext): FeatureOperationOutcome {
+  const context = withOffer(asked);
   const { counterpartyId, leaseId, deposit } = context.payload as EndLeaseRequest;
   const { state, definition, policies } = context;
   const lease = leasesBetween(state, context.actorId, counterpartyId).find(

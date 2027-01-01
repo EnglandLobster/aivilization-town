@@ -1,20 +1,17 @@
 /**
  * Targeted checks for the lr30 economy-outflow fixes: daily superior-grant postings, the private
- * north-slope timber farm's production menu, direct-payment receipts, no same-tick double debit
- * after an obligation auto-settles.
+ * north-slope timber farm's production menu, direct-payment receipts.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import type { AgreementsState, Obligation } from '@aivilization/agreements';
 import { legalCapacityOf } from './lifeCourse/legalCapacity';
 import { settledMoneyLines } from './gen2/stakes';
 import { OpenSocietyRuntime } from './runtime';
 import { createTownManifest } from './testFixtures/manifests';
 
-const DAY_MS = 86_400_000;
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
 
@@ -43,7 +40,7 @@ function adults(runtime: OpenSocietyRuntime): string[] {
 }
 
 describe('economy outflow fixes', () => {
-  test('direct payments leave a receipt both sides can read and do not debit again an obligation auto-settled this instant', () => {
+  test('direct payments leave a receipt both sides can read', () => {
     const { runtime, manifest } = fresh();
     const [payer, payee] = adults(runtime);
     expect(payer).toBeDefined();
@@ -73,50 +70,5 @@ describe('economy outflow fixes', () => {
         (line) => line.includes(payer!) && line.includes('还款') && /5(?:[.,]0+)?\s*元/u.test(line),
       ),
     ).toBe(true);
-
-    // Simulate the clock's auto-settlement of a money obligation at the current instant.
-    const now = runtime.state.world.clock.now;
-    const agreements = runtime.state.agreements;
-    expect(agreements).toBeDefined();
-    const obligation: Obligation = {
-      id: 'A-auto-settled',
-      source: { kind: 'opening', id: 'test' },
-      debtorId: payer!,
-      creditorId: payee!,
-      content: { kind: 'money', amountCents: 2_000 },
-      dueAt: now,
-      graceUntil: now + DAY_MS,
-      status: 'fulfilled',
-      createdAt: 0,
-      closedAt: now,
-    };
-    const mutable = runtime.state as unknown as {
-      agreements: AgreementsState;
-    };
-    mutable.agreements = {
-      ...agreements!,
-      obligations: { ...agreements!.obligations, [obligation.id]: obligation },
-      openObligations: agreements!.openObligations.filter((id) => id !== obligation.id),
-    };
-    const balanceBefore = runtime.state.world.agents[payer!]!.balance;
-    runtime.beginTurn(payer!);
-    const duplicate = runtime.invoke(payer!, {
-      name: 'payments.transfer',
-      arguments: { targetId: payee!, amount: 20, note: '还 A-auto' },
-      requestId: 'pay-duplicate',
-    });
-    expect(duplicate.ok, duplicate.error).toBe(true);
-    expect(duplicate.data).toMatchObject({
-      transferred: false,
-      alreadySettled: true,
-      obligation: obligation.id,
-    });
-    expect(runtime.state.world.agents[payer!]!.balance).toBe(balanceBefore);
-    expect(
-      Object.values(runtime.state.world.residentCommerce?.receipts ?? {}).some(
-        (entry) => entry.fromId === payer && entry.amount === 2_000,
-      ),
-    ).toBe(false);
-    runtime.finishTurn(payer!, { summary: 'checked' });
   });
 });

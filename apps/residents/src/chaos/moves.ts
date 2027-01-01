@@ -154,6 +154,26 @@ function idsFor(name: string, { runtime, me, other }: Scene): readonly string[] 
       );
     case 'withdraw':
       return mine(agreements?.agreements, (one) => one.status === 'open' && one.proposerId === me);
+    case 'for_id':
+      return [
+        'none',
+        'wages',
+        ...mine(
+          agreements?.obligations,
+          (one) =>
+            one.status === 'open' &&
+            [one.debtorId, one.creditorId].some((id) => both.has(id)) &&
+            [one.debtorId, one.creditorId].includes(other),
+        ),
+        ...idsFor('accept', { runtime, me, other } as Scene),
+        ...idsFor('withdraw', { runtime, me, other } as Scene),
+      ];
+    case 'already_paid':
+      return Object.values(commerce?.receipts ?? {}).flatMap(({ no, fromId, toId }) =>
+        [fromId, toId].some((id) => both.has(id)) && [fromId, toId].includes(other)
+          ? [`T${no}`]
+          : [],
+      );
     case 'case_id':
       return mine(agreements?.cases, (one) => one.status === 'open');
     case 'against':
@@ -255,7 +275,12 @@ function valueFor(tool: string, name: string, schema: ToolPropertySchema, scene:
                 )
                 .map(([key, inner]) => [key, valueFor(tool, key, inner, scene)]),
             )
-          : valueFor(tool, name === 'manager_ids' ? 'person' : 'commodity', schema.items, scene),
+          : valueFor(
+              tool,
+              name === 'manager_ids' ? 'person' : name === 'already_paid' ? name : 'commodity',
+              schema.items,
+              scene,
+            ),
       );
     case 'number':
     case 'integer': {
@@ -574,6 +599,20 @@ const TROUBLES: Readonly<Record<string, Trouble>> = {
             ...(rng.chance(0.4) ? { every_days: 1, times: 3 } : {}),
             ...(firm === undefined ? {} : { as_enterprise_id: firm.enterpriseId }),
           },
+        },
+      ],
+    ];
+  },
+  // Gives money for one thing there is between the two, or for none of them.
+  'pays by hand': (scene) => {
+    const { rng, me, other } = scene;
+    const for_id = rng.pick(idsFor('for_id', scene));
+    return [
+      [
+        me,
+        {
+          name: 'transfer_pay',
+          args: { to_account: other, amount_yuan: rng.int(1, 60), purpose: '先给一些', for_id },
         },
       ],
     ];

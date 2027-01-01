@@ -198,6 +198,12 @@ export function execTransferPay(
         ? `卖给对方：propose_agreement(template="sell", to_person="${payee.id}", commodity="${commodity}", quantity=${quantity}, amount_yuan=<一共多少钱>, text="<要说的话>")，对方答应时一手交货、一手付钱给你；是送东西就去掉 amount_yuan。`
         : '给钱就去掉 commodity 和 quantity，给东西就去掉 amount_yuan。',
     );
+  if (commodity !== undefined && input.args.for_id !== undefined)
+    return aiErr(
+      'argument-not-used-here',
+      'for_id 说的是钱付的哪一笔，给东西用不上；东西没有动。',
+      '按约交货：respond_agreement(ref_id="<A12.1 这样的编号>", answer="pay")；是另外给的，就去掉 for_id。',
+    );
   if (commodity !== undefined && (movesOwnGoods(input, payee) || input.args.stays_mine === true))
     return moveOwnGoods(input, payee, commodity, quantity!);
   if (input.args.as_enterprise_id !== undefined) {

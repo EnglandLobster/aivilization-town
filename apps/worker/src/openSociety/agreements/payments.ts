@@ -16,21 +16,30 @@ import {
 import { refusal, type RefusalReason } from '@aivilization/sim-core';
 import { utilityNetworkLedgerOf } from '@aivilization/world';
 import { householdResolver } from '../gen2/petitions';
+import { awayTownOf } from '../trade/deals';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
-/** Every payment outside a deal, in the order they were made. */
+/**
+ * Every payment somebody made by themselves outside a deal, in the order they were made. What the
+ * town wrote down with its purpose (goods taken from one's own shop, a couple's purse) paid that.
+ */
 export const paymentsAmong = (state: OpenSocietyState): readonly Payment[] =>
-  Object.values(state.world.residentCommerce?.receipts ?? {}).map(
-    ({ id, no, fromId, toId, amount, at, note, ref }) => ({
-      id,
-      no,
-      from: fromId,
-      to: toId,
-      cents: amount,
-      at,
-      note,
-      ...(ref === undefined ? {} : { forId: ref }),
-    }),
+  Object.values(state.world.residentCommerce?.receipts ?? {}).flatMap(
+    ({ id, no, fromId, toId, amount, at, note, ref, purpose }) =>
+      purpose !== undefined
+        ? []
+        : [
+            {
+              id,
+              no,
+              from: fromId,
+              to: toId,
+              cents: amount,
+              at,
+              note,
+              ...(ref === undefined ? {} : { forId: ref }),
+            },
+          ],
   );
 
 /** A payment as people call it: T12. */
@@ -88,7 +97,12 @@ export function payablesBetween(
   const { now } = state.world.clock;
   const pays = (one: Obligation) => {
     const money = moneyOwed(one);
+    // Goods from another town are paid with the order for them (`trade/deals.ts`).
+    const byLorry =
+      one.content.kind === 'goods' &&
+      [one.debtorId, one.creditorId].some((id) => awayTownOf(state, id) !== undefined);
     return money !== undefined &&
+      !byLorry &&
       money.to === payeeId &&
       (money.from === payerId || isBillOfTheirHome(state, manifest, payerId, one))
       ? money.cents

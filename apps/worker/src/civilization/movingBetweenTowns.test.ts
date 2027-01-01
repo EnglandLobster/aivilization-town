@@ -205,6 +205,7 @@ describe('moving to a neighbour town', () => {
       to_account: lender,
       amount_yuan: 50,
       purpose: '给家里',
+      for_id: 'none',
     });
     expect(paid, JSON.stringify(paid)).toMatchObject({ ok: true });
     const lenderHad = inHand(county, BUYER, lender);

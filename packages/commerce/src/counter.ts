@@ -168,6 +168,7 @@ export function decideTakeOwnGoods(
           toId: `enterprise:${c.enterpriseId}`,
           amount: total,
           note: `自家取货 ${c.commodity} ×${c.quantity}`,
+          purpose: 'goods',
           at,
         },
       },

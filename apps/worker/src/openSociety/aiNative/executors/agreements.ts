@@ -734,11 +734,11 @@ function offerToEnd(
     ref === undefined ||
     leasesBetween(state, actorId, to.id).some(({ leaseId }) => leaseId === ref);
   if (isLease) return offerToEndLease(input, call, to);
-  if (args.deposit_yuan !== undefined || args.place_id !== undefined)
+  if ([args.deposit_yuan, args.place_id, args.already_paid].some((one) => one !== undefined))
     return aiErr(
       'argument-not-used-here',
-      `${ref} 不是租约，没有押金和地方要还；没有提出。`,
-      '去掉 place_id 和 deposit_yuan 再提。',
+      `${ref} 不是租约，没有押金和地方要还，也没有要付的；没有提出。`,
+      '去掉 place_id、deposit_yuan 和 already_paid 再提。',
     );
   return proposeTemplate(input, call, to, { template: 'end', text, values: {}, replaces: ref });
 }

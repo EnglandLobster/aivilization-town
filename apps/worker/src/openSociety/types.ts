@@ -48,7 +48,6 @@ import type {
   InformationPolicy,
   InformationState,
 } from '@aivilization/information';
-import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import type { PortBook } from '@aivilization/economy';
@@ -78,7 +77,6 @@ export type OpenSocietyManifest = {
   readonly policy: OpenAgentPolicy;
   readonly rhythm?: ResidentRhythmPolicy;
   readonly informationPolicy: InformationPolicy;
-  readonly cognitionVersion: string;
   readonly worldPolicies: Readonly<Record<string, unknown>>;
   /**
    * What this town is (town-definition-v1). Absent means v0, so every town founded so far, and
@@ -100,11 +98,11 @@ export type ResidentExperience = {
   readonly id: string;
   readonly ownerId: string;
   readonly at: number;
-  readonly kind: 'action' | 'observation' | 'message' | 'cognition';
+  readonly kind: 'action' | 'observation' | 'message';
   readonly summary: string;
   readonly sourceIds: readonly string[];
   readonly people: readonly string[];
-  readonly provenance: 'firsthand' | 'message-claim' | 'self-belief';
+  readonly provenance: 'firsthand' | 'message-claim';
   readonly occurredAt?: number;
   readonly locationIds?: readonly string[];
 };
@@ -182,7 +180,7 @@ export type ResidentRuntimeState = {
 /**
  * What the state keeps of one resident's experiences: how many there are and the newest few the
  * context shows. Every experience, with its full text, is in the resident history store
- * (`residentHistory.ts`), derived from the journal; read it through `memory.search`/`memory.read`.
+ * (`residentHistory.ts`), derived from the journal.
  */
 export type ResidentMemories = {
   /** Experiences ever recorded for this resident, historical records included. */
@@ -308,7 +306,6 @@ export type OpenSocietyState = {
   readonly worldSequence: number;
   readonly world: WorldProjection;
   readonly information: InformationState;
-  readonly cognition: Readonly<Record<string, CognitiveState>>;
   /** Per resident; the experiences themselves are in the resident history store. */
   readonly memories: Readonly<Record<string, ResidentMemories>>;
   /** How many recent experiences `memories` keeps per resident (the manifest's `contextMemories`). */
@@ -345,7 +342,6 @@ export type OpenSocietyEffects = {
   readonly informationEvents?: readonly InformationEvent[];
   /** household-registry-v1: partnership, kin and agreement facts; absent when households are off. */
   readonly householdEvents?: readonly HouseholdEvent[];
-  readonly cognitiveEvents?: readonly CognitiveEvent[];
   readonly experiences?: readonly ResidentExperience[];
   readonly residents?: readonly ResidentRuntimeState[];
   /** Identities of newcomers; their bodies arrive by world event in the same commit. */

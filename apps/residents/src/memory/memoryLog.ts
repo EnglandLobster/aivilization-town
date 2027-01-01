@@ -6,7 +6,6 @@ import { personCardsOf, standingOf } from '../residentAgentBrief';
 import { isTownAct } from '../residentAgentTools';
 import {
   EPISODE_TEXT_CHARS,
-  episodeWeight,
   type Episode,
   type MemoryEvent,
   namedPairs,
@@ -17,7 +16,7 @@ import { detectNature, provenanceOfOwnMemory } from './provenance';
 import { peerFactsOfContext } from './peerFacts';
 
 /**
- * The memory log of one resident (`<resident directory>/memory.jsonl`, memory-continuity-v1): one
+ * The memory log of one resident (`<resident directory>/memory.jsonl`): one
  * JSON event per line, appended and flushed, never rewritten. The working memory is a pure
  * projection of it (`projectWorkingMemory`). A torn last line (a crash mid-append) is skipped and
  * reported; like the conversation file, the log is the resident's private record, never a town fact.
@@ -43,7 +42,6 @@ export function parseMemoryLines(lines: readonly string[]): {
       if (
         isObject(value) &&
         (value.type === 'episode' ||
-          value.type === 'checkpoint' ||
           value.type === 'jot' ||
           value.type === 'consolidation' ||
           value.type === 'intention' ||
@@ -209,9 +207,6 @@ export function episodeOf(input: {
   readonly wake: readonly ChatMessage[];
   /** This wake's held calls, with `message` indices into `wake`. */
   readonly heldCalls: readonly HeldCall[];
-  readonly tier: Episode['tier'];
-  /** resident-memory-v2: record provenance, nature and place cues on the episode. */
-  readonly enrich?: boolean;
 }): Episode {
   const { context, wake } = input;
   const known = townRoster(context);
@@ -254,6 +249,8 @@ export function episodeOf(input: {
       return name === undefined || name === id ? [] : [[id, name] as const];
     }),
   );
+  const nature = detectNature(handoff, acts);
+  const places = contextPlaceNames(context).slice(0, 6);
   return {
     type: 'episode',
     seq: input.seq,
@@ -266,20 +263,9 @@ export function episodeOf(input: {
     people: [...people].sort(),
     ...(Object.keys(names).length === 0 ? {} : { names }),
     sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
-    tier: input.tier,
-    weight: episodeWeight({ acts, text: handoff, weight: undefined }),
-    ...(input.enrich === true
-      ? (() => {
-          const provenance = provenanceOfOwnMemory(handoff);
-          const nature = detectNature(handoff, acts);
-          const places = contextPlaceNames(context).slice(0, 6);
-          return {
-            provenance,
-            ...(nature === undefined ? {} : { nature }),
-            ...(places.length === 0 ? {} : { places }),
-          };
-        })()
-      : {}),
+    provenance: provenanceOfOwnMemory(handoff),
+    ...(nature === undefined ? {} : { nature }),
+    ...(places.length === 0 ? {} : { places }),
   };
 }
 

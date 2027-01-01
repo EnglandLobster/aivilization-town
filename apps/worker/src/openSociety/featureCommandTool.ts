@@ -170,7 +170,6 @@ export function manifestEnabledFeatures(manifest: FeatureKeySource): readonly st
     if (gen2.mood !== undefined) keys.push('resident-mood-v3');
     if (gen2.childhood !== undefined) keys.push('childhood-v1');
     if (gen2.aging !== undefined) keys.push('life-course-aging-v2');
-    if (gen2.memory !== undefined) keys.push('resident-memory-v2');
     if (gen2.experienceGraph !== undefined) keys.push('resident-experience-graph');
     if (gen2.spontaneousRecall !== undefined) keys.push('resident-spontaneous-recall');
     if (gen2.perception !== undefined) keys.push('resident-perception-v1');

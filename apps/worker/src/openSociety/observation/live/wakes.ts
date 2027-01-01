@@ -73,8 +73,6 @@ export function witnessed(commit: OpenSocietyCommit): ReadonlyMap<string, readon
       if (recipientId !== undefined)
         add(recipientId, '送达未证已读' + ' · ' + senderId, content, false, 'mail:' + id);
     }
-  for (const e of commit.cognitiveEvents ?? [])
-    add(e.entry.ownerId, '个人认知', e.entry.statement, true);
   for (const e of commit.worldEvents ?? [])
     if (e.type === 'ResidentCommerceCommitted')
       for (const item of e.payload.events) {

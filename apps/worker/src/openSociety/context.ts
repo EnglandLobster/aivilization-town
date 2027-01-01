@@ -3,7 +3,6 @@ import { visiblyHungry } from './household/wardCare';
 import { lightMindOf } from './lifeCourse/legalCapacity';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext } from './laborContext';
-import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
 import { RESIDENT_CONTEXT_DELIVERY as delivery, residentPresentSelf } from './contextDelivery';
@@ -24,7 +23,7 @@ import { lastFinishedTurn, unreadSince } from './residentTurns';
 import { resultsToTell, resultText } from './toldResults';
 import { residentVitalityContext } from './vitalityContext';
 import { residentParcels } from './logisticsTools';
-import { agentsAt, pendingRemindersOf } from './contextIndexes';
+import { agentsAt, liveOrdersOf, pendingRemindersOf } from './contextIndexes';
 import { bodyContext } from './body/bodyContract';
 import { routinesContext } from './routines/routineSignals';
 import { residentInterruptContext } from './interrupts/interruptContext';
@@ -274,14 +273,6 @@ export function buildOpenResidentContext(
   if (identity === undefined || resident === undefined || state.world.agents[actorId] === undefined)
     throw new ToolRefusal('unknown-resident');
   const { policy } = manifest;
-  const cognition = Object.values(state.cognition[actorId] ?? {})
-    .filter((entry) => entry.active)
-    .sort(
-      (a, b) =>
-        Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
-        b.updatedAt - a.updatedAt ||
-        a.key.localeCompare(b.key),
-    );
   const own = state.memories[actorId];
   // The newest experiences that are not historical records; the store holds every one.
   const memories = [...(own?.recent ?? [])].reverse();
@@ -293,7 +284,9 @@ export function buildOpenResidentContext(
   const reminders = [...pendingRemindersOf(state, actorId)].sort(
     (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
   );
-  const pendingPeople = pendingCounterparties(state, actorId);
+  const pendingPeople = liveOrdersOf(state.world, actorId).map((order) =>
+    order.buyerId === actorId ? order.sellerId : order.buyerId,
+  );
   const lastTurn = lastFinishedTurn(state, actorId);
   // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
   const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
@@ -408,7 +401,6 @@ export function buildOpenResidentContext(
       : pendingRequestsFor(state, manifest, policies, actorId);
   const pendingRequests = pendingFound;
   const context = {
-    memoryVersion: 'resident-memory-v2' as const,
     ...(without.length === 0 ? {} : { without }),
     ...(lifeSpine !== undefined && lifeSpine.length > 0
       ? { lifeSpine: lifeSpineContextValue(lifeSpine) }
@@ -530,26 +522,6 @@ export function buildOpenResidentContext(
         ? { labor: ownLaborContext(state.world, actorId) }
         : {}),
     },
-    // resident-memory-v1 replaces the previews with the notebook: self page, goals, index lines.
-    ...(policy.memory
-      ? {
-          notebook: residentNotebook(state, manifest, actorId, policy.memory, {
-            unreadSenders: unread.map((message) => message.senderId),
-            pendingCounterparties: pendingPeople,
-            here: people.map((person) => person.id),
-          }),
-        }
-      : {
-          cognition: {
-            items: cognition.slice(0, policy.contextCognition).map((entry) => ({
-              ...entry,
-              statement: entry.statement.slice(0, delivery.textPreviewChars),
-              truncated: entry.statement.length > delivery.textPreviewChars,
-              expandedBy: 'cognition.list',
-            })),
-            total: cognition.length,
-          },
-        }),
     memories: {
       items: memories.slice(0, policy.contextMemories).map((entry) => ({
         ...entry,
@@ -650,7 +622,6 @@ export function buildOpenResidentContext(
       ...(state.world.premises ? ['sites', 'construction', 'premises', 'materials'] : []),
       'world',
       'memory',
-      'cognition',
       'spaces',
       'files',
       'messages',

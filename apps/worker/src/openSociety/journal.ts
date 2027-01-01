@@ -179,7 +179,7 @@ export class OpenSocietyJournal {
   readonly recoveryReport?: JournalRecoveryReport;
   /** Sequence of the snapshot this journal was opened from; 0 means a full replay from genesis. */
   readonly openedFromSnapshot: number = 0;
-  /** Every experience and every reminder and cognition version, derived from this journal. */
+  /** Every experience and every reminder version, derived from this journal. */
   readonly history: ResidentHistory;
   private current: OpenSocietyState;
   private readonly lockPath: string;

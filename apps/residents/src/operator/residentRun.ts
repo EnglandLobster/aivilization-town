@@ -10,10 +10,7 @@ import {
   resolveCalmHabitAutopilotConfig,
 } from '../habitAutopilot';
 import { openModelEntry, parseMachines } from '../modelEntry';
-import {
-  resolveConsolidationMaxConcurrency,
-  waitForPendingConsolidations,
-} from '../memory/consolidationScheduler';
+import { waitForPendingConsolidations } from '../memory/consolidationScheduler';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
   residentDriverFactory,
@@ -160,7 +157,6 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     },
     onWait: (wait) => print({ status: 'request-waits', ...wait }),
   });
-  const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
   const calmHabitAutopilot = resolveCalmHabitAutopilotConfig({
     env: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT,
     reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
@@ -179,7 +175,6 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     ...describeResidentDriver(model.config),
     concurrency,
     calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
-    ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
   };
   return {
     values,

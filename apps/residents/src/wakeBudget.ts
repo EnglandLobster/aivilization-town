@@ -12,7 +12,7 @@ import type { GatewayPriority, ModelAdmission } from '@aivilization/llm';
  *   are asked again at the instant the town has come to.
  *
  * Chosen by replaying the 11,519 wakes of the month-1 run (SOCIETY_STATUS §29): half of them end at
- * the instant they began, and on a day whose backends answer, one to three answers in a hundred come
+ * the instant they began, and on a day whose models answer, one to three answers in a hundred come
  * too late.
  */
 export type WakePace = { readonly goesOnMs: number; readonly townWaitsMs: number };

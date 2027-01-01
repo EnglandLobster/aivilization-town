@@ -9,7 +9,6 @@ export type OpenAgentPolicy = {
   readonly contextVersion: typeof OPEN_AGENT_CONTEXT_VERSION;
   readonly maxCallsPerTurn: number;
   readonly maxQueryItems: number;
-  readonly contextCognition: number;
   readonly contextMemories: number;
   readonly contextMessages: number;
   readonly contextPeople: number;
@@ -29,8 +28,6 @@ export type OpenAgentPolicy = {
    * town's seed. Requires the wake grid. Absent: everybody wakes as the town opens.
    */
   readonly openingSpreadMs?: number;
-  /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
-  readonly memory?: OpenAgentMemoryPolicy;
   /** Absent: residents have no body executor; every action needs a live opportunity. */
   readonly body?: OpenAgentBodyPolicy;
   /** Absent: residents keep no routines; nothing runs on their behalf between opportunities. */
@@ -434,41 +431,6 @@ const HOUSEHOLD_SUCCESSIONS: readonly OpenAgentHouseholdSuccessionStep[] = [
   'custody',
 ];
 /**
- * How a resident's own notebook (their cognition entries) reaches a fresh opportunity. Context
- * carries their self page, a few goals, index lines (key, kind, first line, time) of other pages
- * and the lines of their notes about the people this opportunity involves; full pages and the
- * experience archive are read on demand. Every count and length is fixed, so context does not grow
- * with how much a resident has written or lived. Code selects and cuts literal text only; it never
- * writes, summarizes or ranks a resident's memory.
- */
-export type OpenAgentMemoryPolicy = {
-  readonly version: 'resident-memory-v1';
-  /** Characters of the newest self page shown. */
-  readonly selfChars: number;
-  /** Newest active goals shown, and characters of each. */
-  readonly goals: number;
-  readonly goalChars: number;
-  /** Index lines of the remaining pages, and characters of a page's first line in each. */
-  readonly indexLines: number;
-  readonly titleChars: number;
-  /** People this opportunity involves, and index lines of the resident's notes about each. */
-  readonly people: number;
-  readonly notesPerPerson: number;
-  /** Experiences one `memory.search` call reads at most, newest first; a cursor continues. */
-  readonly searchScan: number;
-};
-export const RESIDENT_MEMORY_POLICY: OpenAgentMemoryPolicy = {
-  version: 'resident-memory-v1',
-  selfChars: 1_500,
-  goals: 5,
-  goalChars: 200,
-  indexLines: 20,
-  titleChars: 80,
-  people: 6,
-  notesPerPerson: 3,
-  searchScan: 1_000,
-};
-/**
  * Opportunities start only at multiples of `quantumMs` of simulated time. A wake that falls
  * between two grid instants (end of an activity, a reminder, a wait, a paced message) is served at
  * the next one, so residents whose wakes are minutes apart decide together on the world at the
@@ -510,7 +472,6 @@ export const DEFAULT_OPEN_AGENT_POLICY: OpenAgentPolicy = {
   contextVersion: OPEN_AGENT_CONTEXT_VERSION,
   maxCallsPerTurn: 40,
   maxQueryItems: 30,
-  contextCognition: 8,
   contextMemories: 6,
   contextMessages: 6,
   contextPeople: 12,
@@ -556,7 +517,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
     [
       policy.maxCallsPerTurn,
       policy.maxQueryItems,
-      policy.contextCognition,
       policy.contextMemories,
       policy.contextMessages,
       policy.contextPeople,
@@ -579,18 +539,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
       (policy.wakeGrid === undefined ||
         !isIntegerIn(policy.openingSpreadMs, 0, 86_400_000) ||
         policy.openingSpreadMs % policy.wakeGrid.quantumMs !== 0)) ||
-    (policy.memory !== undefined &&
-      (policy.memory.version !== 'resident-memory-v1' ||
-        [
-          policy.memory.selfChars,
-          policy.memory.goals,
-          policy.memory.goalChars,
-          policy.memory.indexLines,
-          policy.memory.titleChars,
-          policy.memory.people,
-          policy.memory.notesPerPerson,
-          policy.memory.searchScan,
-        ].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 100_000))) ||
     (policy.body !== undefined &&
       (policy.body.version !== RESIDENT_BODY_POLICY_VERSION ||
         !Number.isSafeInteger(policy.body.maxLegs) ||

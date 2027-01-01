@@ -125,14 +125,9 @@ export const NEVER_OFFLINE = [
     ],
   },
   {
-    why: '三座镇的排练里不一定碰上：卖家没货退款、带着笔记搬家',
+    why: '三座镇的排练里不一定碰上：卖家没货退款',
     sometimes: true,
-    what: [
-      'InterTownOrderRefused',
-      'InterTownOrderRefunded',
-      'OpenSocietyState.cognition',
-      'PersonalCognitionUpdated',
-    ],
+    what: ['InterTownOrderRefused', 'InterTownOrderRefunded'],
   },
   {
     why: '排练里的人随手试，有时碰上有时碰不上',

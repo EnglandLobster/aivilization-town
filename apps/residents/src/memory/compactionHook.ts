@@ -73,8 +73,6 @@ export function recordWake(input: MemoryWakeRecord): MemoryWakeResult {
     heldCalls: input.heldCalls
       .filter((call) => call.message < ownEnd)
       .map((call) => ({ ...call, message: call.message - input.startIndex })),
-    tier: 'continuing',
-    enrich: true,
   });
   const relatedSeqs: number[] = [];
   const placeNames = baseEpisode.places ?? [];

@@ -42,7 +42,6 @@ function town(
       ? { ...TOWN_BODY_TERMS.interrupts, replyWake: TOWN_REPLY_WAKE }
       : TOWN_BODY_TERMS.interrupts,
     nearby: true,
-    residentMemory: true,
   });
   const world = {
     ...base.initialWorld,

@@ -81,7 +81,6 @@ import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_MESSAGE_PACING_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
-  RESIDENT_MEMORY_POLICY,
   type RESIDENT_BODY_POLICY_VERSION,
   type RESIDENT_INTERRUPTS_POLICY_VERSION,
   type RESIDENT_READABLE_TIME_POLICY_VERSION,
@@ -115,7 +114,6 @@ import {
   type SCALE_ENGINE_V3_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
 import { DEFAULT_INFORMATION_POLICY, DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-import { CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
@@ -329,8 +327,6 @@ export function createOpenSocietyManifest(input: {
   /** Company as a body state refilled only by committed company (social-need-v1). Requires nearby. */
   socialNeed?: boolean | OpenAgentSocialNeedPolicy;
   engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
-  /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
-  residentMemory?: boolean;
   /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
@@ -363,7 +359,6 @@ export function createOpenSocietyManifest(input: {
   const rhythm = RESIDENT_RHYTHM_POLICY;
   const policiesOf = (founded: WorldProjection) =>
     openWorldPolicies(seed, founded, rhythm, definition);
-  const cognitionVersion = CONTINUOUS_COGNITION_VERSION;
   const founders = foundingResidents(definition, layout, rhythm.physiologyMaximum);
   const { treasury, bankReserves } = foundingAccounts(definition.founding, layout.settlements);
   const seededPools = foundingMarketPools(
@@ -969,7 +964,6 @@ export function createOpenSocietyManifest(input: {
       opportunityCadenceMs: rhythm.opportunityCadenceMs,
       messageWake: RESIDENT_MESSAGE_PACING_POLICY,
       wakeGrid: RESIDENT_WAKE_GRID_POLICY,
-      ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
       ...(bodyPolicy ? { body: bodyPolicy } : {}),
       ...(routinesPolicy ? { routines: routinesPolicy } : {}),
       ...(interruptsPolicy ? { interrupts: interruptsPolicy } : {}),
@@ -993,7 +987,6 @@ export function createOpenSocietyManifest(input: {
     },
     rhythm,
     informationPolicy: DEFAULT_INFORMATION_POLICY,
-    cognitionVersion,
     // Computed from the world as the town reads it back (the journal persists stable JSON, which
     // orders every record's keys): policy inputs that follow record order, such as the
     // population's education scores, then agree on open whatever order founding wrote them in.
@@ -1080,7 +1073,6 @@ export function createOpenSocietyManifest(input: {
       settlement: ORDER_SETTLEMENT_POLICY.version,
       context: 'open-agent-context-v1',
       capabilityCatalog: OPEN_CAPABILITY_CATALOG_VERSION,
-      cognition: cognitionVersion,
       information: DEFAULT_INFORMATION_POLICY.version,
       commerce: COMMERCE_POLICY.version,
       enterpriseSellers: ENTERPRISE_SELLERS_POLICY.version,

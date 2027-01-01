@@ -25,50 +25,18 @@ export type Episode = {
   readonly names?: Readonly<Record<string, string>>;
   /** Source ids of this wake's records (`memory_search {"sourceId": …}`). */
   readonly sources: readonly string[];
-  /** Which tier lived it. */
-  readonly tier: 'continuing' | 'dossier';
-  /** Deterministic weight of the wake (3 heavy, 2 medium, 1 light); v2 forgetting reads it. */
-  readonly weight?: MemoryWeight;
   /** resident-memory-v2: where the handoff came from (first-hand / told / relayed / guess). */
-  readonly provenance?: MemoryProvenance;
+  readonly provenance: MemoryProvenance;
   /** resident-memory-v2: places involved in this wake, as names/ids. */
   readonly places?: readonly string[];
   /** resident-memory-v2: what kind of experience it was (promise / favor / ...). */
   readonly nature?: string;
   /** resident-memory-v2: related earlier experience seqs (E nos.). */
   readonly relatedSeqs?: readonly number[];
-  /** resident-memory-v2.5: when the fact happened (defaults to `at`). */
-  readonly occurredAt?: number;
-  /** resident-memory-v2.5: when this resident actually learned the fact (defaults to occurredAt/at). */
-  readonly learnedAt?: number;
-  /** resident-memory-v2.5: a time after which the record is no longer current. */
-  readonly validUntil?: number;
   /** resident-memory-v2.5: the later record that revised/superseded this one (e.g. J4). */
   readonly supersededBy?: string;
   /** resident-memory-v2.5: when the revision happened. */
   readonly revisedAt?: number;
-  /** resident-memory-v2.5: a first-person turning point that consolidation must not erase. */
-  readonly turningPoint?: boolean;
-  /** resident-memory-v2.5: stance marker (guess is also reflected in provenance). */
-  readonly stance?: MemoryStance;
-};
-export type MemoryStance = 'guess';
-export type Checkpoint = {
-  readonly type: 'checkpoint';
-  /** The last episode this checkpoint folds in. */
-  readonly through: number;
-  readonly turnId: string;
-  readonly at: number;
-  readonly atLabel?: string;
-  /** The resident's own text, under the fixed headings. */
-  readonly text: string;
-  /** Large tier: the last wakes of the conversation it closed, nearly verbatim. */
-  readonly tail?: string;
-  /** Citations that name neither a known episode nor an id in the material it was written from. */
-  readonly unknownRefs: readonly string[];
-  /** "名字（ID）" pairs the roster contradicts (`nameIdMismatches`), for the record. */
-  readonly wrongNames?: readonly string[];
-  readonly promptVersion: string;
 };
 export type JotAbout = {
   /** What the resident said the sentence is about, resolved against the roster when it can be. */
@@ -97,20 +65,12 @@ export type Jot = {
   /** People and places resolved from the roster/context (ids). */
   readonly people?: readonly string[];
   readonly places?: readonly string[];
-  /** Deterministic weight (3 when `when` is set, else 2); v2 forgetting reads it. */
-  readonly weight?: MemoryWeight;
   /** resident-memory-v2: where the remembered sentence came from. */
-  readonly provenance?: MemoryProvenance;
+  readonly provenance: MemoryProvenance;
   /** resident-memory-v2: what kind of memory it is (promise / favor / ...). */
   readonly nature?: string;
   /** resident-memory-v2: related earlier experience seqs (E nos.). */
   readonly relatedSeqs?: readonly number[];
-  /** resident-memory-v2.5: when the fact happened (defaults to `at`). */
-  readonly occurredAt?: number;
-  /** resident-memory-v2.5: when this resident actually learned the fact (defaults to occurredAt/at). */
-  readonly learnedAt?: number;
-  /** resident-memory-v2.5: a time after which the record is no longer current. */
-  readonly validUntil?: number;
   /** resident-memory-v2.5: explicit or natural revision of an earlier record (J#/E# or text). */
   readonly supersedes?: string;
   /** resident-memory-v2.5: the later record that revised/superseded this one (e.g. J4). */
@@ -119,11 +79,7 @@ export type Jot = {
   readonly revisedAt?: number;
   /** resident-memory-v2.5: a first-person turning point protected from consolidation loss. */
   readonly turningPoint?: boolean;
-  /** resident-memory-v2.5: stance marker (guess is also reflected in provenance). */
-  readonly stance?: MemoryStance;
 };
-
-export type MemoryWeight = 1 | 2 | 3;
 
 export type ConsolidationPersonCard = {
   /** The person's roster id, when the roster or a card header names one. */
@@ -133,20 +89,8 @@ export type ConsolidationPersonCard = {
   readonly text: string;
   /** resident-memory-v2: origin of uncertain impressions (hearsay / guess). */
   readonly provenance?: MemoryProvenance;
-  /** resident-memory-v2: places tied to this person. */
-  readonly places?: readonly string[];
-  /** resident-memory-v2: nature of the shared history / unfinished favor. */
-  readonly nature?: string;
-  /** resident-memory-v2: related experience seqs (E nos.). */
-  readonly relatedSeqs?: readonly number[];
   /** resident-memory-v2.5: optional separate "guess" impression (shown as 猜测, never as fact). */
   readonly guess?: string;
-  /** resident-memory-v2.5: temporal validity fields for a card. */
-  readonly occurredAt?: number;
-  readonly learnedAt?: number;
-  readonly validUntil?: number;
-  readonly supersededBy?: string;
-  readonly revisedAt?: number;
 };
 
 /** resident-memory-v2's four blocks after one night's consolidation. */
@@ -181,11 +125,7 @@ type ConsolidationBase = {
   readonly retries?: number;
 };
 
-/**
- * Stable short identity and revision of one old recognition entry. Old archives have no stamps;
- * readers normalize them to sequential `我1` / `人1` / `门1` / `心1` entries at version 1, so the
- * historical bytes and interpretation stay unchanged.
- */
+/** Stable short identity and revision of one recognition entry. */
 export type ConsolidationEntryStamp = {
   readonly id: string;
   readonly version: number;
@@ -207,60 +147,6 @@ export const CONSOLIDATION_ENTRY_PREFIXES = {
 
 export type ConsolidationBlockKind = keyof typeof CONSOLIDATION_ENTRY_PREFIXES;
 
-const stampList = (
-  prefix: string,
-  count: number,
-  provided: readonly ConsolidationEntryStamp[] | undefined,
-): ConsolidationEntryStamp[] => {
-  const out: ConsolidationEntryStamp[] = [];
-  const used = new Set<string>();
-  const fallback = () => {
-    let number = 1;
-    while (used.has(`${prefix}${number}`)) number++;
-    return { id: `${prefix}${number}`, version: 1 };
-  };
-  for (let index = 0; index < count; index++) {
-    const candidate = provided?.[index];
-    if (
-      candidate !== undefined &&
-      typeof candidate.id === 'string' &&
-      candidate.id.startsWith(prefix) &&
-      Number.isInteger(candidate.version) &&
-      candidate.version >= 1 &&
-      !used.has(candidate.id)
-    ) {
-      out.push({ id: candidate.id, version: candidate.version });
-      used.add(candidate.id);
-      continue;
-    }
-    const next = fallback();
-    out.push(next);
-    used.add(next.id);
-  }
-  return out;
-};
-
-/**
- * Stable short ids and versions of the four blocks. New logs store them on the accepted
- * consolidation event; old archives have none and are normalized deterministically to sequential
- * version-1 entries without rewriting the historical event.
- */
-export function normalizeConsolidationEntryStamps(
-  blocks: ConsolidationBlocks,
-  stamps?: ConsolidationEntryStamps,
-): ConsolidationEntryStamps {
-  return {
-    self: stampList(CONSOLIDATION_ENTRY_PREFIXES.self, blocks.self === '' ? 0 : 1, stamps?.self),
-    people: stampList(CONSOLIDATION_ENTRY_PREFIXES.people, blocks.people.length, stamps?.people),
-    doors: stampList(CONSOLIDATION_ENTRY_PREFIXES.doors, blocks.doors.length, stamps?.doors),
-    worries: stampList(
-      CONSOLIDATION_ENTRY_PREFIXES.worries,
-      blocks.worries.length,
-      stamps?.worries,
-    ),
-  };
-}
-
 export function nextConsolidationEntryId(
   kind: ConsolidationBlockKind,
   stamps: readonly ConsolidationEntryStamp[],
@@ -278,13 +164,12 @@ export function nextConsolidationEntryId(
  * One sleep consolidation in the log. An accepted one replaces the four blocks in the pure
  * projection; a rejected one keeps the old blocks and goes into the log marked `accepted: false`
  * (the raw reply and reason stay visible, and the next trigger does not fire on every wake).
- * `entryStamps` is optional so old logs keep exactly their keys.
  */
 export type Consolidation =
   | (ConsolidationBase & {
       readonly accepted: true;
       readonly blocks: ConsolidationBlocks;
-      readonly entryStamps?: ConsolidationEntryStamps;
+      readonly entryStamps: ConsolidationEntryStamps;
     })
   | (ConsolidationBase & {
       readonly accepted: false;
@@ -351,13 +236,7 @@ export type TemperamentChange = {
   readonly wording: string;
 };
 
-export type MemoryEvent =
-  | Episode
-  | Checkpoint
-  | Jot
-  | Consolidation
-  | IntentionEvent
-  | TemperamentChange;
+export type MemoryEvent = Episode | Jot | Consolidation | IntentionEvent | TemperamentChange;
 
 export const CONSOLIDATION_SELF_CHARS = 300;
 export const CONSOLIDATION_PERSON_CHARS = 150;
@@ -365,10 +244,9 @@ export const CONSOLIDATION_DOORS_MAX = 10;
 export const CONSOLIDATION_WORRIES_MAX = 8;
 
 export type WorkingMemory = {
-  readonly checkpoint: Checkpoint | undefined;
   /** Every episode, oldest first. */
   readonly episodes: readonly Episode[];
-  /** Episodes after the checkpoint, oldest first. */
+  /** Episodes the last accepted consolidation did not take in, oldest first. */
   readonly pending: readonly Episode[];
   /** The seq the next episode gets. */
   readonly nextSeq: number;
@@ -377,17 +255,14 @@ export type WorkingMemory = {
   /** The seq the next jot gets. */
   readonly nextJotSeq: number;
   /** The latest accepted v2 sleep consolidation (four blocks), if any. */
-  readonly consolidation: Consolidation | undefined;
+  readonly consolidation: Extract<Consolidation, { accepted: true }> | undefined;
   /** When the latest consolidation attempt (accepted or rejected) ran, if any. */
   readonly consolidationAt: number | undefined;
-  /**
-   * resident-intentions-v1: current snapshot of each intention, oldest first. Absent when the log
-   * has no intention events (old archives keep exactly the keys they had).
-   */
-  readonly intentions?: readonly Intention[];
-  readonly nextIntentionSeq?: number;
-  /** resident-temperament-v1: slow revisions in log order. Absent when none exist. */
-  readonly temperamentChanges?: readonly TemperamentChange[];
+  /** resident-intentions-v1: current snapshot of each intention, oldest first. */
+  readonly intentions: readonly Intention[];
+  readonly nextIntentionSeq: number;
+  /** resident-temperament-v1: slow revisions in log order. */
+  readonly temperamentChanges: readonly TemperamentChange[];
 };
 
 type Superseded = { readonly supersededBy: string; readonly revisedAt: number };
@@ -446,11 +321,7 @@ function applySupersessions(
       : episodes.map((entry) => {
           const mark = episodeMarks.get(entry.seq);
           if (mark === undefined) return entry;
-          return {
-            ...entry,
-            ...(entry.supersededBy === undefined ? { supersededBy: mark.supersededBy } : {}),
-            ...(entry.revisedAt === undefined ? { revisedAt: mark.revisedAt } : {}),
-          };
+          return { ...entry, ...mark };
         });
   const nextJots =
     jotMarks.size === 0
@@ -458,63 +329,26 @@ function applySupersessions(
       : jots.map((entry) => {
           const mark = jotMarks.get(entry.seq);
           if (mark === undefined) return entry;
-          return {
-            ...entry,
-            ...(entry.supersededBy === undefined ? { supersededBy: mark.supersededBy } : {}),
-            ...(entry.revisedAt === undefined ? { revisedAt: mark.revisedAt } : {}),
-          };
+          return { ...entry, ...mark };
         });
   return { episodes: nextEpisodes, jots: nextJots };
 }
 
-/** The moment a memory record entered the resident's subjective memory (defaults to when lived). */
-export function recordLearnedAt(record: {
-  readonly learnedAt?: number;
-  readonly occurredAt?: number;
-  readonly at?: number;
-}): number | undefined {
-  // A memory record enters subjective memory when it is lived/written (at) unless an explicit
-  // learnedAt says the resident only heard of it later; occurredAt is when the fact happened.
-  return record.learnedAt ?? record.at ?? record.occurredAt;
-}
-
-/** Whether a record may be seen/recalled at `now` (never before the resident learned it). */
-export function recordVisibleAt(
-  record: { readonly learnedAt?: number; readonly occurredAt?: number; readonly at?: number },
-  now: number | undefined,
-): boolean {
-  if (now === undefined) return true;
-  const learned = recordLearnedAt(record);
-  return learned === undefined || learned <= now;
-}
-
-/** Compact stale annotation for a superseded/expired record, empty while current. */
+/** Compact stale annotation for a superseded record, empty while current. */
 function recordStaleNote(
-  record: {
-    readonly supersededBy?: string;
-    readonly revisedAt?: number;
-    readonly validUntil?: number;
-  },
+  { supersededBy, revisedAt }: Partial<Superseded>,
   input: { readonly now?: number; readonly dayLengthMs?: number } = {},
 ): string {
-  return staleNote({
-    ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
-    ...(record.revisedAt === undefined ? {} : { revisedAt: record.revisedAt }),
-    ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
-    ...(input.now === undefined ? {} : { now: input.now }),
-    ...(input.dayLengthMs === undefined ? {} : { dayLengthMs: input.dayLengthMs }),
-  });
+  return staleNote({ supersededBy, revisedAt, ...input });
 }
 
-/** The memory a log holds: the last checkpoint, the episodes and the jots, each turn/seq once. */
+/** The memory a log holds: the episodes and the jots, each turn/seq once, and what was made of them. */
 export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMemory {
   const byTurn = new Map<string, Episode>();
   const byJot = new Map<number, Jot>();
   const intentionsById = new Map<string, Intention>();
   const temperamentChanges: TemperamentChange[] = [];
-  let hasIntention = false;
-  let checkpoint: Checkpoint | undefined;
-  let consolidation: Consolidation | undefined;
+  let consolidation: WorkingMemory['consolidation'];
   let consolidationAt: number | undefined;
   for (const event of events) {
     if (event.type === 'episode') {
@@ -525,23 +359,15 @@ export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMem
       consolidationAt = event.at;
       if (event.accepted) consolidation = event;
     } else if (event.type === 'intention') {
-      hasIntention = true;
-      if (event.intention !== undefined && typeof event.intention.id === 'string')
-        intentionsById.set(event.intention.id, event.intention);
-    } else if (event.type === 'temperament') {
-      temperamentChanges.push(event);
-    } else if (checkpoint === undefined || event.through >= checkpoint.through) checkpoint = event;
+      intentionsById.set(event.intention.id, event.intention);
+    } else temperamentChanges.push(event);
   }
   const episodesBase = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
   const jotsBase = [...byJot.values()].sort((a, b) => a.seq - b.seq);
   const { episodes, jots } = applySupersessions(episodesBase, jotsBase);
   const intentions = [...intentionsById.values()].sort((a, b) => a.seq - b.seq);
-  const through = Math.max(
-    checkpoint?.through ?? 0,
-    consolidation?.accepted === true ? consolidation.through : 0,
-  );
+  const through = consolidation?.through ?? 0;
   return {
-    checkpoint,
     episodes,
     pending: episodes.filter((episode) => episode.seq > through),
     nextSeq: (episodes.at(-1)?.seq ?? 0) + 1,
@@ -549,56 +375,10 @@ export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMem
     nextJotSeq: (jots.at(-1)?.seq ?? 0) + 1,
     consolidation,
     consolidationAt,
-    ...(hasIntention
-      ? {
-          intentions,
-          nextIntentionSeq: (intentions.at(-1)?.seq ?? 0) + 1,
-        }
-      : {}),
-    ...(temperamentChanges.length === 0 ? {} : { temperamentChanges }),
+    intentions,
+    nextIntentionSeq: (intentions.at(-1)?.seq ?? 0) + 1,
+    temperamentChanges,
   };
-}
-
-const plainWeight = (value: unknown): MemoryWeight | undefined =>
-  value === 1 || value === 2 || value === 3 ? value : undefined;
-
-const HEAVY_TEXT =
-  /(去世|过世|死了|病逝|丧事|办丧|结婚|婚嫁|成亲|出嫁|娶妻|娶媳妇|生下|生了孩子|出生|流产|坠胎|上法庭|起诉|提告|打官司|违约|绝交|打架|被打|挨打|被开除|被辞退|被赶出|赶出家门|拒婚|退婚)/u;
-const HEAVY_ACT =
-  /〔(?:propose_agreement|respond_agreement|court_case|build_on_land|manage_property|manage_enterprise action=(?:found|close)|job_employment)\b/u;
-const MEDIUM_TEXT =
-  /(认识|头一回|第一次|送礼|礼物|随礼|帮了|帮忙|被帮|照顾|请客|拒绝|被拒|不同意|没收下|不收下|送给我|借给|借我)/u;
-const MEDIUM_ACT = /〔(?:transfer_pay|bank_account|civic_governance|vote|leave_town)\b/u;
-const CONFLICT_HEAVY =
-  /(被打|挨打|打架|吵架|冲突|被开除|被辞退|开除|辞退|被拒婚|拒婚|退婚|绝交|被赶出|赶出)/u;
-
-/**
- * Deterministic weight of an experience (3 heavy, 2 medium, 1 light): computed from committed acts
- * and the resident's own words, never from a model call. `remember` with `when` is heavy; an
- * ordinary `remember` is medium.
- */
-export function episodeWeight(episode: {
-  readonly acts: readonly string[];
-  readonly text: string;
-  readonly weight?: MemoryWeight | undefined;
-  readonly sources?: readonly string[];
-}): MemoryWeight {
-  const stored = plainWeight(episode.weight);
-  if (stored !== undefined) return stored;
-  const text = episode.text ?? '';
-  const acts = episode.acts.join(' ');
-  if (HEAVY_TEXT.test(text) || HEAVY_ACT.test(acts) || CONFLICT_HEAVY.test(text)) return 3;
-  if (MEDIUM_TEXT.test(text) || MEDIUM_ACT.test(acts)) return 2;
-  return 1;
-}
-
-export function jotWeight(jot: {
-  readonly when?: string | undefined;
-  readonly weight?: MemoryWeight | undefined;
-}): MemoryWeight {
-  const stored = plainWeight(jot.weight);
-  if (stored !== undefined) return stored;
-  return jot.when === undefined ? 2 : 3;
 }
 
 export const JOT_TEXT_CHARS = 120;
@@ -632,7 +412,7 @@ export function episodeLine(
     ...(acts.length === 0 ? [] : [`做成：${acts.join('；')}${more > 0 ? `；另 ${more} 项` : ''}`]),
     episode.text === '' ? '（没写交接）' : `我写的：${oneLine(episode.text)}`,
     ...(episode.people.length === 0 ? [] : [`牵涉：${episode.people.map(named).join('、')}`]),
-    ...(episode.provenance === undefined ? [] : [provenanceTag(episode.provenance)]),
+    provenanceTag(episode.provenance),
     ...(episode.nature === undefined ? [] : [`性质：${episode.nature}`]),
     ...(episode.places === undefined || episode.places.length === 0
       ? []
@@ -640,7 +420,6 @@ export function episodeLine(
     ...(episode.relatedSeqs === undefined || episode.relatedSeqs.length === 0
       ? []
       : [`关联：${episode.relatedSeqs.map((seq) => `[E${seq}]`).join('')}`]),
-    ...(episode.turningPoint === true ? ['〔转折〕'] : []),
     ...(() => {
       const note = recordStaleNote(episode, input);
       return note === '' ? [] : [note];

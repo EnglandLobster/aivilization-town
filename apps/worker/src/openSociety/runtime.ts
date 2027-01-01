@@ -318,7 +318,6 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.reminders?.length ||
     effects.informationEvents?.length ||
     effects.groupEvents?.length ||
-    effects.cognitiveEvents?.length ||
     effects.reviewEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
@@ -1447,10 +1446,6 @@ export class OpenSocietyRuntime {
         throw new Error('world-policy-version-mismatch');
       }
       assertTownConsistency(this.state.world, storedManifest, this.policies(), this.townDefinition);
-      if (
-        !['resident-cognition-v1', 'resident-cognition-v2'].includes(this.manifest.cognitionVersion)
-      )
-        throw new Error('unsupported-cognition-version');
       if (this.manifest.provenance.cityChannels !== undefined) {
         if (this.manifest.provenance.cityChannels !== CITY_CHANNELS_VERSION)
           throw new Error('unsupported-city-apps-version');
@@ -1513,11 +1508,11 @@ export class OpenSocietyRuntime {
     });
     return planned.length === 0 ? {} : { worldEvents: planned };
   }
-  /** The resident history store: experiences, reminder and cognition versions, read from disk. */
+  /** The resident history store: experiences and reminder versions, read from disk. */
   get history() {
     return this.journal.history;
   }
-  /** Every experience of the resident, oldest first (what `memory.search` searches). */
+  /** Every experience of the resident, oldest first. */
   experiences(actorId: string): ResidentExperience[] {
     return this.journal.history.records('experience', actorId);
   }
@@ -4867,13 +4862,11 @@ export class OpenSocietyRuntime {
         id,
         ownerId: actorId,
         at: this.state.world.clock.now,
-        kind: request.name.startsWith('cognition.') ? ('cognition' as const) : ('action' as const),
+        kind: 'action' as const,
         summary: `${request.name} ${error === undefined ? 'succeeded' : `rejected: ${refusalLine(error)}`}: ${JSON.stringify(data).slice(0, 8500)}`,
         sourceIds: [source],
         people: experiencePeople(this.state, data),
-        provenance: request.name.startsWith('cognition.')
-          ? ('self-belief' as const)
-          : ('firsthand' as const),
+        provenance: 'firsthand' as const,
       },
     ];
   }

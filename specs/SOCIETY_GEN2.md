@@ -36,7 +36,7 @@ pnpm residents run --root /path/to/town ...          # 续跑
 | `affordances`   | `affordance-menu-v1`          | ③    | 场所、职位和城市 App 宣告带现价的动作句柄，`do(句柄)` 执行                                             |
 | `habits`        | `habit-v3`（旧档 `habit-v2`） | ③    | 身体、惯性、常备单合成带居民自写容忍度的习惯；可指定供应商，涨价/断货/余额不足停下并立即把事实交还大脑 |
 | `units`         | `human-units-v1`              | ③    | 居民边界上的人读单位端口（元、%、时长、"第 N 天 HH:MM"）                                               |
-| `overhearing`   | `overhearing-v1`              | ②    | 当面说话被同处醒着的人听到，耳语只给被点名的人（`RESIDENT_DOSSIER_V1.md`）                             |
+| `overhearing`   | `overhearing-v1`              | ②    | 当面说话被同处醒着的人听到，耳语只给被点名的人（`OVERHEARING_AND_STAKES.md`）                          |
 | `stakesFeed`    | `stakes-feed-v1`              | ②    | 利害相关方（按客观关系）自上次醒来的公开事实进路牌                                                     |
 | `scheduling`    | —                             | ①    | 开局错峰                                                                                               |
 | `opening`       | `county-opening-v1`           | ④    | 开局用哪份开局实录（县城 v2 开局或 40 人鱼缸）、规模、种子                                             |

@@ -156,14 +156,6 @@ describe('intention state machine', () => {
       turnId: 't',
     });
     expect(unknown.ok).toBe(false);
-    const noHorizon = applyIntentionCall({
-      args: { text: '没写层次' },
-      existing: [],
-      nextSeq: 1,
-      at: 180,
-      turnId: 't',
-    });
-    expect(noHorizon.ok).toBe(false);
   });
 });
 
@@ -187,11 +179,10 @@ describe('memory-v2 session integration', () => {
     });
     const set = await first.remember(
       {
-        text: '攒钱给母亲看病',
+        intention: '攒钱给母亲看病',
         horizon: 'short',
-        cuePeople: '王二',
-        cuePlace: '茶馆',
-        cueTime: '明天 8:00',
+        about: '王二',
+        when: '明天 8:00',
       },
       connection,
       invoke,
@@ -199,7 +190,7 @@ describe('memory-v2 session integration', () => {
     expect(set.ok).toBe(true);
     expect(JSON.parse(set.content)).toMatchObject({ ok: true, message: '记下了', ref: 'I1' });
     const second = await first.remember(
-      { text: '攒钱开个小铺', horizon: 'long' },
+      { intention: '攒钱开个小铺', horizon: 'long' },
       connection,
       invoke,
     );
@@ -209,8 +200,7 @@ describe('memory-v2 session integration', () => {
     expect(jot.content).toBe(JSON.stringify({ ok: true, message: '记下了' }));
     const revised = await first.remember(
       {
-        temperamentDimension: 'material',
-        temperamentWording: '如今觉得够用就好，不必样样都攒。',
+        temperament: { dimension: 'material', wording: '如今觉得够用就好，不必样样都攒。' },
       },
       connection,
       invoke,
@@ -225,12 +215,12 @@ describe('memory-v2 session integration', () => {
       'temperament',
     ]);
     const after = loadWorkingMemory(dir);
-    expect(after.intentions?.map((entry) => [entry.id, entry.horizon, entry.status])).toEqual([
+    expect(after.intentions.map((entry) => [entry.id, entry.horizon, entry.status])).toEqual([
       ['I1', 'short', 'active'],
       ['I2', 'long', 'active'],
     ]);
     expect(after.temperamentChanges).toHaveLength(1);
-    expect(after.temperamentChanges?.[0]).toMatchObject({
+    expect(after.temperamentChanges[0]).toMatchObject({
       dimension: 'material',
       wording: '如今觉得够用就好，不必样样都攒。',
     });
@@ -246,7 +236,6 @@ describe('memory-v2 session integration', () => {
       ...(await prepareResidentMemoryGraph({
         connection,
         context,
-        memory: after,
         actorId: 'r1',
         turnId: 't2',
         directory: dir,
@@ -259,7 +248,7 @@ describe('memory-v2 session integration', () => {
     expect(recalled.ok).toBe(true);
     expect(recalled.items).toEqual([
       expect.objectContaining({
-        kind: 'intention',
+        sourceType: 'intention',
         ref: 'I2',
         horizon: 'long',
         status: 'active',
@@ -270,7 +259,7 @@ describe('memory-v2 session integration', () => {
       items: Record<string, unknown>[];
     };
     expect(byPerson.items).toEqual([
-      expect.objectContaining({ kind: 'intention', ref: 'I1', text: '攒钱给母亲看病' }),
+      expect.objectContaining({ sourceType: 'intention', ref: 'I1', text: '攒钱给母亲看病' }),
     ]);
     const recTemperament = JSON.parse(recallSession.recall({ query: '够用' }).content) as {
       items: Record<string, unknown>[];
@@ -278,12 +267,12 @@ describe('memory-v2 session integration', () => {
     expect(recTemperament.items).toEqual([expect.objectContaining({ sourceType: 'temperament' })]);
 
     const shelve = await recallSession.remember(
-      { text: '攒钱给母亲看病', status: 'shelved' },
+      { intention: '攒钱给母亲看病', status: 'shelved' },
       connection,
       invoke,
     );
     expect(shelve.ok).toBe(true);
-    const updated = loadWorkingMemory(dir).intentions?.find((entry) => entry.id === 'I1');
+    const updated = loadWorkingMemory(dir).intentions.find((entry) => entry.id === 'I1');
     expect(updated?.status).toBe('shelved');
     const eventsAfter = readMemoryLog(dir).events;
     const lastEvent = eventsAfter.at(-1);
@@ -309,14 +298,14 @@ describe('cue-triggered reminders', () => {
       );
       events.push(event);
     };
-    add('当面问王二工钱', 'short', { cuePeople: '王二' });
-    add('去茶馆找老板', 'now', { cuePlace: '茶馆' });
-    add('看到买茶机会就下手', 'short', { cueOpportunity: '买茶' });
-    add('到点还茶钱', 'now', { cueTime: '09:30' });
+    add('当面问王二工钱', 'short', { cues: { people: ['王二'] } });
+    add('去茶馆找老板', 'now', { cues: { place: '茶馆' } });
+    add('看到买茶机会就下手', 'short', { cues: { opportunity: '买茶' } });
+    add('到点还茶钱', 'now', { cues: { time: '09:30' } });
     add('没有线索的心事', 'long');
-    add('早已搁置的计划', 'medium', { cuePeople: '王二', status: 'shelved' });
-    add('已经失败的计划', 'medium', { cuePlace: '茶馆', status: 'failed' });
-    add('已经放弃的计划', 'long', { cueOpportunity: '买茶', status: 'abandoned' });
+    add('早已搁置的计划', 'medium', { cues: { people: ['王二'] }, status: 'shelved' });
+    add('已经失败的计划', 'medium', { cues: { place: '茶馆' }, status: 'failed' });
+    add('已经放弃的计划', 'long', { cues: { opportunity: '买茶' }, status: 'abandoned' });
     const memory = intentionMemory(events);
 
     const context = baseContext();

@@ -231,7 +231,7 @@ const episode = (
   people,
   names: people.includes('r2') ? { r2: '王二' } : {},
   sources: [],
-  tier: 'dossier',
+  provenance: 'witnessed',
   ...extra,
 });
 
@@ -247,6 +247,7 @@ const jot = (
   at,
   atLabel: `第 2 天 0${seq}:00`,
   text,
+  provenance: 'witnessed',
   ...extra,
 });
 
@@ -272,7 +273,6 @@ test('a new wake sees jots written in the previous wake in its snapshot', async 
     ...(await prepareResidentMemoryGraph({
       connection,
       context: context(),
-      memory,
       actorId: 'r1',
       turnId: 't2',
       directory: dir,
@@ -281,7 +281,7 @@ test('a new wake sees jots written in the previous wake in its snapshot', async 
   expect(second.snapshot.jots).toHaveLength(1);
   const recalled = JSON.parse(second.recall({ person: '王二' }).content) as { items: unknown[] };
   expect(recalled.items).toEqual([
-    expect.objectContaining({ kind: 'jot', text: '王二答应明天还钱' }),
+    expect.objectContaining({ sourceType: 'own-note', text: '王二答应明天还钱' }),
   ]);
   // A second remember in the new wake takes the next seq, not 1.
   await second.remember({ text: '又想起一件事' }, connection, () =>
@@ -290,10 +290,9 @@ test('a new wake sees jots written in the previous wake in its snapshot', async 
   expect(loadWorkingMemory(dir).jots.map((j) => j.seq)).toEqual([1, 2]);
 });
 
-const DAY = 86_400_000;
 const baseNow = 120_600_000; // 第 2 天 09:30
 
-test('remember records temporal/supersession/turning-point fields and natural correction (gap 2)', async () => {
+test('remember records supersession and turning points and natural correction (gap 2)', async () => {
   const dir = directory();
   const seed = episode(1, baseNow - 10_000, '王二欠我茶钱 30 元。', ['r2'], {
     provenance: 'told',
@@ -307,16 +306,10 @@ test('remember records temporal/supersession/turning-point fields and natural co
     turnId: 't1',
   });
   const invoke: ResidentAgentInvoke = () => Promise.resolve({ ok: true, data: {} });
-  const occurredAt = baseNow - 3_600_000;
-  const learnedAt = baseNow;
-  const validUntil = baseNow + DAY;
   const written = await session.remember(
     {
       text: '后来得知王二已经把茶钱还清',
       about: '王二',
-      occurredAt,
-      learnedAt,
-      validUntil,
       turningPoint: true,
     },
     connection,
@@ -329,9 +322,6 @@ test('remember records temporal/supersession/turning-point fields and natural co
     text: '后来得知王二已经把茶钱还清',
     about: { kind: 'person', id: 'r2', name: '王二' },
     supersedes: 'E1',
-    occurredAt,
-    learnedAt,
-    validUntil,
     turningPoint: true,
     provenance: 'witnessed',
   });

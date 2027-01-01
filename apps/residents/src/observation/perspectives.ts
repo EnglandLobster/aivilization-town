@@ -131,12 +131,12 @@ export function perspectives(
         );
       }),
     );
-    const blocks = memory.consolidation?.accepted ? memory.consolidation.blocks : undefined;
+    const blocks = memory.consolidation?.blocks;
     const initial = history.temperament(id);
     const temperament = TEMPERAMENT_DIMENSIONS.flatMap((key) => {
       const text =
         memory.temperamentChanges
-          ?.slice()
+          .slice()
           .reverse()
           .find((t) => t.dimension === key)?.wording ?? initial?.[key];
       return text ? [words(text)] : [];
@@ -187,7 +187,7 @@ export function perspectives(
         history.manifest.residents.find((r) => r.id === id)?.displayName ??
         id,
       temperament,
-      self: words(blocks?.self ?? memory.checkpoint?.text),
+      self: words(blocks?.self),
       impressions: Array.isArray(blocks?.people)
         ? blocks.people.filter(plain).map((p) => ({
             name: words(p.name),
@@ -206,7 +206,7 @@ export function perspectives(
           .map((r) => r.text),
       ],
       intentions: INTENTION_HORIZONS.flatMap((h) =>
-        (memory.intentions ?? [])
+        memory.intentions
           .filter((i) => i.horizon === h && Object.hasOwn(INTENTION_STATUS_LABELS, i.status))
           .map((i) => ({
             horizon: INTENTION_HORIZON_LABELS[h],

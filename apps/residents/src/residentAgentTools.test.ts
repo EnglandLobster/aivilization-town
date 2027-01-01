@@ -401,7 +401,6 @@ describe('a wake', () => {
         handoff: '睡了',
         wake,
         heldCalls: [],
-        tier: 'continuing',
       }).acts,
     ).toHaveLength(2);
   });

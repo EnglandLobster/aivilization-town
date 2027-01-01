@@ -224,7 +224,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
       handoff: '买了面包',
       wake,
       heldCalls: [],
-      tier: 'continuing',
     });
     expect(episode.acts).toEqual([
       '已购得 bread ×1（buy-1）。〔market_buy item_or_offer_id=bread quantity=1〕',

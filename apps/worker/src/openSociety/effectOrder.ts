@@ -5,7 +5,6 @@ export const ORDERED_EFFECT_FAMILIES = [
   'worldEvents',
   'informationEvents',
   'groupEvents',
-  'cognitiveEvents',
 ] as const satisfies readonly (keyof OpenSocietyEffects)[];
 export type OrderedEffectFamily = (typeof ORDERED_EFFECT_FAMILIES)[number];
 export type SocietyEffectOrder = {

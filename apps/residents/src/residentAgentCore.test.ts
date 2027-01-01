@@ -232,7 +232,6 @@ test('episodeOf extracts result IDs from plain-text receipts (snake_case and cam
       { message: 1, toolCallId: 'c1', source: 'tool:r1:req-1' },
       { message: 2, toolCallId: 'c2', source: 'tool:r1:req-2' },
     ],
-    tier: 'continuing',
   });
   expect(ep.acts).toHaveLength(2);
   expect(ep.acts[0]).toContain('id=order-abc123');

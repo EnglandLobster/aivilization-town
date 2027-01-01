@@ -33,7 +33,6 @@ function town() {
     simulationId: 'continuous-run',
     interrupts: { ...TOWN_BODY_TERMS.interrupts, replyWake: TOWN_REPLY_WAKE },
     nearby: true,
-    residentMemory: true,
   });
   const world = {
     ...base.initialWorld,

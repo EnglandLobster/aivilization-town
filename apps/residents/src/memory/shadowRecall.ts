@@ -20,7 +20,7 @@ import { townRequest, type TownConnection } from '../townConnection';
 import { buildExperienceGraph, type ExperienceGraphLifeNodeInput } from './experienceGraph';
 import { readMemoryLog, townRoster } from './memoryLog';
 import type { ResidentRecallDetailLookup } from './memorySession';
-import { RESIDENT_MEMORY_V2_VERSION, type MemoryEvent, type WorkingMemory } from './workingMemory';
+import { RESIDENT_MEMORY_V2_VERSION } from './workingMemory';
 
 export const MEMORY_SHADOW_VERSION = 'memory-shadow-v1' as const;
 
@@ -176,29 +176,6 @@ export function contextLifeSpine(
   return out.length === 0 ? [] : out;
 }
 
-function contextPolicyVersion(context: Readonly<Record<string, unknown>>): string {
-  if (typeof context.memoryVersion === 'string') return context.memoryVersion;
-  return RESIDENT_MEMORY_V2_VERSION;
-}
-
-function fallbackPrivateSequence(
-  memory: WorkingMemory,
-  events: readonly MemoryEvent[] | undefined,
-) {
-  if (events !== undefined) return events.length;
-  const intentSeq = (memory.intentions ?? []).reduce(
-    (max, intention) => Math.max(max, intention.seq),
-    0,
-  );
-  return Math.max(
-    0,
-    memory.nextSeq - 1,
-    memory.nextJotSeq - 1,
-    intentSeq,
-    memory.temperamentChanges?.length ?? 0,
-  );
-}
-
 /**
  * Prepare the graph inputs for one wake. The town projection fetch and detail
  * resolution are best-effort: a failing route leaves a private-only graph (or the no-op graph)
@@ -208,7 +185,6 @@ function fallbackPrivateSequence(
 export async function prepareResidentMemoryGraph(input: {
   readonly connection: TownConnection;
   readonly context: Readonly<Record<string, unknown>>;
-  readonly memory: WorkingMemory;
   readonly actorId: string;
   readonly turnId: string;
   readonly directory: string;
@@ -216,12 +192,7 @@ export async function prepareResidentMemoryGraph(input: {
   readonly loadShadowProjection?: LoadMemoryShadowProjection;
   readonly loadShadowDetail?: LoadMemoryShadowDetail;
 }): Promise<PreparedResidentMemoryGraph | undefined> {
-  let events: readonly MemoryEvent[] | undefined;
-  try {
-    events = readMemoryLog(input.directory).events;
-  } catch {
-    events = undefined;
-  }
+  const { events } = readMemoryLog(input.directory);
   let shadow: MemoryShadowProjection | undefined;
   try {
     shadow = await (input.loadShadowProjection ?? fetchMemoryShadowProjection)(input.connection);
@@ -268,8 +239,8 @@ export async function prepareResidentMemoryGraph(input: {
     residentId: input.actorId,
     simTime,
     worldCommitSequence: revision,
-    privateSequence: fallbackPrivateSequence(input.memory, events),
-    policyVersion: contextPolicyVersion(input.context),
+    privateSequence: events.length,
+    policyVersion: RESIDENT_MEMORY_V2_VERSION,
     wakeId: input.wakeId ?? input.turnId,
   };
   let graph: MemoryGraph;
@@ -277,8 +248,7 @@ export async function prepareResidentMemoryGraph(input: {
     const lifeSpine = contextLifeSpine(input.context);
     graph = buildExperienceGraph({
       snapshot,
-      ...(events === undefined ? {} : { events }),
-      memory: input.memory,
+      events,
       ...(projection === undefined ? {} : { authorizedFacts: projection }),
       ...(lifeSpine === undefined ? {} : { lifeSpine }),
       roster: townRoster(input.context),

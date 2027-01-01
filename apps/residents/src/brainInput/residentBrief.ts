@@ -375,7 +375,7 @@ function selfOptionalLines(input: ResidentBriefInput): BriefLine[] {
       key: 'handoff',
     });
   const self = structured?.self;
-  const selfText = self === undefined ? selfPageOf(context) : self.summary;
+  const selfText = self?.summary;
   if (selfText !== undefined && selfText.trim() !== '')
     lines.push({
       column: 'self',
@@ -403,13 +403,6 @@ function selfOptionalLines(input: ResidentBriefInput): BriefLine[] {
     }
   }
   return lines;
-}
-
-function selfPageOf(context: Readonly<Record<string, unknown>>): string | undefined {
-  const notebook = isObject(context.notebook) ? context.notebook : undefined;
-  const page =
-    notebook !== undefined && isObject(notebook.selfPage) ? notebook.selfPage : undefined;
-  return page === undefined ? undefined : str(page.statement);
 }
 
 const stripCitations = (text: string): string =>

@@ -48,7 +48,6 @@ test('every recall_memory call a brief writes finds what it stands for', async (
     const prepared = await prepareResidentMemoryGraph({
       connection,
       context,
-      memory,
       actorId,
       turnId: 'routes',
       directory,

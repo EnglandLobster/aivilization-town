@@ -27,7 +27,7 @@ import { join } from 'node:path';
  * - `journal-snapshots/<sequence>-<sha256>.json`: verified state snapshots, named by the commit
  *   they follow and the SHA-256 of their own bytes.
  * - `resident-history.jsonl` and `resident-history-index.bin`: every experience and every version
- *   of each reminder and cognition entry, derived from the journal (see `residentHistory.ts`);
+ *   of each reminder, derived from the journal (see `residentHistory.ts`);
  *   snapshots name the prefix they go with.
  */
 export const ACTIVE_SEGMENT = 'journal.jsonl';

@@ -5,8 +5,7 @@
  * own memory summary); someone already known here is restored and woken. Nothing is read from the
  * town they left: everything comes from the journey the envelope carried.
  */
-import type { CognitiveEvent } from '@aivilization/memory';
-import type { MigrantNotebookPage, MigrationJourney } from '@aivilization/society';
+import type { MigrationJourney } from '@aivilization/society';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
@@ -33,65 +32,6 @@ export function memorySummaryOf(state: OpenSocietyState, actorId: string, limit 
     .slice(-limit)
     .map((experience) => experience.summary.replace(/\s+/gu, ' ').slice(0, 200))
     .join(' | ');
-}
-
-/**
- * The traveller's own notebook (active notes, beliefs, goals and person pages), by key: what they
- * take with them (W5.F). Their words only; the evidence ids name records of the town they leave.
- */
-export function notebookOf(state: OpenSocietyState, actorId: string): MigrantNotebookPage[] {
-  return Object.values(state.cognition[actorId] ?? {})
-    .filter((entry) => entry.active)
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map((entry) => ({
-      key: entry.key,
-      kind: entry.kind,
-      statement: entry.statement,
-      confidence: entry.confidence,
-      evidenceIds: entry.evidenceIds,
-      revision: entry.revision,
-      ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
-      ...(entry.people === undefined ? {} : { people: entry.people }),
-    }));
-}
-
-/**
- * The notebook the traveller arrives with, written as theirs here: every carried page replaces the
- * page of the same key, and a page this town still held from an earlier stay that the traveller no
- * longer keeps is archived. A revision never goes back, so a later edit here continues from it.
- */
-function notebookEvents(
-  state: OpenSocietyState,
-  journey: MigrationJourney,
-  at: number,
-): CognitiveEvent[] {
-  const carried = journey.notebook;
-  if (carried === undefined) return [];
-  const held = state.cognition[journey.actorId] ?? {};
-  const keys = new Set(carried.map((page) => page.key));
-  const events: CognitiveEvent[] = carried.map((page) => ({
-    type: 'PersonalCognitionUpdated',
-    entry: {
-      ownerId: journey.actorId,
-      key: page.key,
-      kind: page.kind,
-      statement: page.statement,
-      confidence: page.confidence,
-      evidenceIds: page.evidenceIds,
-      revision: Math.max(page.revision, (held[page.key]?.revision ?? 0) + 1),
-      updatedAt: at,
-      active: true,
-      ...(page.pinned === undefined ? {} : { pinned: page.pinned }),
-      ...(page.people === undefined ? {} : { people: page.people }),
-    },
-  }));
-  for (const entry of Object.values(held).sort((a, b) => (a.key < b.key ? -1 : 1)))
-    if (entry.active && !keys.has(entry.key))
-      events.push({
-        type: 'PersonalCognitionUpdated',
-        entry: { ...entry, revision: entry.revision + 1, updatedAt: at, active: false },
-      });
-  return events;
 }
 
 export function departureExperience(
@@ -169,7 +109,6 @@ export function arrivalEffects(input: {
     people: [],
     provenance: 'firsthand',
   };
-  const notebook = notebookEvents(state, journey, at);
   const { gender, parentIds = [], partnership, kin = [], knows = [], contactIds = [] } = person;
   const projection = applyWorldEvent(state.world, event);
   const known = peopleKnownEffects(
@@ -231,7 +170,6 @@ export function arrivalEffects(input: {
   return {
     worldEvents,
     residents: [runtime, ...(known.residents ?? [])],
-    ...(notebook.length === 0 ? {} : { cognitiveEvents: notebook }),
     arrivals: [
       ...(recorded === undefined || recorded.gone?.cause === 'lives-elsewhere'
         ? [{ id: actorId, displayName: person.displayName, background: person.background }]

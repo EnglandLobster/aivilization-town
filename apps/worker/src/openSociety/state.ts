@@ -26,7 +26,6 @@ import {
   applyReviewEvent,
   emptyInformationState,
 } from '@aivilization/information';
-import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyInOrder } from './effectOrder';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
 import { withNewTies } from './contacts/relations';
@@ -273,7 +272,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ledger: emptyLedgerState(),
     information: emptyInformationState(),
     groups: {},
-    cognition: {},
     memories: {},
     memoryWindow: manifest.policy.contextMemories,
     reminders: {},
@@ -579,20 +577,6 @@ function applyUnorderedSocietyEffects(
     state.ledger === undefined
       ? undefined
       : foldLedgerWorldEvents(state.ledger, effects.worldEvents);
-  // Only active entries stay; every version, archived ones included, is in the history store.
-  let cognition = state.cognition;
-  if (effects.cognitiveEvents?.length) {
-    const next = { ...cognition };
-    for (const event of effects.cognitiveEvents) {
-      const own: Record<string, CognitiveEntry> = applyCognitiveEvent(
-        next[event.entry.ownerId] ?? {},
-        event,
-      );
-      if (!event.entry.active) delete own[event.entry.key];
-      next[event.entry.ownerId] = own;
-    }
-    cognition = next;
-  }
   const memories = appendExperiences(state, effects.experiences ?? [], lineage);
   // tiered-history-v1 removed.
   // scale-engine-v3 (E4 in-place commit writes): a journal commit reads its residents through an
@@ -683,7 +667,6 @@ function applyUnorderedSocietyEffects(
     ...(reviews === state.reviews ? {} : { reviews }),
     ...(households ? { households } : {}),
     groups,
-    cognition,
     memories,
     residents: finalResidents,
     ...(presence === undefined ? {} : { presenceIndex: presence.presenceIndex }),

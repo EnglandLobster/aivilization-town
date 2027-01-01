@@ -8,7 +8,7 @@ import { applyConsolidationReply } from './consolidation';
 import type { ConsolidationBlocks } from './workingMemory';
 
 test('consolidation rejects source upgrades and keeps provenance through repeated rewrites', () => {
-  const old: ConsolidationBlocks = {
+  const blocks: ConsolidationBlocks = {
     self: '我是李四。',
     people: [
       {
@@ -20,6 +20,16 @@ test('consolidation rejects source upgrades and keeps provenance through repeate
     ],
     doors: ['听说茶馆要关门〔来源：第三人转述〕'],
     worries: ['听说王二明天要走〔来源：第三人转述〕'],
+  };
+  const stamp = (id: string) => [{ id, version: 1 }];
+  const old = {
+    blocks,
+    entryStamps: {
+      self: stamp('我1'),
+      people: stamp('人1'),
+      doors: stamp('门1'),
+      worries: stamp('心1'),
+    },
   };
   const roster = new Map([['g2-r2', '王二']]);
   const upgrade = applyConsolidationReply(

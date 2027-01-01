@@ -30,7 +30,7 @@ const episode = (seq: number, extra: Partial<Extract<MemoryEvent, { type: 'episo
   people: [] as string[],
   names: {} as Record<string, string>,
   sources: [] as string[],
-  tier: 'dossier' as const,
+  provenance: 'witnessed' as const,
   ...extra,
 });
 
@@ -40,6 +40,7 @@ const jot = (seq: number, extra: Partial<Extract<MemoryEvent, { type: 'jot' }>> 
   turnId: `turn-j${seq}`,
   at: seq * 1_000,
   text: `记下第 ${seq} 句`,
+  provenance: 'witnessed' as const,
   ...extra,
 });
 
@@ -277,10 +278,10 @@ test('memarch-graph: consolidation entry stamps, versions and permissions are pr
   });
   expect(query.items.some((item) => item.summary.includes('担心他又晚送'))).toBe(true);
   expect(graph.data.nodes.some((node) => node.sourceKind === 'person-card')).toBe(true);
-  // Late learned facts do not appear at an earlier snapshot time.
+  // What comes later does not appear at an earlier snapshot time.
   const early = buildExperienceGraph({
     snapshot: snapshot({ simTime: 500 }),
-    events: [episode(1, { text: '晚点才知道', learnedAt: 5_000 })],
+    events: [episode(1, { text: '晚点才知道', at: 5_000 })],
   });
   expect(early.query({ snapshot: snapshot({ simTime: 500 }), lane: 'voluntary' }).items).toEqual(
     [],
@@ -338,7 +339,7 @@ test('memarch-graph: related records create cites edges and revisions create ver
   const revived = graph.query({
     snapshot: snapshot(),
     lane: 'voluntary',
-    provenance: 'correction',
+    correction: true,
   });
   expect(revived.items.some((item) => item.summary === '旧说法')).toBe(true);
   const ordinary = graph.query({ snapshot: snapshot(), lane: 'voluntary' });

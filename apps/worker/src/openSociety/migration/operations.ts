@@ -42,7 +42,7 @@ import { legalCapacityOf } from '../lifeCourse/legalCapacity';
 import { leftAtHome } from '../standing/residentStanding';
 import { applyOpenSocietyEffects } from '../state';
 import { dispatchOpenWorldCommand } from '../worldTools';
-import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
+import { departureExperience, memorySummaryOf } from './handoff';
 import { expectingOf, migrantPersonOf } from './people';
 
 const refuse = (reason: RefusalReason): FeatureOperationOutcome => ({ kind: 'refused', reason });
@@ -205,7 +205,6 @@ function depart(
         ...(settles ? expectingOf(state, id) : {}),
         ...(settles || returning ? {} : { atHome: leftAtHome(state, manifest, actorId, policies) }),
       },
-      notebook: notebookOf(state, id),
     });
     if (decision.kind === 'refused') return refuse(decision.reason);
     add([decision.event]);

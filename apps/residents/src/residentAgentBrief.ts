@@ -351,12 +351,6 @@ type PersonCard = {
   readonly id: string;
   readonly name: string;
   readonly why: readonly string[];
-  readonly page?: {
-    readonly key: string;
-    readonly text: string;
-    readonly truncated: boolean;
-    readonly revision: number;
-  };
   readonly facts: readonly {
     readonly at: string | number;
     readonly kind: string;

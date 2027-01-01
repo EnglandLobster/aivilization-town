@@ -13,20 +13,18 @@ import {
 import { join } from 'node:path';
 import { KeyTable, syncPath } from './journalStorage';
 import { stableJson } from './jsonCommitments';
-import type { CognitiveEntry, CognitiveEvent } from '@aivilization/memory';
 import type { ResidentExperience, ResidentReminder } from './types';
 
 /**
  * `resident-history-store-v1`: what residents can recall, kept on disk instead of in the state, so
  * that a commit, a snapshot and the heap cost what is live rather than everything that happened.
  *
- * Three streams: `experience` (every experience; immutable, IDs unique per owner), `reminder`
- * (every version of every reminder) and `cognition` (every version of every personal cognition
- * entry, by key). Two files under the town root:
+ * Two streams: `experience` (every experience; immutable, IDs unique per owner) and `reminder`
+ * (every version of every reminder). Two files under the town root:
  *
  * - `resident-history.jsonl`: one `stableJson` record per line, in the order the journal produced
- *   them: the manifest's historical records, then each commit's experiences, reminders and
- *   cognition entries.
+ *   them: the manifest's historical records, then each commit's experiences and
+ *   reminders.
  * - `resident-history-index.bin`: one 32-byte entry per line: hash of (stream, owner, ID) (8),
  *   hash of the line (8), byte position (8), line length (4), owner ordinal (3), stream (1).
  *
@@ -44,16 +42,13 @@ const HISTORY_FILE = 'resident-history.jsonl';
 const HISTORY_INDEX_FILE = 'resident-history-index.bin';
 const HISTORY_VERSION = 'resident-history-store-v1';
 const ENTRY_BYTES = 32;
-const STREAMS = ['experience', 'reminder', 'cognition'] as const;
+const STREAMS = ['experience', 'reminder'] as const;
 export type HistoryStream = (typeof STREAMS)[number];
 type StreamRecord = {
   readonly experience: ResidentExperience;
   readonly reminder: ResidentReminder;
-  readonly cognition: CognitiveEntry;
 };
 type HistoryRecord = StreamRecord[HistoryStream];
-/** Experiences and reminders are keyed by `id`, cognition entries by their own `key`. */
-const recordId = (record: HistoryRecord) => ('key' in record ? record.key : record.id);
 /** Lines for one commit or genesis, in store order. */
 export type HistoryLines = readonly (readonly [HistoryStream, HistoryRecord])[];
 /** The store prefix a snapshot was taken after. */
@@ -81,7 +76,7 @@ function encode(
 ): { line: Buffer; entry: Buffer } {
   const line = Buffer.from(`${stableJson(record)}\n`);
   const entry = Buffer.alloc(ENTRY_BYTES);
-  keyHash(stream, record.ownerId, recordId(record)).copy(entry, 0);
+  keyHash(stream, record.ownerId, record.id).copy(entry, 0);
   sha256(line).copy(entry, 8, 0, 8);
   entry.writeDoubleLE(offset, 16);
   entry.writeUInt32LE(line.length, 24);
@@ -421,7 +416,7 @@ export class ResidentHistory {
       .sort((a, b) => b - a);
     for (const line of lines) {
       const record = this.record(line);
-      if (record.ownerId === ownerId && recordId(record) === id) return record;
+      if (record.ownerId === ownerId && record.id === id) return record;
     }
     return undefined;
   }
@@ -543,12 +538,10 @@ export type HistoryReader = Pick<ResidentHistory, 'has' | 'latest' | 'records' |
 export function commitHistory(effects: {
   readonly experiences?: readonly ResidentExperience[];
   readonly reminders?: readonly ResidentReminder[];
-  readonly cognitiveEvents?: readonly CognitiveEvent[];
 }): HistoryLines {
   return [
     ...(effects.experiences ?? []).map((e) => ['experience', e] as const),
     ...(effects.reminders ?? []).map((r) => ['reminder', r] as const),
-    ...(effects.cognitiveEvents ?? []).map((e) => ['cognition', e.entry] as const),
   ];
 }
 

@@ -20,16 +20,8 @@ const episode: Episode = {
   people: ['r2'],
   places: ['bai-lu'],
   sources: [],
-  tier: 'dossier',
-  occurredAt: 9 * DAY,
-  learnedAt: 9 * DAY,
   provenance: 'witnessed',
 };
-
-const memory = (
-  episodes: readonly Episode[] = [episode],
-  jots: readonly Jot[] = [],
-): WorkingMemory => projectWorkingMemory([...episodes, ...jots]);
 
 const context = (
   variant: 'facts' | 'thought' = 'facts',
@@ -92,10 +84,10 @@ const splitSnapshot: MemoryWakeSnapshot = {
   wakeId: 'wake-split',
 };
 
-const splitGraph = (mem: WorkingMemory = memory()) =>
+const splitGraph = (episodes: readonly Episode[] = [episode]) =>
   buildExperienceGraph({
     snapshot: splitSnapshot,
-    memory: mem,
+    events: episodes,
     roster: new Map([['r2', '小雪']]),
   });
 

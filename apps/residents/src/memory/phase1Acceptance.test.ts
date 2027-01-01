@@ -105,7 +105,7 @@ const episode = (seq: number, extra: Partial<Episode> = {}): Episode => ({
   people: [],
   names: {},
   sources: [],
-  tier: 'dossier',
+  provenance: 'witnessed',
   ...extra,
 });
 

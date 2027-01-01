@@ -19,11 +19,11 @@ import {
 } from './intentions';
 import {
   JOT_TEXT_CHARS,
-  jotWeight,
-  recordVisibleAt,
   RESIDENT_INTENTIONS_VERSION,
   RESIDENT_MEMORY_V2_VERSION,
   type Intention,
+  type IntentionHorizon,
+  type IntentionStatus,
   type TemperamentChange,
   type Jot,
   type JotAbout,
@@ -31,12 +31,10 @@ import {
 } from './workingMemory';
 import {
   detectNature,
-  detectProvenance,
   MEMORY_PROVENANCES,
   provenanceOfOwnMemory,
   provenanceTag,
   staleNote,
-  type MemoryProvenance,
 } from './provenance';
 import { lifeSpineOfContext } from './lifeSpine';
 
@@ -251,18 +249,13 @@ function derivedWakeSnapshot(input: {
   const residentId = str(identity?.id) ?? str(context.residentId) ?? str(context.actorId) ?? '';
   const simTime = atOf(context);
   const worldCommitSequence = finiteNumber(context.revision) ?? 0;
-  const intentSeq = (memory.intentions ?? []).reduce(
-    (max, intention) => Math.max(max, intention.seq),
-    0,
-  );
   const privateSequence = Math.max(
     0,
     memory.nextSeq - 1,
     memory.nextJotSeq - 1,
-    intentSeq,
-    memory.temperamentChanges?.length ?? 0,
+    memory.nextIntentionSeq - 1,
+    memory.temperamentChanges.length,
   );
-  const policyVersion = str(context.memoryVersion) ?? RESIDENT_MEMORY_V2_VERSION;
   return {
     version: MEMORY_WAKE_SNAPSHOT_VERSION,
     townId,
@@ -270,7 +263,7 @@ function derivedWakeSnapshot(input: {
     simTime,
     worldCommitSequence,
     privateSequence,
-    policyVersion,
+    policyVersion: RESIDENT_MEMORY_V2_VERSION,
     wakeId: input.turnId,
   };
 }
@@ -290,23 +283,6 @@ function lookupRefOfBasis(basis: MemoryLookupBasis, fallback: string): string {
     );
   }
   return fallback;
-}
-
-function legacyKindOfSourceType(sourceType: string): string {
-  if (sourceType === 'experience') return 'episode';
-  if (sourceType === 'own-note') return 'jot';
-  if (sourceType === 'life-node') return 'lifeSpine';
-  if (sourceType === 'consolidation' || sourceType === 'temperament') return 'memory';
-  return sourceType;
-}
-
-function candidateLegacyProvenance(candidate: MemoryGraphCandidate): MemoryProvenance {
-  // Native graphs carry the legacy grade explicitly; the fallback stays for old graphs/fixtures.
-  if (candidate.provenance !== undefined) return candidate.provenance;
-  if (candidate.nature === 'hearsay') return 'hearsay';
-  if (candidate.nature === 'inference') return detectProvenance(candidate.summary) ?? 'guess';
-  if (candidate.nature === 'world-fact') return 'witnessed';
-  return detectProvenance(candidate.summary) ?? 'witnessed';
 }
 
 /** What the private record behind a candidate says of itself: revised since, and to be reminded when. */
@@ -356,13 +332,13 @@ function originalFragmentText(
     const seq = Number(match[2]);
     if (prefix === 'E') {
       const episode = memory.episodes.find((entry) => entry.seq === seq);
-      if (episode === undefined || !recordVisibleAt(episode, nowAt)) continue;
+      if (episode === undefined || episode.at > nowAt) continue;
       const text = episode.text.trim() !== '' ? episode.text : episode.acts.join('；');
       if (text.trim() !== '') return text;
     }
     if (prefix === 'J') {
       const jot = memory.jots.find((entry) => entry.seq === seq);
-      if (jot === undefined || !recordVisibleAt(jot, nowAt)) continue;
+      if (jot === undefined || jot.at > nowAt) continue;
       if (jot.text.trim() !== '') return jot.text;
     }
     if (prefix === 'L') {
@@ -384,7 +360,7 @@ function withOriginal(summary: string, original: string): string {
   return summary.includes(original.trim()) ? summary : `${summary}（原文：${original}）`;
 }
 
-/** Display label for exact E/J dereference, keeping legacy recall's `at` wording when known. */
+/** Display label for exact E/J dereference, in the town's own wording when known. */
 function originalFragmentAtLabel(
   memory: WorkingMemory,
   basis: MemoryLookupBasis,
@@ -402,7 +378,7 @@ function originalFragmentAtLabel(
       prefix === 'E'
         ? memory.episodes.find((entry) => entry.seq === seq)
         : memory.jots.find((entry) => entry.seq === seq);
-    if (record === undefined || !recordVisibleAt(record, nowAt)) continue;
+    if (record === undefined || record.at > nowAt) continue;
     if (record.atLabel !== undefined && record.atLabel.trim() !== '') return record.atLabel;
   }
   return undefined;
@@ -518,9 +494,8 @@ export function createResidentMemorySession(input: {
   const dayLengthMs = dayLengthMsOf();
   const intentionsOn = context.intentionsVersion === RESIDENT_INTENTIONS_VERSION;
   const temperamentOn = temperamentOf(context) !== undefined;
-  const intentions: Intention[] = [...(snapshot.intentions ?? [])];
-  let nextIntentionSeq = snapshot.nextIntentionSeq ?? 1;
-  const temperamentChanges: TemperamentChange[] = [...(snapshot.temperamentChanges ?? [])];
+  const intentions: Intention[] = [...snapshot.intentions];
+  let nextIntentionSeq = snapshot.nextIntentionSeq;
 
   /** Asks the town for a reminder and says what came of it; the note stands either way. */
   const remind = async (
@@ -559,27 +534,9 @@ export function createResidentMemorySession(input: {
     connection: TownConnection,
     invoke: ResidentAgentInvoke,
   ): Promise<ResidentAgentToolOutcome> => {
-    const intentionFields = [
-      'intention',
-      'intentionId',
-      'horizon',
-      'status',
-      'cuePeople',
-      'cuePlace',
-      'cueOpportunity',
-      'cueTime',
-      'cues',
-    ];
-    const hasIntentionField = intentionFields.some(
-      (key) => Object.hasOwn(args, key) && args[key] !== undefined,
-    );
-    const temperamentInput =
-      args.temperament !== undefined
-        ? args.temperament
-        : args.temperamentDimension !== undefined || args.temperamentWording !== undefined
-          ? { dimension: args.temperamentDimension, wording: args.temperamentWording }
-          : undefined;
+    const temperamentInput = args.temperament;
     const hasTemperamentField = temperamentInput !== undefined;
+    const hasIntentionField = args.intention !== undefined;
     if (intentionsOn && hasIntentionField) {
       if (temperamentOn && hasTemperamentField)
         return {
@@ -592,19 +549,37 @@ export function createResidentMemorySession(input: {
           }),
         };
       const key = `intention:${JSON.stringify([
-        args.intentionId ?? args.id ?? '',
-        args.text ?? args.intention ?? '',
+        args.intentionId ?? '',
+        args.intention,
         args.horizon ?? '',
         args.status ?? '',
-        args.cuePeople ?? '',
-        args.cuePlace ?? '',
-        args.cueOpportunity ?? '',
-        args.cueTime ?? '',
+        args.about ?? '',
+        args.when ?? '',
       ])}`;
       const prior = remembered.get(key);
       if (prior !== undefined) return { capability: 'memory.remember', ok: true, content: prior };
+      const about = str(args.about);
+      const time = str(args.when);
+      const meant = about === undefined ? undefined : resolveAbout(about, roster, places).resolved;
       const result = applyIntentionCall({
-        args,
+        args: {
+          text: str(args.intention),
+          intentionId: str(args.intentionId),
+          // The tool's schema lets through no other word for either.
+          horizon: args.horizon as IntentionHorizon | undefined,
+          status: args.status as IntentionStatus | undefined,
+          // Seeing them, being there, or a request about it brings it back.
+          cues: {
+            ...(meant?.kind === 'person'
+              ? { people: [meant.name!] }
+              : meant?.kind === 'place'
+                ? { place: meant.name! }
+                : about === undefined
+                  ? {}
+                  : { opportunity: about }),
+            ...(time === undefined ? {} : { time }),
+          },
+        },
         existing: intentions,
         nextSeq: nextIntentionSeq,
         at: nowAt,
@@ -663,7 +638,6 @@ export function createResidentMemorySession(input: {
         wording: parsed.wording,
       };
       appendMemoryEvent(input.directory, change);
-      temperamentChanges.push(change);
       const content = JSON.stringify({ ok: true, message: '记下了' });
       remembered.set(key, content);
       return { capability: 'memory.remember', ok: true, content };
@@ -680,21 +654,14 @@ export function createResidentMemorySession(input: {
     const aboutRaw = str(args.about);
     const whenRaw = str(args.when);
     const turningPoint = args.turningPoint === true;
-    const stance = str(args.stance) === 'guess' ? ('guess' as const) : undefined;
-    const occurredAt = finiteNumber(args.occurredAt);
-    const learnedAtRaw = finiteNumber(args.learnedAt);
-    const learnedAt = learnedAtRaw ?? (occurredAt === undefined ? undefined : nowAt);
-    const validUntil = finiteNumber(args.validUntil);
+    const isGuess = args.stance === 'guess';
     const supersedesRaw = str(args.supersedes);
     const key = JSON.stringify([
       text,
       aboutRaw ?? '',
       whenRaw ?? '',
       turningPoint,
-      stance ?? '',
-      occurredAt ?? '',
-      learnedAt ?? '',
-      validUntil ?? '',
+      isGuess,
       supersedesRaw ?? '',
     ]);
     const prior = remembered.get(key);
@@ -704,7 +671,7 @@ export function createResidentMemorySession(input: {
       aboutRaw === undefined
         ? { resolved: undefined, personIds: [], placeIds: [] }
         : resolveAbout(aboutRaw, roster, places);
-    const provenance: MemoryProvenance = stance === 'guess' ? 'guess' : provenanceOfOwnMemory(text);
+    const provenance = isGuess ? 'guess' : provenanceOfOwnMemory(text);
     const namedEntities = [
       ...[...roster.entries()].flatMap(([id, name]) =>
         text.includes(id) || text.includes(name) ? [id, name] : [],
@@ -749,16 +716,11 @@ export function createResidentMemorySession(input: {
       ...(whenRaw === undefined ? {} : { when: whenRaw }),
       ...(resolved.personIds.length === 0 ? {} : { people: resolved.personIds }),
       ...(resolved.placeIds.length === 0 ? {} : { places: resolved.placeIds }),
-      weight: jotWeight({ when: whenRaw, weight: undefined }),
       provenance,
       ...(nature === undefined ? {} : { nature }),
       ...(relatedSeqs.length === 0 ? {} : { relatedSeqs }),
       ...(turningPoint ? { turningPoint: true } : {}),
-      ...(stance === undefined ? {} : { stance }),
       ...(supersedes === undefined ? {} : { supersedes }),
-      ...(occurredAt === undefined ? {} : { occurredAt }),
-      ...(learnedAt === undefined ? {} : { learnedAt }),
-      ...(validUntil === undefined ? {} : { validUntil }),
     };
     appendMemoryEvent(input.directory, jot);
 
@@ -778,48 +740,10 @@ export function createResidentMemorySession(input: {
     const personRaw = str(args.person);
     const placeRaw = str(args.place);
     const aboutRaw = str(args.about);
-    const goodsRaw = str(args.goods);
-    const categoryRaw = str(args.category);
-    const subcategoryRaw = str(args.subcategory);
-    const experienceRaw = str(args.experience);
-    const timeRaw = str(args.time);
-    const activityRaw = str(args.activity);
-    const extendedArgs =
-      goodsRaw !== undefined ||
-      categoryRaw !== undefined ||
-      subcategoryRaw !== undefined ||
-      experienceRaw !== undefined ||
-      timeRaw !== undefined ||
-      activityRaw !== undefined;
-    const fromMs = finiteNumber(args.fromMs);
-    const toMs = finiteNumber(args.toMs);
-    const fromDay = finiteNumber(args.fromDay);
-    const toDay = finiteNumber(args.toDay);
     const provenanceRaw = str(args.provenance);
-    const includeLifeSpineArg = args.includeLifeSpine;
-    const includeLifeSpine = includeLifeSpineArg !== false;
-    const refRaw = str(args.ref) ?? str(args.reference);
-    const correctionFlag =
-      args.correction === true || args.corrections === true || args.includeCorrections === true;
-    const correctionRequested =
-      correctionFlag || (query !== undefined && CORRECTION_QUERY_TEXT.test(query));
-    // The contract has no separate ref field: a direct original-reference lookup compiles to
-    // `about` (the existing record/agreement reference lookup) and keeps `text` for words.
-    const aboutQuery = aboutRaw ?? refRaw;
-    const hasNewArgs =
-      fromMs !== undefined ||
-      toMs !== undefined ||
-      fromDay !== undefined ||
-      toDay !== undefined ||
-      provenanceRaw !== undefined ||
-      includeLifeSpineArg !== undefined ||
-      extendedArgs ||
-      refRaw !== undefined ||
-      correctionFlag;
-    if (
-      provenanceRaw !== undefined &&
-      !(MEMORY_PROVENANCES as readonly string[]).includes(provenanceRaw)
-    )
+    const correctionRequested = query !== undefined && CORRECTION_QUERY_TEXT.test(query);
+    const provenance = MEMORY_PROVENANCES.find((one) => one === provenanceRaw);
+    if (provenanceRaw !== provenance)
       return {
         capability: 'memory.recall',
         ok: false,
@@ -838,24 +762,14 @@ export function createResidentMemorySession(input: {
       personRaw === undefined &&
       placeRaw === undefined &&
       aboutRaw === undefined &&
-      !extendedArgs &&
-      !hasNewArgs;
+      provenanceRaw === undefined;
     const overview = (browse || genericTimeQuery) && !correctionRequested;
-    const textParts = overview ? [] : [...substantiveQueryWords];
-    if (
-      !overview &&
-      refRaw !== undefined &&
-      aboutRaw !== undefined &&
-      !textParts.some((term) => term.toLowerCase() === refRaw.toLowerCase())
-    )
-      textParts.push(refRaw);
-    // Correction cues widen historical visibility through graph `provenance: 'correction'`;
+    const textParts = overview ? [] : substantiveQueryWords;
+    // Correction cues widen historical visibility (`correction: true`);
     // they are not subject keywords to AND/OR against record text.
     const queryTermsForGraph = correctionRequested
       ? textParts.filter((term) => !CORRECTION_QUERY_TEXT.test(term))
       : textParts;
-    const fromAt = fromMs ?? (fromDay === undefined ? undefined : (fromDay - 1) * dayLengthMs);
-    const toAt = toMs ?? (toDay === undefined ? undefined : toDay * dayLengthMs);
     const offsetRaw = finiteNumber(args.offset);
     const asked =
       offsetRaw !== undefined && Number.isInteger(offsetRaw) && offsetRaw > 0 ? offsetRaw : 0;
@@ -865,37 +779,20 @@ export function createResidentMemorySession(input: {
       limitRaw !== undefined && Number.isInteger(limitRaw) && limitRaw > 0
         ? limitRaw
         : DEFAULT_GRAPH_PAGE;
-    // Active recall's legacy upper bounds are exclusive (`at < toAt`); the production graph
-    // compares `toMs` inclusively (`occurredAt <= toMs`). For integer simulation instants,
-    // `ceil(toAt) - 1` is the exact largest accepted millisecond. Day arguments are converted
-    // here with the wake clock's day length, so a town's calendar policy is not bypassed.
-    const graphToMs = toAt === undefined ? undefined : Math.ceil(toAt) - 1;
-
-    // All active-recall semantics compile into one native graph query: multi-word OR terms,
-    // raw legacy provenance grades, explicit correction/historical handling and the life-spine
-    // toggle are graph-side features, so no full-set fetch/merge/post-filter happens here.
+    // One graph query: nothing is fetched, merged or filtered afterwards here.
     const baseRequest: MemoryGraphQuery = {
       snapshot: graphSnapshot,
       lane: 'voluntary',
       ...(personRaw === undefined ? {} : { person: personRaw }),
       ...(placeRaw === undefined ? {} : { place: placeRaw }),
-      ...(aboutQuery === undefined ? {} : { about: aboutQuery }),
-      ...(goodsRaw === undefined ? {} : { goods: goodsRaw }),
-      ...(categoryRaw === undefined ? {} : { category: categoryRaw }),
-      ...(subcategoryRaw === undefined ? {} : { subcategory: subcategoryRaw }),
-      ...(experienceRaw === undefined ? {} : { experience: experienceRaw }),
-      ...(timeRaw === undefined ? {} : { time: timeRaw }),
-      ...(activityRaw === undefined ? {} : { activity: activityRaw }),
+      ...(aboutRaw === undefined ? {} : { about: aboutRaw }),
       ...(queryTermsForGraph.length === 0
         ? {}
         : queryTermsForGraph.length === 1
           ? { text: queryTermsForGraph[0]! }
           : { terms: queryTermsForGraph }),
-      ...(provenanceRaw === undefined ? {} : { provenance: provenanceRaw }),
+      ...(provenance === undefined ? {} : { provenance }),
       ...(correctionRequested ? { correction: true } : {}),
-      ...(includeLifeSpine ? {} : { includeLifeSpine: false }),
-      ...(fromAt === undefined ? {} : { fromMs: fromAt }),
-      ...(graphToMs === undefined ? {} : { toMs: graphToMs }),
     };
     const graph = input.memoryGraph;
 
@@ -940,31 +837,16 @@ export function createResidentMemorySession(input: {
       const sourceKey = candidate.sourceKey;
       const detail = detailFor(candidate);
       const atLabel = originalFragmentAtLabel(snapshot, basis, graphSnapshot.simTime);
-      const provenance = candidateLegacyProvenance(candidate);
-      const cueSuperseded =
-        candidate.cue?.kind === 'correction' &&
-        candidate.cue.value !== undefined &&
-        /superseded|过时|旧版本/iu.test(candidate.cue.value)
-          ? candidate.cue.value
-          : undefined;
+      const { provenance } = candidate;
       const fragmentMeta = sourceFragmentSupersession(snapshot, basis);
-      const supersededCue = cueSuperseded ?? fragmentMeta?.supersededBy;
-      const stale =
-        supersededCue !== undefined ||
-        fragmentMeta?.revisedAt !== undefined ||
-        (candidate.validUntil !== undefined && candidate.validUntil <= graphSnapshot.simTime)
-          ? staleNote({
-              ...(supersededCue === undefined ? {} : { supersededBy: supersededCue }),
-              ...(fragmentMeta?.revisedAt === undefined
-                ? {}
-                : { revisedAt: fragmentMeta.revisedAt }),
-              ...(candidate.validUntil === undefined ? {} : { validUntil: candidate.validUntil }),
-              now: graphSnapshot.simTime,
-              dayLengthMs,
-            })
-          : '';
+      const stale = staleNote({
+        supersededBy: fragmentMeta?.supersededBy,
+        revisedAt: fragmentMeta?.revisedAt,
+        validUntil: candidate.validUntil,
+        now: graphSnapshot.simTime,
+        dayLengthMs,
+      });
       return {
-        kind: legacyKindOfSourceType(sourceKey.sourceType),
         ref: lookupRefOfBasis(basis, sourceKey.sourceId),
         sourceType: sourceKey.sourceType,
         sourceKey,
@@ -981,10 +863,8 @@ export function createResidentMemorySession(input: {
           : { horizon: candidate.intention.horizon, status: candidate.intention.status }),
         ...(fragmentMeta?.when === undefined ? {} : { when: fragmentMeta.when }),
         at: atLabel ?? timeText(candidate.occurredAt, dayLengthMs),
-        ...(atLabel === undefined ? {} : { atLabel }),
         occurredAt: candidate.occurredAt,
-        learnedAt: candidate.learnedAt ?? candidate.occurredAt,
-        ...(candidate.validFrom === undefined ? {} : { validFrom: candidate.validFrom }),
+        learnedAt: candidate.learnedAt,
         ...(candidate.validUntil === undefined ? {} : { validUntil: candidate.validUntil }),
         provenance,
         provenanceLabel: provenanceTag(provenance),

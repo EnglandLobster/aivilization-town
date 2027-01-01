@@ -1,13 +1,13 @@
 /**
  * The resident side of a person changing towns (W5.F, RFC W5 D5, D9 迁移交接). The towns' journals
- * already carry everything a town needs (the journey, the body, the notebook pages, the memory
+ * already carry everything a town needs (the journey, the body, the memory
  * summary: `migration/handoff.ts`); what lives outside any journal is the resident's own driver
  * directory (`agent/<id>/`: the continuing conversation). When a town commits
  * an arrival, that directory follows the person from the town they left, so their next wake in the
  * new town continues the same conversation and is told what changed by the ordinary context diff.
  *
  * Identity is continuous: the same actorId (with the namespace of the town that founded them) in
- * both towns, the same conversation, the same notebook. The copy left behind is kept: it is the
+ * both towns, the same conversation. The copy left behind is kept: it is the
  * record of the person's time there and is replaced if they come back. A directory the destination
  * already held (an earlier stay) is moved aside under `<id>.before-<journeyId>`, never deleted.
  */

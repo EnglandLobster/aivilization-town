@@ -33,7 +33,6 @@ import { associativeTextCues } from './associativeMetadata';
 import { detectProvenance, type MemoryProvenance } from './provenance';
 import {
   episodeLine,
-  projectWorkingMemory,
   type Consolidation,
   type Episode,
   type Intention,
@@ -41,7 +40,6 @@ import {
   type Jot,
   type MemoryEvent,
   type TemperamentChange,
-  type WorkingMemory,
 } from './workingMemory';
 
 export const EXPERIENCE_GRAPH_VERSION = 'experience-graph-projection-v1' as const;
@@ -99,9 +97,7 @@ export type ExperienceGraphEdge = {
   readonly nature: MemorySourceNature;
   readonly occurredAt?: number;
   readonly learnedAt?: number;
-  readonly validFrom?: number;
   readonly validUntil?: number;
-  readonly sequence?: number;
 };
 
 export type ExperienceGraphData = {
@@ -147,10 +143,6 @@ export function experienceGraphIdempotencyKey(parts: ExperienceGraphIdempotencyP
   ].join('|');
 }
 
-export function memorySourceKeyString(key: MemorySourceKey): string {
-  return `${key.townId}|${key.residentId}|${key.sourceType}|${key.sourceId}|${key.fragmentPosition}`;
-}
-
 export type ExperienceGraphAlias = { readonly id: string; readonly name: string };
 
 type RawEntityRef = {
@@ -175,8 +167,7 @@ type RawGraphRecord = {
   readonly kind: ExperienceGraphRecordKind;
   readonly role: MemoryQueryRole;
   readonly occurredAt: number;
-  readonly learnedAt?: number;
-  readonly validFrom?: number;
+  readonly learnedAt: number;
   readonly validUntil?: number;
   readonly nature: MemorySourceNature;
   readonly summary: string;
@@ -190,7 +181,6 @@ type RawGraphRecord = {
   readonly sourceId?: string;
   readonly originalRef?: string;
   readonly supersedes?: string;
-  readonly supersededBy?: string;
   readonly revision?: number;
   readonly targetVersion?: string;
   readonly intentStatus?: string;
@@ -236,17 +226,14 @@ export type ExperienceGraphLifeNodeInput = {
 
 export type BuildExperienceGraphInput = {
   readonly snapshot: MemoryWakeSnapshot;
-  /** Projected private memory; used when `events` is absent or alongside it. */
-  readonly memory?: WorkingMemory;
-  /** Raw append-only private log events. Preferred because versions stay explicit. */
-  readonly events?: readonly MemoryEvent[];
+  /** The raw append-only private log: every version of an entry stays explicit. */
+  readonly events: readonly MemoryEvent[];
   /** Lane A full authorized projection (already generated before presentation truncation). */
   readonly authorizedFacts?: AuthorizedFactProjection;
   /** Visible life-spine projection slice; graph owns the life-node representation from here. */
   readonly lifeSpine?: readonly ExperienceGraphLifeNodeInput[];
   /** Personally seen id -> name aliases (duplicate names stay ambiguous). */
   readonly roster?: ReadonlyMap<string, string>;
-  readonly observedAliases?: readonly ExperienceGraphAlias[];
 };
 
 const PERSON_ID = /^[a-z][a-z0-9:]*(?:-[a-z0-9]+)*-r\d+$/u;
@@ -286,7 +273,7 @@ function natureOfProvenance(
   return fallback;
 }
 
-/** Legacy four-grade provenance of a raw graph record; never upgrades uncertainty. */
+/** The four-grade provenance of a raw graph record; never upgrades uncertainty. */
 function provenanceGradeOfRecord(record: RawGraphRecord): MemoryProvenanceGrade {
   if (record.provenance !== undefined) return record.provenance;
   if (record.nature === 'hearsay') return 'hearsay';
@@ -317,14 +304,6 @@ function structuredCuesOfText(
     ...(cues.activity === undefined ? {} : { activity: [cues.activity] }),
     ...(turningPoint === true ? { turningPoint: true as const } : {}),
   };
-}
-
-function provenanceOfEpisode(episode: Episode): MemoryProvenance | undefined {
-  return episode.provenance ?? detectProvenance(episode.text);
-}
-
-function provenanceOfJot(jot: Jot): MemoryProvenance | undefined {
-  return jot.provenance ?? (jot.stance === 'guess' ? 'guess' : detectProvenance(jot.text));
 }
 
 /** The arguments of the call an act records: `做了什么〔tool key=value …〕` (`episodeOf`). */
@@ -390,14 +369,11 @@ function entityRefsFromAct(act: string): RawEntityRef[] {
   return out;
 }
 
-function entityRefsFromEpisode(
-  episode: Episode,
-  roster?: ReadonlyMap<string, string>,
-): RawEntityRef[] {
+function entityRefsFromEpisode(episode: Episode): RawEntityRef[] {
   const out: RawEntityRef[] = [];
   const names = episode.names ?? {};
   for (const id of episode.people) {
-    const name = names[id] ?? roster?.get(id);
+    const name = names[id];
     out.push({
       kind: 'person',
       id,
@@ -428,10 +404,7 @@ function rawRecordsFromEpisode(
   snapshot: MemoryWakeSnapshot,
   episode: Episode,
   order: number,
-  roster: ReadonlyMap<string, string> | undefined,
-  observedAliases: readonly ExperienceGraphAlias[] | undefined,
 ): RawGraphRecord[] {
-  const province = provenanceOfEpisode(episode);
   const sourceKey = sourceKeyOf(
     snapshot.townId,
     snapshot.residentId,
@@ -451,16 +424,9 @@ function rawRecordsFromEpisode(
   const aliases: ExperienceGraphAlias[] = [];
   for (const [id, name] of Object.entries(episode.names ?? {}))
     if (name !== '' && name !== id) aliases.push({ id, name });
-  if (roster !== undefined)
-    for (const [id, name] of roster)
-      if (name !== '' && name !== id && !aliases.some((a) => a.id === id && a.name === name))
-        aliases.push({ id, name });
-  for (const alias of observedAliases ?? []) aliases.push(alias);
   const summary = episode.text.trim() === '' ? episode.acts.join('；') : episode.text.trim();
-  const searchText = episodeLine(episode, (id) => episode.names?.[id] ?? roster?.get(id) ?? id);
-  const occurredAt = episode.occurredAt ?? episode.at;
-  const learnedAt = episode.learnedAt ?? episode.at;
-  const refs = entityRefsFromEpisode(episode, roster);
+  const searchText = episodeLine(episode, (id) => episode.names?.[id] ?? id);
+  const refs = entityRefsFromEpisode(episode);
   for (const seq of episode.relatedSeqs ?? []) {
     // relatedSeqs are explicit [E#] links from the resident's own recall/relationship metadata.
     refs.push({ kind: 'event', id: `E${seq}`, explicit: true, role: 'event' });
@@ -471,10 +437,9 @@ function rawRecordsFromEpisode(
       sourceKey,
       kind: 'episode',
       role: 'self',
-      occurredAt,
-      learnedAt,
-      ...(episode.validUntil === undefined ? {} : { validUntil: episode.validUntil }),
-      nature: natureOfProvenance(province, 'firsthand'),
+      occurredAt: episode.at,
+      learnedAt: episode.at,
+      nature: natureOfProvenance(episode.provenance, 'firsthand'),
       summary,
       searchText,
       lookupBasis: {
@@ -482,7 +447,7 @@ function rawRecordsFromEpisode(
         sourceId: sourceKey.sourceId,
         originalRef: episode.turnId,
       },
-      ...(province === undefined ? {} : { provenance: province }),
+      provenance: episode.provenance,
       privateOrder: order,
       entities: refs,
       citations: [
@@ -494,13 +459,10 @@ function rawRecordsFromEpisode(
       aliases,
       sourceId: sourceKey.sourceId,
       originalRef: episode.turnId,
-      ...(episode.supersededBy === undefined ? {} : { supersededBy: episode.supersededBy }),
-      ...(episode.revisedAt === undefined ? {} : { revision: episode.revisedAt }),
       ...(() => {
-        const structured = structuredCuesOfText(`${summary} ${searchText}`, episode.turningPoint);
+        const structured = structuredCuesOfText(`${summary} ${searchText}`);
         return structured === undefined ? {} : { structured };
       })(),
-      ...(episode.turningPoint === true ? { turningPoint: true as const } : {}),
       order,
     },
   ];
@@ -510,10 +472,7 @@ function rawRecordsFromJot(
   snapshot: MemoryWakeSnapshot,
   jot: Jot,
   order: number,
-  roster: ReadonlyMap<string, string> | undefined,
-  observedAliases: readonly ExperienceGraphAlias[] | undefined,
 ): RawGraphRecord[] {
-  const province = provenanceOfJot(jot);
   const sourceKey = sourceKeyOf(snapshot.townId, snapshot.residentId, 'own-note', `J${jot.seq}`, 0);
   const key = experienceGraphIdempotencyKey({
     townId: snapshot.townId,
@@ -526,14 +485,7 @@ function rawRecordsFromJot(
   });
   const refs: RawEntityRef[] = [];
   for (const id of jot.people ?? []) {
-    const name = roster?.get(id);
-    refs.push({
-      kind: 'person',
-      id,
-      ...(name === undefined ? {} : { name }),
-      explicit: true,
-      role: 'subject',
-    });
+    refs.push({ kind: 'person', id, explicit: true, role: 'subject' });
   }
   if (jot.about?.kind === 'person') {
     if (jot.about.id !== undefined)
@@ -564,13 +516,6 @@ function rawRecordsFromJot(
   const aliases: ExperienceGraphAlias[] = [];
   if (jot.about?.kind === 'person' && jot.about.id !== undefined && jot.about.name !== undefined)
     aliases.push({ id: jot.about.id, name: jot.about.name });
-  if (roster !== undefined)
-    for (const [id, name] of roster)
-      if (name !== '' && name !== id && !aliases.some((a) => a.id === id && a.name === name))
-        aliases.push({ id, name });
-  for (const alias of observedAliases ?? []) aliases.push(alias);
-  const occurredAt = jot.occurredAt ?? jot.at;
-  const learnedAt = jot.learnedAt ?? jot.at;
   const citations = citationsIn(jot.text);
   for (const seq of jot.relatedSeqs ?? []) {
     const ref = `E${seq}`;
@@ -586,10 +531,9 @@ function rawRecordsFromJot(
       sourceKey,
       kind: 'jot',
       role: 'self',
-      occurredAt,
-      learnedAt,
-      ...(jot.validUntil === undefined ? {} : { validUntil: jot.validUntil }),
-      nature: natureOfProvenance(province, 'own-note'),
+      occurredAt: jot.at,
+      learnedAt: jot.at,
+      nature: natureOfProvenance(jot.provenance, 'own-note'),
       summary: jot.text,
       searchText: `${jot.text}${jot.when === undefined ? '' : ` ${jot.when}`}${jot.about?.name === undefined ? '' : ` ${jot.about.name}`}`,
       lookupBasis: {
@@ -597,7 +541,7 @@ function rawRecordsFromJot(
         sourceId: sourceKey.sourceId,
         originalRef: jot.turnId,
       },
-      ...(province === undefined ? {} : { provenance: province }),
+      provenance: jot.provenance,
       privateOrder: order,
       entities: refs,
       citations,
@@ -605,8 +549,6 @@ function rawRecordsFromJot(
       sourceId: sourceKey.sourceId,
       originalRef: jot.turnId,
       ...(jot.supersedes === undefined ? {} : { supersedes: jot.supersedes }),
-      ...(jot.supersededBy === undefined ? {} : { supersededBy: jot.supersededBy }),
-      ...(jot.revisedAt === undefined ? {} : { revision: jot.revisedAt }),
       ...(() => {
         const structured = {
           ...(structuredCuesOfText(
@@ -638,8 +580,7 @@ function rawRecordsFromConsolidation(
   order: number,
 ): RawGraphRecord[] {
   if (!consolidation.accepted) return [];
-  const blocks = consolidation.blocks;
-  const stamps = consolidation.entryStamps;
+  const { blocks, entryStamps: stamps } = consolidation;
   const out: RawGraphRecord[] = [];
   const eventOrder = consolidationOrder(consolidation, order);
   const add = (
@@ -714,11 +655,11 @@ function rawRecordsFromConsolidation(
     });
   };
   if (blocks.self !== '') {
-    const stamp = stamps?.self[0] ?? { id: '我1', version: 1 };
+    const stamp = stamps.self[0]!;
     add(stamp.id, stamp.version, 'self', 'consolidation', 0, blocks.self, 'self');
   }
   blocks.people.forEach((card, index) => {
-    const stamp = stamps?.people[index] ?? { id: `人${index + 1}`, version: 1 };
+    const stamp = stamps.people[index]!;
     const entities: RawEntityRef[] = [];
     if (card.id !== undefined)
       entities.push({
@@ -730,8 +671,6 @@ function rawRecordsFromConsolidation(
       });
     else if (card.name !== '')
       entities.push({ kind: 'person', name: card.name, explicit: true, role: 'subject' });
-    for (const place of card.places ?? [])
-      entities.push({ kind: 'place', name: place, explicit: true, role: 'place' });
     add(stamp.id, stamp.version, 'person-card', 'consolidation', 1 + index, card.text, 'subject', {
       entities,
       aliases: card.id === undefined ? [] : [{ id: card.id, name: card.name }],
@@ -742,18 +681,11 @@ function rawRecordsFromConsolidation(
         text: card.text,
         ...(card.guess === undefined ? {} : { guess: card.guess }),
         ...(card.provenance === undefined ? {} : { provenance: card.provenance }),
-        ...(card.relatedSeqs === undefined ? {} : { relatedSeqs: card.relatedSeqs }),
       },
-      citations: [
-        ...new Set([
-          ...citationsIn(card.text),
-          ...(card.relatedSeqs ?? []).map((seq) => `E${seq}`),
-        ]),
-      ],
     });
   });
   blocks.doors.forEach((line, index) => {
-    const stamp = stamps?.doors[index] ?? { id: `门${index + 1}`, version: 1 };
+    const stamp = stamps.doors[index]!;
     add(
       stamp.id,
       stamp.version,
@@ -765,7 +697,7 @@ function rawRecordsFromConsolidation(
     );
   });
   blocks.worries.forEach((line, index) => {
-    const stamp = stamps?.worries[index] ?? { id: `心${index + 1}`, version: 1 };
+    const stamp = stamps.worries[index]!;
     add(
       stamp.id,
       stamp.version,
@@ -776,66 +708,6 @@ function rawRecordsFromConsolidation(
       'topic',
     );
   });
-  return out;
-}
-
-function rawRecordsFromIntentions(
-  snapshot: MemoryWakeSnapshot,
-  memory: WorkingMemory,
-  events: readonly MemoryEvent[] | undefined,
-  baseOrder: number,
-): RawGraphRecord[] {
-  const out: RawGraphRecord[] = [];
-  const versionByIntent = new Map<string, number>();
-  let localOrder = baseOrder;
-  if (events !== undefined) {
-    for (const event of events) {
-      if (event.type !== 'intention') continue;
-      localOrder++;
-      const intention = event.intention;
-      const key = experienceGraphIdempotencyKey({
-        townId: snapshot.townId,
-        residentId: snapshot.residentId,
-        wakeId: event.turnId,
-        sourceType: 'intention',
-        sourceId: intention.id,
-        fragmentPosition: intention.seq,
-        pieceType: 'intention',
-      });
-      const version = (versionByIntent.get(intention.id) ?? 0) + 1;
-      versionByIntent.set(intention.id, version);
-      out.push(rawIntentionRecord(snapshot, event, intention, key, version, localOrder));
-    }
-    return out;
-  }
-  for (const intention of memory.intentions ?? []) {
-    localOrder++;
-    const key = experienceGraphIdempotencyKey({
-      townId: snapshot.townId,
-      residentId: snapshot.residentId,
-      wakeId: intention.id,
-      sourceType: 'intention',
-      sourceId: intention.id,
-      fragmentPosition: intention.seq,
-      pieceType: 'intention',
-    });
-    out.push(
-      rawIntentionRecord(
-        snapshot,
-        {
-          type: 'intention',
-          turnId: intention.id,
-          at: intention.updatedAt,
-          action: 'revise',
-          intention,
-        },
-        intention,
-        key,
-        1,
-        localOrder,
-      ),
-    );
-  }
   return out;
 }
 
@@ -892,79 +764,6 @@ function rawIntentionRecord(
     intention,
     order,
   };
-}
-
-function rawRecordsFromTemperament(
-  snapshot: MemoryWakeSnapshot,
-  memory: WorkingMemory,
-  events: readonly MemoryEvent[] | undefined,
-  baseOrder: number,
-): RawGraphRecord[] {
-  const changes: { readonly change: TemperamentChange; readonly order: number }[] = [];
-  let localOrder = baseOrder;
-  if (events !== undefined) {
-    for (const event of events) {
-      if (event.type !== 'temperament') continue;
-      localOrder++;
-      changes.push({ change: event, order: localOrder });
-    }
-  } else {
-    for (const change of memory.temperamentChanges ?? []) {
-      localOrder++;
-      changes.push({ change, order: localOrder });
-    }
-  }
-  const versionByDimension = new Map<string, number>();
-  return changes.map(({ change, order }) => {
-    const version = (versionByDimension.get(change.dimension) ?? 0) + 1;
-    versionByDimension.set(change.dimension, version);
-    const sourceKey = sourceKeyOf(
-      snapshot.townId,
-      snapshot.residentId,
-      'temperament',
-      `${change.dimension}`,
-      version - 1,
-    );
-    const key = experienceGraphIdempotencyKey({
-      townId: snapshot.townId,
-      residentId: snapshot.residentId,
-      wakeId: change.turnId,
-      sourceType: 'temperament',
-      sourceId: sourceKey.sourceId,
-      fragmentPosition: sourceKey.fragmentPosition,
-      pieceType: `temperament:${change.dimension}`,
-    });
-    return {
-      key,
-      sourceKey,
-      kind: 'temperament' as const,
-      role: 'subject' as const,
-      occurredAt: change.at,
-      learnedAt: change.at,
-      nature: 'own-note' as const,
-      summary: `${change.dimension}: ${change.wording}`,
-      searchText: `${change.dimension} ${change.wording}`,
-      lookupBasis: {
-        kind: 'source-fragment' as const,
-        sourceId: sourceKey.sourceId,
-        originalRef: change.turnId,
-      },
-      privateOrder: order,
-      entities: [],
-      citations: [],
-      aliases: [],
-      sourceId: sourceKey.sourceId,
-      originalRef: change.turnId,
-      revision: version,
-      temperamentChange: {
-        dimension: change.dimension,
-        wording: change.wording,
-        at: change.at,
-        turnId: change.turnId,
-      },
-      order,
-    };
-  });
 }
 
 function rawRecordsFromAuthorizedFacts(
@@ -1133,20 +932,6 @@ function temperamentRecord(
   };
 }
 
-function priorVersionCounts(
-  previous: ReadonlyMap<string, RawGraphRecord> | undefined,
-  kind: 'intention' | 'temperament',
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  if (previous === undefined) return counts;
-  for (const record of previous.values()) {
-    if (record.kind !== kind) continue;
-    const sourceId = record.sourceKey.sourceId;
-    counts.set(sourceId, Math.max(counts.get(sourceId) ?? 0, record.revision ?? 1));
-  }
-  return counts;
-}
-
 function rawRecordsFromLifeSpine(
   snapshot: MemoryWakeSnapshot,
   lifeSpine: readonly ExperienceGraphLifeNodeInput[],
@@ -1216,87 +1001,38 @@ function rawRecordsFromLifeSpine(
   return out;
 }
 
-function rawRecordsFromWorkingMemory(
+function rawRecordsFromLog(
   snapshot: MemoryWakeSnapshot,
-  memory: WorkingMemory,
-  events: readonly MemoryEvent[] | undefined,
-  previous?: ReadonlyMap<string, RawGraphRecord>,
+  events: readonly MemoryEvent[],
 ): RawGraphRecord[] {
   const out: RawGraphRecord[] = [];
-  let order = 0;
-  if (events !== undefined) {
-    const intentionVersions = priorVersionCounts(previous, 'intention');
-    const temperamentVersions = priorVersionCounts(previous, 'temperament');
-    for (const event of events) {
-      order++;
-      if (order > snapshot.privateSequence) break;
-      if (event.type === 'episode') {
-        out.push(...rawRecordsFromEpisode(snapshot, event, order, undefined, undefined));
-      } else if (event.type === 'jot') {
-        out.push(...rawRecordsFromJot(snapshot, event, order, undefined, undefined));
-      } else if (event.type === 'consolidation') {
-        out.push(...rawRecordsFromConsolidation(snapshot, event, order));
-      } else if (event.type === 'intention') {
-        const intention = event.intention;
-        if (
-          previous !== undefined &&
-          [...previous.values()].some(
-            (record) =>
-              record.kind === 'intention' &&
-              record.sourceId === intention.id &&
-              record.originalRef === event.turnId &&
-              record.occurredAt === event.at,
-          )
-        )
-          continue;
-        const version = (intentionVersions.get(intention.id) ?? 0) + 1;
-        intentionVersions.set(intention.id, version);
-        const key = experienceGraphIdempotencyKey({
-          townId: snapshot.townId,
-          residentId: snapshot.residentId,
-          wakeId: event.turnId,
-          sourceType: 'intention',
-          sourceId: intention.id,
-          fragmentPosition: intention.seq,
-          pieceType: 'intention',
-        });
-        out.push(rawIntentionRecord(snapshot, event, intention, key, version, order));
-      } else if (event.type === 'temperament') {
-        if (
-          previous !== undefined &&
-          [...previous.values()].some(
-            (record) =>
-              record.kind === 'temperament' &&
-              record.sourceId === event.dimension &&
-              record.originalRef === event.turnId &&
-              record.occurredAt === event.at,
-          )
-        )
-          continue;
-        const version = (temperamentVersions.get(event.dimension) ?? 0) + 1;
-        temperamentVersions.set(event.dimension, version);
-        out.push(temperamentRecord(snapshot, event, version, order));
-      }
-    }
-    return out;
+  const versions = new Map<string, number>();
+  const nextVersion = (of: string) => {
+    const version = (versions.get(of) ?? 0) + 1;
+    versions.set(of, version);
+    return version;
+  };
+  for (const [index, event] of events.slice(0, snapshot.privateSequence).entries()) {
+    const order = index + 1;
+    if (event.type === 'episode') out.push(...rawRecordsFromEpisode(snapshot, event, order));
+    else if (event.type === 'jot') out.push(...rawRecordsFromJot(snapshot, event, order));
+    else if (event.type === 'consolidation')
+      out.push(...rawRecordsFromConsolidation(snapshot, event, order));
+    else if (event.type === 'intention') {
+      const { intention } = event;
+      const key = experienceGraphIdempotencyKey({
+        townId: snapshot.townId,
+        residentId: snapshot.residentId,
+        wakeId: event.turnId,
+        sourceType: 'intention',
+        sourceId: intention.id,
+        fragmentPosition: intention.seq,
+        pieceType: 'intention',
+      });
+      const version = nextVersion(intention.id);
+      out.push(rawIntentionRecord(snapshot, event, intention, key, version, order));
+    } else out.push(temperamentRecord(snapshot, event, nextVersion(event.dimension), order));
   }
-  for (const episode of memory.episodes) {
-    order++;
-    out.push(...rawRecordsFromEpisode(snapshot, episode, order, undefined, undefined));
-  }
-  for (const jot of memory.jots) {
-    order++;
-    out.push(...rawRecordsFromJot(snapshot, jot, order, undefined, undefined));
-  }
-  if (memory.consolidation !== undefined) {
-    order++;
-    out.push(...rawRecordsFromConsolidation(snapshot, memory.consolidation, order));
-  }
-  const intentions = rawRecordsFromIntentions(snapshot, memory, undefined, order);
-  out.push(...intentions.map((record, index) => ({ ...record, order: order + index + 1 })));
-  const temperament = rawRecordsFromTemperament(snapshot, memory, undefined, order);
-  const base = order + intentions.length;
-  out.push(...temperament.map((record, index) => ({ ...record, order: base + index + 1 })));
   return out;
 }
 
@@ -1491,19 +1227,10 @@ function finalizeGraph(
         (candidate.kind === 'episode' && candidate.sourceId === target) ||
         (candidate.kind === 'jot' && candidate.sourceId === target)
       ) {
-        if (
-          candidate.learnedAt === undefined ||
-          record.learnedAt === undefined ||
-          candidate.learnedAt <= record.learnedAt
-        ) {
-          if (!superseded.has(candidate.key)) superseded.set(candidate.key, by ?? record.key);
-        }
+        if (candidate.learnedAt <= record.learnedAt && !superseded.has(candidate.key))
+          superseded.set(candidate.key, by ?? record.key);
       }
     }
-    void by;
-  }
-  for (const record of rawRecords.values()) {
-    if (record.supersededBy !== undefined) superseded.set(record.key, record.supersededBy);
   }
 
   const finalRecords = new Map<string, FinalRecord>();
@@ -1585,7 +1312,7 @@ function finalizeGraph(
         sourceKey: record.sourceKey,
         nature: record.nature,
         occurredAt: record.occurredAt,
-        ...(record.learnedAt === undefined ? {} : { learnedAt: record.learnedAt }),
+        learnedAt: record.learnedAt,
         ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
       });
     }
@@ -1623,7 +1350,7 @@ function finalizeGraph(
         sourceKey: record.sourceKey,
         nature: record.nature,
         occurredAt: record.occurredAt,
-        ...(record.learnedAt === undefined ? {} : { learnedAt: record.learnedAt }),
+        learnedAt: record.learnedAt,
         ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
       });
     };
@@ -1637,8 +1364,7 @@ function finalizeGraph(
       for (const other of versions.get(`${record.kind}|${record.sourceId}`) ?? [])
         if ((record.revision ?? 1) === (other.revision ?? 1) + 1)
           addLink(other.key, 'version-of', `${other.sourceKey.fragmentPosition}`);
-    // Explicit revision links (`supersedes` / `supersededBy`) become `revises` edges between
-    // sources; older records stay queryable only for explicit correction queries.
+    // Explicit revision links (`supersedes`) become `revises` edges between sources; older records stay queryable only for explicit correction queries.
     if (
       record.kind !== 'authorized-fact' &&
       record.kind !== 'intention' &&
@@ -1654,11 +1380,6 @@ function finalizeGraph(
         const clean = stripBracket(record.supersedes);
         const targetKey = recordKeyByRef.get(clean);
         if (targetKey !== undefined) addLink(targetKey, 'revises', `supersedes:${clean}`);
-      }
-      if (record.supersededBy !== undefined) {
-        const clean = stripBracket(record.supersededBy);
-        const targetKey = recordKeyByRef.get(clean);
-        if (targetKey !== undefined) addLink(targetKey, 'revises', `supersededBy:${clean}`);
       }
     }
   }
@@ -1687,7 +1408,7 @@ function finalizeGraph(
         sourceKey: newer.sourceKey,
         nature: newer.nature,
         occurredAt: newer.occurredAt,
-        ...(newer.learnedAt === undefined ? {} : { learnedAt: newer.learnedAt }),
+        learnedAt: newer.learnedAt,
         ...(newer.validUntil === undefined ? {} : { validUntil: newer.validUntil }),
       });
     }
@@ -1807,89 +1528,17 @@ function recordMatchesFilters(
       );
     if (!found) return { ok: false };
   }
-  const goodsChecks: { readonly query: string; readonly kinds: readonly string[] }[] = [];
-  if (request.goods !== undefined)
-    goodsChecks.push({ query: request.goods, kinds: ['product', 'experience'] });
-  if (request.category !== undefined)
-    goodsChecks.push({ query: request.category, kinds: ['category'] });
-  if (request.subcategory !== undefined)
-    goodsChecks.push({ query: request.subcategory, kinds: ['subcategory'] });
-  if (request.experience !== undefined)
-    goodsChecks.push({ query: request.experience, kinds: ['experience'] });
-  for (const check of goodsChecks) {
-    if (check.query.trim() === '') continue;
-    const normalized = normalizeText(check.query);
-    const found = entities.some(
-      (entity) =>
-        entity.kind === 'goods' &&
-        (normalizeText(entity.label) === normalized ||
-          normalizeText(entity.label).includes(normalized) ||
-          check.kinds.some((kind) => {
-            const value = entity.goods?.[kind as keyof NonNullable<FinalEntity['goods']>];
-            return value !== undefined && normalizeText(value) === normalized;
-          })),
-    );
-    if (!found) return { ok: false };
-    cue ??= { kind: 'goods', value: check.query };
-  }
-  if (request.activity !== undefined && request.activity.trim() !== '') {
-    const normalized = normalizeText(request.activity);
-    const found =
-      entities.some(
-        (entity) =>
-          entity.kind === 'activity' &&
-          (normalizeText(entity.label) === normalized || normalizeText(entity.id) === normalized),
-      ) || normalizeText(record.searchText).includes(normalized);
-    if (!found) return { ok: false };
-    cue ??= { kind: 'activity', value: request.activity };
-  }
-  if (request.time !== undefined && request.time.trim() !== '') {
-    const normalized = normalizeText(request.time);
-    // Time entities plus explicit structured search text; labels like "Day 2 · 09:00" are text.
-    const matched =
-      normalizeText(record.searchText).includes(normalized) ||
-      entities.some(
-        (entity) => entity.kind === 'time' && normalizeText(entity.label).includes(normalized),
-      );
-    if (!matched) return { ok: false };
-    cue ??= { kind: 'time', value: request.time };
-  }
-  if (request.provenance !== undefined && request.provenance.trim() !== '') {
-    const value = request.provenance.trim().toLowerCase();
-    // Explicit correction values stay compatibility spellings for `correction: true`; other
-    // values filter by the legacy four-grade provenance natively (the folded `firsthand` nature
-    // no longer forces readers to reconstruct witnessed vs told from the summary).
-    if (value !== 'correction' && value !== 'stale') {
-      const grade = provenanceGradeOfRecord(record).toLowerCase();
-      const matches =
-        value === grade ||
-        (value === 'firsthand' && record.nature === 'firsthand') ||
-        (value === 'own-note' && record.nature === 'own-note');
-      if (!matches) return { ok: false };
-    }
-  }
-  const occurredAt = record.occurredAt;
-  if (request.fromMs !== undefined && occurredAt < request.fromMs) return { ok: false };
-  if (request.toMs !== undefined && occurredAt > request.toMs) return { ok: false };
-  if (request.fromDay !== undefined || request.toDay !== undefined) {
-    const dayMs = 86_400_000;
-    const day = Math.floor(occurredAt / dayMs);
-    const dayIndex = day + 1;
-    if (request.fromDay !== undefined && dayIndex < request.fromDay) return { ok: false };
-    if (request.toDay !== undefined && dayIndex > request.toDay) return { ok: false };
-  }
+  if (request.provenance !== undefined && request.provenance !== provenanceGradeOfRecord(record))
+    return { ok: false };
   return { ok: true, ...(cue === undefined ? {} : { cue }) };
 }
 
 function aliasesFromInput(input: {
   readonly roster?: ReadonlyMap<string, string>;
-  readonly observedAliases?: readonly ExperienceGraphAlias[];
 }): ExperienceGraphAlias[] {
   const out: ExperienceGraphAlias[] = [];
   if (input.roster !== undefined)
     for (const [id, name] of input.roster) if (name !== '' && name !== id) out.push({ id, name });
-  for (const alias of input.observedAliases ?? [])
-    if (alias.name !== '' && alias.name !== alias.id) out.push(alias);
   return out;
 }
 
@@ -2142,8 +1791,6 @@ export class ExperienceGraphProjection implements MemoryGraph {
 
     const includeHistorical =
       request.correction === true ||
-      request.provenance === 'correction' ||
-      request.provenance === 'stale' ||
       (request.about?.includes('更正') ?? false) ||
       (request.about?.includes('纠正') ?? false) ||
       (request.text?.includes('更正') ?? false);
@@ -2159,7 +1806,6 @@ export class ExperienceGraphProjection implements MemoryGraph {
             .filter(
               (final) =>
                 final.raw.supersedes !== undefined ||
-                final.raw.supersededBy !== undefined ||
                 GRAPH_CORRECTION_TEXT.test(final.raw.summary) ||
                 GRAPH_CORRECTION_TEXT.test(final.raw.searchText),
             )
@@ -2172,23 +1818,16 @@ export class ExperienceGraphProjection implements MemoryGraph {
             ]),
         ])
       : undefined;
-    const excluded = new Set(
-      (request.excludeSourceKeys ?? []).map((key) => memorySourceKeyString(key)),
-    );
-
     const active = (record: RawGraphRecord): boolean => {
       if (record.factViewer !== undefined && record.factViewer !== snapshot.residentId)
         return false;
       if (record.factCommit !== undefined && record.factCommit > snapshot.worldCommitSequence)
         return false;
-      if (record.learnedAt !== undefined && record.learnedAt > snapshot.simTime) return false;
+      if (record.learnedAt > snapshot.simTime) return false;
       if (!includeHistorical && this.superseded.has(record.key)) return false;
       if (correctionOnly && !correctionKeys?.has(record.key)) return false;
-      if (request.includeLifeSpine === false && record.sourceKey.sourceType === 'life-node')
-        return false;
       if (record.privateOrder !== undefined && record.privateOrder > snapshot.privateSequence)
         return false;
-      if (excluded.has(memorySourceKeyString(record.sourceKey))) return false;
       return true;
     };
 
@@ -2289,8 +1928,7 @@ export class ExperienceGraphProjection implements MemoryGraph {
         sourceKey: record.sourceKey,
         role: record.role,
         occurredAt: record.occurredAt,
-        ...(record.learnedAt === undefined ? {} : { learnedAt: record.learnedAt }),
-        ...(record.validFrom === undefined ? {} : { validFrom: record.validFrom }),
+        learnedAt: record.learnedAt,
         ...(record.validUntil === undefined ? {} : { validUntil: record.validUntil }),
         nature: record.nature,
         provenance: provenanceGradeOfRecord(record),
@@ -2335,42 +1973,14 @@ export class ExperienceGraphProjection implements MemoryGraph {
   }
 }
 
-function addRawRecords(
-  target: Map<string, RawGraphRecord>,
-  records: readonly RawGraphRecord[],
-  orderBase = 0,
-): void {
-  for (const record of records) {
-    const shifted =
-      orderBase === 0 || record.kind === 'authorized-fact'
-        ? record
-        : {
-            ...record,
-            ...(record.privateOrder === undefined
-              ? {}
-              : { privateOrder: record.privateOrder + orderBase }),
-            ...(record.order === undefined ? {} : { order: record.order + orderBase }),
-          };
-    target.set(record.key, shifted);
-  }
-}
-
 /** Build one resident's private experience graph from their log and authorized projection. */
 export function buildExperienceGraph(input: BuildExperienceGraphInput): ExperienceGraphProjection {
   const raw = new Map<string, RawGraphRecord>();
-  const memory =
-    input.memory ??
-    (input.events === undefined ? projectWorkingMemory([]) : projectWorkingMemory(input.events));
-  const records = rawRecordsFromWorkingMemory(input.snapshot, memory, input.events);
-  addRawRecords(raw, records);
-  addRawRecords(raw, rawRecordsFromAuthorizedFacts(input.snapshot, input.authorizedFacts));
-  if (input.lifeSpine !== undefined) {
-    let orderBase = 0;
-    for (const record of raw.values()) {
-      if (record.kind === 'authorized-fact' || record.kind === 'life-node') continue;
-      orderBase = Math.max(orderBase, record.privateOrder ?? record.order ?? 0);
-    }
-    addRawRecords(raw, rawRecordsFromLifeSpine(input.snapshot, input.lifeSpine, orderBase));
-  }
+  const add = (records: readonly RawGraphRecord[]) => {
+    for (const record of records) raw.set(record.key, record);
+  };
+  add(rawRecordsFromLog(input.snapshot, input.events));
+  add(rawRecordsFromAuthorizedFacts(input.snapshot, input.authorizedFacts));
+  add(rawRecordsFromLifeSpine(input.snapshot, input.lifeSpine ?? [], input.events.length));
   return finalizeGraph(input.snapshot, raw, aliasesFromInput(input));
 }

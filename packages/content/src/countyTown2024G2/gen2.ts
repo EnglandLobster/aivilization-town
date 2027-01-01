@@ -349,9 +349,6 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // life-course-aging-v2 (2026-12-15): the daily age mortality hazard follows China's current
   // life table (annual probability by age, converted to a day) instead of v1's Gompertz fit.
   aging: { version: 'life-course-aging-v2' },
-  // resident-memory-v2 (2026-12-16): scenario dossier, append-only remember/recall, sleep
-  // consolidation and forgetting. Old definitions without the clause keep the old notebook path.
-  memory: { version: 'resident-memory-v2' },
   // resident-experience-graph (2026-12-19): default on for newly founded gen2 towns (private
   // personal memory graph, four-column brief, high-risk pre-commit fact check).
   // `spontaneousRecall` stays OFF by default.

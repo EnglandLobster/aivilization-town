@@ -417,7 +417,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const preparedGraph = await prepareResidentMemoryGraph({
         connection: options.connection,
         context: baseContext,
-        memory,
         actorId: input.actorId,
         turnId: input.turnId,
         directory: options.directory,
@@ -512,7 +511,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           memoryThrough:
             kept.length > startIndex ? memory.nextSeq : (continued?.memoryThrough ?? 0),
           // Persisted level-1 debounce trigger when uncompactable floor stayed above the soft
-          // watermark; absent (old files) means trigger at softCompactTokens. Modes with level 1
+          // watermark; absent means trigger at softCompactTokens. Modes with level 1
           // off never persist or resume a debounce threshold.
           ...(softMode === 'on' && softCompactNextTokens > softCompactTokens
             ? { softCompactNextTokens }

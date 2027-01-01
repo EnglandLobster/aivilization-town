@@ -55,43 +55,10 @@ export type RequestMeasurement = {
 
 type BriefingColumnKey = 'facts' | 'self' | 'spontaneous' | 'scene';
 const BRIEFING_HEADINGS: Readonly<Record<string, BriefingColumnKey>> = {
-  // New four-column headings (lane A).
   此刻有关的事实: 'facts',
   我: 'self',
   脑子里闪过: 'spontaneous',
   眼前的人和事: 'scene',
-  // Legacy headings mapped onto the same four columns while both formats coexist.
-  此刻: 'facts',
-  此刻感知: 'facts',
-  此刻的你: 'facts',
-  我的利害账: 'facts',
-  有约要履行: 'facts',
-  '身份、工作或家里的变化': 'facts',
-  我是谁: 'self',
-  上次停在: 'self',
-  上次醒来时你留给自己的交接: 'self',
-  今天记下的: 'self',
-  我的笔记本: 'self',
-  此刻想起: 'spontaneous',
-  想起旧事: 'spontaneous',
-  为什么醒: 'scene',
-  此处可做: 'scene',
-  待你回应: 'scene',
-  此刻说明: 'scene',
-  听到的话: 'scene',
-  身边所见: 'scene',
-  和你利害相关的新事: 'scene',
-  未读私信: 'scene',
-  路牌: 'scene',
-  见到某人: 'scene',
-  人生脉络: 'scene',
-  到了某地: 'scene',
-  心事到点: 'scene',
-  我的记忆: 'scene',
-  记忆: 'scene',
-  近来经历: 'scene',
-  你不在本对话时活的经历: 'scene',
-  这次牵涉的人: 'scene',
 };
 function briefingColumnsOf(text: string) {
   const blank = () => ({ tokens: 0, chars: 0 });

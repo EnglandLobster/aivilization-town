@@ -48,8 +48,8 @@ function stripNegatedHearsay(text: string): string {
  * The provenance a fresh sentence carries. Uncertainty markers win over first-hand markers so a
  * mixed sentence ("我亲眼看见他说，但听说后来...") is never upgraded to certainty. Explicit
  * provenance tags written by consolidation count as markers too. Cautionary negations like
- * "别光听传闻" are not treated as hearsay. Returns undefined when nothing marks the source (old
- * logs and neutral statements stay untagged).
+ * "别光听传闻" are not treated as hearsay. Returns undefined when nothing marks the source
+ * (neutral statements stay untagged).
  */
 export function detectProvenance(text: string): MemoryProvenance | undefined {
   if (GUESS.test(text) || TAG_GUESS.test(text)) return 'guess';
@@ -212,21 +212,19 @@ export function wouldWidenScope(
 }
 
 /**
- * resident-memory-v2.5 (gap 2): a compact stale annotation for an invalidated or superseded
+ * resident-memory-v2.5 (gap 2): a compact stale annotation for a superseded or expired
  * record: "（已过时/于第 5 天更正）". Never used to present the stale entry as current.
  */
 export function staleNote(input: {
-  readonly invalidatedAt?: number | undefined;
   readonly revisedAt?: number | undefined;
   readonly supersededBy?: string | undefined;
   readonly validUntil?: number | undefined;
   readonly now?: number | undefined;
   readonly dayLengthMs?: number | undefined;
 }): string {
-  const moment = input.invalidatedAt ?? input.revisedAt ?? input.validUntil;
+  const moment = input.revisedAt ?? input.validUntil;
   const stale =
     input.supersededBy !== undefined ||
-    input.invalidatedAt !== undefined ||
     input.revisedAt !== undefined ||
     (input.validUntil !== undefined && input.now !== undefined && input.validUntil <= input.now);
   if (!stale) return '';

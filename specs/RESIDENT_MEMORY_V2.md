@@ -2,7 +2,8 @@
 
 > 2026-12-28 起只剩记忆图这一条读法（第 12、13 节）。本文提到的旧读法都已删除：`renderDossierV2` 场景档案、
 > 直接翻记忆日志的 `recall`、旧开关 `resident-associative-recall`、运行时覆盖和 `associative-trace.jsonl` 轨迹。
-> 没有这些开关的旧镇用当时的代码重放。下文相应各节是历史记录。
+> 2027-01-01 起它不再是开关：建镇条款 `gen2.memory`、旧笔记本（`resident-memory-v1`、`state.cognition`）、六栏检查点
+> 和读旧日志的兼容代码都已删除，记忆日志只有一种写法。旧镇用当时的代码重放。下文相应各节是历史记录。
 
 现状：第 0–4 步已实现；2026-12-16 又按 `resident-harness-14.md` 第 5、6、8、13 节补齐来源分级、人际
 记忆与情境唤回，并把第 6 步大模型档接进统一接续对话与三级原地软压缩（`unified-compaction-spec.md`）。
@@ -14,22 +15,11 @@
 桩模型和脚本验了 (a) 层（该出现的记忆在不在上下文里）。设计原文见 `/tmp/opencode/memory-design.md`，
 考卷与旧档基线见 `specs/RESIDENT_MEMORY_EXAM.md`。
 
-## 1. 开关与兼容
+## 1. 只有一种
 
-- 建镇时选择的新特性 `resident-memory-v2`（`apps/worker/src/openSociety/featureRegistry.ts`，`gen2.memory`）。
-  二代新镇 `county-g2` 默认打开；旧镇没有这个开关（或在定义里关闭）时，提示词、工具表、简报、检查点和
-  记忆日志行为逐字节不变，继续走 `resident-cognition-v2` 笔记本和 `memory-continuity-v1` 六栏检查点。
-- 打开后能力目录记为 `open-capabilities-v107`
-  （`OPEN_CAPABILITY_CATALOG_VERSION_RESIDENT_MEMORY_V2`），提示词版本为
-  `resident-dossier-prompt-g2-v19`（儿童 `...-v15`；带意图/气质的组合分别为 `g20`–`g22`、
-  儿童 `v16`–`v18`），简报版本 `resident-dossier-v4`。v2.5 只给既有 `remember`/`recall` 加 optional
-  参数，工具名和工具表零增长；不启用 `resident-memory-v2` 的旧镇上下文无 `lifeSpine`、工具表与提示词
-  仍是旧字节，旧 `memory.jsonl` 缺新字段时投影与渲染输出不变。
-- 运行设置 `memory` 也可显式选 `resident-memory-v2`（`apps/residents/src/residentDriver.ts`）；实验时
-  可用 `off` 或旧策略做对照。开关不开就不改旧档的任何字节。
-- 统一接续主路径（`createResidentAgentDriver`）的提示词版本升为 `resident-agent-prompt-v26`；v2 的
-  系统提示词如实写“你在这座镇上生活”，不再用假扮框架，并显式按六层组织上下文。`dossier-v1` 只保留
-  为旧档回放/分叉的历史兼容模式（冷读默认 8k、上界 16k 不再适用于新镇），CLI 帮助里也已标明。
+每个镇的每个居民都这样记忆，没有开关，也没有第二种日志写法：每条经历、随手记都带来源，每次收下的整理都带四块的短编号
+和版本。不再有的字段（`tier`、`weight`、`occurredAt`、`learnedAt`、`validUntil`、`stance`，人卡上的地点和性质）是因为
+没有人写，或写了没有人读。
 
 ## 2. 记忆的四种东西
 
@@ -137,18 +127,10 @@
   `reason`），因此重试节奏和可观察性都有据可查。后台失败不破坏本次醒来和旧块。
 - 代码不代写、不总结居民的看法：整理只由居民自己的模型输出，解析器只做校验和差分合并。
 
-## 6. 确定性分量与淡忘
+## 6. 淡忘
 
-- **分量**（`episodeWeight`/`jotWeight`，纯函数，不调模型）：3 重、2 中、1 轻。
-  - 重（3）：经历文本或行动命中生死/婚嫁/生育/上法庭/起诉/违约/绝交/打架/被开除等，或涉及约定/合同类行动；`remember`
-    带 `when` 的句子为 3。
-  - 中（2）：认识/第一回/送礼/帮忙/请客/借还/搬迁/探访等经历，或 `give`/`help`/`travel`/`remember` 类行动；
-    普通 `remember` 为 2。
-  - 轻（1）：其余日常经历。
-  - 日志里已有 `weight` 时保留原值，旧经历重放不重新判。
-- **淡忘**（`episodeVisible`）：自动上下文只带最近 2 天内的轻经历、14 天内的中经历、永远带重经历；被四块或
-  旧检查点引用（`[E编号]`）的经历永不过期。过期只是不再自动带进上下文，原始日志仍在，`recall` 仍能搜到。
-- 人卡 30 天无往来只在简报里显示第一句；四块里写下的看法本身仍留在日志和观察端。
+没有实现。按分量和天数淡出自动上下文的那一套，读它的档案排版早已删除，写进日志的 `weight` 一直没有人读，2027-01-01
+一并删掉。现在什么进醒来简报只看它和眼前的场景有没有关联（第 12、13 节）；原始日志都在，`recall_memory` 搜得到。
 
 ## 7. 观察端与边界
 

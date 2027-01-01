@@ -68,7 +68,7 @@ const episode = (seq: number, extra: Partial<Episode> = {}): Episode => ({
   people: [],
   names: {},
   sources: [],
-  tier: 'dossier',
+  provenance: 'witnessed',
   ...extra,
 });
 
@@ -178,7 +178,6 @@ describe('prepareResidentMemoryGraph', () => {
       const prepared = await prepareResidentMemoryGraph({
         connection: { request: () => Promise.reject(new Error('no town')) },
         context: context(),
-        memory: projectWorkingMemory([]),
         actorId: 'r1',
         turnId: 'turn-scope',
         directory: dir,
@@ -232,8 +231,6 @@ describe('prepareResidentMemoryGraph', () => {
       dir,
       episode(1, {
         at: 90_000,
-        occurredAt: 90_000,
-        learnedAt: 90_000,
         text: '只有私有日志里的白桦林。',
         places: ['forest'],
       }),
@@ -242,7 +239,6 @@ describe('prepareResidentMemoryGraph', () => {
     const prepared = await prepareResidentMemoryGraph({
       connection: { request: () => Promise.reject(new Error('no town')) },
       context: context({ townId: 'fallback-town', simulationTime: 600_000, revision: 9 }),
-      memory,
       actorId: 'r1',
       turnId: 'turn-fail',
       directory: dir,
@@ -272,7 +268,6 @@ describe('prepareResidentMemoryGraph', () => {
     const withForeign = await prepareResidentMemoryGraph({
       connection: { request: () => Promise.reject(new Error('no town')) },
       context: context({ townId: 'fallback-town', simulationTime: 600_000, revision: 9 }),
-      memory,
       actorId: 'r1',
       turnId: 'turn-foreign',
       directory: dir,
@@ -308,7 +303,9 @@ describe('prepareResidentMemoryGraph', () => {
           },
           role: 'counterparty',
           occurredAt: 1,
+          learnedAt: 1,
           nature: 'world-fact',
+          provenance: 'witnessed',
           summary: 'x',
           lookupBasis: { kind: 'authorized-fact-detail', originalRef: 'agreement:a1' },
         },

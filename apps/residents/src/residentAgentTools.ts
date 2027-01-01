@@ -270,12 +270,11 @@ async function remember(
     kind === 'intention'
       ? {
           intention: text,
-          text,
           intentionId: ref,
-          horizon: horizon ?? (ref === undefined ? 'short' : undefined),
+          horizon,
           status,
-          cueTime: when,
-          cueOpportunity: about,
+          when,
+          about,
         }
       : kind === 'temperament'
         ? { temperament: { dimension: ref, wording: text } }

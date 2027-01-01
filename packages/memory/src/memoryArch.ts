@@ -94,7 +94,7 @@ export const MEMORY_SOURCE_NATURES = [
 export type MemorySourceNature = (typeof MEMORY_SOURCE_NATURES)[number];
 
 /**
- * Legacy four-grade provenance kept separately from the broader source nature. `witnessed` and
+ * Four-grade provenance kept separately from the broader source nature. `witnessed` and
  * `told` both fold into nature `firsthand`, so a graph result carries the grade explicitly rather
  * than making readers reconstruct it from summary text.
  */
@@ -184,15 +184,13 @@ export type MemoryQueryResult = {
   readonly role: MemoryQueryRole;
   /** When the fact or experience occurred in simulated time. */
   readonly occurredAt: number;
-  /** When this resident learned it, when distinct from occurrence. */
-  readonly learnedAt?: number;
-  /** When the record became effective, when distinct from occurrence. */
-  readonly validFrom?: number;
+  /** When this resident learned it. */
+  readonly learnedAt: number;
   /** When the record stopped being effective; absent while still valid or unknown. */
   readonly validUntil?: number;
   readonly nature: MemorySourceNature;
-  /** Legacy four-grade source provenance; never upgraded by presentation or consolidation. */
-  readonly provenance?: MemoryProvenanceGrade;
+  /** Four-grade source provenance; never upgraded by presentation or consolidation. */
+  readonly provenance: MemoryProvenanceGrade;
   readonly summary: string;
   readonly lookupBasis: MemoryLookupBasis;
 };
@@ -306,7 +304,6 @@ export type MemoryCandidatePersonCard = {
   readonly text: string;
   readonly guess?: string;
   readonly provenance?: MemoryProvenanceGrade;
-  readonly relatedSeqs?: readonly number[];
 };
 
 export type MemoryGraphCandidate = MemoryQueryResult & {
@@ -336,38 +333,24 @@ export type MemoryGraphQuery = {
   readonly lane: MemoryRetrievalLane;
   readonly text?: string;
   /**
-   * Native OR terms for legacy multi-word active recall: a record matches when any term matches,
+   * Native OR terms for multi-word active recall: a record matches when any term matches,
    * while `text` stays a conjunctive phrase/token match. Both may be combined (AND).
    */
   readonly terms?: readonly string[];
   readonly person?: string;
   readonly place?: string;
   readonly about?: string;
-  readonly goods?: string;
-  readonly category?: string;
-  readonly subcategory?: string;
-  readonly experience?: string;
-  readonly time?: string;
-  readonly activity?: string;
-  /** Legacy grade filter (`witnessed` / `told` / `hearsay` / `guess`). */
-  readonly provenance?: string;
+  /** Only what was learned this way. */
+  readonly provenance?: MemoryProvenanceGrade;
   /** Explicit correction request: include superseded versions; with no text/terms, only corrections. */
   readonly correction?: boolean;
   /** Native source-type filter (for example only life-node or intention records). */
   readonly sourceTypes?: readonly MemorySourceType[];
-  /** Include life-spine nodes (default true). */
-  readonly includeLifeSpine?: boolean;
-  readonly fromDay?: number;
-  readonly toDay?: number;
-  readonly fromMs?: number;
-  readonly toMs?: number;
   /** Scene cues for `scene`/`spontaneous`; ignored as a filter for active `voluntary` calls. */
   readonly scene?: MemorySceneCues;
   /** Stable paging for active detail queries; default offset 0. */
   readonly offset?: number;
   readonly limit?: number;
-  /** Source keys already shown in this wake, so no second path repeats an optional item. */
-  readonly excludeSourceKeys?: readonly MemorySourceKey[];
 };
 
 export type MemoryGraphQueryResult = {

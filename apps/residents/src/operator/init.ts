@@ -18,7 +18,6 @@ export function foundingManifest(input: Partial<Founding>): OpenSocietyManifest 
     interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE },
     socialNeed: true,
     vitality: true,
-    residentMemory: true,
     ...input,
   });
 }

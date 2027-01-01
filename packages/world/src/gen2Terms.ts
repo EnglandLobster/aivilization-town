@@ -53,9 +53,6 @@ import { assertTownRulesTerms, type TownRulesTerms } from '@aivilization/governa
  * - `aging` (`life-course-aging-v2`): the daily age mortality hazard follows China's current life
  *   table (annual probabilities by age, converted to a day), replacing v1's Gompertz approximation.
  *   A definition without the clause keeps `life-course-aging-v1`; old towns replay unchanged.
- * - `memory` (`resident-memory-v2`): the resident memory read/write contract (scenario dossier,
- *   append-only remember/recall, sleep consolidation). A definition without the clause keeps the
- *   old notebook and memory-continuity-v1; old archives replay unchanged.
  * - `temperament` (`resident-temperament-v1`): deterministic natural-language founding tendencies
  *   from the town seed, read-only beside objective identity; never a numeric score or a behavior
  *   rule. The resident may slowly revise one dimension in their own words after major experience.
@@ -671,7 +668,6 @@ export type Gen2Terms = {
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
   readonly childhood?: ChildhoodTerms;
   readonly aging?: { readonly version: 'life-course-aging-v2' };
-  readonly memory?: { readonly version: 'resident-memory-v2' };
   readonly activities?: GatheringTerms;
   readonly stateOwned?: StateOwnedTerms;
   readonly governance?: TownVoiceTerms;
@@ -741,7 +737,6 @@ export const GEN2_TERM_CLAUSES = [
   'mood',
   'childhood',
   'aging',
-  'memory',
   'activities',
   'stateOwned',
   'governance',
@@ -998,7 +993,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   if (terms.intentions !== undefined) {
     if (!isRecord(terms.intentions) || terms.intentions.version !== 'resident-intentions-v1')
       throw new Error('intentions:version');
-    if (terms.memory === undefined) throw new Error('intentions:needs-memory');
   }
   const o = terms.opening;
   if (o !== undefined) {
@@ -1015,7 +1009,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   }
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
-  if (terms.memory !== undefined) versioned(terms.memory, 'resident-memory-v2', 'memory');
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.tenure !== undefined) assertOpeningTenure(terms.tenure);
   if (terms.passersBy !== undefined) assertPassersBy(terms.passersBy);
@@ -1137,7 +1130,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     const g = terms.experienceGraph;
     if (!isRecord(g) || g.version !== EXPERIENCE_GRAPH_TERMS_VERSION)
       throw new Error('experienceGraph:version');
-    if (terms.memory === undefined) throw new Error('experienceGraph:needs-memory');
   }
   if (terms.spontaneousRecall !== undefined) {
     const s = terms.spontaneousRecall;
@@ -1145,7 +1137,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       throw new Error('spontaneousRecall:version');
     if (s.variant !== undefined && s.variant !== 'facts' && s.variant !== 'thought')
       throw new Error('spontaneousRecall:variant');
-    if (terms.memory === undefined) throw new Error('spontaneousRecall:needs-memory');
     if (terms.experienceGraph === undefined)
       throw new Error('spontaneousRecall:needs-experience-graph');
   }

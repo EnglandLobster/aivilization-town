@@ -6,9 +6,6 @@ import {
   episodeLine,
   nameIdMismatches,
   nextConsolidationEntryId,
-  normalizeConsolidationEntryStamps,
-  recordLearnedAt,
-  recordVisibleAt,
   type ConsolidationBlockKind,
   type ConsolidationBlocks,
   type ConsolidationEntryStamp,
@@ -458,6 +455,15 @@ function parseSections(reply: string):
   return { ok: true, self, people, doors, worries };
 }
 
+type LastConsolidation = {
+  readonly blocks: ConsolidationBlocks;
+  readonly entryStamps: ConsolidationEntryStamps;
+};
+const NOTHING_YET: LastConsolidation = {
+  blocks: { self: '', people: [], doors: [], worries: [] },
+  entryStamps: { self: [], people: [], doors: [], worries: [] },
+};
+
 export type ConsolidationParseResult =
   | {
       readonly ok: true;
@@ -614,9 +620,8 @@ function citationProblems(reply: string, input: ConsolidationCitationScope): str
         problems.add(`E${seq} 不是本人的经历`);
         continue;
       }
-      const learnedAt = recordLearnedAt(episode);
-      if (cutoff !== undefined && learnedAt !== undefined && learnedAt > cutoff)
-        problems.add(`E${seq} 获知于 ${learnedAt}，晚于整理时刻 ${cutoff}`);
+      if (cutoff !== undefined && episode.at > cutoff)
+        problems.add(`E${seq} 获知于 ${episode.at}，晚于整理时刻 ${cutoff}`);
       continue;
     }
     if (!input.material.includes(`E${seq}`) && !existingRefs.has(`E${seq}`))
@@ -633,9 +638,8 @@ function citationProblems(reply: string, input: ConsolidationCitationScope): str
         problems.add(`J${seq} 不是本人的随手记`);
         continue;
       }
-      const learnedAt = recordLearnedAt(jot);
-      if (cutoff !== undefined && learnedAt !== undefined && learnedAt > cutoff)
-        problems.add(`J${seq} 获知于 ${learnedAt}，晚于整理时刻 ${cutoff}`);
+      if (cutoff !== undefined && jot.at > cutoff)
+        problems.add(`J${seq} 获知于 ${jot.at}，晚于整理时刻 ${cutoff}`);
       continue;
     }
     if (!input.material.includes(`J${seq}`) && !existingRefs.has(`J${seq}`))
@@ -691,10 +695,8 @@ export type ConsolidationBatch = {
  * stops the batch instead of letting later material jump over it.
  */
 export function selectConsolidationBatch(memory: WorkingMemory, now: number): ConsolidationBatch {
-  const previousThrough =
-    memory.consolidation?.accepted === true ? memory.consolidation.through : 0;
-  const previousThroughJot =
-    memory.consolidation?.accepted === true ? memory.consolidation.throughJot : 0;
+  const previousThrough = memory.consolidation?.through ?? 0;
+  const previousThroughJot = memory.consolidation?.throughJot ?? 0;
   const pendingEpisodes = memory.episodes
     .filter((episode) => episode.seq > previousThrough)
     .sort((a, b) => a.seq - b.seq);
@@ -704,13 +706,13 @@ export function selectConsolidationBatch(memory: WorkingMemory, now: number): Co
   const episodes: Episode[] = [];
   for (const episode of pendingEpisodes) {
     if (episodes.length >= CONSOLIDATION_BATCH_EPISODES) break;
-    if (!recordVisibleAt(episode, now)) break;
+    if (episode.at > now) break;
     episodes.push(episode);
   }
   const jots: Jot[] = [];
   for (const jot of pendingJots) {
     if (jots.length >= CONSOLIDATION_BATCH_JOTS) break;
-    if (!recordVisibleAt(jot, now)) break;
+    if (jot.at > now) break;
     jots.push(jot);
   }
   const through = episodes.at(-1)?.seq ?? previousThrough;
@@ -881,8 +883,8 @@ function hasCitedFirstHandEvidence(
 export function applyConsolidationReply(
   reply: string,
   input: {
-    readonly previous?: ConsolidationBlocks;
-    readonly previousStamps?: ConsolidationEntryStamps;
+    /** The last accepted consolidation, if there is one. */
+    readonly previous?: LastConsolidation | undefined;
     readonly roster: ReadonlyMap<string, string>;
     readonly lastSeq: number;
     readonly lastJotSeq: number;
@@ -909,8 +911,7 @@ export function applyConsolidationReply(
       missing: parsed.missing,
     };
   }
-  const previous = input.previous ?? { self: '', people: [], doors: [], worries: [] };
-  const previousStamps = normalizeConsolidationEntryStamps(previous, input.previousStamps);
+  const { blocks: previous, entryStamps: previousStamps } = input.previous ?? NOTHING_YET;
   // Citations are checked by the program: own records only, never beyond learnedAt, and only
   // against records the batch actually reached.
   const problems = citationProblems(reply, {
@@ -1305,18 +1306,6 @@ export function applyConsolidationReply(
       text,
       ...(provenance === undefined ? {} : { provenance }),
       ...(guess === undefined || guess === '' ? {} : { guess }),
-      ...(oldCard?.places === undefined ? {} : { places: oldCard.places }),
-      ...(oldCard?.nature === undefined ? {} : { nature: oldCard.nature }),
-      ...(oldCard?.relatedSeqs === undefined ? {} : { relatedSeqs: oldCard.relatedSeqs }),
-      ...(oldCard?.occurredAt === undefined ? {} : { occurredAt: oldCard.occurredAt }),
-      ...(oldCard?.learnedAt === undefined ? {} : { learnedAt: oldCard.learnedAt }),
-      ...(oldCard?.validUntil === undefined ? {} : { validUntil: oldCard.validUntil }),
-      ...(oldCard?.supersededBy === undefined ? {} : { supersededBy: oldCard.supersededBy }),
-      ...(correctedCard && input.at !== undefined
-        ? { revisedAt: input.at }
-        : oldCard?.revisedAt === undefined
-          ? {}
-          : { revisedAt: oldCard.revisedAt }),
     });
   }
   for (const [index, card] of previous.people.entries()) {
@@ -1451,16 +1440,8 @@ export function consolidationRequest(input: {
       const name = input.roster.get(id);
       return name === undefined || name === id ? id : `${name}（${id}）`;
     });
-  const previous =
-    input.memory.consolidation?.accepted === true
-      ? input.memory.consolidation.blocks
-      : { self: '', people: [], doors: [], worries: [] };
-  const previousStamps = normalizeConsolidationEntryStamps(
-    previous,
-    input.memory.consolidation?.accepted === true
-      ? input.memory.consolidation.entryStamps
-      : undefined,
-  );
+  const { blocks: previous, entryStamps: previousStamps } =
+    input.memory.consolidation ?? NOTHING_YET;
   const batch = selectConsolidationBatch(input.memory, input.now);
   const pending = batch.episodes;
   const jots = batch.jots;
@@ -1536,10 +1517,7 @@ export function consolidationRequest(input: {
           ? ''
           : `（关于：${jot.about.kind === 'person' ? '人' : jot.about.kind === 'place' ? '地方' : jot.about.kind === 'agreement' ? '约定' : '事'} ${jot.about.name ?? jot.about.id ?? ''}）`;
       const when = jot.when === undefined ? '' : `（心事线索：${jot.when}）`;
-      const source =
-        jot.provenance === undefined && jot.stance !== 'guess'
-          ? ''
-          : provenanceTag(jot.provenance ?? 'guess');
+      const source = provenanceTag(jot.provenance);
       const turning = jot.turningPoint === true ? '〔转折〕' : '';
       return `- ${jot.atLabel ?? `模拟时刻 ${jot.at}`} 「${jot.text}」${about}${when}${turning}${source}`;
     })
@@ -1615,7 +1593,7 @@ export function consolidationDue(input: {
   readonly dayLengthMs: number;
 }): boolean {
   const { memory } = input;
-  const accepted = memory.consolidation?.accepted === true ? memory.consolidation : undefined;
+  const accepted = memory.consolidation;
   const hasNewEpisodes = memory.episodes.some((episode) => episode.seq > (accepted?.through ?? 0));
   const hasNewJots = memory.jots.some((jot) => jot.seq > (accepted?.throughJot ?? 0));
   if (!hasNewEpisodes && !hasNewJots) return false;

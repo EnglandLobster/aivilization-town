@@ -276,7 +276,7 @@ export const SOCIETY_RULES: readonly Rule[] = [
     changeAuthority: 'The individual resident.',
     limits:
       'Beliefs do not rewrite objective events or other residents minds; retrieval and default context are bounded.',
-    groups: ['memory', 'cognition'],
+    groups: ['memory'],
   },
   {
     id: 'agreements',

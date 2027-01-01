@@ -31,9 +31,9 @@ export type ResidentConversation = {
   readonly compactNext: boolean;
   /**
    * Calls in `messages` whose answer it holds, with the source of the town's record of each, so a
-   * later diff leaves those records out. Absent in files written before it: nothing matches.
+   * later diff leaves those records out.
    */
-  readonly heldCalls?: readonly HeldCall[];
+  readonly heldCalls: readonly HeldCall[];
   /**
    * A wake is running (written before it starts, and again with each completed tool step it
    * saves): found at the next wake, it was cut off.
@@ -46,18 +46,18 @@ export type ResidentConversation = {
   readonly sittingFrom?: number;
   /** The last wake was cut off; the next wake message says so. */
   readonly interrupted?: ConversationCutOff;
-  /** memory-continuity-v1: the last memory entry (E<seq>) this conversation holds. */
-  readonly memoryThrough?: number;
+  /** The last memory entry (E<seq>) this conversation holds. */
+  readonly memoryThrough: number;
   /**
    * Level-1 batch compaction's next trigger in prompt tokens when the uncompactable floor stayed
-   * above the soft watermark. Absent: trigger at `softCompactTokens` (all older files).
+   * above the soft watermark. Absent: trigger at `softCompactTokens`.
    */
   readonly softCompactNextTokens?: number;
   /** Activation state of spontaneous recall; absent where the town does not have it. */
   readonly associativeRecallState?: AssociativeRecallState;
   /**
    * The last wake folded this conversation, so the next wake's first request is measured as `compaction-rebuild`.
-   * Optional additive field; cleared on the next ordinary save.
+   * Cleared on the next ordinary save.
    */
   readonly compactionRebuildPending?: true;
 };
@@ -163,6 +163,8 @@ function emptyResidentConversation(key: ConversationKey): ResidentConversation {
     wakes: 0,
     sizeTokens: 0,
     compactNext: false,
+    heldCalls: [],
+    memoryThrough: 0,
   };
 }
 

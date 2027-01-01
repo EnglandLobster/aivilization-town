@@ -36,46 +36,10 @@ export const INTENTION_STATUS_LABELS: Readonly<Record<IntentionStatus, string>> 
   abandoned: '放弃',
 };
 
-const HORIZON_ALIASES: Readonly<Record<string, IntentionHorizon>> = {
-  now: 'now',
-  当下: 'now',
-  now_: 'now',
-  short: 'short',
-  短期: 'short',
-  medium: 'medium',
-  中期: 'medium',
-  long: 'long',
-  长期: 'long',
-};
-const STATUS_ALIASES: Readonly<Record<string, IntentionStatus>> = {
-  active: 'active',
-  进行中: 'active',
-  继续: 'active',
-  shelved: 'shelved',
-  搁置: 'shelved',
-  achieved: 'achieved',
-  已实现: 'achieved',
-  done: 'achieved',
-  failed: 'failed',
-  未成: 'failed',
-  失败: 'failed',
-  abandoned: 'abandoned',
-  放弃: 'abandoned',
-};
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
-
-export function parseIntentionHorizon(value: unknown): IntentionHorizon | undefined {
-  if (typeof value !== 'string') return undefined;
-  return HORIZON_ALIASES[value.trim().toLowerCase()];
-}
-export function parseIntentionStatus(value: unknown): IntentionStatus | undefined {
-  if (typeof value !== 'string') return undefined;
-  return STATUS_ALIASES[value.trim().toLowerCase()];
-}
 
 const clampIntentionText = (text: string): string => {
   const cleaned = text.trim().replace(/\s+/gu, ' ');
@@ -85,24 +49,14 @@ const clampIntentionText = (text: string): string => {
     : chars.slice(0, INTENTION_TEXT_CHARS).join('');
 };
 
-const peopleTokens = (value: unknown): string[] | undefined => {
-  if (value === undefined) return undefined;
-  if (Array.isArray(value))
-    return value
-      .filter((item): item is string => typeof item === 'string')
-      .flatMap((item) => item.split(/[,，;；、]+/u))
-      .map((item) => item.trim())
-      .filter(Boolean);
-  if (typeof value === 'string')
-    return value
-      .split(/[,，;；、]+/u)
-      .map((item) => item.trim())
-      .filter(Boolean);
-  return undefined;
-};
-
 export type IntentionCallInput = {
-  readonly args: Readonly<Record<string, unknown>>;
+  readonly args: {
+    readonly text?: string | undefined;
+    readonly intentionId?: string | undefined;
+    readonly horizon?: IntentionHorizon | undefined;
+    readonly status?: IntentionStatus | undefined;
+    readonly cues?: IntentionCues;
+  };
   readonly existing: readonly Intention[];
   readonly nextSeq: number;
   readonly at: number;
@@ -140,11 +94,11 @@ function actionFor(previous: IntentionStatus | undefined, next: IntentionStatus)
 /** Apply one `remember { intention: … }` call to the local intention snapshot. Pure. */
 export function applyIntentionCall(input: IntentionCallInput): IntentionCallResult {
   const args = input.args;
-  const id = str(args.intentionId) ?? str(args.id);
+  const id = str(args.intentionId);
   let previous = id === undefined ? undefined : input.existing.find((entry) => entry.id === id);
   if (id !== undefined && previous === undefined)
     return { ok: false, error: `intention: no intention with id ${id}` };
-  const rawText = str(args.text) ?? str(args.intention);
+  const rawText = str(args.text);
   // Without an id, a status-only call with an exact existing sentence updates that intention
   // (so a resident who remembers its words can shelve or finish it without looking up the id).
   if (
@@ -168,46 +122,9 @@ export function applyIntentionCall(input: IntentionCallInput): IntentionCallResu
   if (text === undefined || text === '')
     return { ok: false, error: 'intention: text is required for a new intention' };
 
-  const horizonRaw = args.horizon;
-  const horizon = horizonRaw === undefined ? previous?.horizon : parseIntentionHorizon(horizonRaw);
-  if (horizon === undefined)
-    return {
-      ok: false,
-      error: 'horizon 只能是 now（当下）、short（短期）、medium（中期）或 long（长期）',
-    };
-
-  const statusRaw = args.status;
-  const status =
-    statusRaw === undefined ? (previous?.status ?? 'active') : parseIntentionStatus(statusRaw);
-  if (status === undefined)
-    return {
-      ok: false,
-      error: 'intention: status is active, shelved, achieved, failed or abandoned',
-    };
-
-  const cueArgs = isObject(args.cues) ? { ...args.cues, ...args } : args;
-  const hasCueFields = ['cuePeople', 'cuePlace', 'cueOpportunity', 'cueTime'].some((key) =>
-    Object.hasOwn(cueArgs, key),
-  );
-  const cues: IntentionCues = {};
-  const existingCues = previous?.cues ?? {};
-  const people =
-    hasCueFields && Object.hasOwn(cueArgs, 'cuePeople')
-      ? peopleTokens(cueArgs.cuePeople)
-      : existingCues.people;
-  if (people !== undefined && people.length > 0)
-    Object.assign(cues, { people: [...new Set(people)] });
-  const cuePlace =
-    hasCueFields && Object.hasOwn(cueArgs, 'cuePlace') ? str(cueArgs.cuePlace) : existingCues.place;
-  if (cuePlace !== undefined) Object.assign(cues, { place: cuePlace });
-  const cueOpportunity =
-    hasCueFields && Object.hasOwn(cueArgs, 'cueOpportunity')
-      ? str(cueArgs.cueOpportunity)
-      : existingCues.opportunity;
-  if (cueOpportunity !== undefined) Object.assign(cues, { opportunity: cueOpportunity });
-  const cueTime =
-    hasCueFields && Object.hasOwn(cueArgs, 'cueTime') ? str(cueArgs.cueTime) : existingCues.time;
-  if (cueTime !== undefined) Object.assign(cues, { time: cueTime });
+  const horizon = args.horizon ?? previous?.horizon ?? 'short';
+  const status = args.status ?? previous?.status ?? 'active';
+  const cues: IntentionCues = { ...previous?.cues, ...args.cues };
 
   const seq = previous?.seq ?? input.nextSeq;
   // A revision that changes nothing returns the stable snapshot without a duplicate event.
@@ -377,10 +294,9 @@ export type TriggeredIntention = {
  * default. Shelved, achieved, failed and abandoned intentions never surface on their own.
  */
 export function triggeredIntentions(
-  intentions: readonly Intention[] | undefined,
+  intentions: readonly Intention[],
   context: Readonly<Record<string, unknown>>,
 ): TriggeredIntention[] {
-  if (intentions === undefined || intentions.length === 0) return [];
   if (context.intentionsVersion !== RESIDENT_INTENTIONS_VERSION) return [];
   const people = currentPeople(context);
   const places = currentPlaces(context);

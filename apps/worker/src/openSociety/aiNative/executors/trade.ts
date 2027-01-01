@@ -659,7 +659,13 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
   const gone = goneNextDoor(input, nextDoor, item);
   if (gone !== undefined) return gone;
 
-  // By an ID it is bought where that offer is; only a good by its name is ordered from outside.
+  // By an ID it is bought where that is sold; only a good by its name is ordered from outside.
+  const special =
+    ownMoneyOnly(input, item, asEnterpriseId) ??
+    buyAtCourtSale(input, item, maxPriceYuan) ??
+    buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
+  if (special !== undefined) return special;
+
   const offers = input.state.world.residentCommerce?.offers ?? {};
   if (input.args.online === true && offers[item] === undefined) {
     if (place !== undefined)
@@ -680,12 +686,6 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
       `网购 ${item} ×${quantity}，约 ${input.manifest.townDefinition?.gen2?.onlineTrade?.deliveryDays ?? 3} 天到；单号和取件点见 query_table(topic="online", scope="mine")`,
     );
   }
-
-  const special =
-    ownMoneyOnly(input, item, asEnterpriseId) ??
-    buyAtCourtSale(input, item, maxPriceYuan) ??
-    buyBundleCardOrVenue(input, item, quantity, maxPriceYuan);
-  if (special !== undefined) return special;
 
   const placeMatch = place === undefined ? undefined : resolvePlace(input.state, place);
   if (placeMatch !== undefined && !placeMatch.ok) return placeMatch.err;
@@ -776,6 +776,27 @@ export function execMarketBuy(input: ToolInput<'market_buy'>, call: AiNativeCall
         kind: 'neighbour',
         detail: `运到这里每份 ${centsToYuan(one.quote(1).totalCents)} 元 · 剩 ${one.left} 份 · ${formatTownTime(one.quote(1).arrivesAt, dayLengthOfState(input.state))} 到`,
       }));
+    // Part of an ID is no good's name: what has that ID whole is laid out.
+    if (
+      exactOffer === undefined &&
+      /[0-9a-f]{8}/u.test(item) &&
+      !goodExists(input.state.world, item)
+    ) {
+      const whole = [
+        ...Object.values(offers).map(({ id, active, commodity }) => ({ id, active, commodity })),
+        ...nextDoor.map(({ id, counter }) => ({ id, active: true, commodity: counter.commodity })),
+      ].filter(({ id, active }) => active && id.includes(item));
+      return aiErr(
+        'offer-not-found',
+        `没有编号叫「${item}」的挂单或柜台；没有买。`,
+        `编号要照抄完整${whole.length === 0 ? '，见 query_table(topic="market")' : '，是不是下方 candidates 里的'}；也可以直接写商品名。`,
+        {
+          candidates: whole
+            .slice(0, 8)
+            .map(({ id, commodity }) => ({ id, name: commodity, kind: 'offer' })),
+        },
+      );
+    }
     const kind = exactOffer === undefined ? goodByAnotherName(input, item) : undefined;
     if (kind !== undefined)
       return aiErr('unknown-commodity', `${kind}。没有买。`, '换成类名再买；价钱是现在的。');
@@ -907,7 +928,7 @@ function fromThePort(input: ToolContext, commodity: string, quantity: number): s
     return `镇上现在没有现货；口岸今天也只剩 ${Math.floor(left)} 份的额度，明天再看。`;
   return total > cash
     ? `镇上现在没有现货；从口岸买 ${quantity} 份约要 ${centsToYuan(total)} 元，你现在只有 ${centsToYuan(cash)} 元。`
-    : `镇上现在没有现货；可以从口岸买：port_trade(action="import", commodity="${commodity}", quantity=${quantity})。`;
+    : `镇上现在没有现货；可以从口岸买：port_trade(action="import", commodity="${commodity}", quantity=${quantity})；不急就网购，过几天送到：market_buy(item_or_offer_id="${commodity}", quantity=${quantity}, online=true)。`;
 }
 
 /** An offer of another town that is not there any more, and what else of the kind there is. */

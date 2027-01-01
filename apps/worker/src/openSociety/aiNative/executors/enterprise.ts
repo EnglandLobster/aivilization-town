@@ -11,7 +11,8 @@ import {
   nobodyActsAlone,
 } from '@aivilization/enterprise';
 import { refusal } from '@aivilization/sim-core';
-import { CONSTRUCTION_TRADE, sitesOfFirm, tenancyAt } from '@aivilization/world';
+import { TOWN_TOOLS_BY_NAME } from '../toolContract';
+import { CONSTRUCTION_TRADE, runsFirmRefusal, sitesOfFirm, tenancyAt } from '@aivilization/world';
 import { shopRentNow } from '../../housing/townLeases';
 import { firmCreditorIdsOf } from '../../enterprise/bankruptcy';
 import { recipesKnownTo } from '../../industry/ownRecipes';
@@ -131,6 +132,13 @@ export function execSetShopPolicy(input: ToolInput<'set_shop_policy'>): AiToolRe
       'missing-argument',
       'service_minutes 要和 service_name、service_price_yuan 一起给。',
       '请补上服务名称和价格，或去掉 service_minutes。',
+    );
+  const settable = Object.keys(TOWN_TOOLS_BY_NAME.get('set_shop_policy')!.parameters.properties);
+  if (Object.keys(args).every((key) => key === 'firm_id'))
+    return aiErr(
+      'missing-argument',
+      `没有说「${target.firm.name}」要改什么；什么也没改。`,
+      `写上要改的那一项：${settable.filter((key) => key !== 'firm_id').join('、')}。现在定的见 query_table(topic="business", scope="mine")。`,
     );
   const cents = (yuan: number | undefined) =>
     yuan === undefined ? undefined : yuanToCents(yuan, { allowZero: true });
@@ -268,6 +276,12 @@ const knownIndustryTags = (input: ToolContext): readonly string[] =>
 
 function foundFirm(input: ToolInput<'manage_enterprise'>, call: AiNativeCallFn): AiToolResult {
   const { args } = input;
+  // Whether they may run one comes before what it takes.
+  const busy =
+    args.run_by === undefined
+      ? runsFirmRefusal(input.state.world, input.actorId, input.actorId)
+      : undefined;
+  if (busy !== undefined) return explained(busy, dayLengthOfState(input.state));
   const name = args.firm_name!;
   const minimumYuan = centsToYuan(input.policies.enterprise?.minimumInitialCapital ?? 10_000);
   const together = (args.partners ?? []).reduce(

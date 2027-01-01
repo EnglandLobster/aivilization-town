@@ -299,7 +299,7 @@ export function buildFreightSupplyView(state: OpenSocietyState): FreightSupplyVi
         ? `柜台上有现货（${centsToYuan(offer.unitPrice)} 元/份），先 go_to(destination= "${firm.placeId ?? firm.enterpriseId}")，到了再买`
         : warehouseStock > 0
           ? `仓库已有 ${warehouseStock} 份「运输服务」但尚未上架，要等老板或店长摆上柜台`
-          : `当前运力已售空；可应聘货运岗位或调用 work_shift(action="start") 生产「运输服务」（配方 haul-freight）`;
+          : '当前运力已售空；车队的人上工才做得出来，招不招人见 query_table(topic="jobs")';
     return {
       enterpriseId: firm.enterpriseId,
       name: firm.name,

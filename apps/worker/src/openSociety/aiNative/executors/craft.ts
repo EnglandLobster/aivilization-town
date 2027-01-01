@@ -23,6 +23,7 @@ import {
   type ToolInput,
   wrapResult,
 } from './shared';
+import { howToGetInput } from './work';
 
 type RecipeCall = ToolInput<'cook_or_craft'>;
 
@@ -163,12 +164,17 @@ function makeAgain(input: RecipeCall, call: AiNativeCallFn): AiToolResult {
         (String(one.ownerAgentId) === actorId ||
           one.employeeAgentIds.some((id) => String(id) === actorId)),
     );
+    const lacking = Object.keys(line.inputs).find(
+      (good) => (firm?.inventory[good] ?? 0) < line.inputs[good]!,
+    );
     return aiErr(
       'recipe-of-the-trade',
       `${line.id} 是行当的产线，不是自己的配方，在做这一行的店里上工就是在做它。`,
       firm === undefined
         ? '这样的店招不招人，见 query_table(topic="jobs")。'
-        : `${shiftAt(input, firm, `, recipe_id="${line.id}", hours=8`)}。`,
+        : lacking === undefined
+          ? `${shiftAt(input, firm, `, recipe_id="${line.id}", hours=8`)}。`
+          : `店里还缺${lacking}，补上了再上工。${howToGetInput(input, firm.enterpriseId, lacking)}`,
     );
   }
   const recipe = recipeMeant(input, input.args.recipe_id!);

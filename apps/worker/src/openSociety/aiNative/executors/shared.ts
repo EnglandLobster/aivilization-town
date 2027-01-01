@@ -66,13 +66,13 @@ export type AiNativeHooks = {
     readonly placeId: string;
     readonly requestId: string;
   }) => AiToolResult;
-  /** Makes a free home in an ordinary house a place on the map to rent, or finds the one there is. */
+  /** A free home in an ordinary house, and the town as it is once that is let; nothing is written. */
   readonly onOrdinaryHome: (input: {
     readonly actorId: string;
     readonly requestId: string;
     /** The house it is to be in; absent: the nearest. */
     readonly houseId?: string;
-    /** Why what is offered for it will not do, before anything is written. */
+    /** Why what is offered for it will not do. */
     readonly refuse: (home: { readonly monthlyCents: number }) => RefusalReason | undefined;
   }) =>
     | { readonly placeId: string; readonly state: OpenSocietyState }

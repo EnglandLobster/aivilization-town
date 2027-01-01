@@ -177,6 +177,7 @@ export {
 } from './openSociety/w2bStateAppliers';
 export { buildInfrastructureProjectsView, publicMoneyToday } from './openSociety/publicInfra';
 export { canMessage } from './openSociety/communicationTools';
+export { cardOfferId } from './openSociety/marketReputation/commerceFreedomBridge';
 export { familyOf } from './openSociety/household/family';
 export {
   ageDaysOf,

@@ -278,7 +278,7 @@ import {
 } from '@aivilization/world';
 import { BUILDERS_PARTY } from '@aivilization/world';
 import { openingHomesOf, propertyName } from './housing/homeNames';
-import { homeToLet } from './housing/ordinaryHomes';
+import { homeToLet, houseNamed } from './housing/ordinaryHomes';
 import { explainRefusal } from './aiNative/refusals';
 import { publicOfficeAppointedEvent } from '@aivilization/world';
 import { pickAppointee, recalledFrom, voteCounter } from './gen2/townVoice';
@@ -351,6 +351,10 @@ function restockText(
   }[buyFrom];
   return `自动补货开：每 6 小时补到常备量，${from}`;
 }
+
+/** A home of an ordinary house that nobody rented before becomes a place as it is let. */
+const openedBy = (home: ReturnType<typeof homeToLet>): OpenSocietyEffects =>
+  home?.event === undefined ? {} : { worldEvents: [home.event] };
 
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
@@ -545,19 +549,12 @@ export class OpenSocietyRuntime {
         }
       },
       onOrdinaryHome: ({ refuse, ...asked }) => {
-        const { requestId } = asked;
         const home = homeToLet({ ...asked, state: this.state, manifest: this.manifest });
         const refused = home === undefined ? undefined : refuse(home);
         if (refused !== undefined) return { refused };
-        if (home?.event !== undefined)
-          this.systemCommit(
-            'system',
-            requestId,
-            'system.ordinary-home',
-            { worldEvents: [home.event] },
-            { placeId: home.placeId },
-          );
-        return home === undefined ? undefined : { placeId: home.placeId, state: this.state };
+        return home === undefined
+          ? undefined
+          : { placeId: home.placeId, state: applyOpenSocietyEffects(this.state, openedBy(home)) };
       },
       onMoveEnterprise: ({ actorId, enterpriseId, placeId, requestId }) => {
         const { shopfronts } = this.policies();
@@ -801,6 +798,10 @@ export class OpenSocietyRuntime {
           return note === undefined ? [] : [note];
         });
         const listed = Object.values(handled.policy.skus);
+        const kept = ({ targetStock, targetShelf }: (typeof listed)[number]) => {
+          const units = targetStock ?? targetShelf;
+          return units === undefined ? '' : `，常备 ${units}`;
+        };
         // Said once for all of them: a shop keeps many goods it does not sell.
         const keptOnly = listed.filter(
           ({ commodity, retailPriceCents }) =>
@@ -810,13 +811,13 @@ export class OpenSocietyRuntime {
           listed
             .filter((sku) => !keptOnly.includes(sku))
             .map(
-              ({ commodity, retailPriceCents }) =>
-                `${commodity}${retailPriceCents === undefined ? '' : ` ${centsToYuan(retailPriceCents)} 元`}`,
+              (sku) =>
+                `${sku.commodity}${sku.retailPriceCents === undefined ? '' : ` ${centsToYuan(sku.retailPriceCents)} 元`}${kept(sku)}`,
             )
             .join('、'),
           keptOnly.length === 0
             ? ''
-            : `没定售价、只备货不卖的：${keptOnly.map(({ commodity }) => commodity).join('、')}`,
+            : `没定售价、只备货不卖的：${keptOnly.map((sku) => `${sku.commodity}${kept(sku)}`).join('、')}`,
         ]
           .filter((part) => part !== '')
           .join('；');
@@ -4680,20 +4681,7 @@ export class OpenSocietyRuntime {
       return this.featureOutcome(
         actorId,
         request.requestId,
-        () =>
-          this.signedByBuilders(
-            (operation === RENT_A_PLACE ? rentPlace : endLease)({
-              state: this.state,
-              manifest: this.manifest,
-              definition: this.townDefinition,
-              policies: this.policies(),
-              actorId,
-              requestId: request.requestId,
-              payload,
-            }),
-            payload,
-            request.requestId,
-          ),
+        () => this.leased(operation, actorId, request.requestId, payload),
         fingerprint,
       );
     }
@@ -4725,18 +4713,47 @@ export class OpenSocietyRuntime {
     return this.failure(`feature-operation-not-wired:${operation}`);
   }
   /**
-   * Whoever built the ordinary houses signs what they are offered there and then, in the commit that
-   * offers it: it is in force, or nothing of it was ever offered.
+   * A lease offered or ended. Whoever built the ordinary houses signs what they are offered there and
+   * then: the home that is let, the offer and the signature are one commit, or nothing of it is.
    */
-  private signedByBuilders(
-    outcome: FeatureOperationOutcome,
-    payload: Readonly<Record<string, unknown>>,
+  private leased(
+    operation: typeof RENT_A_PLACE | typeof END_A_LEASE,
+    actorId: string,
     requestId: string,
+    payload: Readonly<Record<string, unknown>>,
   ): FeatureOperationOutcome {
-    if (outcome.kind !== 'commit' || payload.counterpartyId !== BUILDERS_PARTY) return outcome;
+    const { manifest } = this;
+    const withBuilders = payload.counterpartyId === BUILDERS_PARTY;
+    const placeId = (payload.asset as { readonly id?: unknown } | undefined)?.id;
+    const houseId =
+      withBuilders && operation === RENT_A_PLACE && typeof placeId === 'string'
+        ? houseNamed(placeId)
+        : undefined;
+    const home =
+      houseId === undefined || this.state.world.locations[String(placeId)] !== undefined
+        ? undefined
+        : homeToLet({
+            state: this.state,
+            manifest,
+            actorId,
+            requestId: `${requestId}:home`,
+            houseId: `h${houseId}`,
+          });
+    const opened = openedBy(home);
+    const state = home === undefined ? this.state : applyOpenSocietyEffects(this.state, opened);
+    const outcome = (operation === RENT_A_PLACE ? rentPlace : endLease)({
+      state,
+      manifest,
+      definition: this.townDefinition,
+      policies: this.policies(),
+      actorId,
+      requestId,
+      payload,
+    });
+    if (outcome.kind !== 'commit' || !withBuilders) return outcome;
     const { agreement } = outcome.data as { readonly agreement: string };
     const signed = executeAgreementTool({
-      state: applyOpenSocietyEffects(this.state, outcome.effects),
+      state: applyOpenSocietyEffects(state, outcome.effects),
       manifest: this.manifest,
       definition: this.townDefinition,
       actorId: BUILDERS_PARTY,
@@ -4747,7 +4764,7 @@ export class OpenSocietyRuntime {
     });
     return {
       ...outcome,
-      effects: mergeStepEffects(outcome.effects, signed.effects),
+      effects: mergeStepEffects(mergeStepEffects(opened, outcome.effects), signed.effects),
       data: { status: 'accepted', agreement },
     };
   }

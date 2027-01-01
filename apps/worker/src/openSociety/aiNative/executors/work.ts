@@ -448,7 +448,7 @@ function notAtFirm(input: ToolContext, result: TownResult, firm: Firm): AiToolRe
 }
 
 /** How a firm gets the input it lacks, by whoever wants to work there. */
-function howToGetInput(
+export function howToGetInput(
   input: ToolContext,
   enterpriseId: string | undefined,
   commodity: string | undefined,

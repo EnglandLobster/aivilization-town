@@ -12,7 +12,7 @@ import {
   goodsOnSaleHere,
 } from '@aivilization/world';
 import type { QueryContext } from './queryContext';
-import { centsToYuan, placeNameOf } from './selfHeal';
+import { centsToYuan, placeNameOf, residentNameOf } from './selfHeal';
 import { outsideAskCents } from './sourcing';
 
 /** Where a kind is to be had now, and for how much. */
@@ -41,6 +41,20 @@ function whereItIs(c: QueryContext, good: string): string {
   ].join('，');
 }
 
+/** What a word is that names somebody, a shop or a place, and where its goods are listed. */
+function whatElse({ state, manifest }: QueryContext, ref: string): string | undefined {
+  const { agents, enterprises, locations } = state.world;
+  const listed = (placeId: string | undefined) =>
+    `在卖什么见 query_table(topic="market"${placeId === undefined ? '' : `, place_id="${placeId}"`})`;
+  const firm = enterprises[ref] ?? Object.values(enterprises).find(({ name }) => name === ref);
+  if (firm !== undefined) return `是一家店（${firm.name}；${listed(firm.placeId)}）`;
+  const place = locations[ref] ?? Object.values(locations).find(({ name }) => name === ref);
+  if (place !== undefined) return `是一处地方（${place.name}；${listed(place.locationId)}）`;
+  return agents[ref] === undefined
+    ? undefined
+    : `是一个人（${residentNameOf(state, ref, manifest)}；${listed(undefined)}）`;
+}
+
 /** Undefined for a name of a good, of the town's or somebody's own. */
 export function goodByAnotherName(c: QueryContext, typed: string): string | undefined {
   const { world } = c.state;
@@ -57,6 +71,8 @@ export function goodByAnotherName(c: QueryContext, typed: string): string | unde
     covers.some(([good]) => good.includes(name))
   )
     return undefined;
+  const whose = whatElse(c, name);
+  if (whose !== undefined) return `「${name}」${whose}，不是货`;
   const things = (said: string) => said.replace(/^[^：]*：/u, '').split('、');
   const of = covers.filter(([, said]) =>
     things(said).some((thing) => thing === name || name.endsWith(thing) || thing.includes(name)),

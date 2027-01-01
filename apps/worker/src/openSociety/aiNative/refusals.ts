@@ -441,7 +441,7 @@ const WORDS: Dictionary = {
   'loan-already-repaid': { message: '这笔贷款已经还清了。' },
   'no-one-nearby': {
     message: '这里此刻没有别人，说了没人听见。',
-    next: '要找谁先看人在哪里：query_table(topic="people")。',
+    next: '跟不在这里的人说话，把 to_person 写上，能私信的就发过去；人在哪里见 query_table(topic="people")。',
   },
   'cannot-speak-to-self': { message: '不能跟自己说话。' },
   ...same(
@@ -1635,7 +1635,7 @@ const WORDS: Dictionary = {
   'payment-to-self': { message: '不用付给自己。' },
   'credit-limit': ({ limitCents }, { yuan }) => ({
     message: `一笔最多借 ${yuan(limitCents)}。`,
-    next: '把 amount_yuan 改小。',
+    next: '把 amount_yuan 改小；有房子或地，把它的编号填进 collateral_id 抵押，能借得更多。',
   }),
   'utility:already-open': { message: '这条水电已经通了。' },
   'not-yours-to-change': { message: '这不是你的，改不了也删不了。' },

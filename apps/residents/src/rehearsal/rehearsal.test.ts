@@ -137,6 +137,8 @@ test('the town does what it is asked, says what it goes by instead, and asks for
   // Half of what was asked for, and not a word about it.
   const half = ({ quantity }: Args) => ({ bought: Math.ceil(Number(quantity) / 2) });
   expect(wrongsOf(half, plain, needed)).not.toEqual([]);
+  // To repeat what was asked for is no word about it either.
+  expect(wrongsOf(half, ({ quantity }) => `买了 ${String(quantity)} 份`, needed)).not.toEqual([]);
   // No more than there are, which is fine where it is said.
   const atMost3 = ({ quantity }: Args) => ({ bought: Math.min(3, Number(quantity)) });
   const told = (_: Args, done: object) => `买了 ${JSON.stringify(done)}`;

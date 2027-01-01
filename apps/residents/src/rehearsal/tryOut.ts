@@ -115,6 +115,11 @@ export const isSaid = (text: string, words: readonly string[]): boolean => {
       : word !== '' && plain.includes(word),
   );
 };
+/** One clause of the receipt says, by its name, that this argument was of no use. */
+const isToldUseless = (text: string, name: string): boolean =>
+  text
+    .split(/[。；，\n]/u)
+    .some((clause) => clause.includes('没有用上') && clause.split(/[^a-z_]+/u).includes(name));
 const withoutTimes = (text: string) => text.replace(/第 \d+ 天(?: \d{2}:\d{2})?/gu, '');
 
 /** What a figure is in the books, by the unit its name carries. */
@@ -591,7 +596,7 @@ class Trier {
       outcome: this.of(put(call, leaf.path, value)),
     }));
     const done = others.filter(({ outcome }) => outcome.ok);
-    if (new RegExp(`\\b${leaf.name}\\b[^。；]*没有用上`, 'u').test(meant.text)) return [];
+    if (isToldUseless(meant.text, leaf.name)) return [];
     const first = done.find(({ outcome }) => changed(meant, outcome).length > 0);
     if (first === undefined) {
       // Words that reach nobody are told by repeating them; of anything else that is no answer.

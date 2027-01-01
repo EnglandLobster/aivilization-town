@@ -56,8 +56,10 @@ export class Affairs {
   private readonly places: ReadonlyMap<string, number>;
   /** Things done once in a life here. */
   private readonly past = new Set<string>();
-  /** Who moves to another town, and the moving day it was settled on. */
-  private mover: { readonly id: string; readonly day: number } | undefined;
+  /** Who moves to another town and who visits one, and the day it was settled on. */
+  private leaving: { readonly day: number; readonly mover?: string; readonly visitor?: string } = {
+    day: -1,
+  };
   constructor(private readonly runtime: OpenSocietyRuntime) {
     const { state, manifest } = runtime;
     this.places = new Map(
@@ -472,24 +474,42 @@ export class Affairs {
   }
 
   /**
-   * On a moving day the first who can go does, and leaves the day's work for it: who has a job, a
-   * house or a shop is another in every run, that somebody moves is not.
+   * On a moving day the first who can go does, and leaves the day's work for it, and another goes on
+   * a visit: who has a job, a house or a shop is another in every run, that somebody moves is not.
    */
-  moves({ actorId, day, at }: Asked): Call | undefined {
+  moves({ actorId, day, at, once }: Asked): Call | undefined {
     const { world } = this.state;
     const federation = readCivMigration(world)?.federation;
     const near = this.neighbour();
     if (federation === undefined || near === undefined) return undefined;
-    if (MOVING_DAYS.includes(day) && this.mover?.day !== day) {
-      const id = [...this.places.keys()].find(
+    if (MOVING_DAYS.includes(day) && this.leaving.day !== day) {
+      const here = [...this.places.keys()].filter((one) => isResidentPresent(world, one));
+      const mover = here.find(
         (one) =>
-          isResidentPresent(world, one) &&
           this.grownFamily(one).length > 0 &&
           settlingElsewhereBlocker({ projection: world, residentId: one }) === undefined,
       );
-      if (id !== undefined) this.mover = { id, day };
+      // Whoever has children needs somebody to look after them, and whoever has a shop is missed.
+      const visitor = here.find(
+        (one) =>
+          one !== mover &&
+          world.agents[one]!.balance >= 40_000 &&
+          [one, ...familyOf(this.state, one).map(({ id }) => id)].every(
+            (id) => legalCapacityOf(this.state, id) === 'full',
+          ) &&
+          !Object.values(world.enterprises).some((firm) => String(firm.ownerAgentId) === one),
+      );
+      this.leaving = {
+        day,
+        ...(mover === undefined ? {} : { mover }),
+        ...(visitor === undefined ? {} : { visitor }),
+      };
     }
-    return this.mover?.id === actorId
+    if (this.leaving.day === day && this.leaving.visitor === actorId)
+      return once('visit', () =>
+        call('go_to', { destination: this.townName(near), cash_yuan: 300 }),
+      );
+    return this.leaving.mover === actorId
       ? at(federation.passengerStationId, 'move', () =>
           call('leave_town', { action: 'migrate', to_town_id: near, with_children: true }),
         )
@@ -503,8 +523,8 @@ export class Affairs {
       .find((one) => one !== federation.townId);
   }
 
-  /** Letters and money to family elsewhere, a word with a friend, a visit. */
-  others(asked: Asked, free: boolean): Call | undefined {
+  /** Letters and money to family elsewhere, a word with a friend. */
+  others(asked: Asked): Call | undefined {
     const { actorId, day, hour, once } = asked;
     const { world } = this.state;
     const cash = world.agents[actorId]!.balance;
@@ -539,15 +559,7 @@ export class Affairs {
             );
       if (said !== undefined) return said;
     }
-    const near = this.neighbour();
-    if (!free || near === undefined || hour < 8 || hour >= 15) return undefined;
-    if (day < 1 || cash < 40_000 || !this.isOne(actorId, day % 12, 12)) return undefined;
-    return once('visit', () =>
-      call('go_to', {
-        destination: this.townName(near),
-        cash_yuan: Math.min(400, wholeYuan(cash)),
-      }),
-    );
+    return undefined;
   }
 
   /** What somebody has to tell of themselves, as the town's own records have it. */

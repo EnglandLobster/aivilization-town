@@ -168,11 +168,7 @@ export class Livelihood {
     if (savings !== undefined) return savings;
     const work = this.work(asked, mine, firms.length > 0);
     if (work !== undefined) return work;
-    return (
-      this.affairs.money(asked) ??
-      this.affairs.others(asked, firms.length === 0 && me.job === null) ??
-      this.affairs.leisure(asked)
-    );
+    return this.affairs.money(asked) ?? this.affairs.others(asked) ?? this.affairs.leisure(asked);
   }
 
   /** A shift where they have a job; now and then away to work for those without. */

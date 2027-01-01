@@ -164,6 +164,7 @@ export * from './wagePolicy';
 export * from './worldCommandPolicySource';
 
 export * from './openSociety/residentIdentity';
+export { propertyName } from './openSociety/housing/homeNames';
 export * from './openSociety/residentTurns';
 export { residentMoneyView } from './openSociety/units/residentMoney';
 export * from './civilization/index';

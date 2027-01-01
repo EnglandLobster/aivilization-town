@@ -303,7 +303,7 @@ function moveOwnGoods(
       actorId,
       requestId: input.requestId,
       goods: { from: lot.holderId, to, staysWith: to, commodity, quantity },
-      said: `${name(to)}的 ${commodity} ×${quantity} 从${name(lot.holderId)}拿回来了`,
+      said: `${name(to)}的 ${commodity} ×${quantity} 从${name(lot.holderId)}拿回来了${input.args.stays_mine === true ? `；本来就是${name(to)}的，不是你交给对方保管，stays_mine 没有用上` : ''}`,
     });
   }
   if (payee.kind === 'public' || to === from)
@@ -1272,6 +1272,11 @@ function openStall(input: ToolInput<'market_sell'>, call: AiNativeCallFn): AiToo
       '摊上卖什么、卖多少钱要一起说；没有出摊。',
       '补上 commodity 和 unit_price_yuan，或都不写，先出摊再挂货。',
     );
+  const unused =
+    args.commodity === undefined
+      ? notUsedHere(args, ['quantity'], '没写 commodity，只出摊不挂货')
+      : undefined;
+  if (unused !== undefined) return unused;
   const firm = firmActedFor(input, args.as_enterprise_id);
   if (!firm.ok) return firm.err;
   const here = place?.id ?? input.state.world.agents[input.actorId]?.locationId;

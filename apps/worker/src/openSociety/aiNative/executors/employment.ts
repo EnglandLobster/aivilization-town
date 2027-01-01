@@ -330,6 +330,12 @@ function hire(
       `${person.name} 已经是「${firm.name}」的人，要说改什么：日薪，还是上班的钟点。`,
       '改日薪填 daily_wage_yuan，改钟点填 work_from 和 work_until；本人答应才算。',
     );
+  const unused = notUsedHere(
+    args,
+    ['payday_days', 'until_time'],
+    `${person.name} 已经是店里的人，不写 daily_wage_yuan 就只改钟点`,
+  );
+  if (unused !== undefined) return unused;
   if (workplaceOf(input, firm) === undefined) return nowhereToWork(firm);
   const text = args.text ?? `以后 ${args.work_from} 到 ${args.work_until} 上班`;
   return offerAndTell(input, call, [person], text, () =>

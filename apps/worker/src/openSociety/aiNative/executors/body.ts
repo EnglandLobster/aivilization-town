@@ -89,10 +89,16 @@ function tryCustomVenueOrCardLive(
   }
   const unused = notUsedHere(much, ['uses'], `「${matched.serviceLabel}」一回接待一个人一次`);
   if (much.uses !== 1 && unused !== undefined) return unused;
+  if (much.hours !== undefined && much.hours < 0.25)
+    return aiErr(
+      'stay-too-short',
+      `「${matched.serviceLabel}」一回至少待 15 分钟，hours=${much.hours} 太短，没有开始。`,
+      '改传 hours=0.25 或更长。',
+    );
   return input.hooks.onBookCustomVenue({
     actorId: input.actorId,
     venueId: matched.venueId,
-    ...(much.hours === undefined ? {} : { stayMinutes: Math.max(15, Math.round(much.hours * 60)) }),
+    ...(much.hours === undefined ? {} : { stayMinutes: Math.round(much.hours * 60) }),
     mode,
     requestId: input.requestId,
   });

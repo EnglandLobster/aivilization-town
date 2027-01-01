@@ -4344,12 +4344,20 @@ export class OpenSocietyRuntime {
           JSON.stringify(legPayload[key]) === JSON.stringify(value),
       );
     };
+    // The same terms from somebody else are not the deal that was asked for.
+    const other = callPayload?.['counterpartyId'];
+    const isFrom = (proposerId: string): boolean => {
+      if (typeof other !== 'string' || other === proposerId) return true;
+      const firm = this.state.world.enterprises[other];
+      return firm !== undefined && enterpriseMayOperate(firm, proposerId, 'trade');
+    };
     const offer = [...agreements.openAgreements]
       .reverse()
       .map((id) => agreements.agreements[id]!)
       .find(
         (a) =>
           a.counterpartyIds.includes(actorId) &&
+          isFrom(a.proposerId) &&
           a.expiresAt > this.state.world.clock.now &&
           a.legs.some(
             (leg) => leg.kind === 'act' && leg.operation === operation && matchesTerms(leg.payload),

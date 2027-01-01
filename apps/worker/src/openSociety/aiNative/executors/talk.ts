@@ -132,7 +132,7 @@ function writeTo(input: Words, call: AiNativeCallFn, person: Person, swaps: bool
     isAgentOnOutwork(input.state.world, input.actorId);
   return wrapResult(
     sent,
-    `${letterText(input, person)}${swaps ? '；对方不在这里，联系方式没有换，见了面才能换' : ''}`,
+    `${letterText(input, person)}${swaps ? '；对方不在这里，swap_contacts 没有用上，见了面才能换联系方式' : ''}`,
     away ? '等你回到镇上，再去找对方当面说。' : undefined,
   );
 }
@@ -155,6 +155,7 @@ function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person
   const groupId = old ?? freshId('group', input.actorId, input.requestId);
   const already = input.state.groups[groupId]?.members ?? [];
   const added = people.filter(({ id }) => !already.includes(id));
+  const there = people.filter(({ id }) => already.includes(id));
   if (title !== undefined || added.length > 0) {
     const members = added.map(({ id }) => id);
     const made = call(title === undefined ? 'groups.add' : 'groups.open', {
@@ -174,6 +175,9 @@ function talkInGroup(input: Words, call: AiNativeCallFn, people: readonly Person
   return aiOk(title === undefined ? null : { groupId }, [
     ...(title === undefined ? [] : [`建群「${title}」（${groupId}）`]),
     ...(added.length === 0 ? [] : [`${namesOf(added)} 进了群`]),
+    ...(there.length === 0
+      ? []
+      : [`${namesOf(there)} 本来就在群里，to_person 没有用上，话是说给全群的`]),
     ...(said.effects ?? []),
     ...(input.args.leave_group === true ? ['你退了群'] : []),
   ]);

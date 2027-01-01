@@ -14,6 +14,7 @@
  */
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import {
+  propertyName,
   residentIdentity,
   type OpenSocietyRuntime,
   type ToolPropertySchema,
@@ -223,6 +224,10 @@ export class Around {
   namesOf(id: string): readonly string[] {
     const person = residentIdentity(this.runtime.state, this.runtime.manifest, id)?.displayName;
     if (person !== undefined) return [person];
+    const home = id.startsWith('property:')
+      ? propertyName(this.runtime.state.world, this.runtime.manifest.townDefinition!, id)
+      : id;
+    if (home !== id) return [home];
     return (this.records.byId.get(id) ?? [])
       .flatMap(({ name, label, serviceText, commodity }) => [name, label, serviceText, commodity])
       .filter((one): one is string => typeof one === 'string' && one !== '');
@@ -332,6 +337,7 @@ function othersOf({ name, value, schema }: Leaf, around: Around): readonly Scala
       ...new Set([
         value + (isWhole ? 1 : 0.5),
         value * 2,
+        value + 2,
         isWhole ? value - 1 : Math.round(value * 50) / 100,
         ...[minimum ?? (schema.type === 'integer' ? 1 : 0.01), maximum ?? 1_000_000],
       ]),
@@ -480,7 +486,7 @@ export class TryOut {
     const found: Wrong[] = [];
     if (slip !== undefined) found.push(...trier.slipped(slip, meant));
     if (times < this.options.each) {
-      found.push(...trier.all(call, meant, this.done));
+      found.push(...trier.all(call, meant, this.done, times === 0));
     }
     this.trials += trier.trials;
     return found;
@@ -528,7 +534,13 @@ class Trier {
     });
   }
 
-  all(call: Call, meant: Outcome, done: Set<string>): readonly Wrong[] {
+  all(
+    call: Call,
+    meant: Outcome,
+    done: Set<string>,
+    /** Nobody asked it with such arguments before: what goes with others may not go with these. */
+    isNewKind: boolean,
+  ): readonly Wrong[] {
     const { properties, usable } = termsOf(call);
     const found: Wrong[] = [];
     if (meant.facts.size === 0)
@@ -556,7 +568,7 @@ class Trier {
     );
     for (const { path, schema } of besides) {
       const key = `${actOf(call)}.${textOf(path)}`;
-      if (done.has(key)) continue;
+      if (done.has(key) && !isNewKind) continue;
       for (const value of somethingFor(String(path.at(-1)), schema, this.runtime, this.actorId)) {
         const more = put(call, path, value);
         const outcome = this.of(more);
@@ -574,61 +586,103 @@ class Trier {
   private asGiven(call: Call, leaf: Leaf, meant: Outcome): readonly Wrong[] {
     const about = `${actOf(call)}.${textOf(leaf.path)}`;
     const keeps = keeperOf(leaf, this.around, this.now);
-    let refused = 0;
-    let same = 0;
-    for (const value of othersOf(leaf, this.around)) {
-      const other = { ...leaf, value };
-      const outcome = this.of(put(call, leaf.path, value));
-      if (!outcome.ok) {
-        refused += 1;
-        continue;
-      }
-      const differs = changed(meant, outcome);
-      if (differs.length === 0) {
-        if (outcome.text === meant.text) same += 1;
-        continue;
-      }
-      if (
-        leaf.name === termsOf(call).by ||
-        typeof leaf.value === 'boolean' ||
-        onlyAsks(call) ||
-        // One of a few words: what it stands for is told in others.
-        ('enum' in leaf.schema && leaf.schema.enum !== undefined && outcome.text !== meant.text)
-      )
-        return [];
-      const keepsOther = keeperOf(other, this.around, this.now);
-      if (
-        standing(meant, outcome, keeps, keepsOther).length > 0 ||
-        isSaid(withoutTimes(meant.text), this.wordsFor(leaf)) ||
-        // Where the other one stands as it was given, this one does not, and they are told what does.
-        differs.some((key) => {
-          const [held, then] = [meant.facts.get(key), outcome.facts.get(key)];
-          return (
-            held !== undefined &&
-            then !== undefined &&
-            keepsOther(then, true) &&
-            isSaid(meant.text, this.heldWords(held))
-          );
-        })
-      )
-        return [];
-      return [
-        {
-          key: `${about}：填的是一个，办的是另一个，没有说`,
-          fact: `填 ${leaf.value} 办成的：${show(meant, differs)}；填 ${value} 办成的：${show(outcome, differs)}`,
-          call,
-        },
-      ];
+    const others = othersOf(leaf, this.around).map((value) => ({
+      value,
+      outcome: this.of(put(call, leaf.path, value)),
+    }));
+    const done = others.filter(({ outcome }) => outcome.ok);
+    if (new RegExp(`\\b${leaf.name}\\b[^。；]*没有用上`, 'u').test(meant.text)) return [];
+    const first = done.find(({ outcome }) => changed(meant, outcome).length > 0);
+    if (first === undefined) {
+      // Words that reach nobody are told by repeating them; of anything else that is no answer.
+      const isTold =
+        WORDS.test(leaf.name) && done.some(({ outcome }) => outcome.text !== meant.text);
+      return done.length === 0 ||
+        done.length < others.length ||
+        isTold ||
+        (onlyAsks(call) && NOTHING_THERE.test(meant.text))
+        ? []
+        : [
+            {
+              key: `${about}：填什么都一样，没有说`,
+              fact: `填 ${leaf.value} 和填 ${others.map(({ value }) => value).join('、')} 办成的是同一件事；回执：${meant.text}`,
+              call,
+            },
+          ];
     }
-    return same > 0 && refused === 0 && !(onlyAsks(call) && NOTHING_THERE.test(meant.text))
-      ? [
+    const { value, outcome } = first;
+    const differs = changed(meant, outcome);
+    if (
+      leaf.name === termsOf(call).by ||
+      typeof leaf.value === 'boolean' ||
+      onlyAsks(call) ||
+      // One of a few words: what it stands for is told in others.
+      ('enum' in leaf.schema && leaf.schema.enum !== undefined && outcome.text !== meant.text)
+    )
+      return [];
+    const keepsOther = keeperOf({ ...leaf, value }, this.around, this.now);
+    const isEchoed = isSaid(withoutTimes(meant.text), this.wordsFor(leaf));
+    const isThere =
+      standing(meant, outcome, keeps, keepsOther) ||
+      // The other one is in the same list already: this one is there only where it was written.
+      (typeof leaf.value === 'string' && standsOnlyIn(meant, outcome, keeps)) ||
+      differs.some((key) => {
+        const [held, then] = [meant.facts.get(key), outcome.facts.get(key)];
+        // Where there is nothing of it, and of the other one there is, the receipt is what they have.
+        if (held === undefined) return then !== undefined && keepsOther(then, true) && isEchoed;
+        const isHeldSaid = isSaid(meant.text, this.heldWords(held));
+        return (
+          // Where the other one stands as it was given, this one does not, and they are told what does.
+          (then !== undefined && keepsOther(then, true) && isHeldSaid) ||
+          // What stands for it, by its own name: the place somebody is at, the firm of a place.
+          (typeof held === 'string' &&
+            this.around.namesOf(held).length > 0 &&
+            isEchoed &&
+            isHeldSaid)
+        );
+      }) ||
+      (typeof leaf.value === 'number'
+        ? this.isReckoned({ name: leaf.name, value: leaf.value }, meant, done)
+        : // That words reached nobody is told by repeating them. A receipt that repeats anything else
+          // that was asked, where the books have another, is the very thing looked for.
+          WORDS.test(leaf.name) && isEchoed);
+    return isThere
+      ? []
+      : [
           {
-            key: `${about}：填什么都一样，没有说`,
-            fact: `填 ${leaf.value} 和填 ${othersOf(leaf, this.around).join('、')} 办成的是同一件事`,
+            key: `${about}：填的是一个，办的是另一个，没有说`,
+            fact: `填 ${leaf.value} 办成的：${show(meant, differs)}；填 ${value} 办成的：${show(outcome, differs)}；回执：${meant.text}`,
             call,
           },
-        ]
-      : [];
+        ];
+  }
+
+  /**
+   * Whether the books go up with a figure as it does: on top of what there was (so many more to be
+   * hired), or as an instant that is told (a lease of so many periods ends then).
+   */
+  private isReckoned(
+    { name, value }: { readonly name: string; readonly value: number },
+    meant: Outcome,
+    others: readonly { readonly value: Scalar; readonly outcome: Outcome }[],
+  ): boolean {
+    const units = UNITS.find(([of]) => of.test(name))?.[1] ?? [1];
+    return [...meant.facts].some(([key, held]) => {
+      if (typeof held !== 'number') return false;
+      const steps = others.flatMap(({ value: other, outcome }) => {
+        const then = outcome.facts.get(key);
+        return typeof then === 'number' ? [(then - held) / (Number(other) - value)] : [];
+      });
+      const [step] = steps;
+      const alike = steps.filter((one) => Math.abs(one - step!) < 1e-6);
+      return (
+        step !== undefined &&
+        step > 0 &&
+        alike.length > 1 &&
+        ((units.includes(step) && held >= step * value) ||
+          (held > this.now && isSaid(meant.text, this.heldWords(held))))
+      );
+    });
   }
 
   private wordsFor({ name, value }: Pick<Leaf, 'name' | 'value'>): readonly string[] {
@@ -649,7 +703,7 @@ class Trier {
     meant: Outcome,
   ): readonly Wrong[] {
     const outcome = this.of(call);
-    const wrong = outcome.ok ? this.taken(slip, meant, outcome) : this.unnamed(slip, outcome);
+    const wrong = outcome.ok ? this.taken(slip, meant, outcome) : this.unnamed(slip, call, outcome);
     return wrong === undefined
       ? []
       : [{ key: `${slipText(slip)}，${wrong[0]}`, fact: wrong[1], call }];
@@ -708,11 +762,17 @@ class Trier {
   }
 
   /** The town refuses, and as it was meant it would have done it. */
-  private unnamed(slip: Slip, { text }: Outcome): readonly [string, string] | undefined {
+  private unnamed(
+    slip: Slip,
+    { args }: Call,
+    { text }: Outcome,
+  ): readonly [string, string] | undefined {
     // Without it, it is another thing that can be asked, and the town says what stands in its way.
     if (slip.way === 'left-out' && !slip.mustAsk) return undefined;
-    const words =
-      typeof slip.value === 'string' ? [slip.value, ...this.around.namesOf(slip.value)] : [];
+    // By what they meant, or by what they wrote instead.
+    const words = [slip.value, args[slip.about]].flatMap((one) =>
+      typeof one === 'string' ? [one, ...this.around.namesOf(one)] : [],
+    );
     return text.includes(slip.about.split('.').at(-1)!) ||
       isSaid(text, words) ||
       // Sent to the table that lists it is told too.
@@ -730,34 +790,30 @@ function changed(one: Outcome, other: Outcome): readonly string[] {
     (key) => bare(one.facts.get(key)) !== bare(other.facts.get(key)),
   );
 }
+/** Whether it stands, as a name or a place in the books, in the one and not in the other. */
+function standsOnlyIn(mine: Outcome, theirs: Outcome, keep: Keeps): boolean {
+  const held = new Set<Scalar>(
+    [...theirs.facts].flatMap(([key, value]) => [...key.split('.'), value]),
+  );
+  return [...mine.facts].some(([key, value]) =>
+    [...key.split('.'), value].some((piece) => keep(piece) && !held.has(piece)),
+  );
+}
 /** What one argument was given as, and then as another: where the books have it each time. */
-function standing(
-  one: Outcome,
-  other: Outcome,
-  keeps: Keeps,
-  keepsOther: Keeps,
-): readonly string[] {
-  const at = [...one.facts].flatMap(([key, held]) => {
+function standing(one: Outcome, other: Outcome, keeps: Keeps, keepsOther: Keeps): boolean {
+  const isAt = [...one.facts].some(([key, held]) => {
     const then = other.facts.get(key);
-    return then !== undefined && keeps(held) && keepsOther(then) && held !== then ? [key] : [];
+    return then !== undefined && keeps(held) && keepsOther(then) && held !== then;
   });
-  if (at.length > 0) return at;
+  if (isAt) return true;
   // Not in the same place: a list has another order, or the name is the place.
-  const only = (mine: Outcome, theirs: Outcome, keep: Keeps) => {
-    const held = new Set<Scalar>(
-      [...theirs.facts].flatMap(([key, value]) => [...key.split('.'), value]),
-    );
-    return [...mine.facts].some(([key, value]) =>
-      [...key.split('.'), value].some((piece) => keep(piece) && !held.has(piece)),
-    );
-  };
+  const isHere = standsOnlyIn(one, other, keeps);
   // What they asked to be rid of is where the other one leaves it, and not where it is gone.
-  const isGone = only(other, one, keeps) && !only(one, other, keeps);
-  return isGone || (only(one, other, keeps) && only(other, one, keepsOther)) ? ['elsewhere'] : [];
+  return isHere ? standsOnlyIn(other, one, keepsOther) : standsOnlyIn(other, one, keeps);
 }
 const show = ({ facts }: Outcome, keys: readonly string[]): string =>
   keys
-    .filter((key) => facts.has(key) && !/(?:^|\.)(?:id|summary|occurredAt)$/u.test(key))
+    .filter((key) => facts.has(key) && !/#\d+\.(?:id|summary|occurredAt)$/u.test(key))
     .slice(0, 5)
     .map((key) => `${key}=${String(facts.get(key)).slice(0, 60)}`)
     .join('，') || '没有';

@@ -51,20 +51,16 @@ import {
   softCompactOldToolResults,
 } from './softCompaction';
 import { traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
-import {
-  DEFAULT_WAKE_STEP_GUARDRAIL,
-  runResidentAgentWake,
-  type WakeLimits,
-} from './residentAgentWake';
+import { DEFAULT_WAKE_STEP_GUARDRAIL, runResidentAgentWake } from './residentAgentWake';
 import {
   asFound,
   completedPrefix,
   CONVERSATION_UNREADABLE_NOTE,
   conversationAfterCutOff,
+  conversationOpenReason,
   cutOffNote,
   inFlightConversation,
   pendingCutOff,
-  planConversation,
   readResidentConversation,
   RESIDENT_CONVERSATION_VERSION,
   saveResidentConversation,
@@ -115,7 +111,7 @@ export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
  * records and the resident's memory, and the newest steps stay word for word. Every request carries
  * the whole conversation, so the line is what a wake costs (the owner's choice for a rented model;
  * a week of three towns averaged 117,000 tokens a request with no line in reach). A model with a
- * smaller window needs lower values (`compactTokens` and `hardLimitTokens` of its backend).
+ * smaller window needs lower values (`compactTokens` and `hardLimitTokens`).
  */
 export const DEFAULT_COMPACT_TOKENS = 100_000;
 /** Prompt tokens at which a single wake is closed at once, leaving room to reply. */
@@ -191,8 +187,6 @@ export type ResidentAgentDriverOptions = {
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; a wake reaching it is closed safely at once (default 220,000). */
   readonly hardLimitTokens?: number;
-  /** The two above as they are now, for a client that may go on on another backend mid-wake. */
-  readonly limitsNow?: () => WakeLimits;
   /** Model context window in tokens; `hardLimitTokens` may not exceed it (default 1,000,000). */
   readonly contextWindowTokens?: number;
   /** Level-1 in-place tool-result compaction watermark in prompt tokens (default 75% of compactTokens). */
@@ -232,16 +226,9 @@ export type ResidentAgentDriverOptions = {
   readonly debugFeedback?: boolean;
   /** Optional explicit `<townRoot>` for side-channel `feedback.jsonl`. */
   readonly townRoot?: string;
-  /**
-   * Provider sticky session scope: `conversation` (default, 32-char hex per conversationId) or
-   * `resident` (readable `resident-<town>-<hash6>-<actorId>` stable across wakes and compactions).
-   */
-  readonly sessionScope?: ResidentLlmSessionScope;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
 export type ReasoningAcrossWakes = (typeof REASONING_ACROSS_WAKES)[number];
-export const RESIDENT_LLM_SESSION_SCOPES = ['conversation', 'resident'] as const;
-export type ResidentLlmSessionScope = (typeof RESIDENT_LLM_SESSION_SCOPES)[number];
 
 /**
  * Derive a readable, town-isolated sticky session ID for resident-level routing/prefix-cache
@@ -267,18 +254,6 @@ export function residentStickySessionId(directory: string, actorId: string): str
   return `resident-${townSlug}-${fingerprint}-${safeActor}`;
 }
 
-export function resolveLlmSessionId(input: {
-  readonly scope: ResidentLlmSessionScope | undefined;
-  readonly directory: string;
-  readonly actorId: string;
-  readonly conversationId: string;
-}): string {
-  if (input.scope === 'resident') return residentStickySessionId(input.directory, input.actorId);
-  return createHash('sha256')
-    .update(`${input.directory}\n${input.conversationId}`)
-    .digest('hex')
-    .slice(0, 32);
-}
 /**
  * The messages a wake starts from: a new conversation (system prompt, then an opening brief) or the
  * saved one plus one trailing brief. Every cross-wake dynamic fact lives in that one user message
@@ -384,7 +359,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     throw new Error('softCompactLowTokens must be a non-negative integer');
   if (softCompactTokens > 0 && softCompactLowTokens > softCompactTokens)
     throw new Error('softCompactLowTokens must not exceed softCompactTokens');
-  const limits = options.limitsNow ?? (() => ({ compactTokens, hardLimitTokens }));
   const softMode = softCompactLevel1Mode(softCompactTokens, compactTokens);
   const tailTokens = options.tailTokens ?? DEFAULT_TAIL_TOKENS;
   const toolSoftCompactChars = options.toolSoftCompactChars ?? DEFAULT_TOOL_SOFT_COMPACT_CHARS;
@@ -393,7 +367,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   const key: ConversationKey = {
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
     promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
-    model: options.model,
   };
   return {
     id: `agent:${options.model}`,
@@ -428,14 +401,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         promptSha256,
       };
       const savedConversation = saved;
-      const plan = planConversation(savedConversation, conversationKey, {
-        softCompactTokens,
-      });
-
       const openReason: ConversationOpenReason | undefined =
-        quarantined === undefined ? plan.openReason : 'unreadable';
-      const continued = quarantined === undefined ? plan.continued : undefined;
-      const modelSwitchTrace = plan.modelSwitch;
+        quarantined === undefined
+          ? conversationOpenReason(savedConversation, conversationKey)
+          : 'unreadable';
+      const continued = openReason === undefined ? savedConversation : undefined;
       const memory = loadWorkingMemory(options.directory);
       // The brief and the graph queries never take the previous summary as evidence. The one allowed
       // `上次停在` line is added back only for a cold start or a missing conversation tail.
@@ -563,7 +533,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const kept = completedPrefix(messages, end);
         return kept === undefined
           ? undefined
-          : holding(kept, sizeTokens, sizeTokens >= limits().hardLimitTokens, calls, goesOn);
+          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens, calls, goesOn);
       };
 
       const conversationId = continued?.id ?? `conversation-${input.turnId}`;
@@ -579,7 +549,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           : softCompactTokens;
       const notes = [
         ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
-        ...(plan.resetNote === undefined || continued !== undefined ? [] : [plan.resetNote]),
         ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
       ];
       const { messages, opening, brief } = wakeStart({
@@ -615,14 +584,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const wake = await runResidentAgentWake(
         {
           client: options.client,
-          // Stable for the conversation (default) or for the resident across compactions
-          // (`sessionScope: 'resident'`), and distinct between towns.
-          sessionId: resolveLlmSessionId({
-            scope: options.sessionScope,
-            directory: options.directory,
-            actorId: input.actorId,
-            conversationId,
-          }),
+          // Stable for the resident, foldings and restarts included: the gateway keeps them by it on
+          // the machine that holds their prefix.
+          sessionId: residentStickySessionId(options.directory, input.actorId),
           model: options.model,
           connection: options.connection,
           invoke: options.invoke,
@@ -633,7 +597,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           now,
           maxSteps,
           maxCalls: maxSteps,
-          limits,
+          compactTokens,
+          hardLimitTokens,
           balanceOfPayments: balanceOfPaymentsFromContext(context),
           tools: toolsStatic,
           ...(debugFeedback ? { debugFeedback: true } : {}),
@@ -646,14 +611,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
               request,
             ),
           initialRequestClass,
-          // It grew where more fits: here it is folded before anything is asked. What the
-          // file says of its size may be of a wake that was cut off.
-          foldFirst:
-            continued !== undefined &&
-            Math.max(
-              continued.sizeTokens ?? 0,
-              estimateRequestTokens(continued.messages, toolsStatic),
-            ) >= compactTokens,
           recoverOverflow: (history: readonly ChatMessage[]) => {
             // The newest steps of earlier wakes stay word for word, as in any folding.
             const earlier = selectVerbatimTail(history, {
@@ -995,7 +952,6 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             tailTokens,
             toolSoftCompactChars,
             ...(softCompactedToolResults > 0 ? { softCompactedToolResults } : {}),
-            ...(modelSwitchTrace === undefined ? {} : { modelSwitch: modelSwitchTrace }),
             ...(compactionTrace === undefined ? {} : { compaction: compactionTrace }),
             ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
             // The saved conversation file that could not be read, and where it was moved.

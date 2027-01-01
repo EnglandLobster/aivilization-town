@@ -2,14 +2,13 @@
 // One town, or several that trade with each other, lived by a real model for some days: prepared,
 // started, stopped, gone on with, kept. Everything in one command, for three towns and a week:
 //
-//   node scripts/live-town.mjs start --dir DIR --towns 3 --seed SEED --backends FILE --until-day 7
+//   node scripts/live-town.mjs start --dir DIR --towns 3 --seed SEED --env FILE --until-day 7
 //
 //   node scripts/live-town.mjs prepare --dir DIR [--towns 1] [--count 40, in each] [--seed SEED]
-//   node scripts/live-town.mjs start   --dir DIR --backends FILE (--until-day 1 | --hours 2)
+//   node scripts/live-town.mjs start   --dir DIR --env FILE (--until-day 1 | --hours 2)
 //                                      (prepares first where nothing is yet)
 //   node scripts/live-town.mjs status  --dir DIR
 //   node scripts/live-town.mjs stop    --dir DIR      (running wakes finish first; start goes on)
-//   node scripts/live-town.mjs release --dir DIR --backend NAME   (asks again one that was stopped)
 //   node scripts/live-town.mjs archive --dir DIR --to FILE.tar.zst
 //
 // The town stops at the end of each day: its books and the replay from the first commit are checked,
@@ -19,27 +18,13 @@
 // DIR holds `program/` (the CLI in one piece, without node_modules, and this script), `town/` (one
 // town, or several under `town/towns/`), `run.log`, `days.jsonl` (what each check found) and
 // `story/` (start at 目录.md; written new each day).
-// FILE lists the model backends, one or several, each of its own model; each resident lives on one,
-// so many on each as its `share` says beside the others' (9 and 1: nine in ten, and one):
-//   [{ "name": "own", "endpoint": "http://HOST:PORT/v1", "keyFile": "/path/key", "model": "NAME",
-//      "concurrency": 4, "share": 1, "contextWindowTokens": 131072, "compactTokens": 48000,
-//      "hardLimitTokens": 64000, "maxTotalTokens": 50000000, "tokensPerMinute": 2600000,
-//      "sessionHeader": "X-Session-Id",
-//      "extraBody": { "chat_template_kwargs": { "enable_thinking": true } } }, …]
-// `sessionHeader` (the header it keeps a conversation together by) and `extraBody` (what is added to
-// each request) are sent to that one alone: say there what only its server understands.
-// A rented model with a large window: "compactTokens": 100000, "hardLimitTokens": 130000.
-// An address with several machines behind it names them: "machines": { "header": "x-backend",
-//   "models": { "MACHINE": "the exact model name it answers with", … } }; any other pair ends its use.
-// A gateway that chooses the provider, queues, limits and retries by itself says so: "routesItself":
-// true. A request goes to it once, for 270 s; one it cannot answer now waits alone, as long as it says,
-// and is asked again, while everybody else goes on. The others rest as a whole, as told below.
-// `tokensPerMinute` (may be left out) is what it is asked for in any minute, cached tokens included:
-// requests wait to stay under it. One that limits the rate all the same rests, its residents wait, and
-// the line goes down a little, and slowly back; one that refuses the key or says its quota is spent is stopped and its residents
-// go to the others, and where there is none the run ends. One that cannot be reached is waited for: its
-// residents stay, the others go on. That stays so in later starts until it is released.
-// A key stays in its file: only the path is passed on. A token limit is the town's over all its starts.
+//
+// FILE is the environment of the run, a line a setting: the model's address, name and limits as
+// deploy/runtime.env.example has them. Everybody thinks through that one address. It chooses who
+// answers, queues, limits and retries; a request it cannot answer now waits alone, as long as it says,
+// and is asked again, while everybody else goes on. One that refuses the key, or lets a model answer
+// that the file does not name, ends the run. The key stays in its own file, readable by its owner
+// only (AIVILIZATION_LLM_API_KEY_FILE). The token limit is the town's over all its starts.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   accessSync,
@@ -61,7 +46,7 @@ import { connect } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath, URL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, parseEnv } from 'node:util';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -70,8 +55,7 @@ const { values, positionals } = parseArgs({
     count: { type: 'string', default: '40' },
     towns: { type: 'string', default: '1' },
     seed: { type: 'string' },
-    backends: { type: 'string' },
-    backend: { type: 'string' },
+    env: { type: 'string' },
     'until-day': { type: 'string' },
     hours: { type: 'string' },
     'until-ms': { type: 'string' },
@@ -120,28 +104,15 @@ const systemctl = (...args) =>
   spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' }).stdout.trim();
 const running = () =>
   ['active', 'deactivating', 'activating'].includes(systemctl('is-active', unit));
-/** By backend: what the town used there, and why it stopped, if it did. */
+/** What the town used of the model, over all its starts. */
 const used = () => {
-  const file = join(town, 'llm-backends.json');
-  return existsSync(file) ? json(file).backends : {};
+  const file = join(town, 'llm-usage.json');
+  return existsSync(file) ? json(file) : undefined;
 };
-/** What keeps a backend out of later starts too (`backends.ts`): it refused, or was not itself. */
-const lastingStop = (one) =>
-  one?.stopped !== undefined && !/^token-limit/u.test(one.stopped.why) ? one.stopped : undefined;
-const REFUSED = { access: '不认密钥', quota: '额度用尽', rate: '限流' };
-/** How a backend stands with its server: resting, limited lately, and the last refusals. */
-const refusals = ({ limits, refusals: said = [] }) => [
-  ...(limits?.restUntil > Date.now()
-    ? [`  限流，歇到 ${new Date(limits.restUntil).toISOString()}`]
-    : []),
-  ...said
-    .slice(-3)
-    .map((one) => `  ${one.at} 被拒 ${one.status}（${REFUSED[one.kind]}）：${one.text}`),
-];
 /** The last start's answers by machine, and how often a resident's next answer came from another. */
-const machines = (backend, from) => {
+const machines = (from) => {
   const answers = lines(join(town, 'llm-answers.jsonl')).filter(
-    (one) => one.backend === backend && one.machine && Date.parse(one.at) >= from,
+    (one) => one.machine && Date.parse(one.at) >= from,
   );
   const by = new Map();
   const last = new Map();
@@ -158,20 +129,9 @@ const machines = (backend, from) => {
     const second = (share) => (took[Math.floor(took.length * share)] / 1000).toFixed(1);
     const cached = sum(list, 'cachedPromptTokens') / Math.max(1, sum(list, 'promptTokens'));
     const people = new Set(list.map((one) => one.session)).size;
-    return `  ${machine}：答了 ${list.length} 次，${people} 位居民；缓存命中 ${(100 * cached).toFixed(1)}%；中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`;
+    return `  ${machine}：答了 ${list.length} 次，占 ${((100 * list.length) / answers.length).toFixed(1)}%，${people} 位居民；缓存命中 ${(100 * cached).toFixed(1)}%；中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`;
   });
   return by.size === 0 ? [] : [...told, `  居民中途换机器 ${moved} 次`];
-};
-/** What it is held to in a minute now, what it was asked for in the last one, and the waits for it. */
-const pace = (backend, listed, { limits }, waitedMs, requests) => {
-  if (listed === undefined) return [];
-  const wan = (tokens) => `${(tokens / 1e4).toFixed(0)} 万`;
-  const lately = lines(join(town, 'llm-answers.jsonl'))
-    .filter((one) => one.backend === backend && Date.parse(one.at) > Date.now() - 60_000)
-    .reduce((sum, one) => sum + one.promptTokens + one.completionTokens, 0);
-  return [
-    `  每分钟 token：最近一分钟 ${wan(lately)}，线 ${wan(listed)}${limits?.line ? `（${new Date(limits.line.at).toISOString()} 最近一次限流，那时定在 ${wan(limits.line.to)}，半小时没被拒就加一成）` : ''}；为它一共等了 ${(waitedMs / 60_000).toFixed(1)} 分钟，平均每次 ${(waitedMs / 1000 / Math.max(1, requests)).toFixed(1)} 秒`,
-  ];
 };
 const total = (one) => one.promptTokens + one.completionTokens + one.unansweredTokens;
 /** The last such record of a journal that may be long; undefined where there is none. */
@@ -223,7 +183,6 @@ function whatIsMissing(root) {
     有人回话就醒: policy.interrupts?.replyWake,
     心情: policy.mood,
     想有人陪: policy.socialNeed,
-    记忆: policy.memory,
     打算: policy.intentions,
     性情: policy.temperament,
     家庭: policy.household,
@@ -316,23 +275,20 @@ const reachable = ({ hostname, port, protocol }) =>
 async function start() {
   if (running()) fail(`${unit} is running`);
   if (existsSync(town)) check();
-  const backends = json(resolve(need('backends')));
-  const stopped = (one) => lastingStop(used()[one.name]);
-  if (backends.every(stopped)) fail('清单里的后端都停用着');
-  let there = 0;
-  for (const one of backends) {
-    accessSync(one.keyFile);
-    if ((statSync(one.keyFile).mode & 0o077) !== 0)
-      fail(`${one.name}: the key file must be readable by its owner only`);
-    if (readFileSync(one.keyFile, 'utf8').trim() === '') fail(`${one.name}: the key file is empty`);
-    const url = new URL(one.endpoint);
-    // One that is stopped is not asked anything.
-    if (stopped(one)) continue;
-    if (await reachable(url)) there += 1;
-    else
-      process.stdout.write(`${one.name}: ${url.host} does not answer; its residents will wait\n`);
-  }
-  if (there === 0) fail('no backend answers');
+  const given = parseEnv(readFileSync(resolve(need('env')), 'utf8'));
+  const {
+    AIVILIZATION_LLM_ENDPOINT: endpoint,
+    AIVILIZATION_LLM_API_KEY_FILE: keyFile,
+    AIVILIZATION_LLM_MODEL: model,
+  } = given;
+  if (!endpoint || !keyFile || !model || given.AIVILIZATION_LLM_API_KEY)
+    fail('the file names the address, the model and the file of the key, never the key');
+  accessSync(keyFile);
+  if ((statSync(keyFile).mode & 0o077) !== 0)
+    fail('the key file must be readable by its owner only');
+  if (readFileSync(keyFile, 'utf8').trim() === '') fail('the key file is empty');
+  const url = new URL(endpoint);
+  if (!(await reachable(url))) fail(`${url.host} does not answer`);
   if ((values['until-day'] === undefined) === (values.hours === undefined))
     fail('give --until-day or --hours');
   if (!existsSync(town)) await prepare();
@@ -342,20 +298,13 @@ async function start() {
   if (until <= now) fail(`the town is already at ${(now / DAY_MS).toFixed(2)} days`);
   const { bavail, bsize } = statfsSync(dir);
   if (bavail * bsize < LEAST_FREE_BYTES) fail('less than 5 GB left on the disk');
-  // The run reads the list as it was at its start; it names key files and holds no key.
-  const list = join(dir, 'backends.json');
-  writeFileSync(list, `${JSON.stringify(backends, null, 2)}\n`, { mode: 0o600 });
   const env = {
     NODE_OPTIONS: '--max-old-space-size=6144',
-    AIVILIZATION_LLM_BACKENDS: list,
     AIVILIZATION_LLM_MAX_TOKENS: 8_192,
-    AIVILIZATION_LLM_TIMEOUT_MS: 240_000,
-    // One id per resident, compactions and restarts included: behind one address with several
-    // machines it keeps them on the machine that holds their prefix.
-    AIVILIZATION_LLM_SESSION_SCOPE: 'resident',
     AIVILIZATION_RESIDENT_SOFT_COMPACT_TOKENS: 0,
     AIVILIZATION_RESIDENT_TAIL_TOKENS: 5_000,
     AIVILIZATION_RESIDENT_FEEDBACK: 'on',
+    ...given,
   };
   systemctl('reset-failed', unit);
   execFileSync('systemd-run', [
@@ -379,15 +328,10 @@ async function start() {
   ]);
   appendFileSync(
     starts,
-    `${JSON.stringify({ at: new Date().toISOString(), backends, until, clock: now, used: used() })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), env: given, until, clock: now, used: used() })}\n`,
   );
   process.stdout.write(
-    `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；${backends
-      .map(
-        (one) =>
-          `${one.name} ${stopped(one) ? `停用着（${stopped(one).why}）` : `分到 ${one.share} 份居民、并发 ${one.concurrency}、上限 ${one.maxTotalTokens}${one.tokensPerMinute ? `、每分钟 ${one.tokensPerMinute}` : ''}`}`,
-      )
-      .join('；')}\n`,
+    `${unit} 开跑，到第 ${(until / DAY_MS).toFixed(2)} 天末；模型 ${model}（${url.host}）\n`,
   );
 }
 
@@ -439,100 +383,61 @@ function status() {
   const last = existsSync(log)
     ? [
         ...readFileSync(log, 'utf8').matchAll(
-          /"status": "(stopped|until-reached|provider-[a-z]+)"(?:,\s*"reason": "([^"]*)")?/gu,
+          /"status": "(stopped|until-reached|provider-[a-z]+)"(?:,\s*"(?:reason|error)": "([^"]*)")?/gu,
         ),
       ].at(-1)
     : undefined;
   const told = [
     `${running() ? '在跑' : '停着'}；镇上过了 ${(at / 3_600_000).toFixed(1)} 小时；最近一次结束：${last ? `${last[1]} ${last[2] ?? ''}` : '没有'}`,
   ];
-  const now = used();
-  const began = existsSync(starts)
-    ? JSON.parse(readFileSync(starts, 'utf8').trim().split('\n').at(-1))
-    : undefined;
-  const from = began === undefined ? 0 : Date.parse(began.at);
-  // Of the last start only: the wakes and the waits for an answer, by the host that answered.
-  const hosts = new Map();
-  let latest = from;
-  const residents = (began === undefined ? [] : roots())
-    .map((root) => join(root, 'agent'))
-    .filter(existsSync)
-    .flatMap((agents) => readdirSync(agents).map((id) => join(agents, id)));
-  for (const resident of residents) {
-    if (!statSync(resident).isDirectory()) continue;
-    for (const file of readdirSync(resident)) {
-      const path = join(resident, file);
-      if (!/^turn-.*\.json$/u.test(file) || statSync(path).mtimeMs < from) continue;
-      latest = Math.max(latest, statSync(path).mtimeMs);
-      const turn = json(path);
-      const host = hosts.get(turn.endpointHost) ?? { wakes: 0, took: [] };
-      hosts.set(turn.endpointHost, host);
-      host.wakes += 1;
-      for (const one of turn.requestMeasurements ?? []) if (one.ok) host.took.push(one.elapsedMs);
+  const usage = used();
+  const began = lines(starts).at(-1);
+  if (usage !== undefined && began !== undefined) {
+    const from = Date.parse(began.at);
+    // Of the last start only: the wakes and the waits for an answer.
+    let wakes = 0;
+    let latest = from;
+    const took = [];
+    const residents = roots()
+      .map((root) => join(root, 'agent'))
+      .filter(existsSync)
+      .flatMap((agents) => readdirSync(agents).map((id) => join(agents, id)));
+    for (const resident of residents) {
+      if (!statSync(resident).isDirectory()) continue;
+      for (const file of readdirSync(resident)) {
+        const path = join(resident, file);
+        if (!/^turn-.*\.json$/u.test(file) || statSync(path).mtimeMs < from) continue;
+        latest = Math.max(latest, statSync(path).mtimeMs);
+        wakes += 1;
+        for (const one of json(path).requestMeasurements) if (one.ok) took.push(one.elapsedMs);
+      }
     }
-  }
-  const hours = (latest - from) / 3_600_000;
-  let tokens = 0;
-  let requests = 0;
-  const split = [];
-  for (const [name, { usage, stopped, ...rest }] of Object.entries(now)) {
-    const before = began?.used[name]?.usage;
-    const since = (field) => (usage[field] ?? 0) - (before?.[field] ?? 0);
-    tokens += total(usage) - (before === undefined ? 0 : total(before));
-    requests += since('requests');
-    split.push([name, since('answered')]);
-    const limited = (rest.refusals ?? []).filter(
-      (one) => one.kind === 'rate' && Date.parse(one.at) >= from,
-    ).length;
-    const { endpoint, maxTotalTokens, tokensPerMinute } =
-      began?.backends.find((one) => one.name === name) ?? {};
-    const { wakes, took } = hosts.get(endpoint && new URL(endpoint).host) ?? { wakes: 0, took: [] };
     took.sort((a, b) => a - b);
     const second = (share) => ((took[Math.floor(took.length * share)] ?? 0) / 1000).toFixed(1);
+    const since = (field) => usage[field] - (began.used?.[field] ?? 0);
+    const hours = (latest - from) / 3_600_000;
+    const tokens = total(usage) - (began.used === undefined ? 0 : total(began.used));
+    const limit = began.env.AIVILIZATION_LLM_MAX_TOTAL_TOKENS;
     told.push(
-      `【${name}】${stopped === undefined ? '' : `已停用（${stopped.at}：${stopped.why}）；`}共请求 ${usage.requests}，总 token ${total(usage)}${maxTotalTokens ? `，上限 ${maxTotalTokens}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
-      `  这一次：${wakes} 次醒来，${since('requests')} 次请求${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；一次请求连排队 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内；被限流 ${limited} 次`,
-      ...pace(name, tokensPerMinute, rest, since('waitedMs'), since('requests')),
-      ...machines(name, from),
-      ...refusals(rest),
+      `共请求 ${usage.requests}，总 token ${total(usage)}${limit ? `，上限 ${limit}` : ''}（输入 ${usage.promptTokens}，其中缓存 ${usage.cachedPromptTokens}；输出 ${usage.completionTokens}；没等到回答的按最多算 ${usage.unansweredTokens}）`,
+      `这一次：${wakes} 次醒来，${since('requests')} 次请求，答了 ${since('answered')} 次${hours > 0 ? `，每分钟 ${(since('requests') / (hours * 60)).toFixed(1)} 次请求` : ''}；缓存命中 ${((100 * since('cachedPromptTokens')) / Math.max(1, since('promptTokens'))).toFixed(1)}%；等一次回答 中位 ${second(0.5)} 秒，九成在 ${second(0.9)} 秒内`,
+      ...machines(from),
     );
-  }
-  const answered = split.reduce((sum, [, many]) => sum + many, 0);
-  if (answered > 0)
-    told.push(
-      `这一次谁答的：${split.map(([name, many]) => `${name} ${many} 次，占 ${((100 * many) / answered).toFixed(1)}%`).join('；')}`,
-    );
-  if (began !== undefined && at > began.clock) {
-    const days = (at - began.clock) / DAY_MS;
-    told.push(
-      `这一次合计：每分钟 ${(requests / (hours * 60)).toFixed(1)} 次请求`,
-      ...[1, 3, 7].map(
-        (many) =>
-          `照这个速度 ${many} 天：${(((tokens / days) * many) / 1e6).toFixed(0)} 百万 token，${((hours / days) * many).toFixed(1)} 小时`,
-      ),
-    );
+    if (at > began.clock) {
+      const days = (at - began.clock) / DAY_MS;
+      told.push(
+        ...[1, 3, 7].map(
+          (many) =>
+            `照这个速度 ${many} 天：${(((tokens / days) * many) / 1e6).toFixed(0)} 百万 token，${((hours / days) * many).toFixed(1)} 小时`,
+        ),
+      );
+    }
   }
   for (const one of lines(checks))
     told.push(
       `第 ${(one.clock / DAY_MS).toFixed(2)} 天末：查账、重放${several() ? '、镇间总账' : ''}${one.ok ? '都对' : '有错，见 run.log'}${one.story ? '' : '；故事没写成，见 run.log'}`,
     );
   process.stdout.write(`${told.join('\n')}\n`);
-}
-
-/** The operator says a stopped backend may be asked again. */
-function release() {
-  if (running()) fail('stop it first');
-  const name = need('backend');
-  const file = join(town, 'llm-backends.json');
-  const kept = json(file);
-  const { stopped, limits: _limits, ...rest } = kept.backends[name] ?? {};
-  if (stopped === undefined) fail(`${name} is not stopped`);
-  writeFileSync(
-    file,
-    `${JSON.stringify({ ...kept, backends: { ...kept.backends, [name]: rest } }, null, 2)}\n`,
-    { mode: 0o600 },
-  );
-  process.stdout.write(`${name} 放开了（停用于 ${stopped.at}：${stopped.why}）\n`);
 }
 
 function archive() {
@@ -556,7 +461,6 @@ const commands = {
   prepare,
   start,
   days,
-  release,
   status,
   stop: () => {
     systemctl('stop', '--no-block', unit);
@@ -564,6 +468,4 @@ const commands = {
   },
   archive,
 };
-await (
-  commands[positionals[0]] ?? (() => fail('prepare | start | status | stop | release | archive'))
-)();
+await (commands[positionals[0]] ?? (() => fail('prepare | start | status | stop | archive')))();

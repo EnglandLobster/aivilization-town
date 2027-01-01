@@ -1,17 +1,15 @@
 import { OpenSocietyRuntime } from '@aivilization/worker';
 /**
- * What a run of residents is made of, for one town and for several alike: the model backends with
- * their bounds, how a run is stopped, and each town with its people's drivers. `run` lives one town
- * by it, `civ run` several at once; all their residents share the backends.
+ * What a run of residents is made of, for one town and for several alike: the model they think by
+ * with its bounds, how a run is stopped, and each town with its people's drivers. `run` lives one town
+ * by it, `civ run` several at once; all their residents think through the one entry.
  */
-import { readFileSync } from 'node:fs';
-import type { OpenAiCompatibleFetch } from '@aivilization/llm';
-import { backendEnvironment, openBackends, parseBackends, type BackendPlan } from '../backends';
 import {
   CalmHabitAutopilotTracker,
   calmHabitAutopilotSummary,
   resolveCalmHabitAutopilotConfig,
 } from '../habitAutopilot';
+import { openModelEntry, parseMachines } from '../modelEntry';
 import {
   resolveConsolidationMaxConcurrency,
   waitForPendingConsolidations,
@@ -21,19 +19,14 @@ import {
   residentDriverFactory,
   residentOpportunities,
   type OpportunityEvent,
-  MAX_RESIDENT_CONCURRENCY,
 } from '../opportunityRunner';
 import { askOutsiders, modelAsks, populationLimitOf } from '../outsiders';
 import {
+  concurrencyFrom,
   describeResidentDriver,
   residentDriverDirectory,
   resolveResidentDriver,
 } from '../residentDriver';
-import {
-  resolveWakeLocalityConfig,
-  WakeLocalityScheduler,
-  wakeLocalitySummary,
-} from '../wakeLocality';
 import { integer, print } from './command';
 import type { OperatorValues } from './options';
 
@@ -127,7 +120,7 @@ export function continuousUntil(
 
 export type ResidentRun = ReturnType<typeof beginResidentRun>;
 
-/** Backends, options and stop signals, settled before a town is opened. `root` keeps the backends' books. */
+/** The model, options and stop signals, settled before a town is opened. `root` keeps what it used. */
 export function beginResidentRun(root: string, values: OperatorValues) {
   const controller = new AbortController();
   const draining = new AbortController();
@@ -141,81 +134,33 @@ export function beginResidentRun(root: string, values: OperatorValues) {
     controller.abort(reason);
   };
   const {
-    AIVILIZATION_LLM_BACKENDS: backendsFile,
     AIVILIZATION_LLM_MAX_TOTAL_TOKENS: totalTokens,
-    AIVILIZATION_LLM_SERVED_MODEL: served,
+    AIVILIZATION_LLM_MACHINES: machines,
+    AIVILIZATION_LLM_SESSION_HEADER: sessionHeader,
   } = process.env;
-  const several = Boolean(backendsFile) && values.brain === undefined;
-  if (several && (values.endpoint !== undefined || values.model !== undefined))
-    throw new Error('AIVILIZATION_LLM_BACKENDS names the endpoints and models');
-  const configure =
-    (
-      one: { readonly model?: string | undefined; readonly endpoint?: string | undefined },
-      env = {},
-    ) =>
-    (fetch: OpenAiCompatibleFetch | undefined) =>
-      resolveResidentDriver(
-        {
-          ...one,
-          brain: values.brain,
-          fetch,
-        },
-        { ...process.env, ...env },
-      );
+  const concurrency = concurrencyFrom(process.env);
   // Resolved before the town is opened or anyone's opportunity is taken.
-  const plans: readonly BackendPlan[] = several
-    ? parseBackends(JSON.parse(readFileSync(backendsFile!, 'utf8'))).map((one) => ({
-        name: one.name,
-        concurrency: one.concurrency,
-        share: one.share,
-        maxTotalTokens: one.maxTotalTokens,
-        ...(one.tokensPerMinute === undefined ? {} : { tokensPerMinute: one.tokensPerMinute }),
-        servedModel: one.machines ?? one.model,
-        ...(one.sessionHeader === undefined ? {} : { sessionHeader: one.sessionHeader }),
-        ...(one.routesItself === undefined ? {} : { routesItself: one.routesItself }),
-        configure: configure({}, backendEnvironment(one)),
-      }))
-    : [
-        {
-          name: 'model',
-          concurrency: integer(values.concurrency, 1, MAX_RESIDENT_CONCURRENCY),
-          share: 1,
-          ...(values.brain !== undefined || !totalTokens
-            ? {}
-            : { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) }),
-          ...(values.brain !== undefined || !served ? {} : { servedModel: served }),
-          configure: configure({ model: values.model, endpoint: values.endpoint }),
-        },
-      ];
-  const pool = openBackends({
+  const model = openModelEntry({
     root,
-    plans,
+    concurrency,
+    ...(totalTokens ? { maxTotalTokens: integer(totalTokens, 1, Number.MAX_SAFE_INTEGER) } : {}),
+    ...(machines ? { machines: parseMachines(machines) } : {}),
+    ...(sessionHeader ? { sessionHeader } : {}),
+    configure: (fetch) =>
+      resolveResidentDriver({
+        model: values.model,
+        endpoint: values.endpoint,
+        brain: values.brain,
+        fetch,
+      }),
     drain,
     stop: (reason) => {
       process.exitCode = 1;
       abort(reason);
     },
-    onStopped: (backend, reason) => print({ backend, status: 'backend-stopped', reason }),
-    onRefusal: (backend, refusal) => print({ backend, status: 'backend-refused', refusal }),
-    onAway: (backend, isAway) =>
-      print({ backend, status: isAway ? 'backend-away' : 'backend-back' }),
-    onRequestWaits: (backend, wait) => print({ backend, status: 'request-waits', ...wait }),
-    onLowered: (backend, tokensPerMinute) =>
-      print({ backend, status: 'backend-lowered', tokensPerMinute }),
+    onWait: (wait) => print({ status: 'request-waits', ...wait }),
   });
-  const { config } = pool.backends[0]!;
-  const concurrency = plans.reduce((sum, one) => sum + one.concurrency, 0);
   const consolidationMaxConcurrency = resolveConsolidationMaxConcurrency();
-  const wakeLocality = resolveWakeLocalityConfig({
-    env: process.env.AIVILIZATION_WAKE_LOCALITY,
-    hotCohortSizeEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_COHORT_SIZE,
-    hotWindowMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_HOT_WINDOW_MS,
-    maxDeferralsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_DEFERRALS,
-    fairnessLagMsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_FAIRNESS_LAG_MS,
-    maxConsecutiveHotStepsEnv: process.env.AIVILIZATION_WAKE_LOCALITY_MAX_CONSECUTIVE_HOT,
-    runMode: 'free',
-    concurrency,
-  });
   const calmHabitAutopilot = resolveCalmHabitAutopilotConfig({
     env: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT,
     reviewHoursEnv: process.env.AIVILIZATION_CALM_HABIT_AUTOPILOT_REVIEW_HOURS,
@@ -231,24 +176,15 @@ export function beginResidentRun(root: string, values: OperatorValues) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   const description = {
-    ...(plans.length === 1
-      ? describeResidentDriver(config)
-      : {
-          backends: pool.backends.map((one) => ({
-            name: one.name,
-            ...describeResidentDriver(one.config),
-          })),
-        }),
-    wakeLocality: wakeLocalitySummary(wakeLocality),
+    ...describeResidentDriver(model.config),
+    concurrency,
     calmAutopilot: calmHabitAutopilotSummary(calmHabitAutopilot),
     ...(consolidationMaxConcurrency === undefined ? {} : { consolidationMaxConcurrency }),
   };
   return {
     values,
-    pool,
-    config,
+    model,
     concurrency,
-    wakeLocality,
     calmHabitAutopilot,
     signal: controller.signal,
     drain: draining.signal,
@@ -261,17 +197,15 @@ export function beginResidentRun(root: string, values: OperatorValues) {
 
 /** One town of a run: its runtime, its people's wakes, and what it says as it closes. */
 export function openRunTown(run: ResidentRun, root: string, town?: string) {
-  const { values, pool, config, concurrency, signal } = run;
+  const { values, model, concurrency, signal } = run;
+  const { config } = model;
   const runtime = new OpenSocietyRuntime(root);
   // One of each for all the hours this run lives in the town.
-  const locality =
-    run.wakeLocality.mode === 'mru' ? new WakeLocalityScheduler(run.wakeLocality) : undefined;
   const autopilot =
     run.calmHabitAutopilot.mode === 'on'
       ? new CalmHabitAutopilotTracker(run.calmHabitAutopilot)
       : undefined;
   const askWhoeverIsOutside = async () => {
-    const asked = pool.any();
     const outsiders = await askOutsiders({
       runtime,
       populationLimit: populationLimitOf(
@@ -280,7 +214,7 @@ export function openRunTown(run: ResidentRun, root: string, town?: string) {
           ? undefined
           : integer(values['population-limit'], 1, 100_000),
       ),
-      ask: modelAsks(runtime, asked.client, asked.model, { signal }),
+      ask: modelAsks(runtime, model.questions.client, config.model, { signal }),
       signal,
     });
     if (outsiders.length > 0) print({ ...(town === undefined ? {} : { town }), outsiders });
@@ -288,12 +222,10 @@ export function openRunTown(run: ResidentRun, root: string, town?: string) {
   const wakes = residentOpportunities({
     runtime,
     directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-    createDriver: (input) => residentDriverFactory(pool.configOf(input.actorId))(input),
-    placeOf: pool.of,
+    createDriver: residentDriverFactory(config),
     concurrency,
     timeoutMs: integer(values.timeout, 1000, 600_000),
     failure: { kind: 'hand-back', outage: DEFAULT_PROVIDER_OUTAGE_POLICY },
-    ...(locality === undefined ? {} : { wakeLocalityScheduler: locality }),
     ...(autopilot === undefined ? {} : { calmHabitAutopilotTracker: autopilot }),
     signal,
     drain: run.drain,
@@ -315,11 +247,10 @@ export function openRunTown(run: ResidentRun, root: string, town?: string) {
         // A stopped run aborts background consolidations through the same signal; wait for them
         // to settle before the runtime closes.
         await waitForPendingConsolidations();
-        pool.save();
+        model.save();
         print({
-          ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
           ...(autopilot === undefined ? {} : { calmAutopilot: autopilot.metrics() }),
-          modelUse: pool.usage(),
+          modelUse: model.usage(),
         });
       } finally {
         runtime.close();

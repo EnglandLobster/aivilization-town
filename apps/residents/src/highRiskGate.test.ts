@@ -150,7 +150,6 @@ async function wake(
             : { role: 'assistant', content: null, toolCalls: [...calls] },
         finishReason: calls === undefined ? 'stop' : 'tool_calls',
         usage: { promptTokens: 10, completionTokens: 2, cachedPromptTokens: 0 },
-        attempts: 1,
       });
     },
   };
@@ -177,7 +176,8 @@ async function wake(
       signal: new AbortController().signal,
       now: () => 0,
       maxSteps: 12,
-      limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
+      compactTokens: 1_000_000,
+      hardLimitTokens: 1_000_000,
       ...(options.fit === undefined ? {} : { fit: options.fit }),
       ...(options.gate === false ? {} : { highRiskCheck: options.load ?? stubCheck }),
     },

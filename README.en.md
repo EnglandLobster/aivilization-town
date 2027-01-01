@@ -131,7 +131,7 @@ flowchart LR
     M["memory: episodes, notes,<br/>life timeline, per-person ledger"]
     T["typed tools: look / do / go / say /<br/>propose / respond / habit / remember …"]
   end
-  G["Model gateway<br/>one slot pool, adaptive concurrency,<br/>hedging, several endpoints"]
+  G["Model gateway<br/>one slot pool, queued by urgency,<br/>one entry"]
   LLM[("OpenAI-compatible<br/>model endpoints")]
   B["Body — executes fully-specified intents<br/>and habits: travel, pickup, settlement;<br/>hands back anything off-terms"]
   W["World engine — commands → events → projection<br/>domain packages: economy, agreements, industry,<br/>premises, governance, …"]
@@ -304,11 +304,11 @@ The new mechanisms have scripted checks. Adoption by model-driven residents rema
 
 ### Operations and tools (运行与工具)
 
-| Mechanism     | What it does                                                                                             | Status |
-| ------------- | -------------------------------------------------------------------------------------------------------- | ------ |
-| Wake window   | Scheduler moves the clock while wakes run, with opening spread and same-instant ordering                 | on     |
-| Model gateway | One slot pool per process, adaptive concurrency, RPM limits, hedged requests, several weighted endpoints | on     |
-| Journal tools | `audit`, `recover-journal`                                                                               | on     |
+| Mechanism     | What it does                                                                                                                        | Status |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Wake window   | Scheduler moves the clock while wakes run, with opening spread and same-instant ordering                                            | on     |
+| Model gateway | One slot pool per process, queued by urgency; every resident goes through one entry, which chooses the provider, limits and retries | on     |
+| Journal tools | `audit`, `recover-journal`                                                                                                          | on     |
 
 ### Known gaps
 
@@ -359,16 +359,11 @@ pnpm residents --help          # every operator command and flag
 - A town's content is a `TownDefinition` (`packages/content`), sealed into its journal when it is founded.
 - Per-turn traces (messages, tool calls, token usage, timings) are written under `DIR/agent/<id>/`.
   They show what the model saw and wrote; only committed events establish what happened.
-- Gateway options: `AIVILIZATION_LLM_MAX_CONCURRENCY`, `_MIN_CONCURRENCY`, `_TARGET_LATENCY_MS`,
-  `_MAX_RPM`, `_HEDGE_QUANTILE`, `_HEDGE_MIN_SAMPLES`, `_MAX_ATTEMPTS`, `_TIMEOUT_MS`, `_EXTRA_BODY`
-  (JSON), `_SESSION_FIELD`, `_SESSION_HEADER`, `_MAX_BACKPRESSURE_MS`,
-  `AIVILIZATION_LLM_BACKENDS` (a JSON file of several backends, each with its endpoint, key file,
-  concurrency, compaction and token limit; a resident lives on one). Compaction
-  thresholds are `AIVILIZATION_RESIDENT_*` (see `run` in `--help`).
+- Model options: `AIVILIZATION_LLM_MAX_CONCURRENCY`, `_MAX_TOTAL_TOKENS`, `_TIMEOUT_MS`, `_EXTRA_BODY`
+  (JSON), `_SESSION_HEADER`, `_MACHINES` (who may answer). Compaction thresholds are
+  `AIVILIZATION_RESIDENT_*`. All are in [`deploy/runtime.env.example`](deploy/runtime.env.example).
 - One writer per town directory: one command at a time writes it. The directory holds credentials and private resident records and is ignored by
   Git; never give the admin token in `credentials.json` to a resident.
-- `node apps/residents/scripts/town-throughput.mjs` estimates wall time per simulated day from a
-  model's latency or token rates.
 
 ## Development
 

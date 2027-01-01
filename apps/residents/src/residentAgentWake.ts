@@ -196,8 +196,9 @@ type WakeInput = {
   readonly now: () => number;
   /** The one wake guardrail (default 40), not a per-turn budget. */
   readonly maxSteps: number;
-  /** Of the backend that answers now: a wake may go on on a smaller one (`backends.ts`). */
-  readonly limits: () => WakeLimits;
+  /** From where on a conversation is folded, and where a wake ends for it. */
+  readonly compactTokens: number;
+  readonly hardLimitTokens: number;
   /** Called after each completed tool step the wake goes on from, so the caller can save it. */
   readonly onStep?: (step: WakeStep) => void;
   /** The town explicitly enabled the read-only balance-of-payments view. */
@@ -229,15 +230,11 @@ type WakeInput = {
   readonly initialRequestClass?: RequestClass;
   /** Rebuild only the wire view. Original messages stay intact for checkpoints and memory. */
   readonly recoverOverflow?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
-  /** The conversation is longer than this backend keeps one: rebuilt before the first request. */
-  readonly foldFirst?: boolean;
   /** Debug-phase local `feedback` tool enabled for this wake (`ai-native`). */
   readonly debugFeedback?: boolean;
   /** Per-wake local side-channel session for `feedback` calls. */
   readonly feedback?: ResidentFeedbackSession;
 };
-/** From where on a conversation is folded, and where a wake ends for it. */
-export type WakeLimits = { readonly compactTokens: number; readonly hardLimitTokens: number };
 export type WakeOutcome = {
   readonly end: WakeEnd;
   readonly error: string | undefined;
@@ -492,13 +489,6 @@ export async function runResidentAgentWake(
   let recovered: readonly ChatMessage[] | undefined;
   let resumeAt = 0;
   const briefingIndex = messages.length - 1;
-  const rebuild = (recover: NonNullable<WakeInput['recoverOverflow']>) => {
-    recovered = recover(messages);
-    resumeAt = messages.length;
-    overflowRebuilds++;
-    requestClass = 'compaction-rebuild';
-  };
-  if (input.foldFirst === true && input.recoverOverflow) rebuild(input.recoverOverflow);
   const complete = async () => {
     for (;;) {
       const sent =
@@ -541,7 +531,10 @@ export async function runResidentAgentWake(
           }),
         );
         if (overflow && input.recoverOverflow && !recovered && !input.signal.aborted) {
-          rebuild(input.recoverOverflow);
+          recovered = input.recoverOverflow(messages);
+          resumeAt = messages.length;
+          overflowRebuilds++;
+          requestClass = 'compaction-rebuild';
           continue;
         }
         throw new ProviderFailure(failure);
@@ -561,7 +554,6 @@ export async function runResidentAgentWake(
               ? undefined
               : result.usage?.cachedPromptTokens,
           completionTokens: result.usage?.completionTokens,
-          providerAttempts: result.attempts,
           elapsedMs: input.now() - from,
         }),
       );
@@ -572,7 +564,6 @@ export async function runResidentAgentWake(
         ...(isLate ? { late: true } : {}),
         step: steps.length + 1,
         latencyMs: input.now() - from,
-        attempts: result.attempts,
         model: result.model,
         finishReason: result.finishReason,
         usage: result.usage ?? null,
@@ -773,7 +764,7 @@ export async function runResidentAgentWake(
         commands,
         heldCalls: [...heldCalls],
       });
-      if (sizeTokens >= input.limits().hardLimitTokens) {
+      if (sizeTokens >= input.hardLimitTokens) {
         // The conversation is folded from raw material at the hard limit; no closing request.
         compaction = 'hard-limit';
         end = 'conversation-full';
@@ -803,7 +794,7 @@ export async function runResidentAgentWake(
       compaction === undefined &&
       // Of a wake that came to nothing nothing is kept, so there is nothing to fold.
       !(end === 'goes-on' && completeAt === undefined) &&
-      (recovered !== undefined || sizeTokens >= input.limits().compactTokens)
+      (recovered !== undefined || sizeTokens >= input.compactTokens)
     )
       compaction = recovered ? 'hard-limit' : 'threshold';
   } catch (thrown) {

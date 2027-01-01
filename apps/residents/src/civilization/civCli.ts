@@ -17,8 +17,8 @@ export const civCommand: OperatorCommand = {
   help: [
     '  civ     init|run|verify --root CIV_DIR (several towns that trade and between which people move; each keeps its own',
     '          journal and replays alone. init --preset civilization-2024-g2 founds three named towns, --town-count N a ring',
-    '          of N; --count and --seed as in init, for each. run (--hours H | --until-ms T) lives them as `run` does, the',
-    '          backends shared and their books kept in CIV_DIR, and goes on from the last hour they all reached. verify',
+    '          of N; --count and --seed as in init, for each. run (--hours H | --until-ms T) lives them as `run` does, what',
+    '          the model used counted in CIV_DIR, and goes on from the last hour they all reached. verify',
     '          replays every town, checks its books and the ledger between them)',
   ],
   async run(context) {

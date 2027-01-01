@@ -4,7 +4,6 @@ export * from './civilization/migrationHandoff';
 
 export * from './opportunityRunner';
 export { askOutsiders, modelAsks, populationLimitOf } from './outsiders';
-export * from './wakeLocality';
 
 export * from './residentAgent';
 export * from './residentAgentPrompt';

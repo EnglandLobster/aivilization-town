@@ -50,6 +50,8 @@ createServer(async (request, response) => {
     response
       .writeHead(status, {
         'content-type': 'application/json',
+        // One machine behind the address: {"header":"x-strata-backend","models":{"offline":NAME}}.
+        'x-strata-backend': 'offline',
         ...(status !== 200 && values['retry-after'] !== undefined
           ? { 'retry-after': values['retry-after'] }
           : {}),

@@ -125,7 +125,6 @@ export function createBrainClient(config: BrainConfig): BrainClient {
         cachedPromptTokens: 0,
         completionTokens: 16,
       },
-      attempts: 1,
     };
   };
   return {

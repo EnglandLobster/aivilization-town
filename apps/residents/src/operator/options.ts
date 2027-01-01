@@ -12,7 +12,6 @@ export const OPERATOR_OPTIONS = {
   turns: { type: 'string', default: '4' },
   'until-ms': { type: 'string' },
   hours: { type: 'string' },
-  concurrency: { type: 'string', default: '1' },
   timeout: { type: 'string', default: '180000' },
   model: { type: 'string' },
   endpoint: { type: 'string' },

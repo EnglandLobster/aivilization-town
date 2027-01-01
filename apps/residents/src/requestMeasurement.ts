@@ -51,7 +51,6 @@ export type RequestMeasurement = {
   readonly messageCount: number;
   readonly toolCount: number;
   readonly elapsedMs: number;
-  readonly providerAttempts?: number;
 };
 
 type BriefingColumnKey = 'facts' | 'self' | 'spontaneous' | 'scene';
@@ -124,7 +123,6 @@ export function measureRequest(input: {
   readonly actualPromptTokens?: number | undefined;
   readonly cachedPromptTokens?: number | undefined;
   readonly completionTokens?: number | undefined;
-  readonly providerAttempts?: number | undefined;
   readonly elapsedMs: number;
 }): RequestMeasurement {
   const { sent, offered } = input;
@@ -180,6 +178,5 @@ export function measureRequest(input: {
     messageCount: sent.length,
     toolCount: offered.length,
     elapsedMs: input.elapsedMs,
-    ...(input.providerAttempts === undefined ? {} : { providerAttempts: input.providerAttempts }),
   };
 }

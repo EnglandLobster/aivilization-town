@@ -1,4 +1,3 @@
-import type { WakeLimits } from './residentAgentWake';
 import { RESIDENT_MEMORY_V2_VERSION } from './memory/workingMemory';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,10 +20,8 @@ import {
   defaultSoftCompactTokens,
   REASONING_ACROSS_WAKES,
   RESIDENT_AGENT_DRIVER_VERSION,
-  RESIDENT_LLM_SESSION_SCOPES,
   softCompactLevel1Mode,
   type ReasoningAcrossWakes,
-  type ResidentLlmSessionScope,
 } from './residentAgent';
 import { DEFAULT_TOOL_SOFT_COMPACT_CHARS } from './softCompaction';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
@@ -54,8 +51,6 @@ export type ResidentDriverConfig = {
   readonly compactTokens?: number;
   /** Level-3 hard limit in prompt tokens; the driver's default otherwise. */
   readonly hardLimitTokens?: number;
-  /** Both as they are now, where `client` may go on on another backend within a wake. */
-  readonly limitsNow?: () => WakeLimits;
   /** Model context window in tokens; the driver's default (1M) otherwise. */
   readonly contextWindowTokens?: number;
   /** Level-1 tool-result compaction watermark in prompt tokens; default 75% of compactTokens. */
@@ -72,7 +67,7 @@ export type ResidentDriverConfig = {
   readonly promptPolicy?: 'continuing-v1';
   /** brain-providers-v2: a non-model brain behind the same client (no endpoint, no key). */
   readonly brain?: BrainConfig;
-  /** The slot pool of its model server, shared by everybody in the process, for the record. */
+  /** The slot pool everybody in the process shares, for the record. */
   readonly gateway?: ModelGatewayConfig;
   /** Debug-phase local `feedback` tool override; defaults to env (`on`). */
   readonly debugFeedback?: boolean;
@@ -84,8 +79,6 @@ export type ResidentDriverConfig = {
   readonly maxTokens?: number;
   /** Optional default `parallel_tool_calls` (AIVILIZATION_LLM_PARALLEL_TOOL_CALLS), for the record. */
   readonly parallelToolCalls?: boolean;
-  /** Provider sticky session scope: `conversation` (default) or `resident`. */
-  readonly sessionScope?: ResidentLlmSessionScope;
 };
 
 /** A JSON object from an environment variable; undefined when unset. */
@@ -183,31 +176,15 @@ export function resolveResidentDriver(
     ].filter((item) => item !== undefined);
     if (missing.length > 0) throw new Error(`the agent driver needs ${missing.join(', ')}`);
   }
-  const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
-  const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
+  const timeoutMs =
+    positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS') ?? DEFAULT_TIMEOUT_MS;
   const sessionHeader = env.AIVILIZATION_LLM_SESSION_HEADER || undefined;
-  // A body field with the conversation's ID, for a server that keeps it on one slot by it.
-  const sessionField = env.AIVILIZATION_LLM_SESSION_FIELD || undefined;
-  if (sessionField !== undefined && !/^[a-z_][a-z0-9_]*$/.test(sessionField))
-    throw new Error('AIVILIZATION_LLM_SESSION_FIELD must be a lower-case JSON field name');
-  const sessionScope = env.AIVILIZATION_LLM_SESSION_SCOPE || undefined;
-  if (
-    sessionScope !== undefined &&
-    !(RESIDENT_LLM_SESSION_SCOPES as readonly string[]).includes(sessionScope)
-  )
-    throw new Error(
-      `AIVILIZATION_LLM_SESSION_SCOPE must be ${RESIDENT_LLM_SESSION_SCOPES.join(' or ')}`,
-    );
   const maxTokens = positive(env.AIVILIZATION_LLM_MAX_TOKENS, 'AIVILIZATION_LLM_MAX_TOKENS');
   const parallelToolCalls = optionalBoolean(
     env.AIVILIZATION_LLM_PARALLEL_TOOL_CALLS,
     'AIVILIZATION_LLM_PARALLEL_TOOL_CALLS',
   );
   const extraBody = jsonObject(env.AIVILIZATION_LLM_EXTRA_BODY, 'AIVILIZATION_LLM_EXTRA_BODY');
-  const maxBackpressureMs = positive(
-    env.AIVILIZATION_LLM_MAX_BACKPRESSURE_MS,
-    'AIVILIZATION_LLM_MAX_BACKPRESSURE_MS',
-  );
   const compactTokens = positive(
     env.AIVILIZATION_RESIDENT_COMPACT_TOKENS,
     'AIVILIZATION_RESIDENT_COMPACT_TOKENS',
@@ -281,13 +258,10 @@ export function resolveResidentDriver(
     ...(extraBody === undefined ? {} : { extraBody }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
-    ...(sessionScope === undefined
-      ? {}
-      : { sessionScope: sessionScope as ResidentLlmSessionScope }),
   };
   if (brainClient !== undefined)
     return { ...common, client: brainClient, brain: brainClient.brain };
-  const gateway = gatewayFromEnvironment(env);
+  const gateway = createModelGateway({ maxConcurrent: concurrencyFrom(env) });
   return {
     ...common,
     gateway: gateway.config,
@@ -295,68 +269,25 @@ export function resolveResidentDriver(
       endpoint: endpoint!,
       apiKey: apiKey!,
       ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
-      ...(maxAttempts === undefined ? {} : { maxAttempts }),
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      timeoutMs,
       ...(sessionHeader === undefined ? {} : { sessionHeader }),
-      ...(sessionField === undefined ? {} : { sessionField }),
       ...(extraBody === undefined ? {} : { extraBody }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(parallelToolCalls === undefined ? {} : { parallelToolCalls }),
-      ...(maxBackpressureMs === undefined ? {} : { maxBackpressureMs }),
       gateway,
     }),
   };
 }
-/** The pool's defaults, for a self-hosted server of about 16 slots (Strata on one machine). */
-export const DEFAULT_GATEWAY_MAX_CONCURRENCY = 16;
-export const DEFAULT_GATEWAY_MIN_CONCURRENCY = 8;
 /**
- * The model gateway (`model-gateway-v1`) every resident's driver in this process shares, from the
- * environment. Every number is a deployment parameter: a self-hosted high-throughput model is run
- * by setting them, never by changing code.
- * - AIVILIZATION_LLM_MAX_CONCURRENCY (default 16): requests in flight at most, the pool's ceiling;
- * - AIVILIZATION_LLM_MIN_CONCURRENCY (default 8, at most the ceiling): the pool shrinks towards
- *   it on 429/503 and grows back on success (set it equal to the ceiling for a fixed pool);
- * - AIVILIZATION_LLM_TARGET_LATENCY_MS: a slower answer also counts as load;
- * - AIVILIZATION_LLM_MAX_RPM: requests started per minute at most;
- * - AIVILIZATION_LLM_HEDGE_QUANTILE (e.g. 0.95) and AIVILIZATION_LLM_HEDGE_MIN_SAMPLES (default
- *   32): a request still running past that quantile of recent latencies is sent once more on a
- *   free slot (off unless set: a server with few slots gains nothing from it).
+ * How many requests are out at once, and so how many residents are awake at once, all towns of the
+ * run together (AIVILIZATION_LLM_MAX_CONCURRENCY).
  */
-export function gatewayFromEnvironment(
-  env: Readonly<Record<string, string | undefined>>,
-): ModelGateway {
-  const requestsPerMinute = positive(env.AIVILIZATION_LLM_MAX_RPM, 'AIVILIZATION_LLM_MAX_RPM');
-  const maxConcurrent =
-    positive(env.AIVILIZATION_LLM_MAX_CONCURRENCY, 'AIVILIZATION_LLM_MAX_CONCURRENCY') ??
-    DEFAULT_GATEWAY_MAX_CONCURRENCY;
-  const minConcurrent =
-    positive(env.AIVILIZATION_LLM_MIN_CONCURRENCY, 'AIVILIZATION_LLM_MIN_CONCURRENCY') ??
-    Math.min(DEFAULT_GATEWAY_MIN_CONCURRENCY, maxConcurrent);
-  if (minConcurrent > maxConcurrent)
-    throw new Error(
-      'AIVILIZATION_LLM_MIN_CONCURRENCY must not exceed AIVILIZATION_LLM_MAX_CONCURRENCY',
-    );
-  const targetLatencyMs = positive(
-    env.AIVILIZATION_LLM_TARGET_LATENCY_MS,
-    'AIVILIZATION_LLM_TARGET_LATENCY_MS',
-  );
-  const quantileText = env.AIVILIZATION_LLM_HEDGE_QUANTILE || undefined;
-  const quantile = quantileText === undefined ? undefined : Number(quantileText);
-  if (quantile !== undefined && !(quantile > 0 && quantile < 1))
-    throw new Error('AIVILIZATION_LLM_HEDGE_QUANTILE must be between 0 and 1, e.g. 0.95');
-  const minSamples =
-    positive(env.AIVILIZATION_LLM_HEDGE_MIN_SAMPLES, 'AIVILIZATION_LLM_HEDGE_MIN_SAMPLES') ?? 32;
-  return createModelGateway({
-    ...(requestsPerMinute === undefined ? {} : { requestsPerMinute }),
-    maxConcurrent,
-    adaptive: {
-      minConcurrent,
-      ...(targetLatencyMs === undefined ? {} : { targetLatencyMs }),
-    },
-    ...(quantile === undefined ? {} : { hedge: { quantile, minSamples } }),
-  });
-}
+export const DEFAULT_CONCURRENCY = 16;
+export const concurrencyFrom = (env: Readonly<Record<string, string | undefined>>): number =>
+  positive(env.AIVILIZATION_LLM_MAX_CONCURRENCY, 'AIVILIZATION_LLM_MAX_CONCURRENCY') ??
+  DEFAULT_CONCURRENCY;
+/** The gateway gives up on a request after 240 s; its answer to that is waited for. */
+const DEFAULT_TIMEOUT_MS = 270_000;
 /** Evidence directory of one resident under a town root: `agent/<id>`. */
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
   return join(root, kind, actorId);
@@ -394,7 +325,6 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
     ...(config.parallelToolCalls === undefined
       ? {}
       : { parallelToolCalls: config.parallelToolCalls }),
-    ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
   };
 }
 export function createResidentDriver(
@@ -407,7 +337,6 @@ export function createResidentDriver(
 
     readonly directory: string;
     readonly sessionId?: string;
-    readonly sessionScope?: string;
     readonly task?: string;
   },
 ): ResidentDriver {
@@ -419,8 +348,7 @@ export function createResidentDriver(
     ...(input.loadMemoryShadowDetail && { loadMemoryShadowDetail: input.loadMemoryShadowDetail }),
   };
   const task = input.task === undefined ? {} : { task: input.task };
-  // The resident's conversation continues from its file in `directory`; provider session IDs
-  // are per conversation by default, or sticky per resident when `sessionScope` is `resident`.
+  // The resident's conversation continues from its file in `directory`.
   return createResidentAgentDriver({
     connection: input.connection,
     client: config.client,
@@ -429,10 +357,8 @@ export function createResidentDriver(
     directory: input.directory,
     ...(config.debugFeedback === undefined ? {} : { debugFeedback: config.debugFeedback }),
     ...(config.townRoot === undefined ? {} : { townRoot: config.townRoot }),
-    ...(config.sessionScope === undefined ? {} : { sessionScope: config.sessionScope }),
     ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
     ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
-    ...(config.limitsNow === undefined ? {} : { limitsNow: config.limitsNow }),
     ...(config.contextWindowTokens === undefined
       ? {}
       : { contextWindowTokens: config.contextWindowTokens }),

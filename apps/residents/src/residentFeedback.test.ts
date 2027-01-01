@@ -64,7 +64,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
           return Promise.resolve({
             model: 'test',
             finishReason: 'tool_calls',
-            attempts: 1,
             message: {
               role: 'assistant',
               content: '',
@@ -100,7 +99,6 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         return Promise.resolve({
           model: 'test',
           finishReason: 'tool_calls',
-          attempts: 1,
           message: {
             role: 'assistant',
             content: '',
@@ -136,7 +134,8 @@ describe('local execution, side-channel enrichment, rate limiting, and memory is
         signal: new AbortController().signal,
         now: () => 0,
         maxSteps: 5,
-        limits: () => ({ compactTokens: 100_000, hardLimitTokens: 120_000 }),
+        compactTokens: 100_000,
+        hardLimitTokens: 120_000,
         debugFeedback: true,
         feedback,
       },

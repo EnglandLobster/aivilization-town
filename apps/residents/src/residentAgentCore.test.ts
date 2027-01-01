@@ -98,7 +98,6 @@ function scripted(
           cachedPromptTokens: 0,
           completionTokens: 10,
         },
-        attempts: 1,
       });
     },
   };
@@ -258,7 +257,6 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
           },
           finishReason: 'tool_calls',
           usage: { promptTokens: 10, cachedPromptTokens: 0, completionTokens: 5 },
-          attempts: 1,
         });
       }
       return Promise.resolve({
@@ -266,7 +264,6 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
         message: { role: 'assistant', content: '交接。' },
         finishReason: 'stop',
         usage: { promptTokens: 10, cachedPromptTokens: 0, completionTokens: 5 },
-        attempts: 1,
       });
     },
   };
@@ -282,7 +279,8 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       signal: new AbortController().signal,
       now: () => 0,
       maxSteps: 10,
-      limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
+      compactTokens: 1_000_000,
+      hardLimitTokens: 1_000_000,
     },
     messages,
   );
@@ -313,7 +311,6 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
             : { role: 'assistant', content: '结束。' },
         finishReason: cutStep === 1 ? 'length' : 'stop',
         usage: { promptTokens: 10, cachedPromptTokens: 0, completionTokens: 5 },
-        attempts: 1,
       }),
   };
   const cutMsgs: ChatMessage[] = [{ role: 'user', content: '开始' }];
@@ -327,7 +324,8 @@ test('loop breaker reports actual attempt count, warns on mixed-tool errors, and
       signal: new AbortController().signal,
       now: () => 0,
       maxSteps: 5,
-      limits: () => ({ compactTokens: 1_000_000, hardLimitTokens: 1_000_000 }),
+      compactTokens: 1_000_000,
+      hardLimitTokens: 1_000_000,
     },
     cutMsgs,
   );

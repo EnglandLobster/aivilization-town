@@ -38,7 +38,6 @@ function client(responses: (() => Response | Promise<Response>)[], options = {})
   const instance = createChatCompletionClient({
     endpoint: 'https://llm.example.test/v1',
     apiKey: 'secret-key',
-    retryBaseMs: 1,
     fetch: (url, init) => {
       calls.push({ url: url instanceof Request ? url.url : url.toString(), init: init! });
       const next = responses.shift();
@@ -115,84 +114,36 @@ describe('chat completions client', () => {
       },
       finishReason: 'stop',
       usage: { promptTokens: 100, cachedPromptTokens: 64, completionTokens: 7 },
-      attempts: 1,
     });
   });
 
-  test('retries 429, 5xx, network errors and unreadable bodies with jittered backoff, then succeeds', async () => {
-    const waits: number[] = [];
-    const draws = [0, 0.5, 0, 0.999];
-    const { instance, calls } = client(
-      [
-        () => json({ error: 'slow down' }, 429, { 'retry-after': '0' }),
-        () => json({ error: 'down' }, 503),
-        () => {
-          throw new TypeError('fetch failed');
-        },
-        () => new Response('<html>gateway</html>', { status: 200 }),
-        () => reply({ content: 'ok' }),
-      ],
-      {
-        maxAttempts: 5,
-        retryBaseMs: 100,
-        random: () => draws.shift()!,
-        sleep: (ms: number) => {
-          waits.push(ms);
-          return Promise.resolve();
-        },
-      },
-    );
-    const result = await instance.complete(request);
-    // A 429 with a stated delay is a full queue, waited out without using an attempt.
-    expect(result.attempts).toBe(4);
-    expect(result.message.content).toBe('ok');
-    expect(calls).toHaveLength(5);
-    // The stated 0 s; then 100, 200 and 400 ms backoff, each drawn from its upper half.
-    expect(waits).toEqual([0, 75, 100, 399.8]);
+  test('a failure that may pass is marked so, with the wait the provider states; it is sent once and the key stays out of it', async () => {
+    const inAMinute = new Date(Date.now() + 60_000).toUTCString();
+    for (const [answer, told] of [
+      [() => json({}, 429, { 'retry-after-ms': '250', 'retry-after': '9' }), [true, 429, 250]],
+      [() => json({}, 503, { 'retry-after': '2' }), [true, 503, 2000]],
+      [() => json({}, 500, { 'retry-after': 'soon' }), [true, 500, undefined]],
+      [() => new Response('<html>gateway</html>'), [true, 200, undefined]],
+      [() => Promise.reject(new TypeError('no way to secret-key')), [true, undefined, undefined]],
+      [() => json({ error: 'bad key secret-key' }, 401), [false, 401, undefined]],
+    ] as const) {
+      const { instance, calls } = client([answer, () => reply({ content: 'never' })]);
+      const error = await instance.complete(request).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ChatCompletionError);
+      const { retryable, status, retryAfterMs, message } = error as ChatCompletionError;
+      expect([retryable, status, retryAfterMs]).toEqual(told);
+      expect(message).not.toContain('secret-key');
+      expect(calls).toHaveLength(1);
+    }
+    const { instance } = client([() => json({}, 429, { 'retry-after': inAMinute })]);
+    const { retryAfterMs } = (await instance
+      .complete(request)
+      .catch((e: unknown) => e)) as ChatCompletionError;
+    expect(retryAfterMs).toBeGreaterThan(55_000);
+    expect(retryAfterMs).toBeLessThanOrEqual(60_000);
   });
 
-  test('retry-after-ms wins over retry-after; a stated delay is stretched, never shortened; 60 s at most', async () => {
-    const waits: number[] = [];
-    const { instance } = client(
-      [
-        () => json({}, 429, { 'retry-after-ms': '250', 'retry-after': '9' }),
-        () => json({}, 503, { 'retry-after': '2' }),
-        () => json({}, 503, { 'retry-after': '3600' }),
-        () => json({}, 503, { 'retry-after': 'soon', 'retry-after-ms': '-1' }),
-        () => reply({ content: 'ok' }),
-      ],
-      {
-        maxAttempts: 5,
-        retryBaseMs: 1000,
-        random: () => 0.4,
-        sleep: (ms: number) => {
-          waits.push(ms);
-          return Promise.resolve();
-        },
-      },
-    );
-    await instance.complete(request);
-    // Stated delays are full queues and use no attempt; unreadable ones fall back to the backoff
-    // of the first attempt (1 s × 0.7).
-    expect(waits).toEqual([275, 2200, 60_000, 700]);
-  });
-
-  test('gives up after maxAttempts and does not retry client errors; never leaks the key', async () => {
-    const exhausted = client([() => json({}, 500), () => json({}, 502)], { maxAttempts: 2 });
-    const error = await exhausted.instance.complete(request).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ChatCompletionError);
-    expect(error).toMatchObject({ retryable: true, status: 502, attempts: 2 });
-    const unauthorized = client([
-      () => json({ error: { message: 'bad key secret-key' } }, 401),
-      () => reply({ content: 'never' }),
-    ]);
-    const refused = await unauthorized.instance.complete(request).catch((e: unknown) => e);
-    expect(refused).toMatchObject({ retryable: false, status: 401, attempts: 1 });
-    expect((refused as Error).message).not.toContain('secret-key');
-    expect(unauthorized.calls).toHaveLength(1);
-  });
-
-  test('an answer that the request exceeds the context is marked and never retried', async () => {
+  test('an answer that the request exceeds the context is marked, and never as one that may pass', async () => {
     const answers: [number, string, boolean][] = [
       // DeepSeek / OpenAI
       [
@@ -217,28 +168,14 @@ describe('chat completions client', () => {
       [400, 'Request exceeds the limit of 4 concurrent requests', false],
     ];
     for (const [status, body, overflow] of answers) {
-      const answer = () => new Response(body, { status });
-      const { instance, calls } = client([answer, answer], { maxAttempts: 2 });
+      const { instance } = client([() => new Response(body, { status })]);
       const error = await instance.complete(request).catch((e: unknown) => e);
       expect(error, `${status} ${body}`).toMatchObject({
         contextOverflow: overflow,
         status,
-        retryable: !overflow && status === 429,
-        attempts: !overflow && status === 429 ? 2 : 1,
+        retryable: status === 429,
       });
-      expect(calls).toHaveLength(!overflow && status === 429 ? 2 : 1);
     }
-  });
-
-  test('the caller abort stops the request and any backoff without further attempts', async () => {
-    const controller = new AbortController();
-    const { instance, calls } = client([() => json({}, 503), () => reply({ content: 'late' })], {
-      retryBaseMs: 10_000,
-    });
-    const pending = instance.complete({ ...request, signal: controller.signal });
-    setTimeout(() => controller.abort(new Error('turn-timeout')), 20);
-    await expect(pending).rejects.toThrow('turn-timeout');
-    expect(calls).toHaveLength(1);
   });
 
   test('an abort right after a gateway slot is acquired sends nothing and returns the slot', async () => {
@@ -268,67 +205,15 @@ describe('chat completions client', () => {
     expect(real.snapshot().inFlight).toBe(0);
   });
 
-  test('an abort while waiting for a hedge sends no second request and releases the first slot', async () => {
-    const controller = new AbortController();
-    const real = createModelGateway({
-      maxConcurrent: 2,
-      hedge: { quantile: 0.5, minSamples: 2 },
-    });
-    for (let i = 0; i < 2; i++)
-      (await real.acquire()).release({ latencyMs: 20, overloaded: false });
-    const gateway: ModelGateway = {
-      ...real,
-      hedgeAfterMs: () => {
-        controller.abort('run-stopped');
-        return 1;
-      },
-    };
-    let calls = 0;
-    const instance = createChatCompletionClient({
-      endpoint: 'https://llm.example.test/v1',
-      gateway,
-      fetch: (_url, init) => {
-        calls++;
-        if (calls === 1)
-          return new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener(
-              'abort',
-              () => setTimeout(() => reject(new Error('aborted')), 5),
-              { once: true },
-            );
-          });
-        return Promise.resolve(reply({ content: 'hedged' }));
-      },
-    });
-    await expect(instance.complete({ ...request, signal: controller.signal })).rejects.toBe(
-      'run-stopped',
-    );
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(calls).toBe(1);
-    expect(real.snapshot().inFlight).toBe(0);
-  });
-
-  test('a per-request timeout is a retryable failure', async () => {
-    const hang = (_url: string | URL | Request, init?: RequestInit) =>
-      new Promise<Response>((_resolve, reject) =>
-        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error)),
-      );
-    let calls = 0;
-    const instance = createChatCompletionClient({
-      endpoint: 'https://llm.example.test/v1',
+  test('a per-request timeout may pass', async () => {
+    const { instance } = client([], {
       timeoutMs: 10,
-      maxAttempts: 2,
-      retryBaseMs: 1,
-      fetch: (url, init) => {
-        calls++;
-        return hang(url, init);
-      },
+      fetch: (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) =>
+          init.signal!.addEventListener('abort', () => reject(init.signal!.reason as Error)),
+        ),
     });
-    await expect(instance.complete(request)).rejects.toMatchObject({
-      retryable: true,
-      attempts: 2,
-    });
-    expect(calls).toBe(2);
+    await expect(instance.complete(request)).rejects.toMatchObject({ retryable: true });
   });
 });
 

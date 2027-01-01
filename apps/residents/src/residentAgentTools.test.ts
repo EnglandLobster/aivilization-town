@@ -259,7 +259,6 @@ describe('a wake', () => {
         return Promise.resolve({
           model: 'test',
           finishReason: turn <= 6 ? 'tool_calls' : 'stop',
-          attempts: 1,
           message:
             turn <= 6
               ? {
@@ -297,7 +296,8 @@ describe('a wake', () => {
         signal: new AbortController().signal,
         now: () => 0,
         maxSteps: 12,
-        limits: () => ({ compactTokens: 100_000, hardLimitTokens: 120_000 }),
+        compactTokens: 100_000,
+        hardLimitTokens: 120_000,
       },
       messages,
     );

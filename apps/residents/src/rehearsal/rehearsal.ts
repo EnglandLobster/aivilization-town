@@ -28,7 +28,6 @@ import { formatTownReceipt, refusalCode } from '../residentAgentReceipt';
 import { createResidentDriver, residentDriverDirectory } from '../residentDriver';
 import { inProcessConnection } from '../residentRoutes';
 import { WakeBudget } from '../wakeBudget';
-import { resolveWakeLocalityConfig } from '../wakeLocality';
 import { succeeded } from '../brains/perception';
 import { withBuildings } from './builders';
 import { Dealers, townDeals, type Deal } from './dealers';
@@ -208,13 +207,8 @@ export function playerOf(
 ): TownPlayer {
   const { seed } = options;
   const { policy } = runtime.manifest;
-  const locality = resolveWakeLocalityConfig({
-    runMode: 'free',
-    concurrency: options.concurrency ?? 6,
-  });
-  // How late the runner itself may start a wake: the hot cohort may go first (its fairness bound).
-  const late =
-    (locality.mode === 'mru' ? locality.fairnessLagMs : 0) + (policy.wakeGrid?.quantumMs ?? 60_000);
+  // How late the runner itself may start a wake.
+  const late = policy.wakeGrid?.quantumMs ?? 60_000;
   const findings = new Findings();
   const residents = new Map<string, Resident>();
   const vocabulary = new Set(towns.flatMap((town) => [...townWords(town)]));
@@ -836,7 +830,6 @@ export function playerOf(
       untilMs: Math.round(hours * 3_600_000),
       timeoutMs: 600_000,
       failure: { kind: 'stop' },
-      ...(locality.mode === 'mru' ? { wakeLocality: locality } : {}),
       calmHabitAutopilot: resolveCalmHabitAutopilotConfig({ runMode: 'free' }),
       onTimePassed: async () => {
         await askOutsiders({

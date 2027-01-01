@@ -413,7 +413,6 @@ export function createFollower(options: FollowerOptions): ChatCompletionClient {
         message: { role: 'assistant' as const, content },
         finishReason: 'stop' as const,
         usage,
-        attempts: 1,
       });
       // The night's memory consolidation asks through the same client; there is nothing to add.
       if (request.admission?.priority === 'background') return text('');

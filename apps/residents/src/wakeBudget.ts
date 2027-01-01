@@ -101,11 +101,6 @@ export class WakeBudget implements ModelAdmission {
       this.arm();
     }
   }
-  /** Time spent on a request that was lost: the wake has it again. */
-  giveBack(ms: number): void {
-    this.givenBack += ms;
-    this.arm();
-  }
   /**
    * A request nobody here can hurry: the wake cannot time out while it is away, since that would
    * lose an answer that is being waited for elsewhere, and what it took is not counted. The town's
@@ -117,7 +112,8 @@ export class WakeBudget implements ModelAdmission {
     clearTimeout(this.timeout);
     return () => {
       this.away--;
-      this.giveBack(Math.max(0, this.usedMs() - before));
+      this.givenBack += Math.max(0, this.usedMs() - before);
+      this.arm();
     };
   }
   /** Milliseconds of `timeoutMs` used so far. */

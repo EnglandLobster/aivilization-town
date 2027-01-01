@@ -76,7 +76,7 @@ flowchart LR
     M["记忆：经历、笔记、<br/>人生时间线、按人往来账"]
     T["30 个 snake_case 单职责工具<br/>（调试态 + submit_feedback）"]
   end
-  G["模型网关<br/>一个槽位池、自适应并发、<br/>对冲请求、多个端点"]
+  G["模型网关<br/>一个槽位池、按先后急缓排队、<br/>一个入口"]
   LLM[("OpenAI 兼容的<br/>模型端点")]
   B["身体：执行条件齐全的意图<br/>和习惯：出行、取货、结算；<br/>超出条件的交回大脑"]
   W["世界引擎：命令 → 事件 → 投影<br/>领域包：economy、agreements、industry、<br/>premises、governance……"]
@@ -240,11 +240,11 @@ flowchart LR
 
 ### 运行与工具
 
-| 机制     | 做什么                                                               | 状态 |
-| -------- | -------------------------------------------------------------------- | ---- |
-| 醒来窗口 | 调度器在居民醒来时推进时钟，开局错开，同一时刻的先后有序             | 开   |
-| 模型网关 | 每个进程一个槽位池、自适应并发、RPM 限制、对冲请求、多个带权重的端点 | 开   |
-| 账本工具 | `audit`、`recover-journal`                                           | 开   |
+| 机制     | 做什么                                                                       | 状态 |
+| -------- | ---------------------------------------------------------------------------- | ---- |
+| 醒来窗口 | 调度器在居民醒来时推进时钟，开局错开，同一时刻的先后有序                     | 开   |
+| 模型网关 | 每个进程一个槽位池，按急缓排队；所有居民走一个入口，由它选供应商、限额和重试 | 开   |
+| 账本工具 | `audit`、`recover-journal`                                                   | 开   |
 
 ### 已知缺口
 
@@ -290,9 +290,8 @@ pnpm residents --help          # 所有运维命令和参数
 - `--count` 可以是 40 到 300：40 人是写好了处境的一条街，再多就按人数铺开成县城。要三个相连的镇：`pnpm residents civ init --root DIR --preset civilization-2024-g2 --count 40`，然后用 `civ run` 一个周期一个周期地推进。
 - 镇子的内容是一份 `TownDefinition`（`packages/content`），开镇时封进账本。
 - 每一轮的轨迹（消息、工具调用、token 用量、耗时）写在 `DIR/agent/<id>/` 下面。它们说明模型看到了什么、写了什么；只有已提交的事件才能说明发生了什么。
-- 网关选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MIN_CONCURRENCY`、`_TARGET_LATENCY_MS`、`_MAX_RPM`、`_HEDGE_QUANTILE`、`_HEDGE_MIN_SAMPLES`、`_MAX_ATTEMPTS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_FIELD`、`_SESSION_HEADER`、`_MAX_BACKPRESSURE_MS`，以及 `AIVILIZATION_LLM_BACKENDS`（一个 JSON 文件，列出几台后端，各有地址、密钥文件、并发、压缩线和用量上限；一位居民固定在一台）。压缩阈值是 `AIVILIZATION_RESIDENT_*`（见 `--help` 里的 `run`）。
+- 模型选项：`AIVILIZATION_LLM_MAX_CONCURRENCY`、`_MAX_TOTAL_TOKENS`、`_TIMEOUT_MS`、`_EXTRA_BODY`（JSON）、`_SESSION_HEADER`、`_MACHINES`（谁可以作答）。压缩阈值是 `AIVILIZATION_RESIDENT_*`。都写在 [`deploy/runtime.env.example`](deploy/runtime.env.example)。
 - 一个镇子目录同一时间只能有一个写入者：一个命令写完，再用另一个。这个目录里有凭据和居民的私密记录，Git 会忽略它。
-- `node apps/residents/scripts/town-throughput.mjs` 根据模型的延迟或 token 速率，估算每个模拟日要花多少墙钟时间。
 - `pnpm --filter @aivilization/residents verify:loops --show` 打印每一次调用和居民读到的回执；`run --brain heuristic-v2`（或 `zi-c`、`zi-u`）不用模型就能跑一个镇，作对照。
 
 ## 开发

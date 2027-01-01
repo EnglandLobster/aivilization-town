@@ -16,7 +16,7 @@ test('the record of a run names its server and pool, never the key', () => {
   );
   expect(record).toMatchObject({
     endpointHost: 'a.test',
-    gateway: { maxConcurrent: 16, adaptive: { minConcurrent: 8 } },
+    gateway: { maxConcurrent: 16 },
     extraBody: { chat_template_kwargs: { enable_thinking: false } },
   });
   expect(JSON.stringify(record)).not.toContain('"k"');

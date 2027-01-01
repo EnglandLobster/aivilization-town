@@ -3,7 +3,7 @@
  * coordinator) and the ledger, goes on from the ledger's last checkpoint and runs whole epochs until
  * the civilization's clock is there. The coordinator only advances a town's clock, hands it its mail
  * and reads its committed outbox. Residents live as in `run` (`operator/residentRun.ts`): within each
- * epoch every wake due before its end runs, in all towns at the same time, on the shared backends.
+ * epoch every wake due before its end runs, in all towns at the same time, through the same entry.
  *
  * One JSON line per epoch. A run that is stopped, or whose provider fails, ends in the middle of an
  * epoch: the next one takes it up from the last checkpoint. A refused delivery, an overrun or a
@@ -80,14 +80,6 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
         }),
       );
     }
-    run.pool.settle(
-      opened
-        .flatMap(({ runtime }) =>
-          Object.values(runtime.state.residents).filter(({ gone }) => gone === undefined),
-        )
-        .map(({ actorId }) => actorId)
-        .sort(),
-    );
     print({ ...run.description, towns: townIds });
     while (at() + clock.epochMs <= until) {
       const step = await runCivEpoch({ clock, towns: handles, ledger, state });

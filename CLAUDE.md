@@ -68,12 +68,11 @@ pnpm residents --help
 
 A real-model run of some days goes through `apps/residents/scripts/live-town.mjs` (`start` prepares
 and runs, `status`, `stop`, `archive`; usage at its top): one town or several that trade (`--towns 3`),
-program without `node_modules`, a list of one or more model backends (key by file, own concurrency,
-share of the residents, compaction and token limit), a day limit. At each day's end it checks the books, the replay and the
-ledger between towns and writes the story. A backend that limits the
-rate rests and its residents wait, and `tokensPerMinute` keeps the asking under a line; one that refuses
-the key, has no quota left, reaches its token limit or answers as another model is left for one with as
-large a share, and where there is none the run ends. That lasts until `release`. Walk it without a
+program without `node_modules`, the run's environment in one file (`deploy/runtime.env.example`: one
+address, key by file, concurrency, compaction, token limit), a day limit. At each day's end it checks the books, the replay and the
+ledger between towns and writes the story. Everybody thinks through that one address: it chooses who
+answers, queues and limits; a request it cannot answer now waits alone. A refused key or an unnamed model
+ends the run. Walk it without a
 model first: `scripts/offline-model.mjs`. Or let program
 residents live the first weeks: `live-town.mjs prepare --towns 3`, `verify:rehearsal --living --towns 3 --at
 DIR/town --hours H`, and `start` goes on from there. `pnpm residents story --root TOWN --out PAGES` writes the days for

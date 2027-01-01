@@ -31,15 +31,9 @@ import {
   type CalmHabitAutopilotConfig,
   type CalmHabitAutopilotMetrics,
 } from './habitAutopilot';
-import {
-  WakeLocalityScheduler,
-  type WakeLocalityConfig,
-  type WakeLocalityStats,
-} from './wakeLocality';
 /**
- * Most wakes one runner keeps in flight: the bound of `run --concurrency`, experiments and the
- * society daemon alike. What the provider allows is a separate limit, the process's model gateway
- * (`gatewayFromEnvironment`: AIVILIZATION_LLM_MAX_CONCURRENCY and the rest).
+ * Most wakes one runner keeps in flight. What all towns of a run ask for at once is bounded by the
+ * process's slot pool (`concurrencyFrom`: AIVILIZATION_LLM_MAX_CONCURRENCY).
  */
 export const MAX_RESIDENT_CONCURRENCY = 1000;
 
@@ -48,7 +42,6 @@ export type ResidentDriverInput = {
   readonly connection: TownConnection;
   readonly directory: string;
   readonly sessionId?: string;
-  readonly sessionScope?: string;
   readonly task?: string;
 };
 export type ResidentDriverFactory = (input: ResidentDriverInput) => ResidentDriver;
@@ -248,8 +241,6 @@ export type OpportunityRunResult = {
   readonly started: number;
   /** Opportunities in which a resident acted: finished turns that were not handed back. */
   readonly acted: number;
-  /** Locality counters when `wakeLocality` enabled MRU ready-queue ordering; absent when off. */
-  readonly wakeLocality?: WakeLocalityStats;
   /** Calm-period habit autopilot metrics when enabled; absent when off. */
   readonly calmAutopilot?: CalmHabitAutopilotMetrics;
 };
@@ -259,11 +250,6 @@ export type OpportunityRunnerOptions = {
   /** The resident's driver evidence directory. */
   readonly directory: (actorId: string) => string;
   readonly createDriver: ResidentDriverFactory;
-  /**
-   * Where a resident's wake would think, and how many wakes that place takes at once; absent: one
-   * place, `concurrency` wide. A wake waits for its own place, never for another's.
-   */
-  readonly placeOf?: (actorId: string) => { readonly name: string; readonly concurrency: number };
   /** Wakes running at once (at least 1). */
   readonly concurrency: number;
   readonly timeoutMs: number;
@@ -289,13 +275,6 @@ export type OpportunityRunnerOptions = {
   readonly onNewDay?: (day: number) => Promise<void>;
   /** Called after each step of the clock: people outside are asked here whether they come. */
   readonly onTimePassed?: () => Promise<void>;
-  /**
-   * Ready-queue working-set locality (`wakeLocality.ts`): `off` keeps the same-instant order
-   * byte-for-byte; `mru` prefers the bounded hot cohort under fairness bounds. Absent: off.
-   */
-  readonly wakeLocality?: WakeLocalityConfig;
-  /** Reuse one scheduler across successive runs of a town (for example `civ run` epochs). */
-  readonly wakeLocalityScheduler?: WakeLocalityScheduler;
   /**
    * Calm-period `habit` zero-LLM autopilot vs. life-inflection LLM wakeup (`habitAutopilot.ts`).
    * Absent or `mode: 'off'` keeps existing full-LLM wake behavior unchanged.
@@ -400,13 +379,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
   /** The clock waits for one fewer since the town was last planned; `rings` wakes who waits for that. */
   let released = false;
   let rings = () => {};
-  /** Where the wakes in flight think. */
-  const thinksAt = new Map<string, string>();
-  const locality =
-    options.wakeLocalityScheduler ??
-    (options.wakeLocality?.mode === 'mru'
-      ? new WakeLocalityScheduler(options.wakeLocality)
-      : undefined);
   const autopilot =
     options.calmHabitAutopilotTracker ??
     (options.calmHabitAutopilot?.mode === 'on'
@@ -429,7 +401,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
     status,
     started,
     acted,
-    ...(locality === undefined ? {} : { wakeLocality: locality.stats() }),
     ...(autopilot === undefined ? {} : { calmAutopilot: autopilot.metrics() }),
   });
   const slots = () => {
@@ -440,36 +411,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
         'turns' in limit ? limit.turns - started : limit.acted - acted - inFlight.size,
       );
     return free;
-  };
-  /** Who of those due starts now: from each place as many as it has slots for, `free` in all. */
-  const starting = (due: readonly string[], free: number): string[] => {
-    const now = runtime.state.world.clock.now;
-    const pick = (actorIds: readonly string[], limit: number) =>
-      locality === undefined
-        ? actorIds.slice(0, limit)
-        : locality.rank(
-            actorIds.map((actorId) => ({
-              actorId,
-              nextWakeAt: runtime.state.residents[actorId]?.nextWakeAt ?? now,
-            })),
-            now,
-            limit,
-          );
-    const { placeOf } = options;
-    if (placeOf === undefined) return pick(due, free);
-    const places = new Map<string, { slots: number; readonly due: string[] }>();
-    for (const actorId of due) {
-      const { name, concurrency } = placeOf(actorId);
-      const place = places.get(name) ?? {
-        slots: concurrency - [...thinksAt.values()].filter((at) => at === name).length,
-        due: [],
-      };
-      place.due.push(actorId);
-      places.set(name, place);
-    }
-    return [...places.values()]
-      .flatMap((place) => pick(place.due, Math.max(0, Math.min(free, place.slots))))
-      .slice(0, free);
   };
   const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
   let lastDay = dayOf(runtime.state.world.clock.now);
@@ -504,7 +445,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
             now: turnStartedAt,
             wakeReason: runtime.state.residents[actorId]?.wakeReason,
           });
-    if (options.placeOf !== undefined) thinksAt.set(actorId, options.placeOf(actorId).name);
     const sessionId = residentSessionId(runtime.state, actorId);
     const turn = runtime.beginTurn(actorId);
     const opportunity = ++started;
@@ -634,8 +574,6 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
       } else if (requeued && outcome.requestRejected !== undefined) {
         // A refusal of what one resident sent is not an outage: their retry opens a new
         // conversation at once, and nobody else waits.
-      } else if (requeued && options.placeOf?.(actorId).name !== thinksAt.get(actorId)) {
-        // Their place stopped and they have another: they are woken there at once.
       } else if (
         requeued &&
         failures.answersOthers(actorId, { at: runtime.state.world.clock.now })
@@ -659,10 +597,8 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
         fatal ??= { error };
       })
       .finally(() => {
-        locality?.finished(actorId);
         inFlight.delete(actorId);
         waitedFor.delete(actorId);
-        thinksAt.delete(actorId);
       });
     inFlight.set(actorId, wake);
     waitedFor.add(actorId);
@@ -725,16 +661,15 @@ export function residentOpportunities(options: OpportunityRunnerOptions) {
           const plan = planResidentRound(
             runtime.state,
             runtime.manifest.policy,
-            Number.MAX_SAFE_INTEGER,
+            free,
             new Set(inFlight.keys()),
             waitedFor,
           );
           if (plan.kind === 'round') {
-            const actorIds = starting(plan.actorIds, free);
             // A batch of due residents runs as separate turns, each committing a journal entry and
             // building its context synchronously. Yield between starts so a pending stop signal is
             // handled before the next wake, and never begin another turn once the run stopped.
-            for (const actorId of actorIds) {
+            for (const actorId of plan.actorIds) {
               await yieldToEventLoop();
               if (stopped()) break;
               start(actorId, plan.due);

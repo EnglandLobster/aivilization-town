@@ -12,9 +12,7 @@ test('time waiting for a model slot does not count against a wake; its first req
     expect(budget.usedMs()).toBe(0);
     budget.waiting(false);
     expect(budget.priority).toBe('continuation');
-    now += 800;
-    // Of that, half a second went to a request that was lost: it is the wake's again.
-    budget.giveBack(500);
+    now += 300;
     expect(budget.usedMs()).toBe(300);
     // Off to a gateway for longer than the wake has: that is not its time either.
     const isBack = budget.setsOut();

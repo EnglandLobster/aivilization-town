@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChatAssistantMessage, ChatMessage } from '@aivilization/llm';
+import type { ChatMessage } from '@aivilization/llm';
 import type { HeldCall } from './conversationRecords';
 import { replaceFileDurably } from './durableFile';
 import type { AssociativeRecallState } from './memory/associativeRecall';
@@ -20,7 +20,6 @@ export type ResidentConversation = {
   readonly id: string;
   readonly driverVersion: string;
   readonly promptSha256: string;
-  readonly model: string;
   /** Exactly the messages the next request starts with. */
   readonly messages: readonly ChatMessage[];
   /** The bounded context the resident was last given, for an exact diff. */
@@ -70,20 +69,17 @@ export type ConversationCutOff = {
   /** Completed tool steps of the cut-off wake that the conversation keeps; absent: none. */
   readonly keptSteps?: number;
 };
-/** What a conversation must match to be continued: the driver, prompt and model. */
+/** What a conversation must match to be continued: the driver and the prompt. */
 export type ConversationKey = {
   readonly driverVersion: string;
   readonly promptSha256: string;
-  readonly model: string;
 };
 export type ConversationOpenReason =
   | 'first'
   | 'compaction'
   /** The saved conversation file could not be read and was moved aside. */
   | 'unreadable'
-  | 'prompt-changed'
-  /** The new model's protocol cannot hold the saved messages. */
-  | 'model-changed';
+  | 'prompt-changed';
 
 export function residentConversationPath(directory: string) {
   return join(directory, 'conversation.json');
@@ -179,182 +175,7 @@ export function conversationOpenReason(
   if (saved.compactNext) return 'compaction';
   if (saved.driverVersion !== key.driverVersion || saved.promptSha256 !== key.promptSha256)
     return 'prompt-changed';
-  // A different model is not by itself a reason to discard the standard OpenAI message history;
-  // planConversation checks protocol compatibility and the new model's window before continuing.
   return undefined;
-}
-
-/** What of the driver a wake is about to run on a continued conversation takes over. */
-export type ConversationLimits = {
-  /** Level-1 trigger the new driver starts from; a model switch drops the old debounce. */
-  readonly softCompactTokens: number;
-};
-/** One trace-level record of a model switch, written once on the wake that crosses models. */
-export type ModelSwitchTrace = {
-  readonly event: 'model-switch';
-  readonly from: string;
-  readonly to: string;
-  readonly action: 'continued' | 'reopened';
-  readonly reason?: string;
-  readonly strippedProviderPrivateFields: boolean;
-};
-export type ConversationPlan = {
-  readonly openReason?: ConversationOpenReason;
-  readonly continued?: ResidentConversation;
-  readonly modelSwitch?: ModelSwitchTrace;
-  readonly resetReason?: 'protocol-incompatible';
-  readonly resetNote?: string;
-};
-
-const STANDARD_MESSAGE_KEYS: Readonly<Record<ChatMessage['role'], ReadonlySet<string>>> = {
-  system: new Set(['role', 'content']),
-  user: new Set(['role', 'content']),
-  tool: new Set(['role', 'content', 'toolCallId']),
-  assistant: new Set(['role', 'content', 'toolCalls', 'reasoningContent']),
-};
-
-/**
- * Rebuilds saved messages in the standardized OpenAI chat format (system/user/assistant/tool with
- * tool_calls and tool_call_id), dropping any provider-private keys. Returns undefined when a
- * message cannot be expressed in that format, so a model switch can reset safely instead of
- * sending an incompatible history. `stripProviderPrivateFields` also removes reasoningContent,
- * which belongs to the previous provider (e.g. DeepSeek thinking mode) and is not portable.
- */
-export function standardizeConversationMessages(
-  messages: readonly unknown[],
-  options: { readonly stripProviderPrivateFields?: boolean } = {},
-):
-  | { readonly messages: ChatMessage[]; readonly strippedProviderPrivateFields: boolean }
-  | undefined {
-  const strip = options.stripProviderPrivateFields === true;
-  let stripped = false;
-  const out: ChatMessage[] = [];
-  for (const raw of messages) {
-    if (!isRecord(raw)) return undefined;
-    const role = raw.role;
-    if (role !== 'system' && role !== 'user' && role !== 'tool' && role !== 'assistant')
-      return undefined;
-    if (Object.keys(raw).some((key) => !STANDARD_MESSAGE_KEYS[role].has(key))) stripped = true;
-    if (role === 'system' || role === 'user') {
-      if (typeof raw.content !== 'string') return undefined;
-      out.push({ role, content: raw.content });
-      continue;
-    }
-    if (role === 'tool') {
-      if (typeof raw.toolCallId !== 'string' || typeof raw.content !== 'string') return undefined;
-      out.push({ role: 'tool', toolCallId: raw.toolCallId, content: raw.content });
-      continue;
-    }
-    if (role === 'assistant') {
-      if (raw.content !== null && typeof raw.content !== 'string') return undefined;
-      let toolCalls: ChatAssistantMessage['toolCalls'];
-      if (raw.toolCalls !== undefined) {
-        if (!Array.isArray(raw.toolCalls)) return undefined;
-        const calls: { readonly id: string; readonly name: string; readonly arguments: string }[] =
-          [];
-        for (const call of raw.toolCalls) {
-          if (
-            !isRecord(call) ||
-            typeof call.id !== 'string' ||
-            typeof call.name !== 'string' ||
-            typeof call.arguments !== 'string'
-          )
-            return undefined;
-          if (
-            Object.keys(call).some((key) => key !== 'id' && key !== 'name' && key !== 'arguments')
-          )
-            stripped = true;
-          calls.push({ id: call.id, name: call.name, arguments: call.arguments });
-        }
-        toolCalls = calls;
-      }
-      const reasoning = raw.reasoningContent;
-      if (reasoning !== undefined && typeof reasoning !== 'string') stripped = true;
-      const message: ChatAssistantMessage = {
-        role: 'assistant',
-        content: raw.content,
-        ...(toolCalls === undefined ? {} : { toolCalls }),
-        ...(!strip && typeof reasoning === 'string' ? { reasoningContent: reasoning } : {}),
-      };
-      if (strip && typeof reasoning === 'string') stripped = true;
-      out.push(message);
-      continue;
-    }
-    return undefined;
-  }
-  return { messages: out, strippedProviderPrivateFields: stripped };
-}
-
-export const MODEL_SWITCH_PROTOCOL_REOPENED_NOTE =
-  '之前那段对话接不上了，这次换了一段新的；记忆和镇上的记录都还在。';
-
-/**
- * What the next wake does with the saved conversation: continue it (the standard cross-model
- * message history survives a compatible model change, with provider-private fields stripped),
- * open a new one for the existing reasons, or safely reopen after a model switch whose protocol
- * cannot hold it. One too long for its backend is continued: the driver folds it. A reset always says why so the caller can carry the handoff/memory.
- */
-export function planConversation(
-  saved: ResidentConversation | undefined,
-  key: ConversationKey,
-  limits: ConversationLimits,
-): ConversationPlan {
-  const switching =
-    saved !== undefined && saved.model !== key.model
-      ? { from: saved.model, to: key.model }
-      : undefined;
-  const baseReason = conversationOpenReason(saved, key);
-  if (baseReason !== undefined) {
-    return {
-      openReason: baseReason,
-      ...(switching === undefined
-        ? {}
-        : {
-            modelSwitch: {
-              event: 'model-switch' as const,
-              ...switching,
-              action: 'reopened' as const,
-              reason: baseReason,
-              strippedProviderPrivateFields: false,
-            },
-          }),
-    };
-  }
-  if (saved === undefined) return {};
-  if (switching === undefined) return { continued: saved };
-  const standardized = standardizeConversationMessages(saved.messages, {
-    stripProviderPrivateFields: true,
-  });
-  if (standardized === undefined) {
-    return {
-      openReason: 'model-changed',
-      resetReason: 'protocol-incompatible',
-      resetNote: MODEL_SWITCH_PROTOCOL_REOPENED_NOTE,
-      modelSwitch: {
-        event: 'model-switch',
-        ...switching,
-        action: 'reopened',
-        reason: 'protocol-incompatible',
-        strippedProviderPrivateFields: false,
-      },
-    };
-  }
-  return {
-    continued: {
-      ...saved,
-      model: key.model,
-      messages: standardized.messages,
-      // The old model's level-1 debounce threshold is not the new model's; start from its
-      // configured soft watermark.
-      softCompactNextTokens: limits.softCompactTokens,
-    },
-    modelSwitch: {
-      event: 'model-switch',
-      ...switching,
-      action: 'continued',
-      strippedProviderPrivateFields: standardized.strippedProviderPrivateFields,
-    },
-  };
 }
 
 /**
